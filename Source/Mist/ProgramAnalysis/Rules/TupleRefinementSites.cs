@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -26,6 +27,7 @@ internal sealed record TupleRefinementSites(
         var conversions = context.Nodes.SelectMany(node => (IEnumerable<(Expression? Value, IMistType To)>)(node switch
         {
             CastExpression cast when CastAnalyzer.Converts(context, cast) => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
+            AsExpression { Kind: AsConversionKind.Widening } converted => [(converted.Operand, converted.TargetType)],
             ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
             ResultConstructionExpression { Payload: { } payload } result when ResultTypes.Of(result.Type) is { } cases => [(payload, cases.PayloadType(result.Case))],
             _ => [],
@@ -38,7 +40,9 @@ internal sealed record TupleRefinementSites(
             .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner));
 
         var values = targets.Select(target => (target.Value, target.To)).Concat(conversions).ToList();
-        var entries = values.SelectMany(site => Entering(site.Value, site.To, interner)).ToList();
+        var entries = values.SelectMany(site => Entering(site.Value, site.To, interner))
+            .Concat(context.Nodes.SelectMany(node => Replayed(node, interner)).SelectMany(site => Entering(site.Value, site.To, interner)
+                .Where(entry => !ReferenceEquals(entry.Value, site.Value)))).ToList();
 
         return new TupleRefinementSites(
             ByElement(values.SelectMany(site => Of(site.Value, site.To, interner)).Concat(deconstructed)),
@@ -55,22 +59,49 @@ internal sealed record TupleRefinementSites(
         return sites.ToLookup(site => site.Element, site => site.Target, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance);
     }
 
+    // The proving replay judges these against the union they enter, and leaves the tuples nested in them.
+    private static IEnumerable<(Expression Value, IMistType To)> Replayed(object node, TypeInterner interner)
+    {
+        return node switch
+        {
+            ForEachStatement or TupleDeconstructionStatement => ValueTargets.Of(node, interner).Where(target => target.Value is null)
+                .Select(target => ((Expression)new ElementReadExpression(target.About[0].Node, target.From), target.To)),
+            BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation => Operands(operation),
+            CompoundAssignmentExpression { Operator.Modifiers.IsIntrinsic: false } compound => Operands((BinaryExpression)CompoundAssignments.LongForm(compound).Value),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<(Expression Value, IMistType To)> Operands(BinaryExpression operation)
+    {
+        return operation.ParameterTypes is [var left, var right] ? [(operation.Left, left), (operation.Right, right)] : [];
+    }
+
     private static IEnumerable<(Expression Value, IMistType Target)> Entering(Expression? value, IMistType target, TypeInterner interner)
     {
         if(value is null)
         {
-            return [];
+            yield break;
         }
 
-        if(TupleEntry.HoldsRefinedSlot(target))
+        var slot = ConversionClassifier.Normalized(target, interner);
+        var wanted = OptionalUnion.InnerType(slot);
+        var payload = PlainConstituent.Present(value, slot)?.Payload
+            ?? (wanted is null ? null : OptionalUnion.InnerType(ConversionClassifier.Normalized(value.Type, interner)));
+        var entering = payload is null ? value : new ElementReadExpression(value.Node, payload);
+
+        if(TupleEntry.HoldsRefinedSlot(slot))
         {
-            var entering = PlainConstituent.Present(value, ConversionClassifier.Normalized(target, interner)) is var (_, payload) ? new ElementReadExpression(value.Node, payload) : value;
-            return [(entering, target)];
+            yield return (entering, target);
         }
 
-        return value is TupleLiteralExpression literal && TupleLiteralConversion.Slots(literal, target, interner) is { } slots
-            ? literal.Elements.Zip(slots).SelectMany(pair => Entering(pair.First, pair.Second, interner))
-            : [];
+        foreach(var (element, nested) in TupleEntry.Elements(entering, wanted ?? slot))
+        {
+            foreach(var entry in Entering(element, nested, interner))
+            {
+                yield return entry;
+            }
+        }
     }
 
     public static IEnumerable<(Expression Element, IMistType Target)> Of(Expression? value, IMistType target, TypeInterner interner)

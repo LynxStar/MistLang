@@ -50,6 +50,30 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
             : [];
     }
 
+    /// <summary>The elements of a tuple with the slots they enter, where the tuple of a union that takes them is settled by type.</summary>
+    public static IReadOnlyList<(Expression Element, IMistType Slot)> Elements(Expression value, IMistType target)
+    {
+        if(Normalized(value.Type) is not ITupleType)
+        {
+            return [];
+        }
+
+        var entered = value is TupleLiteralExpression { UnionEntry: { } entry } ? entry.Constituent
+            : Normalized(target) is UnionType union ? Settled(value, union)
+            : target;
+        return entered is null ? [] : Paired(value, entered) ?? [];
+    }
+
+    private static IMistType? Settled(Expression value, UnionType union)
+    {
+        var fits = union.Constituents.Where(constituent => Normalized(constituent) is ITupleType)
+            .Select(constituent => (Constituent: constituent, Fit: Fits(value, constituent, Unprovable))).Where(candidate => candidate.Fit != Fit.None).ToList();
+
+        return fits is [var only] ? only.Constituent
+            : value is not TupleLiteralExpression && fits.Where(candidate => candidate.Fit == Fit.Held).ToList() is [var held] ? held.Constituent
+            : null;
+    }
+
     public static bool HoldsRefinedSlot(IMistType? target)
     {
         return target is not null && Normalized(target) is UnionType union && union.Constituents.Any(constituent => Normalized(constituent) is ITupleType tuple && Refines(tuple));

@@ -153,6 +153,62 @@ public sealed class RecordedUnionEntryTests
         Assert.Equal((refused, expected), Judged(value, Evaluated(Widened(value, Union([.. target.Split(", ").Select(Named)])))));
     }
 
+    [Theory]
+    [InlineData("declared")]
+    [InlineData("literal")]
+    [InlineData("optional")]
+    [InlineData("in a union")]
+    [InlineData("as")]
+    [InlineData("foreach")]
+    [InlineData("optional foreach")]
+    [InlineData("deconstructed")]
+    [InlineData("operand")]
+    public void AStoredTuplesNestedTupleIsRefusedWhereNoSingleOtherConstituentHoldsIt(string position)
+    {
+        var (left, right, narrow) = (Tuple(wide, h.Int, h.Int), Tuple(h.Int, wide, h.Int), Tuple(h.Int, h.Int, small));
+
+        Assert.Equal("MIST0272", Analyzed(Nesting(position, left, right, narrow)).Refused);
+        Assert.Null(Analyzed(Nesting(position, left, narrow)).Refused);
+    }
+
+    [Fact]
+    public void ALiteralsNestedTupleIsNotJudgedAgainstAConstituentTheLiteralNeedNotEnter()
+    {
+        var stored = HandBuiltRefinements.Local(Tuple(h.Int, h.Int, h.Int), "t");
+        var (left, right, narrow) = (Tuple(wide, h.Int, h.Int), Tuple(h.Int, wide, h.Int), Tuple(h.Int, h.Int, small));
+
+        Assert.Null(Analyzed(Needed(Written(h.Literal(3L), stored), Union(Tuple(small, Union(left, narrow)), Tuple(wide, Union(left, right, narrow))))).Refused);
+    }
+
+    private SourceRoot Nesting(string position, params IMistType[] constituents)
+    {
+        var missing = h.Built.Type("Void");
+        var inner = Tuple(h.Int, h.Int, h.Int);
+        var (stored, entered) = (Tuple(h.String, inner), Tuple(h.String, Union(constituents)));
+        var value = HandBuiltRefinements.Local(stored, "t");
+
+        return new SourceRoot(position switch
+        {
+            "declared" => HandBuiltRefinements.Need(value, entered),
+            "literal" => HandBuiltRefinements.Need(Written(h.Literal("a"), HandBuiltRefinements.Local(inner, "n")), Union(entered, wide)),
+            "optional" => HandBuiltRefinements.Need(HandBuiltRefinements.Local(Union(stored, missing), "o"), Union(entered, missing)),
+            "in a union" => HandBuiltRefinements.Need(value, Union(entered, wide)),
+            "as" => HandBuiltRefinements.Evaluate(Widened(value, entered)),
+            "foreach" => Loop(stored, entered),
+            "optional foreach" => Loop(Union(inner, missing), Union([.. constituents, missing])),
+            "deconstructed" => new TupleDeconstructionStatement(
+                [new LocalVariable("a", entered), new LocalVariable("b", h.Int)], HandBuiltRefinements.Local(Tuple(stored, h.Int), "p"))
+            { HasExplicitTypes = true },
+            _ => HandBuiltRefinements.Evaluate(Added(HandBuiltRefinements.Local(h.String, "l"), value, entered)),
+        }, null, MistAssembly.Synthetic, Member: null);
+    }
+
+    private ForEachStatement Loop(IMistType element, IMistType variable)
+    {
+        var array = h.Built.Interner.GetOrCreateConstructedType(h.Built.Type("Array<,>"), [element, h.Built.Type("Unknown")]);
+        return new ForEachStatement(new LocalVariable("each", variable), HandBuiltRefinements.Local(array, "items"), HandBuiltModel.Block());
+    }
+
     private static AsExpression Widened(Expression value, IMistType target)
     {
         return new AsExpression(HandBuiltModel.Node(), value, target, AsConversionKind.Widening, null, target);

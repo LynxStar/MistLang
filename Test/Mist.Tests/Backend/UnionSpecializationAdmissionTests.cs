@@ -278,6 +278,26 @@ public sealed class UnionSpecializationAdmissionTests
     }
 
     [Fact]
+    public void AMethodOfACopiedGenericCalledAtItsOwnNestedTypeIsCopiedAtThatTypeInEachCopyOfTheGeneric()
+    {
+        var outer = Generic("Outer<>", "T");
+        var node = new ClassType("Node", "Probe", outer.Scope, outer, null);
+        outer.NestedTypes.Add(node);
+        Writes(outer.TypeParametersList[0]);
+        var show = new Method("Show", built.Type("Void"), [], Public) { DeclaringType = outer };
+        show.TypeParametersList.Add(new TypeParameter("K", 0, outer.Scope, null) { DeclaringMethod = show });
+        Writes(show.TypeParametersList[0]);
+        outer.MethodsList.Add(show);
+        Register(outer, node);
+        _ = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Boolean")]);
+        built.Model.GenericCalls.Record(show, [node]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(["Outer<bool>.Node"], UnionSpecialization.InstancesOf(show).Select(arguments => TypeDisplay.Mist(Assert.Single(arguments))));
+    }
+
+    [Fact]
     public void ACopyNestedInTheSameGenericAsItsArgumentKeepsTheBareArgument()
     {
         var outer = Generic("Outer<>", "T");

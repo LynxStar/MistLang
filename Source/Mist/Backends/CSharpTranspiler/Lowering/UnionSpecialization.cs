@@ -607,6 +607,12 @@ internal sealed partial class UnionSpecialization
                 : carried.Of(constructed);
         }
 
+        IEnumerable<TypeParameter> openIn(Method method, IReadOnlyList<IMistType> arguments)
+        {
+            return TypeParameterReach.Copied(method.DeclaringType, arguments).Concat(arguments.SelectMany(TypeParameterReach.Spelled)
+                .Where(parameter => typeOwners.TryGetValue(TypeParameterReach.Source(parameter), out var owner) && types.ContainsKey(owner)));
+        }
+
         var mentions = new EmittedMentions(model, declaration => declaration switch
         {
             MemberType type when types.TryGetValue(type, out var closings) => closings.Count > 0,
@@ -663,7 +669,7 @@ internal sealed partial class UnionSpecialization
         void admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             if(!methods.TryGetValue(method, out var list)
-                || TypeParameterReach.Copied(method.DeclaringType, closing).Count > 0
+                || openIn(method, closing).Any()
                 || !seen(method).Add(Name(method, closing)))
             {
                 return;
@@ -712,7 +718,7 @@ internal sealed partial class UnionSpecialization
         }
 
         var reaching = calls.Where(call => methods.ContainsKey(call.Method))
-            .Select(call => (Call: call, Parameters: TypeParameterReach.Copied(call.Method.DeclaringType, call.Arguments).Select(TypeParameterReach.Source).ToHashSet()))
+            .Select(call => (Call: call, Parameters: openIn(call.Method, call.Arguments).Select(TypeParameterReach.Source).ToHashSet()))
             .Where(entry => entry.Parameters.Count > 0)
             .ToList();
 

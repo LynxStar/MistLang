@@ -1500,6 +1500,10 @@ internal static partial class BodyEmitter
                 writer.Append(storedLater);
                 break;
 
+            case AssignmentExpression or CompoundAssignmentExpression or IndexExpression when SuspendedHiddenAccess(expression, diagnostics) is { } suspended:
+                writer.Append(suspended);
+                break;
+
             case CompoundAssignmentExpression compound:
                 writer.Append(CompoundAssignment(compound, diagnostics));
                 break;
@@ -1571,7 +1575,7 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                if(!EmitLentElementReceiver(elementAccess, writer, diagnostics))
+                if(!EmitHiddenIndexReceiver(elementAccess, writer, diagnostics) && !EmitLentElementReceiver(elementAccess, writer, diagnostics))
                 {
                     using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -1584,15 +1588,7 @@ internal static partial class BodyEmitter
                     writer.Append($"{OverloadNames.MarkerArgument(indexMarker)}, ");
                 }
 
-                if(OverloadPinning.CastForIndex(elementAccess) is { } pinnedIndex)
-                {
-                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? elementAccess.Indexer!.ParametersList[0].Type, pinnedIndex, writer, diagnostics);
-                }
-                else
-                {
-                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
-                }
-
+                EmitIndexPosition(elementAccess, writer, diagnostics);
                 writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");
                 break;
 

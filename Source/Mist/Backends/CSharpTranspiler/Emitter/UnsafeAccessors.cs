@@ -195,13 +195,13 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             ? declaring : new ConstructedType(declaring, declaring.TypeParametersList, enclosing);
     }
 
-    private static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
+    internal static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderParameters(parent) : [];
         return enclosing.Concat(declaring.TypeParametersList).Concat(SlotLift.Synthesized(declaring));
     }
 
-    private static IEnumerable<string> HolderArguments(MemberType declaring, ConstructedType? construction)
+    internal static IEnumerable<string> HolderArguments(MemberType declaring, ConstructedType? construction)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderArguments(parent, construction?.Enclosing) : [];
         var arguments = construction?.TypeArguments ?? declaring.TypeParametersList;

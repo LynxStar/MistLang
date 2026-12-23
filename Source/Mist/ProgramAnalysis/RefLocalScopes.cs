@@ -201,7 +201,7 @@ internal sealed class RefLocalScopes
     /// <summary>
     /// A by-ref indexer asks this with no <see cref="allocations"/>, because C# gives a <c>stackalloc</c> the method's
     /// scope in any block. C# lets what a getter returns outlive the block and ends every other value with it. A getter
-    /// read keeps a struct receiver's depth, because the emitter may write that read as such a value.
+    /// read keeps the depth of a struct receiver that is no ref struct, because the emitter may write that read as such a value.
     /// </summary>
     private int IndexDepth(IndexExpression index)
     {
@@ -224,7 +224,8 @@ internal sealed class RefLocalScopes
         return Math.Max(held, index.ParameterType switch
         {
             { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
-            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => OwnedTypes.IsValueHolder(index.Receiver.Type) ? Depth(index.Receiver) : 0,
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type)
+                => OwnedTypes.IsValueHolder(index.Receiver.Type) && !RefStructs.Is(index.Receiver.Type) ? Depth(index.Receiver) : 0,
             _ => temporaries.GetValueOrDefault(index),
         });
     }

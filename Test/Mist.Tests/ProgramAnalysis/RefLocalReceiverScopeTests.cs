@@ -235,6 +235,24 @@ public sealed class RefLocalReceiverScopeTests
         }
     }
 
+    [Theory]
+    [InlineData("alone")]
+    [InlineData("indexer argument")]
+    public void ARefStructIndexerGivenAGetterReadOutlivesTheBlockThatDeclaresTheRefStruct(string passed)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var holder = Local("holder", frames.Holder);
+        var count = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true }));
+        var lent = Index(Ref(holder), count, frames.Integer);
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias),
+            passed == "alone" ? lent : Index(Ref(Local("owner", HandBuiltModel.Class("Owner"))), lent, frames.Integer));
+
+        var scopes = Scopes(alias, isInner: true, Declare(holder, null), rebind);
+
+        Assert.False(scopes.OutlivesSource(rebind));
+        Assert.False(scopes.RequiresScoped(alias));
+    }
+
     private RefLocalScopes Scopes(LocalVariable alias, bool isInner, params Statement[] statements)
     {
         var aliased = Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true)));

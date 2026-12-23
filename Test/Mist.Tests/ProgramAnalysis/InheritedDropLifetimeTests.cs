@@ -40,6 +40,32 @@ public sealed class InheritedDropLifetimeTests
         Assert.True(LocalLifetimes.IsTracked(type));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelevantTypeRunsTheDropItInherits(bool isStruct)
+    {
+        var derived = (ConcreteType)f.Inheriting(isStruct, SubstructuralDiscipline.Relevant);
+        var inherited = ((ConcreteType)derived.BaseType!).MethodsList[0];
+
+        Assert.Equal([(inherited, false)], PurityJudge.Drops(derived, awaitable: false));
+        Assert.True(LocalLifetimes.IsRelevant(derived));
+        Assert.Equal(isStruct, ReplacementLifetimes.TracksConstruction(derived));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(SubstructuralDiscipline.None)]
+    [InlineData(SubstructuralDiscipline.Affine)]
+    public void ATypeOwedNoDropAtItsScopeExitFollowsNoneItInherits(SubstructuralDiscipline discipline)
+    {
+        var derived = f.Inheriting(isStruct: false, discipline);
+
+        Assert.Empty(PurityJudge.Drops(derived, awaitable: false));
+        Assert.False(LocalLifetimes.IsTracked(derived) || LocalLifetimes.IsRelevant(derived) || LocalLifetimes.IsScoped(derived));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void ADropDeclaredOnTheTypeHidesTheOneItInherits()
@@ -72,6 +98,24 @@ public sealed class InheritedDropLifetimeTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(made)));
 
         Assert.True(plan.EndsAtStatement(made));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelevantValueEndsWhereItIsDiscardedAndWhereItIsReplaced(bool isStruct)
+    {
+        var type = f.Inheriting(isStruct, SubstructuralDiscipline.Relevant);
+        var local = f.Local("d", type);
+        var discarded = Made(type);
+        var assignment = Assign(local, Made(type));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
+
+        Assert.True(plan.EndsAtStatement(discarded));
+        Assert.True(plan.Replaces(assignment, out _));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
     }
 
     [Fact]

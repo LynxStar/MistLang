@@ -213,11 +213,11 @@ internal sealed partial class LifetimeFragments
         return new AssignmentExpression(HandBuiltModel.Node(), Ref(field), value, field.Type);
     }
 
-    public MemberType Inheriting(bool isStruct)
+    public MemberType Inheriting(bool isStruct, SubstructuralDiscipline discipline = SubstructuralDiscipline.Linear)
     {
         ConcreteType parent = isStruct ? HandBuiltModel.Struct("Parent") : HandBuiltModel.Class("Parent");
         ConcreteType derived = isStruct ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Derived");
-        parent.Modifiers = derived.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.Modifiers = derived.Modifiers = new MemberModifiers { Discipline = discipline };
         parent.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = parent });
         derived.BaseType = parent;
         return derived;

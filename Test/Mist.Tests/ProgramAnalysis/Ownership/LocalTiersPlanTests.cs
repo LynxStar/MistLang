@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -40,6 +41,45 @@ public sealed class LocalTiersPlanTests
 
         Assert.Equal(Enum.Parse<LifetimeRelease>(alias), plan.ReleaseOf(declared));
         Assert.Equal(Enum.Parse<LifetimeRelease>(original), plan.ReleaseOf(source));
+    }
+
+    [Theory]
+    [InlineData(false, "None")]
+    [InlineData(true, "AtExit")]
+    public void AnInsertedCloneEndsItsSourceOnlyWhereTheCheckMadeItACopyOfALease(bool lent, string original)
+    {
+        var source = f.Local("original", ownership: OwnershipKind.Owned);
+        var lease = f.Local("lease", ownership: OwnershipKind.Borrowed);
+        var clone = new CloneExpression(HandBuiltModel.Node(), Ref(lent ? lease : source));
+        var mine = f.Local("mine", ownership: OwnershipKind.Owned);
+        var body = HandBuiltModel.Block([Declare(source, f.New(1)), .. lent ? [Declare(lease, Ref(source))] : Array.Empty<Statement>(), Declare(mine, clone)]);
+        using var graphs = FlowGraphs.Enter(f.Model.Model);
+        var results = Check(body);
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(lent, results.RunsClone(clone));
+        Assert.Equal(Enum.Parse<LifetimeRelease>(original), plan.ReleaseOf(source));
+        Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(mine));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInsertedCloneThatIsAMoveHandsItsSourceOnAfterTheLastArgumentThatMayThrow(bool selected)
+    {
+        var source = f.Local("original", ownership: OwnershipKind.Owned);
+        var taken = selected ? f.Selected("switch", Ref(source), Ref(source)) : Ref(source);
+        var clone = new CloneExpression(HandBuiltModel.Node(), taken);
+        var later = f.Call(f.Risky);
+        var pair = new Method("Pair", f.Void, [Owned("t", f.Token), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var body = HandBuiltModel.Block(Declare(source, f.New(1)), Run(f.Call(pair, clone, later)));
+        using var graphs = FlowGraphs.Enter(f.Model.Model);
+        _ = Check(body);
+        var plan = LocalLifetimes.Plan(body);
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
+        Assert.False(plan.HoldsOperand(clone));
+        Assert.Equal([new LifetimeMark(source, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
     }
 
     [Theory]

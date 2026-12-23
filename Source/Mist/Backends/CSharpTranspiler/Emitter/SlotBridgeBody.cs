@@ -58,6 +58,17 @@ internal static class SlotBridgeBody
         {
             var receiver = source?.ImplementedClosing is null && HiddenBaseCall.ReceiverType(owner, source) is { } hidden ? $"(({TypeNameEmitter.Emit(hidden)})this)" : "this";
             var invocation = $"{receiver}.{member}({arguments}){completion}";
+            if(slot is not null && SlotBridgeEmitter.AwaitsAnswer(slot))
+            {
+                writer.WriteLine(signature);
+                using(writer.Block())
+                {
+                    ReturnWidened(slot, invocation, signature + invocation, writer);
+                }
+
+                return;
+            }
+
             var resultExpression = slot is null ? invocation : GenericReadonlyLoan.ForwardedResult(slot, source, invocation);
             writer.WriteLine($"{signature} => {resultExpression};");
             return;
@@ -78,11 +89,29 @@ internal static class SlotBridgeBody
             writer.WriteLine($"var {cell} = new {AsyncLentLocations.CellType(type)}(this);");
             writer.WriteLine(returnsValue ? $"var {result} = {call};" : $"{call};");
             writer.WriteLine($"this = {cell}.Value;");
-            if(returnsValue)
+            if(returnsValue && slot is not null && SlotBridgeEmitter.AwaitsAnswer(slot))
+            {
+                ReturnWidened(slot, result, occupied, writer);
+            }
+            else if(returnsValue)
             {
                 writer.WriteLine($"return {result};");
             }
         }
+    }
+
+    /// <summary>
+    /// Only the local function is async. C# refuses a by-reference or ref struct parameter on an async method, and an async
+    /// method of a struct runs on a copy of it.
+    /// </summary>
+    private static void ReturnWidened(Method slot, string answer, string occupied, CSharpWriter writer)
+    {
+        var task = AvailableName("__slotTask", occupied);
+        var widen = AvailableName("__slotWiden", occupied);
+        using var spelled = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: slot.DeclaringType is AbstractType);
+        writer.WriteLine($"var {task} = {answer};");
+        writer.WriteLine($"return {widen}();");
+        writer.WriteLine($"async {MethodEmitter.EmitReturnType(slot)} {widen}() => await {task};");
     }
 
     private static string AvailableName(string name, string occupied)

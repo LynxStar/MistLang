@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -49,6 +50,25 @@ public sealed class ResultFlowTests
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(payload));
         Assert.Contains(plan.MarksAfter(wrapped), mark => ReferenceEquals(mark.Owner, payload) && !mark.Owned);
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(result));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALocalResultThatIsNotHandedOnEndsItsLinearPayloadAtScopeExit(bool returned)
+    {
+        var resource = Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var drop = new Method("Drop", shapes.Void, [], default) { DeclaringType = resource };
+        resource.MethodsList.Add(drop);
+        var type = shapes.Result(resource, shapes.Text);
+        var result = new LocalVariable("result", type) { Ownership = OwnershipKind.Owned };
+        var made = Literal(type);
+        var last = returned ? new ReturnStatement(new LocalReferenceExpression(Node(), result), type) : new ReturnStatement(null, null);
+
+        var exits = PurityJudge.ExitDrops(Block(new LocalDeclarationStatement(result, made), last), member: null);
+
+        Assert.Equal(returned ? [] : [("result", drop, made.Node)], exits.Select(exit => (exit.Name, exit.Drop, exit.At)));
     }
 
     [Fact]

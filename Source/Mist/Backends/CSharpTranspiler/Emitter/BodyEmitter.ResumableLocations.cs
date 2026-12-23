@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
@@ -30,6 +31,11 @@ internal static partial class BodyEmitter
     internal static bool CanReplayLocalLocation(Expression location)
     {
         var source = LocationOperand(location);
+        if(StoredPayloadRoot(source) is not null)
+        {
+            return !blockingAwaits;
+        }
+
         if(LenderStorage.Of(source, WritableField) is not { RequiresSelection: false, Place.Root: LocalVariable root }
             || NeedsWritableTemporary(source))
         {
@@ -39,6 +45,24 @@ internal static partial class BodyEmitter
         var stableRoot = LocalNames.StablePatternLocation(root) is not null || LocalNames.HasCell(root);
         return stableRoot || (source is LocalReferenceExpression reference && AsyncOptionalPayload(reference)
             && AsyncOptionalLoanName(root) is not null);
+    }
+
+    private static ResultPropagationExpression? StoredPayloadRoot(Expression location)
+    {
+        return Operands.Unwrapped(location) switch
+        {
+            ResultPropagationExpression propagation when ResultPayloads.HasLocation(propagation) => propagation,
+            MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => StoredPayloadRoot(receiver),
+            _ => null,
+        };
+    }
+
+    internal static bool ReplaysPayload(Expression receiver, IReadOnlyList<Expression> following)
+    {
+        var source = LocationOperand(receiver);
+        return (StoredPayloadRoot(source) is not null || (LenderStorage.Of(source)?.Place.Root is LocalVariable lease && LocalNames.ReplaysLocation(lease)))
+            && CanReplayLocalLocation(source) && following.Any(ContainsAwait);
     }
 
     internal static Expression? ResumableCallLocation(Expression location, IEnumerable<Expression> following)
@@ -96,8 +120,8 @@ internal static partial class BodyEmitter
 
     private static CapturedLocation CaptureStaticLocation(Expression root, Field field, bool readOnly, DiagnosticBag diagnostics)
     {
-        var receiver = (root as MemberAccessExpression)?.Receiver;
-        if(RuntimeStaticCopy(root) is not { } route)
+        var receiver = (WrittenStatic.Of(root) as MemberAccessExpression)?.Receiver;
+        if(RuntimeStaticCopy(WrittenStatic.Of(root)) is not { } route)
         {
             var direct = capture();
             return new CapturedLocation(direct.Saved, root, direct.Restore);

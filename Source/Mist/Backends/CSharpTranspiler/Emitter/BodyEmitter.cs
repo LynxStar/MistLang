@@ -2895,6 +2895,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        RefuseSuspendedConstruction(newExpression, diagnostics);
+
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
         var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);

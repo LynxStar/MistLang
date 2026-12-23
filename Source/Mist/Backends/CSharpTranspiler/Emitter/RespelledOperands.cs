@@ -24,10 +24,33 @@ internal static class RespelledOperands
     {
         var parameters = closed ?? [.. declared.ParametersList.Select(parameter => parameter.Type)];
 
-        return Respelled(operands, position, declared, parameters) ?? Pinned(operands[position], position, declared, parameters);
+        return Respelled(operands, declared, parameters) is var (converted, spelling) && converted == position
+            ? TypeNameEmitter.Emit(spelling)
+            : Pinned(operands[position], position, declared, parameters);
     }
 
-    private static string? Respelled(IReadOnlyList<Expression> operands, int position, Operator declared, IReadOnlyList<IMistType> parameters)
+    public static string? Target(CompoundAssignmentExpression compound)
+    {
+        return compound is { Operator: { Modifiers.IsIntrinsic: false, DeclaringType: ClassType } declared, ParameterTypes: { } parameters }
+            && Respelled([compound.Target, compound.Value], declared, parameters) is (0, var spelling)
+            ? TypeNameEmitter.Emit(spelling)
+            : null;
+    }
+
+    public static string? Result(BinaryExpression binary)
+    {
+        if(binary is not { Operator: { Modifiers.IsIntrinsic: false } declared, ParameterTypes: { } parameters }
+            || Respelled([binary.Left, binary.Right], declared, parameters) is not (0, var spelling))
+        {
+            return null;
+        }
+
+        var held = TypeNameEmitter.Emit(binary.Type);
+        return TypeNameEmitter.Emit(TypeSubstitution.ForReceiver(spelling).Apply(declared.ReturnType, interner: null)) == held ? null : held;
+    }
+
+    private static (int Converted, ConstructedType Spelling)? Respelled(
+        IReadOnlyList<Expression> operands, Operator declared, IReadOnlyList<IMistType> parameters)
     {
         if(operands.Count != 2 || parameters.Count != 2)
         {
@@ -41,9 +64,9 @@ internal static class RespelledOperands
             return null;
         }
 
-        var converted = ConversionRelation.IsIdentity(Present(second), right) || ConversionRelation.IsIdentity(Present(parameters[1]), right) ? 1 : 0;
-
-        return position == converted ? TypeNameEmitter.Emit(converted == 1 ? left : right) : null;
+        return ConversionRelation.IsIdentity(Present(second), right) || ConversionRelation.IsIdentity(Present(parameters[1]), right)
+            ? (1, left)
+            : (0, right);
     }
 
     private static string? Pinned(Expression operand, int position, Operator declared, IReadOnlyList<IMistType> parameters)

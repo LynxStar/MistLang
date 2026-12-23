@@ -111,13 +111,19 @@ public sealed class ReferenceReceiverTests
     [InlineData("Int32", null)]
     public void AReceiverThatMustWidenIsAConvertedValue(string given, string? expected)
     {
-        var slot = new Method("Push", f.Integer, [], new MemberModifiers { IsClrProjected = true })
-        {
-            ClrReceiver = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
-            ProjectedBlock = new ExtensionBlock("x", "Probe", new Scope(null), null) { ResolvedReceiverType = intType },
-        };
+        var receiver = Local("n", given == "Byte" ? byteType : intType);
 
-        Assert.Equal(expected, Refused(FrameFragments.Call(slot, Local("n", given == "Byte" ? byteType : intType), 0)));
+        Assert.Equal(expected, Refused(FrameFragments.Call(taking(ByRefDirection.Ref), receiver, 0)));
+        Assert.Equal(expected, ReferenceReceivers.Temporary(FrameFragments.Call(taking(ByRefDirection.In), receiver, 0)));
+
+        Method taking(ByRefDirection direction)
+        {
+            return new Method("Push", f.Integer, [], new MemberModifiers { IsClrProjected = true })
+            {
+                ClrReceiver = f.ClrExtension(direction).ClrReceiver,
+                ProjectedBlock = new ExtensionBlock("x", "Probe", new Scope(null), null) { ResolvedReceiverType = intType },
+            };
+        }
     }
 
     [Theory]

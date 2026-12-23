@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -34,6 +35,7 @@ internal static class RespelledGroups
             || ContextKeyWitnesses.Ordinals(reference.Method).Count > 0
             || ConstructorWitnesses.StaticParameters(reference.Method).Count > 0
             || ExtensionCalls.Carrier(reference.Method) is not null
+            || (reference.Receiver is { } extended && ConvertedReceivers.Of(reference.Method, extended.Type) is not null)
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
@@ -145,6 +147,11 @@ internal static class RespelledGroups
                 ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
         {
             target = $"(({TypeNameEmitter.Emit(baseType)}){target})";
+        }
+
+        if(receiverType is not null && ConvertedReceivers.Of(method, receiverType) is { } taken)
+        {
+            target = $"(({TypeNameEmitter.Emit(taken)}){target})";
         }
 
         if(carrier is not null)

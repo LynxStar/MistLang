@@ -30,9 +30,9 @@ internal static class ReferenceReceivers
             return "the value read by '?.'";
         }
 
-        if(Widened(call, receiver) is { } widened)
+        if(Converted(call, receiver) is { } converted)
         {
-            return widened;
+            return converted;
         }
 
         var value = StorageLocations.NotALocation(receiver);
@@ -52,7 +52,7 @@ internal static class ReferenceReceivers
     {
         return call.Signature is { ClrReceiver: { IsRef: true } taken } && Operands.ReceiverOf(call) is { } receiver
             && (taken.Direction == ByRefDirection.In || LendsSelection(receiver))
-                ? StorageLocations.NotALocation(receiver)
+                ? Converted(call, receiver) ?? StorageLocations.NotALocation(receiver)
                 : null;
     }
 
@@ -80,10 +80,10 @@ internal static class ReferenceReceivers
         return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name } && name == WellKnownTypes.Array.FullyQualifiedName;
     }
 
-    private static string? Widened(InvocationExpression call, Expression receiver)
+    private static string? Converted(InvocationExpression call, Expression receiver)
     {
-        return call.Signature?.ReceiverBlock?.ResolvedReceiverType is { } declared && Widens(receiver.Type, declared)
-            ? $"a '{TypeDisplay.Mist(receiver.Type)}' converted to '{TypeDisplay.Mist(declared)}'"
+        return ConvertedReceivers.Of(call.Signature, receiver.Type) is { } taken
+            ? $"a '{TypeDisplay.Mist(receiver.Type)}' converted to '{TypeDisplay.Mist(taken)}'"
             : null;
     }
 

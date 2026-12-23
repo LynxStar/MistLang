@@ -1889,6 +1889,11 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(invocation.Receiver is MemberAccessExpression extended
+            && ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) is { } taken)
+        {
+            EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
+        }
         else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);

@@ -313,6 +313,34 @@ public sealed class ReceiverReleaseEmissionTests
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 
+    [Theory]
+    [InlineData("while", false)]
+    [InlineData("for", false)]
+    [InlineData("if", false)]
+    [InlineData("while", true)]
+    [InlineData("for", true)]
+    [InlineData("if", true)]
+    public void AConditionThatAwaitsBeforeItsStackOnlyReceiverIsEvaluatedOnceAndKeepsItsBinding(string statement, bool chained)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        var node = HandBuiltModel.Node();
+        Expression condition = chained
+            ? new BinaryExpression(node, Drop(f.Local("tested", f.ValueTaskOf(f.Boolean))), BinaryOperatorKind.LogicalAnd, f.Is(OnLease(count), binding), f.Boolean)
+            : f.Is(new BinaryExpression(node, Drop(f.Local("tested", f.ValueTaskOf(f.Int32))), BinaryOperatorKind.Add, OnLease(count), f.Int32), binding);
+        var body = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Take, Ref(binding))));
+
+        var emitted = EmitSuspending(statement switch
+        {
+            "while" => new WhileStatement(condition, body, conditionBinds: true),
+            "for" => new ForStatement(null, condition, null, body),
+            _ => new IfStatement(condition, body, null, conditionBinds: true),
+        });
+
+        AssertInOrder(emitted, "int n = default!;", "await tested", "Sink.MakeLease()", "n = __e", ".Drop();", "await pending", "Sink.Take(n);");
+        Assert.All(new[] { "await tested", "Sink.MakeLease()", ".Drop();" }, once => Assert.Equal(1, emitted.Split(once).Length - 1));
+    }
+
     private TupleLiteralExpression Paired(Expression first, bool typed)
     {
         var pair = f.Tuple(first, HandBuiltModel.Literal(f.Int32, 2));

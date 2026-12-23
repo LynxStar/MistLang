@@ -241,6 +241,11 @@ internal static class StackSuspensions
             }
         });
 
+        foreach(var temporary in AsyncCallGraph.OwnNodes(root).OfType<Statement>().SelectMany(BodyEmitter.HeldAroundLoop))
+        {
+            record(temporary, temporary.Node, $"this '{TypeDisplay.Mist(temporary.Type)}'", "the loop that tests it awaits; store what it is read for in a local first");
+        }
+
         foreach(var (at, value, reason) in found.Values.OrderBy(conflict => conflict.At.Span.Start))
         {
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, at, null, new NameValue(value), new EnumValue(reason));

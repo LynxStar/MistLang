@@ -58,10 +58,17 @@ internal static partial class BodyEmitter
         }
     }
 
+    internal static IEnumerable<Expression> HeldAroundLoop(Statement loop)
+    {
+        return loop is WhileStatement or ForStatement && ContainsAwait(loop)
+            ? LentValues.Repeated(loop).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
+            : [];
+    }
+
     private static bool EndsApart(Expression condition, bool awaits, object? otherwise = null)
     {
         var bindings = Bindings(condition);
-        return bindings.Count == 0 || (awaits && !ContainsAwait(condition) && bindings.TrueForAll(binding => Outlives(binding, otherwise)));
+        return bindings.Count == 0 || (awaits && bindings.TrueForAll(binding => Outlives(binding, otherwise)));
     }
 
     internal static IEnumerable<Expression> StackOnlyOperands(Expression root)
@@ -142,27 +149,45 @@ internal static partial class BodyEmitter
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {name}{(isAssigned ? " = default!" : "")};");
         }
 
-        EmitWithInitializerReceivers([], root, owed, () =>
+        using(LocalNames.RenamePatternBindings(bindings.ConvertAll(binding => (binding, TemporaryName()))))
         {
-            if(bindings.Count == 0)
+            EmitWithInitializerReceivers([], root, owed, () =>
             {
-                EmitSequenced(root, $"{result} = ", writer, diagnostics);
-                return;
-            }
-
-            using var inner = LocalNames.RenamePatternBindings(bindings.ConvertAll(binding => (binding, TemporaryName())));
-            GuardChain.EmitNested(GuardChain.Split(root), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
-            {
-                writer.WriteLine($"{result} = true;");
-                foreach(var (binding, name, _) in carried.Where(kept => kept.IsAssigned))
+                if(bindings.Count == 0)
                 {
-                    writer.WriteLine($"{name} = {LocalNames.Of(binding)};");
+                    EmitSequenced(root, $"{result} = ", writer, diagnostics);
+                    return;
                 }
-            });
-        }, writer, diagnostics);
+
+                if(UnitHoisting.Substitution(root) is { } settled)
+                {
+                    if(settled != "false")
+                    {
+                        writer.WriteLine($"{result} = {settled};");
+                        keep();
+                    }
+
+                    return;
+                }
+
+                GuardChain.EmitNested(GuardChain.Split(root), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
+                {
+                    writer.WriteLine($"{result} = true;");
+                    keep();
+                });
+            }, writer, diagnostics);
+        }
 
         var evaluated = new UnitHoisting.Hoisting([], []);
         evaluated.Bind(root, result);
         return evaluated;
+
+        void keep()
+        {
+            foreach(var (binding, name, _) in carried.Where(kept => kept.IsAssigned))
+            {
+                writer.WriteLine($"{name} = {LocalNames.Of(binding)};");
+            }
+        }
     }
 }

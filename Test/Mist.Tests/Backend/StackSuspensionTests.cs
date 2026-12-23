@@ -418,6 +418,29 @@ public sealed class StackSuspensionTests
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
+    [Theory]
+    [InlineData("while", "owned", true, 1)]
+    [InlineData("for", "owned", true, 1)]
+    [InlineData("while", "owned", false, 0)]
+    [InlineData("while", "copyable", true, 0)]
+    public void ALoopThatMustHoldItsTestedTemporaryAcrossAnAwaitIsRefusedWhereItIsMade(string loop, string bound, bool awaits, int expected)
+    {
+        var lease = HandBuiltModel.Struct("Lease");
+        lease.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear, IsRef = true };
+        lease.MethodsList.Add(new Method("Drop", f.Model.Type("Void"), [], default) { DeclaringType = lease });
+        var make = new Method("Make", lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
+        var type = bound == "owned" ? HandBuiltModel.OwnedStruct("Seal") : f.Integer;
+        var read = Call(new Method("Read", type, [], default) { DeclaringType = lease }, Call(make, null, 37), 0);
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), read, new TypeTestPattern(HandBuiltModel.Node(), type, Local("t", type)), f.Model.Type("Boolean"));
+        var body = awaits ? HandBuiltModel.Block(Run(Slow())) : HandBuiltModel.Block();
+
+        var found = Judge(loop == "while" ? new WhileStatement(condition, body, conditionBinds: true) : new ForStatement(null, condition, null, body), Run(Slow()));
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep this 'Lease' across an await: the loop that tests it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
     private Statement Kept(Expression result)
     {
         var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]);

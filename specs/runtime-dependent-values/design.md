@@ -1798,7 +1798,10 @@ until the owner rules on each:
   safe there, since a CLR body that hands back a zeroed reference hands back
   null. A struct closing is not: `ArrayPool<Cell<7>>.Shared.Rent(2)[0].Size()`
   prints 0 once `Cell` is value-routed, and any CLR generic may hand back a
-  zeroed value.
+  zeroed value. A parameter filled through an associated type is judged by the
+  type that fills it: `Rent<Source>()`, where `Rent<T>` passes `T.Item` to a
+  CLR generic and `Source` declares `type Item = Cell<7>`, is refused as
+  `Rent<Cell<7>>()` is where `Rent<T>` passes `T`.
 
 A struct closed with a plain type is safe there too, even where another closing
 gives its parameter a witness: `Tester<int>` has no slot to tell apart, so a

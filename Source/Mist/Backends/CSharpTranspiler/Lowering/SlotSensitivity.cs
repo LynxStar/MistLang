@@ -21,7 +21,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// reasons no description answers stay refused at the closing, until the owner rules: the parameter read as a type
 /// value, a test that nests it in a CLR container or an array, and a CLR generic it reaches, for a struct closing. A test is exempt
 /// when the value's own type admits only the tested closing, the parameter itself or a union holding it, because the
-/// C# test then decides the same question the slot would.
+/// C# test then decides the same question the slot would. A parameter whose associated type reaches a CLR generic is
+/// marked for it, since the argument names the closing only through the type it fills that slot with.
 /// </summary>
 internal sealed partial class SlotSensitivity
 {
@@ -36,11 +37,14 @@ internal sealed partial class SlotSensitivity
         Nested,
         Contained,
         Clr,
+        Associated,
     }
 
     public sealed record Reason(Kind Kind, TypeParameter Parameter, TypeParameter? Target = null, IMistType? Through = null);
 
     private readonly Dictionary<TypeParameter, List<Reason>> reasons = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<TypeParameter> associating = new(ReferenceEqualityComparer.Instance);
 
     private SlotSensitivity()
     {
@@ -167,9 +171,47 @@ internal sealed partial class SlotSensitivity
                     }
                 }
             }
+
+            changed |= found.MarkAssociated();
         }
 
+        found.associating.UnionWith(found.Reaching(Kind.Associated));
         return found;
+    }
+
+    private bool MarkAssociated()
+    {
+        if(!reasons.Keys.Any(parameter => parameter is AssociatedType))
+        {
+            return false;
+        }
+
+        var changed = false;
+
+        foreach(var associated in Reaching(Kind.Clr).OfType<AssociatedType>())
+        {
+            changed |= Add(new Reason(Kind.Associated, associated.Receiver, associated));
+        }
+
+        return changed;
+    }
+
+    private HashSet<TypeParameter> Reaching(Kind kind)
+    {
+        var reaching = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var changed = true;
+
+        while(changed)
+        {
+            changed = false;
+
+            foreach(var (parameter, found) in reasons)
+            {
+                changed |= found.Exists(reason => reason.Kind == kind || (reason.Target is { } target && reaching.Contains(target))) && reaching.Add(parameter);
+            }
+        }
+
+        return reaching;
     }
 
     public static bool IsClrGeneric(IHasTypeParameters definition)

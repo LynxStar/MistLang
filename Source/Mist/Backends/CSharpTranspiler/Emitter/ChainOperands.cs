@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -96,13 +97,14 @@ internal static class ChainOperands
         var hosts = !taking.Modifier.IsRef && HostedArguments.CanHost(value, constructor);
         foreach(var (parameter, release) in Released(constructor, plan, LocalLifetimes.ArgumentMayThrow(argument)))
         {
-            if(!hosts && release is not LifetimeRelease.Guarded)
+            if(ConstructionLowering.Carries(parameter.Type) ? !hosts || release is LifetimeRelease.Guarded || ReadsConstruction(argument)
+                : !hosts && release is not LifetimeRelease.Guarded)
             {
                 continue;
             }
 
             var declares = release is LifetimeRelease.Guarded && flags.TryAdd(parameter, BodyEmitter.TemporaryName());
-            owed.Add(new Owed(parameter, release is LifetimeRelease.Guarded ? flags[parameter] : null, declares));
+            owed.Add(Owe(constructor, parameter, release is LifetimeRelease.Guarded ? flags[parameter] : null, declares));
         }
 
         return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed, hosts)
@@ -113,8 +115,8 @@ internal static class ChainOperands
 
     public static IEnumerable<(Parameter Parameter, LifetimeRelease Release)> Released(Constructor constructor, LifetimePlan? plan, bool mayThrow)
     {
-        return DropInsertion.ReleasedParameters(constructor, constructor.Body, plan ?? LifetimePlan.Empty)
-            .Where(owed => !ConstructionLowering.Carries(owed.Parameter.Type) && !TaskResult.Awaits(owed.Parameter.Type)
+        return DropInsertion.ReleasedAheadOf(constructor, plan ?? LifetimePlan.Empty)
+            .Where(owed => !TaskResult.Awaits(owed.Parameter.Type)
                 && (mayThrow || LocalLifetimes.IsTracked(owed.Parameter.Type)));
     }
 
@@ -130,7 +132,8 @@ internal static class ChainOperands
 
     private static string? Ends(Constructor constructor, IReadOnlyList<Captured> captured, IEnumerable<Owed> owed)
     {
-        var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed.Where(Endable)])
+        var located = new List<string>();
+        var ends = Endings([.. captured.Where(operand => operand.Lent)], [.. owed], located, ChainGuards.FrameHeld(constructor))
             .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
         var guarded = ChainGuards.Guards(constructor);
         if(ends.Count == 0)
@@ -143,7 +146,22 @@ internal static class ChainOperands
             ends.Add($"{ChainGuards.Ends}.End();");
         }
 
-        return $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+        var passed = $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }}{ChainGuards.Carried(constructor)})";
+        return located.Count == 0 ? passed : $"({string.Join(" & ", located)} ? {passed} : default)";
+    }
+
+    /// <summary>
+    /// No lambda captures a ref struct, so the end finds it by its address, which is good only while the frame that holds
+    /// it is running the clause. The method <see cref="ChainGuards.EmitFactory"/> writes runs an end after that frame has gone,
+    /// so there the end passes over the ref struct.
+    /// </summary>
+    private static string EndByLocation(string name, IMistType type, List<string> located, string? frameHeld)
+    {
+        var address = BodyEmitter.TemporaryName();
+        var value = BodyEmitter.TemporaryName();
+        located.Add($"{ChainGuards.Type}.Locate(in {name}, out var {address})");
+        var ended = $"{TypeNames.Of("MistOwnership")}.Ended({ChainGuards.Type}.At<{TypeNameEmitter.Emit(type)}>({address}), {value} => {{ {DropInsertion.EndChain(value, type, blocking: false)} }});";
+        return frameHeld is null ? ended : $"if ({frameHeld}) {{ {ended} }}";
     }
 
     public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
@@ -152,21 +170,28 @@ internal static class ChainOperands
                 && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
             .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
             .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
-            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
-            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)));
+            .Select(owned => Owe(constructor, owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter]))
+            .Concat(Released(constructor, null, mayThrow: true).Select(released => Owe(constructor, released.Parameter)));
     }
 
     public static IEnumerable<Owed> OwedAtEntry(Constructor constructor)
     {
         var moved = DropInsertion.ReleasedParameters(constructor, body: null, LifetimePlan.Empty).Select(released => released.Parameter)
             .Where(parameter => OwnedTypes.DisciplineOf(parameter.Type) is SubstructuralDiscipline.Linear && !TaskResult.Awaits(parameter.Type));
-        return OwedAtCall(constructor, held: null, []).Concat(moved.Select(parameter => new Owed(parameter, null, Declares: false)))
-            .DistinctBy(owed => owed.Parameter).Where(Endable).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter));
+        return OwedAtCall(constructor, held: null, []).Concat(moved.Select(parameter => Owe(constructor, parameter)))
+            .DistinctBy(owed => owed.Parameter).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter));
     }
 
-    public static bool Endable(Owed owed)
+    public static Owed Owe(Constructor constructor, Parameter parameter, string? flag = null, bool declares = false)
     {
-        return !RefStructs.Is(owed.Parameter.Type) && !ConstructionLowering.Carries(owed.Parameter.Type);
+        var state = ConstructionLowering.Carries(parameter.Type) && ConstructionLowering.TracksConstructor(constructor)
+            ? $"{ConstructionLowering.CallParameter}.HasArgument({constructor.ParametersList.IndexOf(parameter)})" : null;
+        return new Owed(parameter, flag, declares) { Construction = state };
+    }
+
+    private static bool ReadsConstruction(Expression argument)
+    {
+        return BodyWalker.DescendantsAndSelf(argument).OfType<Expression>().Any(node => ConstructionLowering.Carries(node.Type));
     }
 
     public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit, bool guarded = false)
@@ -221,20 +246,29 @@ internal static class ChainOperands
         }
     }
 
-    private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed)
+    private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
-        return captured.Reverse().Select(operand => (operand.Flag, DropInsertion.EndChain(operand.Name, operand.Value.Type, blocking: false)))
-            .Concat(owed.Reverse().Select(held =>
-                (held.Flag, DropInsertion.EndChain(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, blocking: false))));
+        return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, null)))
+            .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
+
+        string end(string name, IMistType type, string? state)
+        {
+            return located is not null && RefStructs.Is(type) ? EndByLocation(name, type, located, frameHeld)
+                : state is null ? DropInsertion.EndChain(name, type, blocking: false)
+                : $"if ({state}) {{ {DropInsertion.EndChain(name, type, blocking: false, state)} }}";
+        }
     }
 
-    private static Parameter? ParameterAt(Constructor chained, int count, int index)
+    internal static Parameter? ParameterAt(Constructor chained, int count, int index)
     {
         var slot = ValuePack.SlotOf(chained.ParametersList, count, index);
         return slot < chained.ParametersList.Count ? chained.ParametersList[slot] : null;
     }
 
-    internal sealed record Owed(Parameter Parameter, string? Flag, bool Declares);
+    internal sealed record Owed(Parameter Parameter, string? Flag, bool Declares)
+    {
+        public string? Construction { get; init; }
+    }
 
     internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters, bool Hosts)
     {

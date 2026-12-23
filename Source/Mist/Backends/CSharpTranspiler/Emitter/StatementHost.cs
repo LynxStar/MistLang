@@ -145,7 +145,7 @@ internal static class StatementHost
             var result = method.ConstructionValue ? $"({type} Value, {ConstructionLowering.Runtime()}.State Constructed)" : type;
             var parameters = method.Hidden.Concat(method.Parameters.Select(parameter => HostedArguments.ByReference(parameter, method.Value, method.Constructor)
                     ? $"ref {ParameterEmitter.SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {IdentifierSpelling.Of(parameter.Name)}"
-                    : ParameterEmitter.Emit([parameter], diagnostics, method: method.Constructor)))
+                    : ParameterEmitter.Emit([parameter], diagnostics, method: method.Constructor, collects: false)))
                 .Concat(method.Ending.Select(operand => $"{TypeNameEmitter.Emit(operand.Value.Type)} {operand.Name}{(operand.Flag is null ? "" : $", bool {operand.Flag}")}"))
                 .Concat(method.Leaves.Select(leaf => $"out {TypeNameEmitter.Emit(leaf.Value.Type)} {leaf.Name}, out bool {leaf.Flag}"))
                 .Concat(method.Owed.Where(held => held.Flag is not null).Select(held => $"{(held.Declares ? "out" : "scoped ref")} bool {held.Flag}"))

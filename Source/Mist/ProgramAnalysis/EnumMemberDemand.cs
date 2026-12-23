@@ -217,7 +217,15 @@ internal sealed class EnumMemberDemand
 
     private static IEnumerable<EnumType> Others(EnumType type, Func<EnumMember, IEnumerable<MemberAccessExpression>> reads)
     {
-        return type.MembersList.SelectMany(reads).Select(Declaring).OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
+        return type.MembersList.SelectMany(member => reads(member).Select(Declaring).Concat(Unordered(member)))
+            .OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
+    }
+
+    private static IEnumerable<object?> Unordered(EnumMember member)
+    {
+        return member.Value is { } value
+            ? BodyWalker.DescendantsAndSelf(value).OfType<CastExpression>().Where(cast => cast.LookupParameterType is not null).Select(cast => cast.TargetType)
+            : [];
     }
 
     private static object? Declaring(MemberAccessExpression read)

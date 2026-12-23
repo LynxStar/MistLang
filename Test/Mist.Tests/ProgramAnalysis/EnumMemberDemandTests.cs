@@ -68,6 +68,17 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AnEnumThatOneLooksAValueUpInAndThatReadsItIsAGroup()
+    {
+        var r = Member(x, "R", Call(Five()));
+        _ = Member(x, "P", Call(Lookup(y)));
+        _ = Member(y, "Q", Call(Read(x, r)));
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(y)?.Enums);
+    }
+
+    [Fact]
     public void AnEnumAnArgumentReadsBeforeAnyEffectIsInitializedAheadOfTheCall()
     {
         var q = Member(y, "Q", Call(Read(x, Member(x, "R", Call(Five())))));

@@ -150,7 +150,7 @@ internal static class OverloadFailure
             .Select(alike => alike.ToList());
     }
 
-    private static string DescribeSignature(IOverload candidate, bool qualified = false)
+    private static string DescribeSignature(IOverload candidate, bool qualified = false, bool conditioned = false)
     {
         string spell(IMistType type)
         {
@@ -158,7 +158,7 @@ internal static class OverloadFailure
         }
 
         var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => spell(parameter.Type)))})";
-        if(candidate is not Method method || !SpellsConditions(method))
+        if(candidate is not Method method || (!conditioned && !SpellsConditions(method)))
         {
             return signature;
         }
@@ -198,7 +198,8 @@ internal static class OverloadFailure
     private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates, bool qualified = false)
         where T : class, IOverload
     {
+        var conditioned = InheritedConditions.SetApart(candidates);
         return new SequenceValue(SlotKind.Symbol,
-            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate, qualified)))]);
+            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate, qualified, conditioned)))]);
     }
 }

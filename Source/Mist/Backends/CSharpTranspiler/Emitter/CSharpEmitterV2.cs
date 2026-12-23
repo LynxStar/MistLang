@@ -382,7 +382,7 @@ internal sealed partial class CSharpEmitterV2
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union));
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union) && UnionSpecialization.NamesOnlyCopies(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)

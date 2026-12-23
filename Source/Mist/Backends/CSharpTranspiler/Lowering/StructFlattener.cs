@@ -152,7 +152,7 @@ internal sealed class StructFlattener
             if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
-                return true;
+                return !AncestorCalls.Keep(declaring, candidate);
             }
         }
 
@@ -254,9 +254,10 @@ internal sealed class StructFlattener
         foreach(var declared in structType.MethodsList)
         {
             if(SignatureKey(declared) == SignatureKey(candidate)
+                && !InheritedConditions.SetApart(declared, candidate)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
-                return true;
+                return !AncestorCalls.Keep(structType, candidate);
             }
         }
 

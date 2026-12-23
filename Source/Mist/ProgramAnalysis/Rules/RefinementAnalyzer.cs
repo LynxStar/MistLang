@@ -114,6 +114,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 {
                     context.Refinements.Prove(tupleElement, slot, Meets(state, tupleElement, slot, Reading.None, measured: null));
                 }
+
+                foreach(var (element, slot) in tupleSites.Stored[tupleElement])
+                {
+                    NeedStored(state, element, slot, tupleElement);
+                }
             }
         }
 

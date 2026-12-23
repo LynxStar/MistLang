@@ -82,6 +82,11 @@ internal static partial class UnionCarrierEmitter
                 }
             }
 
+            foreach(var closing in HeldUnions.SplitsClosings ? carriers : [])
+            {
+                EmitClosingAccessors(carrier, closing, writer);
+            }
+
             foreach(var entry in entries)
             {
                 EmitEntry(name, union, entry.Member, entry.Tag, writer);
@@ -208,17 +213,51 @@ internal static partial class UnionCarrierEmitter
             using var cases = writer.Block();
             foreach(var destination in narrowEntries)
             {
-                var part = destination.Member;
-                var key = UnionTypeKey.Of(part);
-                var source = wideEntries.First(entry => UnionTypeKey.Of(entry.Member) == key);
-                var held = $"As{UnionCarrierNames.ConstituentName(source.Member, wide)}";
-                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({destination.Tag}, SharedPayload)"
-                    : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
-                    : $"({name}){held}";
-                writer.WriteLine($"case {source.Tag}: return {entry};");
+                var source = Held(destination, wideEntries)!;
+                writer.WriteLine($"case {source.Tag}: return {Reentered(source, wide, destination, narrow, name)};");
             }
 
             writer.WriteLine($"default: throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union holds no present value\");");
+        }
+    }
+
+    private static UnionStorage.Entry? Held(UnionStorage.Entry destination, IReadOnlyList<UnionStorage.Entry> entries)
+    {
+        var key = UnionTypeKey.Of(destination.Member);
+        return entries.FirstOrDefault(entry => UnionTypeKey.Of(entry.Member) == key);
+    }
+
+    private static string Reentered(UnionStorage.Entry source, UnionType wide, UnionStorage.Entry destination, UnionType narrow, string name)
+    {
+        var part = destination.Member;
+        var held = $"As{UnionCarrierNames.ConstituentName(source.Member, wide)}";
+        return StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({destination.Tag}, SharedPayload)"
+            : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
+            : $"({name}){held}";
+    }
+
+    /// <summary>
+    /// A union closing T flattens into the carrier of <c>T | bool</c>, which has an entry for each of its constituents and
+    /// none for the whole, so a test of T reads the closing's own carrier rebuilt from whichever of them is held.
+    /// </summary>
+    private static void EmitClosingAccessors(UnionCarriers.Carrier carrier, UnionCarriers.Carrier closing, CSharpWriter writer)
+    {
+        var name = closing.Reference();
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach(var (wide, narrow) in carrier.Spelled.SelectMany(wide => closing.Spelled.Select(narrow => (wide, narrow))))
+        {
+            var entries = Entries(carrier, wide);
+            var held = Entries(closing, narrow).Select(part => (Part: part, Source: Held(part, entries))).ToList();
+            var accessor = UnionCarrierNames.NarrowingAccessor(narrow, wide);
+            if(held.Exists(pair => pair.Source is null) || !emitted.Add(accessor))
+            {
+                continue;
+            }
+
+            var arms = held.Select(pair => $"_tag == {pair.Source!.Tag} ? {Reentered(pair.Source, wide, pair.Part, narrow, name)} : ");
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal {name}? {accessor}");
+            writer.WriteLine($"    => {string.Concat(arms)}({name}?)null;");
         }
     }
 

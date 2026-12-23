@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -61,6 +62,12 @@ internal static class AbsorbedAbstracts
         }
 
         return mappings;
+    }
+
+    public static bool AnswersByMapping(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
+    {
+        return ConformanceAnswers.Mapped(type, closing, slot, substitution, answer, interner: null) is { } mapping
+            && (type is ClassType || Mappings(type).Contains(mapping));
     }
 
     public static bool Implements(MemberType type, IMistType closing, object member)

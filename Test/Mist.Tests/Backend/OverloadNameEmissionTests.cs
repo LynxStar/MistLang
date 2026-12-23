@@ -359,6 +359,37 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void OverloadsADerivedStructAbsorbsApartInTheirConstraintsTakeTheirDeclaringTypesNames()
+    {
+        var model = slots.Refinements.Built;
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        var (inherited, own) = (declare(root, "Name", "IFirst"), declare(leaf, "Name", "ISecond"));
+        var (repeated, again) = (declare(root, "Same", "IFirst"), declare(leaf, "Same", "IFirst"));
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, leaf], []), [root, leaf]);
+
+        Assert.Equal($"Name{Mark}T{Mark}Probe_dRoot", OverloadNames.Of(inherited));
+        Assert.Equal($"Name{Mark}T{Mark}Probe_dLeaf", OverloadNames.Of(own));
+        Assert.All([repeated, again], method => Assert.Null(OverloadNames.Of(method)));
+
+        Method declare(StructType owner, string name, string bound)
+        {
+            var item = new TypeParameter("T", 0, owner.Scope, null);
+            item.ConstraintsList.Add(new TypeConstraint(model.Type(bound)));
+            var method = new Method(name, model.Type("Int32"), [new Parameter("t", item)], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = owner,
+                Scope = owner.Scope,
+                DeclarationNode = HandBuiltModel.Node(),
+            };
+            method.TypeParametersList.Add(item);
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
+    [Fact]
     public void OverloadsADerivedStructAbsorbsFromAGenericBaseTakeTheirOwnNamesWhereTheBaseClauseClosesThemAlike()
     {
         var model = slots.Refinements.Built;

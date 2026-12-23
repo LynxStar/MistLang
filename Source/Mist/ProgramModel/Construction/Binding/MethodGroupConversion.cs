@@ -110,10 +110,13 @@ internal static class MethodGroupConversion
 
         Dictionary<Method, Match> closedBy(bool proof)
         {
-            return group.Candidates
+            var closings = group.Candidates
                 .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
                 .OfType<Match>()
-                .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
+                .ToList();
+            return closings
+                .Where(match => !OverloadResolution.BreaksOverload(
+                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner))
                 .ToDictionary(match => match.Method);
         }
 

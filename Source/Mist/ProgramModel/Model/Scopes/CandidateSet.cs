@@ -164,7 +164,12 @@ internal sealed class CandidateSet(bool closesSignatures = false)
 
             var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)
                 ?? $"#{unresolved++}";
-            if(method.ConstraintOverloadName is not null)
+            if(methods.Exists(other => InheritedConditions.SetApart(method, other.Method)
+                && signature == OverloadSignature.Of(other.Method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)))
+            {
+                signature += string.Join("|", OverloadSignature.Conditions(method, TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null)));
+            }
+            else if(method.ConstraintOverloadName is not null)
             {
                 signature += string.Join("|", OverloadSignature.Conditions(method));
             }

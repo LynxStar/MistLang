@@ -116,6 +116,7 @@ internal sealed partial class LifetimePlan
         }
 
         _ = changing.Add(site.Binding);
+        Cover(site.Binding);
         if(lifetime is PatternHandoff handoff)
         {
             _ = changing.Add(handoff.Holder);
@@ -126,7 +127,6 @@ internal sealed partial class LifetimePlan
         }
         else
         {
-            Cover(site.Binding);
             Owe(site.Binding);
         }
     }

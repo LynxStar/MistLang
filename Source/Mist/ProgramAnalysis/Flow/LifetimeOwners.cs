@@ -151,9 +151,7 @@ internal sealed class LifetimeOwners
                 owners.Bind(site);
             }
 
-            var receivers = node is Statement or LambdaExpression { Body: null } || ReferenceEquals(node, root)
-                ? LentValues.HeldReceivers(node is LambdaExpression { Result: { } result } ? result : node) : [];
-            foreach(var lent in LentValues.Of(node).Select(found => found.Value).Concat(receivers))
+            foreach(var lent in LentValues.Of(node).Select(found => found.Value).Concat(LentValues.HeldReceiversAt(node, root)))
             {
                 var leaf = Operands.Unwrapped(lent);
                 if(leaf is ResultPropagationExpression || (leaf is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm))
@@ -177,7 +175,7 @@ internal sealed class LifetimeOwners
                     break;
 
                 case SwitchExpression choice:
-                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice))
+                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice) || PatternBindings.HoldsPropagated(choice.Scrutinee))
                     {
                         owners.TransferSelection(choice.Scrutinee);
                     }
@@ -300,7 +298,7 @@ internal sealed class LifetimeOwners
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            Expression expression => LocalLifetimes.EndsTracked(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }
@@ -470,7 +468,7 @@ internal sealed class LifetimeOwners
             return;
         }
 
-        if(!LocalLifetimes.IsTracked(binding.Type))
+        if(!LocalLifetimes.IsTracked(binding.Type) && !(site.Test is SwitchArm && PatternBindings.OwnsInherited(binding, site.Scrutinee)))
         {
             if(site.Test is SwitchArm arm && OwnedTypes.IsOwnedValue(binding.Type, FlowGraphs.Shared.Clones))
             {
@@ -481,7 +479,8 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        if(site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        if((site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+            || (site.Test is SwitchArm && PatternBindings.HoldsPropagated(site.Scrutinee)))
         {
             holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
         }

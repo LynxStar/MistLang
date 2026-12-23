@@ -47,7 +47,7 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         ReportUnreachedSlice(element.Slice, element.Receiver.Type, element.Node, diagnostics);
         if(!EmitLentElementReceiver(element, writer, diagnostics))

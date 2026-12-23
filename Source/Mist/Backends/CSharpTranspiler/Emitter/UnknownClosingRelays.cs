@@ -36,7 +36,7 @@ internal static class UnknownClosingRelays
     {
         var enclosing = called;
         var nodes = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
-            .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression).ToList();
+            .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression or AssignmentExpression).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
         return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes)]);
     }

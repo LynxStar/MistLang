@@ -19,6 +19,7 @@ internal sealed partial class SlotBases
         var reaches = new List<(Reach Reach, IMistType? Type, bool MethodGroup)>();
         var lent = new Dictionary<LocalVariable, bool>(ReferenceEqualityComparer.Instance);
         var properties = new List<PropertyPattern>();
+        var lists = new List<ListPattern>();
         var writtenProperties = new HashSet<(MemberType Definition, Property Property)>();
         var sites = new List<(Pattern Pattern, IMistType Held)>();
         var carriers = new HeldInCarriers(model);
@@ -50,6 +51,10 @@ internal sealed partial class SlotBases
                 if(node is PropertyPattern property)
                 {
                     properties.Add(property);
+                }
+                else if(node is ListPattern list)
+                {
+                    lists.Add(list);
                 }
                 else if(node is IsPatternExpression tested)
                 {
@@ -123,6 +128,8 @@ internal sealed partial class SlotBases
                 }
             }
         }
+
+        reaches.AddRange(lists.SelectMany(list => BaseMembers.PatternReads(list, matched.GetValueOrDefault(list) ?? list.NarrowedType)));
 
         if(FollowMemberTypes(reaches, asked))
         {

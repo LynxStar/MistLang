@@ -25,16 +25,23 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
                 _ => (null, null, null, null),
             };
 
-            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || RefinementClosings.Slot(closing) is not (var first, _))
+            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing })
             {
                 continue;
             }
 
-            if(StaticThroughRefinement.Judge(member, Unnamed(closing, owner)) is { } use)
+            var refined = RefinementClosings.Slot(closing)?.Parameter;
+            List<TypeParameter> unnamed = [.. Unknown(closing, owner), .. refined is null ? [] : Refined(closing, owner)];
+            if(unnamed is not [var first, ..])
+            {
+                continue;
+            }
+
+            if(StaticThroughRefinement.Judge(member, unnamed) is { } use)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.StaticThroughRefinement, ((Expression)node).Node, [(Expression)node],
-                    new NameValue(name!), DiagnosticSnapshot.Type(closing), new NameValue(first.Name), new EnumValue(use.Uses), new NameValue(use.What),
+                    new NameValue(name!), DiagnosticSnapshot.Type(closing), new NameValue((refined ?? first).Name), new EnumValue(use.Uses), new NameValue(use.What),
                     new OptionalValue(SlotKind.Name, use.Through is { } through ? new NameValue($" in '{through}'") : null));
             }
         }
@@ -50,7 +57,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static List<TypeParameter> Unnamed(IMistType closing, MemberType? owner)
+    private static List<TypeParameter> Refined(IMistType closing, MemberType? owner)
     {
         var written = Ancestry.Unwrap(closing) as ConstructedType;
         var reached = new HashSet<(MistType Declaration, TypeParameter Slot)>();
@@ -90,5 +97,14 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         {
             Reach(enclosing, substitution, reached);
         }
+    }
+
+    private static List<TypeParameter> Unknown(IMistType closing, MemberType? declaring)
+    {
+        return declaring is not null
+            && Ancestry.Unwrap(closing) is ConstructedType { Definition: MistType held } constructed
+            && Ancestry.PathTo(held, declaring) is { } path
+            ? [.. RefinementClosings.UnknownSlots(declaring, TypeSubstitution.ForPath(constructed, path, interner: null))]
+            : [];
     }
 }

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -129,11 +130,13 @@ public sealed class SlotSubpatternEmissionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ConjunctsAfterARefinedTypeTestShareTheStructItsGetterWrites(bool writes)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ConjunctsAfterARefinedTypeTestShareTheStructItsGetterWrites(bool writes, bool throughACall)
     {
         var tick = Ticking(out var next);
+        next = throughACall ? CallingNext(tick) : next;
         var five = slots.Closed(tick, slots.Literal(5));
         var count = Member("Count", Equal(0));
         var refined = new TypeTestPattern(HandBuiltModel.Node(), HandBuiltModel.Refined(five, "Fresh"), null, refinement: Clause(five, count));
@@ -179,6 +182,17 @@ public sealed class SlotSubpatternEmissionTests
         var getter = new Property("Next", slots.Int, DeclarationFragments.Public) { DeclaringType = tick, Getter = new PropertyAccessor { Accessibility = Accessibility.Public } };
         next = Member("Next", Equal(1)) with { Member = new PropertyResult(getter, tick, []) };
         return tick;
+    }
+
+    private PropertySubpattern CallingNext(MemberType tick)
+    {
+        var node = HandBuiltModel.Node();
+        var hits = new Field("Hits", slots.Int, default, DeclarationFragments.Public) { DeclaringType = tick };
+        var write = new AssignmentExpression(node, new FieldReferenceExpression(node, hits), HandBuiltModel.Literal(slots.Int, 1), slots.Int);
+        var up = new Method("Up", slots.Int, [], DeclarationFragments.Public) { DeclaringType = tick, Body = HandBuiltModel.Block(new ReturnStatement(write, slots.Int)) };
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, up), [], slots.Int, up, []);
+        var getter = new Property("Next", slots.Int, DeclarationFragments.Public) { DeclaringType = tick, Getter = new PropertyAccessor { ExpressionBody = call } };
+        return Member("Next", Equal(1)) with { Member = new PropertyResult(getter, tick, []) };
     }
 
     private static TypeTestPattern Test(IMistType tested)

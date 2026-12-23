@@ -336,7 +336,7 @@ internal static partial class BodyEmitter
                         guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     }
 
-                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later)));
+                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later), absentable: declaration.Initializer is null));
                     EmitWrapped([.. owing, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
@@ -365,15 +365,20 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            if(statements[i] is TupleDeconstructionStatement deconstruction
-                && deconstruction.Targets.Any(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+            if(statements[i] is TupleDeconstructionStatement deconstruction)
             {
+                var held = atExit(() => DeclareReplacedTargets(deconstruction, Remainder(statements, i + 1), writer));
                 EmitStatement(deconstruction, writer, diagnostics);
-                var held = new List<(string?, string)>();
+                if(held.Count == 0 && !deconstruction.Targets.Any(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
+                {
+                    EndReadonlyArguments(deconstruction.Initializer, writer);
+                    EmitSettled(writer);
+                    continue;
+                }
 
                 foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
                 {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleasedAtScope(LocalSlot(target), target.Type))));
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
                 }
 
                 EmitWrapped(held, 0, () =>
@@ -382,6 +387,11 @@ internal static partial class BodyEmitter
                     EmitSettled(writer);
                     emitFrom(i + 1);
                 }, writer);
+                foreach(var target in deconstruction.Targets)
+                {
+                    _ = replacedTasks?.Remove(target);
+                }
+
                 return;
             }
 
@@ -393,11 +403,7 @@ internal static partial class BodyEmitter
             }
 
             EmitStatement(statements[i], writer, diagnostics);
-            if(statements[i] is TupleDeconstructionStatement tuple)
-            {
-                EndReadonlyArguments(tuple.Initializer, writer);
-            }
-            else if(statements[i] is WithBlockStatement scope)
+            if(statements[i] is WithBlockStatement scope)
             {
                 EndLentValues(LentValues.Receivers(scope.Value), writer);
             }

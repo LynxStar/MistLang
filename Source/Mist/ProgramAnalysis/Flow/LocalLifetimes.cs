@@ -281,7 +281,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         switch(step)
         {
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
-                state = state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
+                state = state.SetItem(declaration.Local, declaration.Initializer is null && !(owners.IsAliasable(declaration.Local) && TaskHolders.HoldsFromDeclaration(declaration.Local))
+                    ? Holding.Unowned : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
@@ -321,9 +322,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
-        foreach(var parameter in owners.Aliasable)
+        foreach(var followed in owners.Aliasable)
         {
-            plan.Follow(parameter);
+            plan.Follow(followed);
+        }
+
+        foreach(var (holder, held) in owners.Tasks)
+        {
+            plan.HoldTask(holder, held);
         }
 
         foreach(var held in owners.HeldOperands)
@@ -629,9 +635,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
             CompoundAssignmentExpression compound => compound.Target,
+            ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
             _ => null,
         };
-        if(written is not null && owners.AliasableAt(written) is { } renewed && state.ContainsKey(renewed))
+        if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)
+            && !(before is Holding.Owned && owners.Tasks.ContainsKey(renewed)))
         {
             yield return new(renewed, true, (Expression)node);
         }

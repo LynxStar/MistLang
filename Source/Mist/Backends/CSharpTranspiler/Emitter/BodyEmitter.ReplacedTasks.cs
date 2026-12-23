@@ -20,7 +20,12 @@ internal static partial class BodyEmitter
     private static string? DeclareReplacedTasks(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
     {
-        var owed = ReplacedTasks.Owed(declaration, later, release);
+        return DeclareReplacedTasks(declaration.Local, ReplacedTasks.Owed(declaration, later, release), later, release, writer);
+    }
+
+    private static string? DeclareReplacedTasks(
+        LocalVariable local, IReadOnlyDictionary<AssignmentExpression, HeldTask> owed, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
+    {
         if(owed.Count == 0)
         {
             return null;
@@ -29,12 +34,35 @@ internal static partial class BodyEmitter
         var name = TemporaryName();
         var returns = later.SelectMany(AsyncCallGraph.OwnNodes).OfType<ReturnStatement>().ToHashSet<ReturnStatement>(ReferenceEqualityComparer.Instance);
         replacedTasks ??= new Dictionary<LocalVariable, ReplacedTaskList>(ReferenceEqualityComparer.Instance);
-        replacedTasks[declaration.Local] = new ReplacedTaskList(name, owed, returns);
+        replacedTasks[local] = new ReplacedTaskList(name, owed, returns);
         writer.WriteLine($"var {name} = new {TypeNames.Of("System.Collections.Generic.List")}<{TypeNames.Of("System.Threading.Tasks.Task")}>();");
-        var blocking = release is LifetimeRelease.None ? !AwaitsReleases : blockingAwaits;
+        var blocking = release is LifetimeRelease.None || LifetimeLowering.Active.TaskOf(local) is not null ? !AwaitsReleases : blockingAwaits;
         return blocking
             ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.WhenAll({name}).GetAwaiter().GetResult();"
             : AwaitedOwing(name);
+    }
+
+    private static List<(string?, string)> DeclareReplacedTargets(TupleDeconstructionStatement deconstruction, IReadOnlyList<Statement> later, CSharpWriter writer)
+    {
+        var owing = new List<(string?, string)>();
+        foreach(var target in deconstruction.Targets.Where(target => TaskResult.Awaits(target.Type)))
+        {
+            var release = LifetimeLowering.Active.ReleaseOf(target);
+            if(DeclareReplacedTasks(target, ReplacedTasks.Owed(target, deconstruction, later, release, HeldTask.Unread), later, release, writer) is { } replaced)
+            {
+                owing.Add((null, replaced));
+            }
+        }
+
+        return owing;
+    }
+
+    private static string ReleaseTarget(LocalVariable target, TupleDeconstructionStatement deconstruction, IReadOnlyList<Statement> later)
+    {
+        return LifetimeLowering.Active.TaskOf(target) is { } held
+            ? TaskReleases.Held(LocalSlot(target), target.Type, held, !AwaitsReleases,
+                dropsResult: EndedValues.IsUnread(target, TaskHolders.Elements(deconstruction).First(pair => ReferenceEquals(pair.Target, target)).Element, later))
+            : ReleasedAtScope(LocalSlot(target), target.Type);
     }
 
     private static bool EmitTaskReplacement(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

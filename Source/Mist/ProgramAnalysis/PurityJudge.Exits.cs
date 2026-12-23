@@ -127,6 +127,18 @@ internal static partial class PurityJudge
             }
         }
 
+        foreach(var deconstruction in nodes.OfType<TupleDeconstructionStatement>().Where(statement => statement.Targets.Any(target => TaskResult.Awaits(target.Type))))
+        {
+            foreach(var (target, element) in TaskHolders.Elements(deconstruction).Where(pair => planned().TaskOf(pair.Target) is not null
+                && planned().ReleaseOf(pair.Target) != LifetimeRelease.None))
+            {
+                foreach(var (drop, isAwait) in Ending(target.Type, awaitable: true, results: EndedValues.IsUnread(target, element, [start])))
+                {
+                    yield return new ExitDrop(target.Name, drop, element.Node, isAwait);
+                }
+            }
+        }
+
         var chaining = owning as Constructor;
         var chain = chaining is null ? null : ChainCalls.Of(chaining);
         var lent = new HashSet<Expression>(ReferenceEqualityComparer.Instance);

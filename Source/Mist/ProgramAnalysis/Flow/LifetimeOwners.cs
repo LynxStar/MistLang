@@ -28,7 +28,8 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selections = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<Parameter> aliasable = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> aliasable = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private HashSet<object>? homeNodes;
 
@@ -59,7 +60,9 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
-    public IEnumerable<Parameter> Aliasable => aliasable;
+    public IEnumerable<object> Aliasable => aliasable;
+
+    public IReadOnlyDictionary<object, HeldTask> Tasks => tasks;
 
     public List<PatternLifetime> Patterns { get; } = [];
 
@@ -219,14 +222,16 @@ internal sealed class LifetimeOwners
         return homes.ContainsKey(owner);
     }
 
-    public Parameter? AliasableAt(Expression operand)
+    public object? AliasableAt(Expression operand)
     {
-        return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter : null;
+        return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter
+            : Operands.Unwrapped(operand) is LocalReferenceExpression { Local: var local } && tasks.ContainsKey(local) ? local
+            : null;
     }
 
     public bool IsAliasable(object owner)
     {
-        return owner is Parameter parameter && aliasable.Contains(parameter);
+        return aliasable.Contains(owner);
     }
 
     public bool IsHome(object owner, object node)
@@ -275,7 +280,7 @@ internal sealed class LifetimeOwners
         return expression switch
         {
             _ when heldOperands.Contains(expression) => expression,
-            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
+            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             ThisExpression => Receiver,
@@ -295,7 +300,7 @@ internal sealed class LifetimeOwners
         return target switch
         {
             LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
-            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
+            LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) && !tasks.ContainsKey(local) => local,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             _ => FieldOf(target),
         };
@@ -311,7 +316,7 @@ internal sealed class LifetimeOwners
     {
         return owner switch
         {
-            LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type),
+            LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type),
@@ -378,6 +383,7 @@ internal sealed class LifetimeOwners
         {
             if(statement is LocalDeclarationStatement declaration)
             {
+                Follow(declaration.Local, TaskHolders.Following(declaration, block), block);
                 Declare(declaration, block);
             }
             else if(statement is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction
@@ -385,6 +391,7 @@ internal sealed class LifetimeOwners
             {
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
+                    Follow(deconstruction.Targets[i], TaskHolders.Following(deconstruction.Targets[i], tuple.Elements[i], block), block);
                     if(Owns(deconstruction.Targets[i]))
                     {
                         homes[deconstruction.Targets[i]] = block;
@@ -395,9 +402,19 @@ internal sealed class LifetimeOwners
         }
     }
 
+    private void Follow(LocalVariable local, HeldTask? held, object home)
+    {
+        if(held is { } followed)
+        {
+            tasks[local] = followed;
+            _ = aliasable.Add(local);
+            homes[local] = home;
+        }
+    }
+
     private void Declare(LocalDeclarationStatement declaration, object home)
     {
-        var relevant = LocalLifetimes.IsRelevant(declaration.Local.Type) && !declaration.Local.IsRef;
+        var relevant = (LocalLifetimes.IsRelevant(declaration.Local.Type) && !declaration.Local.IsRef) || tasks.ContainsKey(declaration.Local);
         if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !relevant && !locals.IsLoan(declaration.Local))
         {
             return;

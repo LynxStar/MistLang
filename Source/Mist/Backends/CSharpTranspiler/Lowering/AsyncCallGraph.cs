@@ -113,11 +113,20 @@ internal sealed class AsyncCallGraph
         _ = incoming.Add(caller is Method owner ? AsyncPromotion.Declaration(owner) : caller);
     }
 
-    private static bool ReleasesTask(Block body)
+    // A special member completes a followed holder where it stands, so a synchronous delegate may still reach it.
+    private static bool ReleasesTask(Block body, bool special = false)
     {
-        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type))
+        var lifetimes = LocalLifetimes.Plan(body);
+        return DropInsertion.ReleasedBindings(body, lifetimes).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type) && !(special && lifetimes.TaskOf(binding.Local) is not null))
             || OwnNodes(body).Any(node => node is ExpressionStatement { Expression: not InvocationExpression { InAsyncContext: false } and var discarded }
-                && DropInsertion.IsDiscardedTask(discarded));
+                && DropInsertion.IsDiscardedTask(discarded))
+            || (!special && ReleasesTarget(body, lifetimes));
+    }
+
+    private static bool ReleasesTarget(Block body, LifetimePlan lifetimes)
+    {
+        return OwnNodes(body).OfType<TupleDeconstructionStatement>().SelectMany(statement => statement.Targets)
+            .Any(target => TaskResult.Awaits(target.Type) && lifetimes.ReleaseOf(target) is not LifetimeRelease.None);
     }
 
     private bool DropWritesReceiver(Method drop)
@@ -138,7 +147,7 @@ internal sealed class AsyncCallGraph
             Register(AsyncConstruction.Chained(constructor), caller);
         }
 
-        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null } or AsyncBlockExpression) && ReleasesTask(body))
+        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null } or AsyncBlockExpression) && ReleasesTask(body, IsSpecial(caller)))
         {
             _ = Promoted.Add(caller);
         }

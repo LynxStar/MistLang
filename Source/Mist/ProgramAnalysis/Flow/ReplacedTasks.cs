@@ -1,6 +1,5 @@
 using Mist.Generated;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -9,6 +8,7 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal enum HeldTask
 {
+    Nothing,
     Unread,
     Read,
     HandedOn,
@@ -32,9 +32,14 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
     public static IReadOnlyDictionary<AssignmentExpression, HeldTask> Owed(
         LocalDeclarationStatement declaration, IEnumerable<Statement> later, LifetimeRelease release)
     {
+        return Owed(declaration.Local, declaration, later, release, declaration.Initializer is null ? HeldTask.Nothing : HeldTask.Unread);
+    }
+
+    public static IReadOnlyDictionary<AssignmentExpression, HeldTask> Owed(
+        LocalVariable local, Statement declaration, IEnumerable<Statement> later, LifetimeRelease release, HeldTask first)
+    {
         var owed = new Dictionary<AssignmentExpression, HeldTask>(ReferenceEqualityComparer.Instance);
-        if(declaration is not { Local: { IsRef: false } local, Initializer: not null } || !TaskResult.Awaits(local.Type)
-            || (release is LifetimeRelease.None && HoldsValueTask(local.Type)))
+        if(local.IsRef || !TaskResult.Awaits(local.Type) || (release is LifetimeRelease.None && TaskHolders.HoldsValueTask(local.Type)))
         {
             return owed;
         }
@@ -46,13 +51,14 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
             return owed;
         }
 
-        var captured = nodes.Exists(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression
-            && BodyWalker.DescendantsAndSelf(node).Any(inner => Names(inner, local)));
+        var inside = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression).SelectMany(BodyWalker.DescendantsAndSelf).ToList();
+        var captured = inside.Exists(node => TaskHolders.Names(node, local));
+        first = captured && (first is not HeldTask.Nothing || inside.Exists(node => Replaces(node, local))) ? HeldTask.Read : first;
         var nested = nodes.Exists(node => HandsOn(node, local)) ? HeldTask.HandedOn : HeldTask.Read;
         var lattice = new ReplacedTasks(local);
-        solve(FlowGraphBuilder.Build(scope), captured ? HeldTask.Read : HeldTask.Unread);
+        solve(FlowGraphBuilder.Build(scope), first);
 
-        return owed.Where(entry => entry.Value is not HeldTask.HandedOn).ToDictionary(ReferenceEqualityComparer.Instance);
+        return owed.Where(entry => entry.Value is not (HeldTask.Nothing or HeldTask.HandedOn)).ToDictionary(ReferenceEqualityComparer.Instance);
 
         void solve(FlowGraph graph, HeldTask entry)
         {
@@ -61,7 +67,7 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
                 if(step.Kind is FlowStepKind.Evaluate && Replaces(step.Node, local))
                 {
                     var assignment = (AssignmentExpression)step.Node;
-                    var held = captured ? lattice.Join(state, HeldTask.Read) : state;
+                    var held = captured && state is not HeldTask.Nothing ? lattice.Join(state, HeldTask.Read) : state;
                     owed[assignment] = owed.TryGetValue(assignment, out var other) ? lattice.Join(other, held) : held;
                 }
             });
@@ -88,27 +94,17 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
         return step.Kind is not FlowStepKind.Evaluate ? state
             : Replaces(step.Node, local) ? HeldTask.Unread
             : HandsOn(step.Node, local) ? HeldTask.HandedOn
-            : Names(step.Node, local) || Exchanges.Written(step.Node).Any(written => Names(written, local)) ? Join(state, HeldTask.Read)
+            : TaskHolders.Names(step.Node, local) || Exchanges.Written(step.Node).Any(written => TaskHolders.Names(written, local)) ? Join(state, HeldTask.Read)
             : state;
     }
 
     private static bool HandsOn(object node, LocalVariable local)
     {
-        return node is not ReturnStatement && PurityJudge.Moves(node, moved => Names(moved, local));
-    }
-
-    private static bool HoldsValueTask(IMistType type)
-    {
-        return TaskResult.IsValueTask(type) || (UnionMembers.Of(type) is { } members && members.Any(HoldsValueTask));
+        return node is not ReturnStatement && PurityJudge.Moves(node, moved => TaskHolders.Names(moved, local));
     }
 
     private static bool Replaces(object node, LocalVariable local)
     {
-        return node is AssignmentExpression { IsCoalescing: false } assignment && Names(assignment.Target, local);
-    }
-
-    private static bool Names(object node, LocalVariable local)
-    {
-        return node is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local);
+        return node is AssignmentExpression { IsCoalescing: false } assignment && TaskHolders.Names(assignment.Target, local);
     }
 }

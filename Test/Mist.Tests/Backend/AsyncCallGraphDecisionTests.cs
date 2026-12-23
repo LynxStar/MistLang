@@ -148,6 +148,38 @@ public sealed class AsyncCallGraphDecisionTests
     }
 
     /// <summary>
+    /// A constructor stays synchronous, so a synchronous delegate that creates the object keeps compiling.
+    /// </summary>
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("late")]
+    [InlineData("deconstructed")]
+    public void AFollowedTaskHolderPromotesAMethodButNotAConstructor(string holder)
+    {
+        var f = new LifetimeFragments();
+        var widget = HandBuiltModel.Class("Widget");
+        var start = new Method("Start", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var constructor = new Constructor(widget.Name, widget, [], default) { DeclaringType = widget, Body = body() };
+        var method = new Method("Use", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = widget, Body = body() };
+        widget.ConstructorsList.Add(constructor);
+        widget.MethodsList.Add(method);
+        f.AddSourceTypes(widget);
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.True(AsyncPromotion.IsPromoted(method));
+        Assert.False(AsyncPromotion.IsPromoted(constructor));
+
+        Block body()
+        {
+            var held = f.Local("t", f.Task);
+            return holder == "late"
+                ? HandBuiltModel.Block(LifetimeFragments.Declare(held, null), LifetimeFragments.Run(LifetimeFragments.Assign(held, f.Call(start))))
+                : HandBuiltModel.Block(new TupleDeconstructionStatement([held, f.Local("n", f.Int32)], f.Tuple(f.Call(start), HandBuiltModel.Literal(f.Int32, 1))));
+        }
+    }
+
+    /// <summary>
     /// <c>remote?.Run();</c> as a statement in a sync body discards an optional task, which is
     /// completed where it stands. That await makes the body async, and so its callers.
     /// </summary>

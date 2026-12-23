@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -23,10 +24,15 @@ public sealed class OperatorChainTests
         var (integer, text) = (built.Type("Int32"), built.Type("String"));
         var word = Newtype("Word", text);
         var plain = Enum("Plain", integer);
+        var day = Enum("Day", integer);
+        day.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
+        var days = Enum("Days", day);
         var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = Source };
         var point = HandBuiltModel.Class("Pt");
         point.Assembly = Source;
         point.BaseAbstractTypes.Add(contract);
+        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         types = new Dictionary<string, IMistType>
         {
             ["int"] = integer,
@@ -40,10 +46,15 @@ public sealed class OperatorChainTests
             ["Words"] = Enum("Words", word),
             ["Nested"] = Enum("Nested", plain),
             ["Mixed"] = Enum("Mixed", built.Interner.GetOrCreateUnionType([integer, text])),
+            ["Day"] = day,
+            ["Days"] = days,
+            ["MoreDays"] = Enum("MoreDays", days),
             ["IHas"] = contract,
             ["IHas?"] = built.Interner.GetOrCreateUnionType([contract, built.Type("Void")]),
             ["Pt"] = point,
             ["Points"] = Enum("Points", point),
+            ["Box.Days"] = Nested(box, "Days", day),
+            ["Box.Points"] = Nested(box, "Points", point),
             ["unknown"] = UnknownType.Instance,
         };
     }
@@ -69,9 +80,36 @@ public sealed class OperatorChainTests
     [InlineData("Points", "IHas?", "Pt")]
     [InlineData("Points", "Pt", "")]
     [InlineData("Pt", "IHas", "")]
+    [InlineData("Days", "int", "Day,Int32")]
+    [InlineData("Days", "int?", "Day,Int32")]
+    [InlineData("Days", "long", "Day,Int32")]
+    [InlineData("Days", "int|string", "Day,Int32")]
+    [InlineData("Days", "Day", "")]
+    [InlineData("MoreDays", "int", "Days,Day,Int32")]
+    [InlineData("MoreDays", "Day", "Days")]
+    [InlineData("Day", "int", "")]
+    [InlineData("Day", "int|string", "Int32")]
+    [InlineData("Box.Days", "int", "Day,Int32")]
+    [InlineData("Box.Points", "IHas", "Pt")]
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, "Box")]
+    [InlineData(true, "Boxes,Box")]
+    public void AnAbstractClosedOverUnknownIsEnteredFromTheClass(bool nested, string steps)
+    {
+        var slots = new HandBuiltSlots();
+        var contract = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IBox<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var box = HandBuiltModel.Class("Box");
+        box.BaseAbstractTypes.Add(slots.Closed(contract, slots.Literal(3)));
+        var boxes = Enum("Boxes", box);
+
+        Assert.Equal(steps, string.Join(",", OperatorChains.Steps(
+            nested ? Enum("MoreBoxes", boxes) : boxes, slots.Closed(contract, new UnknownValueType(slots.Int))).Select(step => step.Name)));
     }
 
     [Theory]
@@ -80,6 +118,7 @@ public sealed class OperatorChainTests
     [InlineData("Nested", "int", "((int)((Probe.Plain)(value)))")]
     [InlineData("Plain", "int", "((int)(value))")]
     [InlineData("Points", "IHas", "((Probe.IHas)((Probe.Pt)(value)))")]
+    [InlineData("Days", "int", "((int)((int)((Probe.Day)(value))))")]
     public void ACastWritesEachStep(string from, string to, string expected)
     {
         Assert.Equal(expected, Render(new CastExpression(HandBuiltModel.Node(), Value(from), types[to], [], types[to])));
@@ -90,6 +129,8 @@ public sealed class OperatorChainTests
     [InlineData("Words", "string", "string slot = ((Probe.Word)value);")]
     [InlineData("Points", "IHas", "Probe.IHas slot = ((Probe.Pt)value);")]
     [InlineData("Points", "Pt", "Probe.Pt slot = value;")]
+    [InlineData("Days", "long", "long slot = ((int)(Probe.Day)value);")]
+    [InlineData("Days", "Day", "Probe.Day slot = value;")]
     public void ASlotTakesAValueThroughEachStep(string from, string slot, string expected)
     {
         Assert.Contains(expected, Emit(new LocalDeclarationStatement(new LocalVariable("slot", types[slot]), Value(from))), StringComparison.Ordinal);
@@ -102,6 +143,8 @@ public sealed class OperatorChainTests
     [InlineData("Nested", "long", "((long)((Probe.Plain)value))")]
     [InlineData("Plain", "int", "value")]
     [InlineData("Words", "Word", "value")]
+    [InlineData("Days", "int", "((int)((int)(Probe.Day)value))")]
+    [InlineData("Day", "int", "value")]
     public void AnOperandReachesTheOperatorsParameterThroughEachStep(string from, string parameter, string expected)
     {
         var binary = new BinaryExpression(HandBuiltModel.Node(), Value(from), BinaryOperatorKind.LessThan, Value(from), built.Type("Boolean"))
@@ -117,6 +160,7 @@ public sealed class OperatorChainTests
     [InlineData("string?", "Words", "string", "held ?? ((Probe.Word)value)")]
     [InlineData("int?", "Nested", "int", "held ?? ((Probe.Plain)value)")]
     [InlineData("int?", "Plain", "int", "held ?? value")]
+    [InlineData("int?", "Days", "int", "held ?? ((int)(Probe.Day)value)")]
     public void AFallbackReachesTheOptionalsValueThroughEachStep(string left, string right, string type, string expected)
     {
         var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", types[left]));
@@ -213,6 +257,12 @@ public sealed class OperatorChainTests
             CopiesClone = true,
         });
         return type;
+    }
+
+    private ConstructedType Nested(ClassType box, string name, IMistType underlying)
+    {
+        var level = new EnumType(name, "Probe", null, box, null) { UnderlyingType = underlying, Assembly = Source };
+        return built.Interner.GetOrCreateConstructedType(level, [], built.Interner.GetOrCreateConstructedType(box, [built.Type("Int32")]));
     }
 
     private static EnumType Enum(string name, IMistType underlying)

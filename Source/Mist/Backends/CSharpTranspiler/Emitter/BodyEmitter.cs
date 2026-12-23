@@ -429,8 +429,9 @@ internal static partial class BodyEmitter
     /// awaits a call where it stands, so it gets here only with a task it asked for, by the functor or a block, and
     /// <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
-    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var task = EndedValues.Owed(discarded);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
@@ -1411,6 +1412,10 @@ internal static partial class BodyEmitter
                 EmitReplacingAssignment(assignment, oldOwner, writer, diagnostics);
                 break;
 
+            case AssignmentExpression assignment when UnsafeReach.ConditionalAssignment(assignment, diagnostics) is { } selected:
+                writer.Append(selected);
+                break;
+
             case AssignmentExpression assignment:
                 if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
@@ -1885,8 +1890,8 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
-        else if(invocation is { Receiver: MemberAccessExpression lending, DefaultClosing: null }
-            && UnknownLocationRelays.Name(lending.Receiver.Type, invocation.Method) is { } relay)
+        else if(invocation.Receiver is MemberAccessExpression lending
+            && UnknownLocationRelays.Name(invocation) is { } relay)
         {
             EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2805,7 +2810,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
+        AddDynamicMemberTests(property, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)
@@ -2889,6 +2894,8 @@ internal static partial class BodyEmitter
             writer.Append(RegexLowering.Construct(Render(pattern, diagnostics)));
             return;
         }
+
+        RefuseSuspendedConstruction(newExpression, diagnostics);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);

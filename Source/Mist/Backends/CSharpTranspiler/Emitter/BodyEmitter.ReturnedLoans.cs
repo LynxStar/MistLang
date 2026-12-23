@@ -49,6 +49,12 @@ internal static partial class BodyEmitter
         {
             EmitDirectCore(call, writer, diagnostics);
         }
+        else if(expression is LambdaExpression { UnionCarrierDelegateType: null })
+        {
+            writer.Append($"({TypeNameEmitter.Emit(expression.Type)})(");
+            EmitExpression(expression, writer, diagnostics);
+            writer.Append(")");
+        }
         else
         {
             var enclosing = discardedChange;

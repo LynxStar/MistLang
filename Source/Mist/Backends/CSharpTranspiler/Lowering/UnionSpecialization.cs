@@ -314,7 +314,7 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        var name = Name(method.Name, Normalized(ParametersOf(method), arguments));
+        var name = Name(OverloadNames.Copied(method), Normalized(ParametersOf(method), arguments));
         return active?.blocks.IndexAmongAlike(method.SourceDeclaration ?? method, arguments) is { } index ? $"{name}__o{index}" : name;
     }
 

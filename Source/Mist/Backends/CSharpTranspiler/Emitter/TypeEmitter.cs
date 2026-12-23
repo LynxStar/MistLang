@@ -404,6 +404,10 @@ internal static partial class TypeEmitter
 
             var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
             restated.AddRange(concrete is ClassType reimplementing ? DefaultMemberDuplication.Reimplemented(reimplementing, reimplemented) : []);
+            if(concrete is StructType lent)
+            {
+                restated.AddRange(CellDefaults.For(lent));
+            }
 
             foreach(var inherited in restated)
             {
@@ -422,6 +426,13 @@ internal static partial class TypeEmitter
                 {
                     SeparateMember(writer, ref anyEmitted);
                     EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    continue;
+                }
+
+                if(inherited is { OnCell: true, GeneratedName: { } lending })
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitSlot(inherited.Method, writer, diagnostics, "private static ", lending, type, cell: RespelledGroups.OpenOwner(type));
                     continue;
                 }
 

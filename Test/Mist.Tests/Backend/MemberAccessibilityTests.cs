@@ -121,6 +121,34 @@ public sealed class MemberAccessibilityTests
         Assert.StartsWith($"{written}Probe.Box__Probe_Outer_Shape Make();", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("String", true, false, Accessibility.Internal)]
+    [InlineData(null, true, false, Accessibility.Private)]
+    [InlineData("String", false, false, Accessibility.Private)]
+    [InlineData("String", false, true, Accessibility.Internal)]
+    public void AMemberAnotherCopyReaches_IsInternal(string? argument, bool isClosedTwice, bool isEmittedPerWidth, Accessibility written)
+    {
+        var integer = built.Type("Int32");
+        var secret = new Field("secret", integer, OwnershipKind.Unrestricted, With(Accessibility.Private)) { DeclaringType = box };
+        var idle = new Field("idle", integer, OwnershipKind.Unrestricted, With(Accessibility.Private)) { DeclaringType = box };
+        box.FieldsList.AddRange([secret, idle]);
+        var other = built.Interner.GetOrCreateConstructedType(box, [argument is null ? box.TypeParametersList[0] : built.Type(argument)]);
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", other)), "secret", integer,
+            member: new FieldResult(secret, box, []));
+        box.MethodsList.Add(new Method("Peek", integer, [new Parameter("other", other)], With(Accessibility.Public)) { DeclaringType = box, Body = DeclarationFragments.Returning(reached) });
+        foreach(var closing in isClosedTwice ? new[] { "String", "Int32" } : ["String"])
+        {
+            outer.FieldsList.Add(new Field($"of{closing}", built.Interner.GetOrCreateConstructedType(box, [built.Type(closing)]), OwnershipKind.Unrestricted, With(Accessibility.Public)) { DeclaringType = outer });
+        }
+
+        using var copies = CopyReach.Enter(built.Model, isEmittedPerWidth ? [box, box] : [box]);
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(written, MemberAccessibility.Of(Accessibility.Private, box, secret));
+        Assert.Equal(Accessibility.Private, MemberAccessibility.Of(Accessibility.Private, box, idle));
+    }
+
     /// <summary>
     /// A qualified member has no accessibility of its own (explicit-closing-implementations Requirement 4.1), so the one it is
     /// written with follows from the types it names.

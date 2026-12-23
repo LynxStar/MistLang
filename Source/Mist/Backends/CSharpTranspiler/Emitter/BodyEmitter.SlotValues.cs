@@ -188,7 +188,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
+    internal static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
         InvocationExpression invocation)
     {
         if(invocation.Method is not { } method)

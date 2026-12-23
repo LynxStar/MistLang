@@ -47,7 +47,17 @@ internal sealed partial class SlotSensitivity
 
     internal static bool MentionsRouted(IMistType type)
     {
-        return Named(type).Any(named => SlotRoutes.Closing(named) is { } closing && SlotRoutes.ValueRouted(closing.Definition).Count > 0);
+        return Named(type).Any(named => named is ConstructedType closing ? SlotRoutes.ValueRouted(closing.Definition).Count > 0 : ReachesEnclosing(named));
+    }
+
+    internal static bool ReachesEnclosing(IMistType nested)
+    {
+        return nested is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(nested) is { Count: > 0 } slots && !slots.Any(SlotReach.IsOutOfReach);
+    }
+
+    internal static IEnumerable<TypeParameter> Reached(IMistType type)
+    {
+        return TypeParameterReach.Collect(type).Concat(Named(type).Select(SlotRoutes.Closing).OfType<ConstructedType>().SelectMany(TypeParameterReach.Collect));
     }
 
     internal static IEnumerable<ConstructedType> Constructed(IMistType type)

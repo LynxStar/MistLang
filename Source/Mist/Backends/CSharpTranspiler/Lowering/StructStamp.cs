@@ -231,7 +231,7 @@ internal static class StructStamp
                 && !Valid(constructed, valid)
                 ? constructed
                 : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen, inner),
-            StructType definition => valid == Checked.Never && SlotRoutes.ValueRouted(definition).Count > 0 && SlotRoutes.Closing(definition) is { } own
+            StructType definition => valid == Checked.Never && SlotSensitivity.ReachesEnclosing(definition) && SlotRoutes.Closing(definition) is { } own
                 ? own
                 : HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
             TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),

@@ -123,7 +123,9 @@ internal sealed class SlotReach : IDisposable
             .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
             .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
             .Concat(grouped.Select(node => OwnClosing(node, owner)).OfType<IMistType>())
-            .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
+            .Concat(nested.OfType<InvocationExpression>().SelectMany(call => BodyEmitter.CallTypeArguments(call)?.Arguments ?? []))
+            .SelectMany(type => copied ? [type, TypeNameEmitter.Closed(type)] : new[] { type })
+            .SelectMany(SlotSensitivity.Reached)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
         if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
@@ -171,14 +173,25 @@ internal sealed class SlotReach : IDisposable
 
     private static bool IsSupplied(TypeParameter slot)
     {
+        return Finds(slot, out var source) && source is not null;
+    }
+
+    public static bool IsOutOfReach(TypeParameter slot)
+    {
+        return Finds(slot, out var source) && source is null;
+    }
+
+    private static bool Finds(TypeParameter slot, out string? source)
+    {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(reach.sources.TryGetValue(slot, out var source))
+            if(reach.sources.TryGetValue(slot, out source))
             {
-                return source is not null;
+                return true;
             }
         }
 
+        source = null;
         return false;
     }
 
@@ -464,20 +477,19 @@ internal sealed class SlotReach : IDisposable
                 continue;
             }
 
-            foreach(var slot in TypeParameterReach.Collect(argument).Where(SlotRoutes.IsValueRouted))
+            foreach(var slot in TypeParameterReach.Collect(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && bodySlots.Contains(slot)))
             {
-                if(!bodySlots.Contains(slot))
-                {
-                    sources[slot] = null;
-                    continue;
-                }
-
                 if(!renamed.Bindings.ContainsKey(slot))
                 {
                     var fromArgument = new SpecializedSlot(slot);
                     sources[fromArgument] = null;
                     renamed = renamed.With(slot, fromArgument);
                 }
+            }
+
+            foreach(var slot in SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !bodySlots.Contains(slot)))
+            {
+                sources[slot] = null;
             }
 
             var marked = renamed.Apply(argument, interner: null);

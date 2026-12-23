@@ -27,7 +27,7 @@ public sealed class ExtensionRegistryAccumulationTests
         var other = Declaration(otherReceiver.Name, 40);
         var last = Declaration(receiver.Name, 70);
         const string namespaceName = "Probe";
-        context.PendingExtensions.Add(new PendingExtension(first, scope, namespaceName) { Unit = unit });
+        context.PendingExtensions.Add(new PendingExtension(first, scope, namespaceName) { Unit = unit, Assembly = MistAssembly.Ambient });
         context.PendingExtensions.Add(new PendingExtension(other, scope, namespaceName) { Unit = unit });
         context.PendingExtensions.Add(new PendingExtension(last, scope, namespaceName) { Unit = unit });
 
@@ -38,6 +38,7 @@ public sealed class ExtensionRegistryAccumulationTests
             block => Assert.Same(first, block.DeclarationNode),
             block => Assert.Same(other, block.DeclarationNode),
             block => Assert.Same(last, block.DeclarationNode));
+        Assert.Equal([MistAssembly.Ambient, null, null], unit.Extensions.Select(block => block.Assembly));
         var registry = model.Namespaces[namespaceName].Extensions;
         Assert.Equal(2, registry.Count);
         Assert.Collection(registry[receiver],

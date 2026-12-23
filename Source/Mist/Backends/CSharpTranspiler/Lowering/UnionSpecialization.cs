@@ -98,6 +98,7 @@ internal sealed partial class UnionSpecialization
         {
             plan.apart.UnionWith(plan.types.Count == 0 ? [] : ReachedApart(model));
             plan.dependencies = plan.Place(model);
+            plan.dependencies.ReportConfinedStructs(diagnostics);
         }
         catch
         {

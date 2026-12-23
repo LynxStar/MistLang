@@ -1165,7 +1165,7 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing):
+            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing) && !SuppliesStorageForm(losing):
                 AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
                 writer.Append("default!");
                 break;

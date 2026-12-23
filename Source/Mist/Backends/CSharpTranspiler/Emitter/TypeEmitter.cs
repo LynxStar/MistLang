@@ -574,7 +574,7 @@ internal static partial class TypeEmitter
             : $"{interfaceName}.{AtWidths(method, OverloadNames.Spelled(method))}";
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
         EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
-            abstractSignature: explicitClosing is not null || routedName is not null, stored: explicitClosing is null ? StoredAsyncDefaults.Restated(method, owner) : null);
+            abstractSignature: explicitClosing is not null || routedName is not null, stored: explicitClosing is null ? StoredDefaults.Restated(method, owner) : null);
     }
 
     private static Accessibility RestatedAccessibility(Method method, MemberType owner)

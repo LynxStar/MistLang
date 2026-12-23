@@ -43,7 +43,7 @@ internal static class AsyncReceiverLoans
             wanted.UnionWith(Uses(source.Root, owner: null).Where(use => use.Receiver is { } receiver && NamesInnerStorage(receiver)).Select(use => use.Member));
         }
 
-        foreach(var stored in StoredAsyncDefaults.InScope ?? [])
+        foreach(var stored in StoredDefaults.InScope ?? [])
         {
             roots.Add(stored.Member, stored.Member.Body!);
             owners.Add(stored.Member, stored.Receiver);
@@ -59,7 +59,7 @@ internal static class AsyncReceiverLoans
             }
         }
 
-        _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member], StoredAsyncDefaults.Of(member) is not null));
+        _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member], StoredDefaults.Of(member) is not null, StoredDefaults.Synchronous(member as Method) is not null));
         while(wanted.RemoveWhere(member => PassedTo(member, roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
         {
         }
@@ -67,9 +67,19 @@ internal static class AsyncReceiverLoans
         return wanted;
     }
 
-    internal static bool HoldsReceiver(object body, bool restated = false)
+    internal static bool HoldsReceiver(object body, bool restated = false, bool blocks = false)
     {
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
+        if(blocks)
+        {
+            return nodes.Any(node => node switch
+            {
+                NewExpression creation => LendsCell(creation.Arguments, creation.Constructor),
+                InvocationExpression call => LendsCell(call.Arguments, call.Method),
+                _ => false,
+            });
+        }
+
         var settled = nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression).Where(StoresAwaitedValue)
             .ToHashSet<object>(ReferenceEqualityComparer.Instance);
         return nodes.Any(node => node switch
@@ -90,6 +100,13 @@ internal static class AsyncReceiverLoans
     {
         return expression is AssignmentExpression { IsCoalescing: false, Target: FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } } assignment
             && Exchanges.Unconverted(assignment.Value) is InvocationExpression value && Suspends(value) && OnReceiver(assignment.Target);
+    }
+
+    private static bool LendsCell(IReadOnlyList<Expression> arguments, Method? callee)
+    {
+        var parameters = callee is null ? null : AsyncPromotion.Declaration(callee).ParametersList;
+        return arguments.Where((argument, index) => parameters is not null && index < parameters.Count
+            && AsyncLentLocations.TakesCell(callee, parameters[index]) && Operands.Selected(argument).Any(leaf => leaf is ThisExpression)).Any();
     }
 
     private static bool LendsReceiver(IReadOnlyList<Expression> arguments, Method? callee)
@@ -128,8 +145,8 @@ internal static class AsyncReceiverLoans
 
     private static IReadOnlyList<object> PassedTo(object member, object body, MemberType? owner)
     {
-        using var restating = StoredAsyncDefaults.Of(member)?.Restating();
-        return [.. PassedTo(body, owner).SelectMany(StoredAsyncDefaults.Alternatives)];
+        using var restating = StoredDefaults.Of(member)?.Restating();
+        return [.. PassedTo(body, owner).SelectMany(StoredDefaults.Alternatives)];
     }
 
     private static IEnumerable<object> PassedTo(object body, MemberType? owner)

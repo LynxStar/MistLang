@@ -21,8 +21,14 @@ internal static partial class BodyEmitter
 
         var member = AsyncPromotion.Declaration(callee!);
         return Operands.ReceiverOf(call) is { } receiver
-            ? SuppliesAsyncReceiver(receiver, receiver.Type, member)
+            ? SuppliesAsyncReceiver(receiver, receiver.Type, member) || (StoredDefaults.Synchronous(callee) is not null && IsUnsharedValue(receiver))
             : ReceiverSpelling.HasCell && LendsOwnReceiver(member);
+    }
+
+    private static bool IsUnsharedValue(Expression receiver)
+    {
+        return receiver is not ThisExpression && AsyncReceiverStorage.Location(receiver) is null && AsyncReceiverStorage.CopyRefusal(receiver) is null
+            && !IsSuspendingPlainSelection(receiver);
     }
 
     internal static bool SuppliesAsyncReceiver(Expression receiver, IMistType type, object member)

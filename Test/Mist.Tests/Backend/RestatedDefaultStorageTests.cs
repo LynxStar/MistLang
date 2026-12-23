@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -21,7 +22,7 @@ public sealed class RestatedDefaultStorageTests
     [InlineData(false, false, true)]
     [InlineData(true, true, false)]
     [InlineData(false, true, false)]
-    public void ADefaultWhoseAsyncAnswerWritesTheStruct_IsRefusedOnlyWhereTheDefaultIsAsyncAndTheAnswerQualified(bool qualified, bool asyncDefault, bool writes)
+    public void ADefaultWhoseAsyncAnswerWritesTheStruct_IsRefusedWhereTheAnswerIsQualifiedAndNoStorageIsLent(bool qualified, bool asyncDefault, bool writes)
     {
         var (shape, twice, structure) = AsyncChild(qualified, asyncDefault, writes);
         using var signatures = Entered(shape, structure);
@@ -32,7 +33,7 @@ public sealed class RestatedDefaultStorageTests
         var temporary = Refusals(CloneFragments.Call(twice, CloneFragments.New(structure), 40));
 
         Assert.Equal(writes && qualified && asyncDefault, declared.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number));
-        Assert.Equal(writes && qualified && asyncDefault, stored || !declared.ToImmutableArray().IsEmpty);
+        Assert.Equal(writes && qualified, stored || !declared.ToImmutableArray().IsEmpty);
         Assert.False(temporary);
     }
 
@@ -85,9 +86,55 @@ public sealed class RestatedDefaultStorageTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains($"Value.{QualifiedCall.OwnName(structure.MethodsList.Single())}(@this)", body.ToString(), StringComparison.Ordinal);
-        Assert.Equal(!asyncDefault, body.ToString().Contains("this = @this.Value;", StringComparison.Ordinal));
-        Assert.Equal(asyncDefault, body.ToString().Contains(" Twice(System.Runtime.CompilerServices.StrongBox<Value> @this)", StringComparison.Ordinal));
-        Assert.Contains(asyncDefault ? "Value.Twice(held)" : "held.Twice()", call.ToString(), StringComparison.Ordinal);
+        Assert.Contains(" Twice(System.Runtime.CompilerServices.StrongBox<Value> @this)", body.ToString(), StringComparison.Ordinal);
+        Assert.Contains(" Twice()", body.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Value.Twice(held)", call.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("qualified")]
+    [InlineData("mapped")]
+    public void ACallbackAndASynchronousDefault_WriteOneStorageThatNothingStoresOver(string answer)
+    {
+        var (shape, twice, structure) = AsyncChild(answer == "qualified", asyncDefault: false, writes: true, plain: answer == "plain");
+        var function = new FunctionType([], shape.Integer);
+        twice.ParametersList.Add(new Parameter("log", function));
+        using var signatures = Entered(shape, structure);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        var diagnostics = new DiagnosticBag();
+        var (body, call) = (new CSharpWriter(), new CSharpWriter());
+        var held = new LocalVariable("held", structure);
+        var written = new MemberAccessExpression(HandBuiltModel.Node(), CloneFragments.Ref(held), "Counter", shape.Integer, member: new FieldResult(structure.FieldsList.Single(), structure, []));
+        var log = new LambdaExpression(HandBuiltModel.Node(), [], new AssignmentExpression(HandBuiltModel.Node(), written, HandBuiltModel.Literal(shape.Integer), shape.Integer),
+            null, false, function);
+
+        using(QualifiedCall.Restating(structure, twice, []))
+        {
+            TypeEmitter.EmitRestatedDefault(twice, body, diagnostics, owner: structure);
+        }
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(new LocalDeclarationStatement(held, CloneFragments.New(structure)),
+            new ExpressionStatement(CloneFragments.Call(twice, CloneFragments.Ref(held), 40, log))), call, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.DoesNotContain("this = ", body.ToString(), StringComparison.Ordinal);
+        Assert.Contains("Value.Twice(held, () => held.Value.Counter = ", call.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    public void ADefaultThatCompletesAPromotedWriter_IsRefusedWhereTheCallHasNoStorage(bool writes, bool reads, bool refused)
+    {
+        var (shape, twice, structure) = PromotedChild(writes, reads);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        using var signatures = Entered(shape, structure);
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", structure));
+
+        Assert.Equal(refused, Refusals(CloneFragments.Call(twice, held, 40)));
+        Assert.False(Refusals(CloneFragments.Call(twice, CloneFragments.New(structure), 40)));
     }
 
     [Theory]
@@ -170,6 +217,27 @@ public sealed class RestatedDefaultStorageTests
         var model = shape.Fragment.Built.Model;
         model.AddSelfAssembly("Refusal").CompilationUnits.Add(unit);
         return AsyncReceiverSignatures.Enter(model);
+    }
+
+    private static (QualifiedFixture Shape, Method Twice, StructType Structure) PromotedChild(bool writes, bool reads)
+    {
+        var shape = new QualifiedFixture();
+        var slot = CloneFragments.Method(shape.Contract, "Make", shape.Integer, body: null);
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        var call = CloneFragments.Call(slot, receiver: null, 30);
+        var twice = CloneFragments.Method(child, "Twice", shape.Integer, reads ? DeclarationFragments.Returning(call)
+            : HandBuiltModel.Block(new ExpressionStatement(call), CloneFragments.Return(HandBuiltModel.Literal(shape.Integer))));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.Add(child);
+        var field = new Field("Counter", shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = structure };
+        structure.FieldsList.Add(field);
+        structure.ConstructorsList.Add(new Constructor(structure.Name, structure, [], DeclarationFragments.Public) { DeclaringType = structure });
+        var literal = HandBuiltModel.Literal(shape.Integer);
+        var own = CloneFragments.Method(structure, "Make", shape.Integer, DeclarationFragments.Returning(writes
+            ? new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), literal, shape.Integer) : literal));
+        shape.Fragment.Built.Model.TaskDrops.RecordDrop(own);
+        return (shape, twice, structure);
     }
 
     private static (QualifiedFixture Shape, Method Twice, StructType Structure) AsyncChild(bool qualified, bool asyncDefault, bool writes, bool plain = false)

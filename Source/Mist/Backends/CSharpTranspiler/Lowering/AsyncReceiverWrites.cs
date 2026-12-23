@@ -34,7 +34,7 @@ internal static class AsyncReceiverWrites
 
     /// <summary>
     /// Whether an abstract's default, restated on the struct, calls an async qualified member there that writes the struct.
-    /// The default has no cell to hand that member. A default that calls a member a <c>with</c> block maps has one (<see cref="StoredAsyncDefaults"/>).
+    /// The default has no cell to hand that member. A default that calls a member a <c>with</c> block maps has one (<see cref="StoredDefaults"/>).
     /// </summary>
     public static bool ThroughQualified(StructType receiver, object body, AbstractType contract)
     {
@@ -221,7 +221,7 @@ internal static class AsyncReceiverWrites
                     || (!answer.Modifiers.IsReadonly && new Writes(null, visited, conformer, followsRebinds, followsQualified, null).In(answer.Body!));
             }
 
-            if(conformer is not null && StoredAsyncDefaults.Called(conformer, declaration, closing: null) is not null)
+            if(conformer is not null && StoredDefaults.Called(conformer, declaration, closing: null) is not null)
             {
                 return true;
             }

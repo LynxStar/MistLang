@@ -62,7 +62,7 @@ internal static class AsyncSlotReceiver
             foreach(var slot in definition.MethodsList)
             {
                 var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
-                var stored = answer?.Member is null or { DeclaringType: AbstractType } ? StoredAsyncDefaults.Restated(slot, owner, closing) : null;
+                var stored = answer?.Member is null or { DeclaringType: AbstractType } ? StoredDefaults.Restated(slot, owner, closing) : null;
                 if(Slot(slot) is null || (stored?.Member ?? answer?.Member) is not { } source || !AsyncStructReceiver.AcceptsStorage(source))
                 {
                     continue;

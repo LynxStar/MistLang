@@ -61,8 +61,14 @@ internal static partial class TypeEmitter
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
         string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false,
-        StoredAsyncDefaults.Entry? stored = null)
+        StoredDefaults.Entry? stored = null)
     {
+        if(stored is { Member.Modifiers.IsAsync: false })
+        {
+            EmitSlot(method, writer, diagnostics, prefix, name, owner, constraints, abstractSignature);
+            writer.WriteBlankLine();
+        }
+
         var receiver = stored is null ? null : RespelledGroups.OpenOwner(stored.Receiver);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
@@ -71,7 +77,11 @@ internal static partial class TypeEmitter
         {
             if(stored is not null)
             {
-                MethodEmitter.EmitCopyingForm(method, receiver!, name, prefix, fills: false, writer, diagnostics, stored.Member);
+                if(stored.Member.Modifiers.IsAsync)
+                {
+                    MethodEmitter.EmitCopyingForm(method, receiver!, name, prefix, fills: false, writer, diagnostics, stored.Member);
+                }
+
                 prefix += "static ";
             }
 
@@ -99,32 +109,7 @@ internal static partial class TypeEmitter
         using(BodyEmitter.Releasing(released))
         using(stored is null ? null : ReceiverSpelling.Enter(receiver!, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(stored.Member)))
         {
-            if(owner is StructType structure && AsyncStructReceiver.StoresBack(method, structure))
-            {
-                EmitStoringBody(method, structure, writer, diagnostics);
-            }
-            else
-            {
-                EmitDefaultBody(method, writer, diagnostics, owner);
-            }
-        }
-    }
-
-    private static void EmitStoringBody(Method method, StructType owner, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var type = RespelledGroups.OpenOwner(owner);
-        writer.WriteLine($"var {ReceiverSpelling.Carrier} = new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(this);");
-        writer.WriteLine("try");
-        using(writer.Block())
-        using(ReceiverSpelling.Enter(type, qualifiesEveryMember: true, hasCell: true))
-        {
             EmitDefaultBody(method, writer, diagnostics, owner);
-        }
-
-        writer.WriteLine("finally");
-        using(writer.Block())
-        {
-            writer.WriteLine($"this = {ReceiverSpelling.Carrier}.Value;");
         }
     }
 

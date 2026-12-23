@@ -129,10 +129,6 @@ internal static class QualifiedCall
             || QualifiedAnswers.Call(type, selected) is not [{ Qualified: true, Member: Method answer }] ? null : answer;
     }
 
-    /// <summary>
-    /// The member of the struct's own that a call or a property access on <c>this</c> runs in the body being restated,
-    /// whether it is plain, qualified or named by a <c>with</c> mapping.
-    /// </summary>
     public static object? RestatedAnswer(object? selected, ConcreteType? type = null)
     {
         if(restating is not { } scope || (type is not null && !ReferenceEquals(type, scope.Type)) || RestatedReach(scope.Type, selected) is not { } reach)
@@ -169,7 +165,7 @@ internal static class QualifiedCall
     public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
     {
         return RestatedAnswer(selected) is Method own ? (own.ImplementedClosing is not null && AsyncPromotion.IsPromoted(own) ? null : own)
-            : (restating is { Type: StructType structure } && selected is not null ? StoredAsyncDefaults.Called(structure, selected, selectedClosing) : null);
+            : (restating is { Type: StructType structure } && selected is not null ? StoredDefaults.Called(structure, selected, selectedClosing) : null);
     }
 
     public static bool Restates(IMistType closing)
@@ -201,7 +197,7 @@ internal static class QualifiedCall
             : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
             : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;
         return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) && !AsyncPromotion.IsPromoted(qualified) ? qualified
-            : answer is null or { Member: Method { DeclaringType: AbstractType } } ? StoredAsyncDefaults.Called(receiver, selected!, selectedClosing) ?? selected
+            : answer is null or { Member: Method { DeclaringType: AbstractType } } ? StoredDefaults.Called(receiver, selected!, selectedClosing) ?? selected
             : selected;
     }
 

@@ -233,7 +233,12 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   to MIST-2350. `MIST0638` is ready for it.
 - An async member that writes its struct runs on a copy where it is called through the abstract, since the
   boxed struct has no storage cell to hand it, so that write is lost. A call of a restated default on the
-  struct itself keeps the write (MIST-3764).
+  struct itself keeps the write where the call has storage to lend: a local, a class's field, an array
+  element, or a field of one of these (MIST-3764). It has none on a parameter, on `this` in a synchronous
+  member of the struct, or through a generic bound. An async default also has none on a field or an element
+  where its call of a mapped member awaits an argument. There the member runs on a copy and its write is
+  lost, except that a call on the struct itself is refused with `MIST0626` where the member is qualified,
+  or where a synchronous default uses the result of a member Mist made async for the tasks it awaits.
 - In a restated default on a struct (Requirement 8.5), a slot whose Answer is neither qualified nor mapped
   is called through a cast of `this` to the closing, which boxes the struct. A mutation that call makes
   is lost, as it is for a projected interface's native default (abstract-type-unification 16.7). A

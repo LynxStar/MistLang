@@ -2,27 +2,44 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The async defaults a struct restates that write it through a member a <c>with</c> block maps. C# runs such a method on a
-/// copy, so each one also has a form that takes the struct's storage, and a call that has storage to lend uses that form
-/// (<see cref="AsyncStructReceiver.HasStorageForm"/>). <see cref="Entry.Member"/> stands for that form, declared on the struct.
+/// The defaults a struct restates that write it through a member taking its storage: an async one through a member a <c>with</c>
+/// block maps, a synchronous one through any async member. The instance form cannot hand such a member the struct itself, so
+/// each has a second form that takes the storage, and a call that has storage to lend uses it
+/// (<see cref="AsyncStructReceiver.HasStorageForm"/>). A synchronous one must not copy the struct and store it back instead,
+/// since a callback can write the original meanwhile. <see cref="Entry.Member"/> stands for that form, declared on the struct.
+/// A struct's body is emitted again in each struct that derives from it, where a call runs that struct's own form (<see cref="Alternatives"/>).
 /// </summary>
-internal static class StoredAsyncDefaults
+internal static class StoredDefaults
 {
     [field: ThreadStatic]
     public static IReadOnlyList<Entry>? InScope { get; internal set; }
 
-    public static IReadOnlyList<Entry> Of(IEnumerable<StructType> receivers)
+    public static IReadOnlyList<Entry> Asynchronous(IEnumerable<StructType> receivers)
+    {
+        return Of(receivers, (receiver, restated) => restated.Method.Modifiers.IsAsync
+            && !AsyncStructReceiver.RequiresLocation(restated.Method, receiver) && Writes(receiver, restated));
+    }
+
+    public static IReadOnlyList<Entry> Synchronous(IEnumerable<StructType> receivers)
+    {
+        return Of(receivers, (receiver, restated) => restated.Method.Modifiers is { IsAsync: false, IsRef: false }
+            && !InScope!.Any(entry => ReferenceEquals(entry.Receiver, receiver) && ReferenceEquals(entry.Restated.Method, restated.Method)
+                && ContextKeys.Same(entry.Restated.Closing, restated.Closing)) && LendsStorage(receiver, restated));
+    }
+
+    private static IReadOnlyList<Entry> Of(IEnumerable<StructType> receivers, Func<StructType, RestatedDefault, bool> applies)
     {
         return [.. receivers.Where(receiver => receiver is { IsRef: false, IsReadonly: false })
             .SelectMany(receiver => DefaultMemberDuplication.For(receiver, receiver.MethodsList), (receiver, restated) => (receiver, restated))
-            .Where(each => each.restated is { Explicit: false, NeedsAsyncStorage: false, Method.Modifiers.IsAsync: true }
-                && !AsyncStructReceiver.RequiresLocation(each.restated.Method, each.receiver) && Writes(each.receiver, each.restated))
+            .Where(each => each.restated is { Explicit: false, NeedsAsyncStorage: false } && applies(each.receiver, each.restated))
             .Select(each => new Entry(Declared(each.restated.Method, each.receiver), each.receiver, each.restated))];
     }
 
@@ -47,12 +64,16 @@ internal static class StoredAsyncDefaults
             && (closing is null ? QualifiedCall.Restates(entry.Restated.Closing) : ContextKeys.Same(entry.Restated.Closing, closing)) && !ConstructionLowering.TracksAbstractDispatch(method));
     }
 
+    public static Method? Synchronous(Method? member)
+    {
+        return member is { Modifiers.IsAsync: false } && Of(member) is not null ? member : null;
+    }
+
     public static Entry? Of(object member)
     {
         return InScope?.FirstOrDefault(entry => ReferenceEquals(entry.Member, member));
     }
 
-    /// <summary>A struct's body is emitted again in each struct that derives from it, where the call runs that struct's own form.</summary>
     public static IEnumerable<object> Alternatives(object member)
     {
         return Of(member) is { } stored ? InScope!.Where(entry => ReferenceEquals(entry.Restated.Method, stored.Restated.Method)).Select(entry => entry.Member) : [member];
@@ -62,6 +83,27 @@ internal static class StoredAsyncDefaults
     {
         using var restating = QualifiedCall.Restating(receiver, restated.Method, restated.Path);
         return AsyncReceiverWrites.Of(receiver, restated.Method.Modifiers, restated.Method.Body, followsRebinds: false);
+    }
+
+    public static bool CompletesWriter(Entry entry, IReadOnlySet<(object Member, StructType Receiver)> losses)
+    {
+        var discarded = BodyWalker.DescendantsAndSelf(entry.Restated.Method.Body!).OfType<ExpressionStatement>()
+            .Select(statement => statement.Expression).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+        return !entry.Member.Modifiers.IsAsync && RunsOnReceiver(entry.Receiver, entry.Restated, (call, answer) => Of(answer) is { } nested
+            ? losses.Contains((nested.Restated.Method, nested.Receiver))
+            : !discarded.Contains(call) && QualifiedCall.RunsPromoted(call.Method, Operands.ReceiverOf(call)));
+    }
+
+    private static bool LendsStorage(StructType receiver, RestatedDefault restated)
+    {
+        return RunsOnReceiver(receiver, restated, (_, _) => true);
+    }
+
+    private static bool RunsOnReceiver(StructType receiver, RestatedDefault restated, Func<InvocationExpression, Method, bool> applies)
+    {
+        using var restating = QualifiedCall.Restating(receiver, restated.Method, restated.Path);
+        return BodyWalker.DescendantsAndSelf(restated.Method.Body!).OfType<InvocationExpression>().Any(call => QualifiedCall.RestatesOn(Operands.ReceiverOf(call))
+            && QualifiedCall.StorageAnswer(call.Method, call.DefaultClosing) is { } answer && AsyncStructReceiver.AcceptsStorage(answer) && applies(call, answer));
     }
 
     private static Method Declared(Method method, StructType receiver)

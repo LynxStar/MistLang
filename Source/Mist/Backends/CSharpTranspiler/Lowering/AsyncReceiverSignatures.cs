@@ -54,6 +54,7 @@ internal static class AsyncReceiverSignatures
         var rebinds = new HashSet<(object, StructType)>();
         var losses = new HashSet<(object, StructType)>();
         var restating = new HashSet<StructType>();
+        var blocking = new HashSet<StructType>();
         var copying = new List<(object Member, StructType Receiver, MemberModifiers Modifiers, object? Body)>();
         foreach(var receiver in SourceTypes.Of(model).OfType<StructType>())
         {
@@ -69,13 +70,13 @@ internal static class AsyncReceiverSignatures
                         record(declaration, declaration.Modifiers, declaration.Body, answered && (contract is null || method.Modifiers.IsAsync), contract);
                     }
 
-                    if(answered && contract is not null && method is { Body: not null, Modifiers: { IsAsync: true, IsStatic: false } })
+                    if(contract is not null && method is { Body: not null, Modifiers.IsStatic: false } && (answered || !method.Modifiers.IsAsync))
                     {
-                        _ = restating.Add(receiver);
+                        _ = (method.Modifiers.IsAsync ? restating : blocking).Add(receiver);
                     }
 
                     if(answered && contract is not null && declaration is { Body: { } body, Modifiers.IsStatic: false }
-                        && !AsyncStructReceiver.CanStoreBack(declaration, receiver) && !(method.Modifiers.IsAsync && signatures[(declaration, receiver)]) && AsyncReceiverWrites.ThroughQualified(receiver, body, contract))
+                        && !(method.Modifiers.IsAsync && signatures[(declaration, receiver)]) && AsyncReceiverWrites.ThroughQualified(receiver, body, contract))
                     {
                         _ = losses.Add((declaration, receiver));
                     }
@@ -121,10 +122,27 @@ internal static class AsyncReceiverSignatures
         }
 
         var scope = Enter(signatures, rebinds, losses);
-        StoredAsyncDefaults.InScope = StoredAsyncDefaults.Of(restating);
-        rebinds.UnionWith(StoredAsyncDefaults.InScope.Select(entry => ((object)entry.Member, entry.Receiver)));
-        rebinds.UnionWith(copying.Where(each => StoredAsyncDefaults.InScope.Count > 0 && AsyncReceiverWrites.Of(each.Receiver, each.Modifiers, each.Body, followsRebinds: false))
-            .Select(each => (each.Member, each.Receiver)));
+        StoredDefaults.InScope = [];
+        for(var added = StoredDefaults.Asynchronous(restating); ;)
+        {
+            StoredDefaults.InScope = [.. StoredDefaults.InScope, .. added];
+            rebinds.UnionWith(added.Select(entry => ((object)entry.Member, entry.Receiver)));
+            var members = added.Count == 0 ? [] : copying.FindAll(each => AsyncReceiverWrites.Of(each.Receiver, each.Modifiers, each.Body, followsRebinds: false));
+            rebinds.UnionWith(members.Select(each => (each.Member, each.Receiver)));
+            _ = copying.RemoveAll(members.Contains);
+            added = StoredDefaults.Synchronous(blocking.Where(receiver => ConformanceAnalyzer.ReceiverChain(receiver)
+                .Any(link => link.Type.MethodsList.Exists(AsyncStructReceiver.AcceptsStorage))));
+            if(added.Count == 0)
+            {
+                break;
+            }
+        }
+
+        foreach(var entry in StoredDefaults.InScope.Where(entry => StoredDefaults.CompletesWriter(entry, losses)))
+        {
+            _ = losses.Add((entry.Restated.Method, entry.Receiver));
+        }
+
         lent = AsyncReceiverLoans.Of(model);
         return scope;
     }
@@ -132,12 +150,12 @@ internal static class AsyncReceiverSignatures
     internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures,
         IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null, IReadOnlySet<(object Member, StructType Receiver)>? losses = null)
     {
-        var scope = new Scope(inScope, rebinding, losing, lent, StoredAsyncDefaults.InScope);
+        var scope = new Scope(inScope, rebinding, losing, lent, StoredDefaults.InScope);
         inScope = signatures;
         rebinding = rebinds;
         losing = losses;
         lent = null;
-        StoredAsyncDefaults.InScope = null;
+        StoredDefaults.InScope = null;
         return scope;
     }
 
@@ -162,7 +180,7 @@ internal static class AsyncReceiverSignatures
 
     private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
         IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<(object Member, StructType Receiver)>? outerLosing,
-        IReadOnlySet<object>? outerLent, IReadOnlyList<StoredAsyncDefaults.Entry>? outerStored) : IDisposable
+        IReadOnlySet<object>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored) : IDisposable
     {
         public void Dispose()
         {
@@ -170,7 +188,7 @@ internal static class AsyncReceiverSignatures
             rebinding = outerRebinding;
             losing = outerLosing;
             lent = outerLent;
-            StoredAsyncDefaults.InScope = outerStored;
+            StoredDefaults.InScope = outerStored;
         }
     }
 }

@@ -50,7 +50,7 @@ internal static partial class BodyEmitter
             return constructed;
         }
 
-        if(CarriedOperator.Applies(compound))
+        if(CarriedOperator.Applies(compound) || EnteringTarget(compound) is not null)
         {
             return Carried(compound, diagnostics);
         }
@@ -131,8 +131,14 @@ internal static partial class BodyEmitter
         {
             IncrementForm.Postfix when !updatedLocation => target + symbol + symbol,
             IncrementForm.Prefix or IncrementForm.Postfix => symbol + symbol + target,
+            _ when EnteringTarget(compound) is not null => $"{target} = {Operation(compound, target, diagnostics)}",
             _ => $"{target} {symbol}= {CompoundValue(compound, diagnostics)}",
         };
+    }
+
+    private static (string Opening, string Closing)? EnteringTarget(CompoundAssignmentExpression compound)
+    {
+        return SlotPredicates.Entering(CompoundAssignments.LongForm(compound).Value, compound.Target.Type);
     }
 
     private static string Carried(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
@@ -301,7 +307,8 @@ internal static partial class BodyEmitter
             return CarriedOperator.Call(compound, old, diagnostics);
         }
 
-        return $"{old} {MapBinaryOperator(compound.OperatorKind)} ({CompoundValue(compound, diagnostics)})";
+        var (opening, closing) = EnteringTarget(compound) ?? ("", "");
+        return $"{opening}{old}{closing} {MapBinaryOperator(compound.OperatorKind)} ({CompoundValue(compound, diagnostics)})";
     }
 
     private static string CompoundValue(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
@@ -330,7 +337,7 @@ internal static partial class BodyEmitter
             || (expression is CompoundAssignmentExpression compound
                 && (MayWriteConstructedContents(compound.Target)
                     || (IsFlagChange(compound) && StorageLocations.NotALocation(compound.Target) is not null && !WritesNatively(compound))
-                    || (CarriedOperator.Applies(compound)
+                    || ((CarriedOperator.Applies(compound) || EnteringTarget(compound) is not null)
                         && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound.Target).Any()))))
             ? "_ = " : "";
     }

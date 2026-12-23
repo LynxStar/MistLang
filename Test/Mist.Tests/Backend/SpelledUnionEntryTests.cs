@@ -3,7 +3,10 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -71,7 +74,19 @@ public sealed class SpelledUnionEntryTests
         Assert.Equal("n switch { 1 => ((Union_Byte_Int32)(((byte)200))), var _ => s }", Entering(choice, smallOrByte));
     }
 
-    private string Entering(Expression value, IMistType slot)
+    [Fact]
+    public void ACompoundAssignmentsTargetIsReadAsItsConstituentAndWrittenAsItself()
+    {
+        var added = new Operator(OperatorKind.Plus, h.Int, [new Parameter("l", smallOrByte), new Parameter("r", h.String)], new MemberModifiers { IsStatic = true });
+        var compound = new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "x"), BinaryOperatorKind.Add, HandBuiltRefinements.Local(h.String, "r"), h.Int, added, IncrementForm.None)
+        { ParameterTypes = [smallOrByte, h.String] };
+        refinements.Enter(CompoundAssignments.LongForm(compound).Value, h.Built.Type("Byte"), smallOrByte);
+
+        Assert.Equal("x = ((byte)x) + (r)", Entering(compound, null));
+    }
+
+    private string Entering(Expression value, IMistType? slot)
     {
         using var entries = SlotPredicates.Enter(refinements);
         var writer = new CSharpWriter();

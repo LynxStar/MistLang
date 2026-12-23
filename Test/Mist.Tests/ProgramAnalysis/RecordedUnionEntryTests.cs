@@ -1,8 +1,10 @@
+using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -53,6 +55,59 @@ public sealed class RecordedUnionEntryTests
         Assert.Equal(expected, Entered(target, new SourceRoot(statement, null, MistAssembly.Synthetic, Member: null)));
     }
 
+    [Theory]
+    [InlineData("3000", "Small, Int64", null, "Int64")]
+    [InlineData("3", "Small, Int64", null, null)]
+    [InlineData("Int32", "Small, Int64", null, "Int64")]
+    [InlineData("30", "BigPos, Int64, Small", null, "BigPos")]
+    [InlineData("30", "Small, Int32", null, "Int32")]
+    [InlineData("3000", "Small, Single, Decimal", "MIST0271", null)]
+    public void AnOperandOfADeclaredOperatorIsProvenAsAnArgumentIs(string operand, string parameter, string? refused, string? expected)
+    {
+        var value = operand == "Int32" ? HandBuiltRefinements.Local(h.Int) : (Expression)h.Literal(long.Parse(operand, CultureInfo.InvariantCulture));
+
+        Assert.Equal((refused, expected), Judged(value, Evaluated(Added(HandBuiltRefinements.Local(h.String, "l"), value, Union([.. parameter.Split(", ").Select(Named)])))));
+    }
+
+    [Fact]
+    public void ACompoundAssignmentsTargetNamesItsConstituentApartFromTheLocationItWrites()
+    {
+        var target = HandBuiltRefinements.Local(h.Int, "x");
+        var operation = Added(target, HandBuiltRefinements.Local(h.String, "r"), h.String, Union(small, wide));
+        var compound = new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), target, BinaryOperatorKind.Add, operation.Right, h.Int, operation.Operator, IncrementForm.None)
+        { ParameterTypes = operation.ParameterTypes };
+        var root = Evaluated(compound);
+
+        Assert.Equal((null, "Int64"), Judged(CompoundAssignments.LongForm(compound).Value, root));
+        Assert.Equal((null, null), Judged(target, root));
+    }
+
+    private BinaryExpression Added(Expression left, Expression right, IMistType taken, IMistType? takenLeft = null)
+    {
+        IMistType[] parameters = [takenLeft ?? left.Type, taken];
+        return new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, right, h.Int)
+        {
+            Operator = new Operator(OperatorKind.Plus, h.Int, [new Parameter("l", parameters[0]), new Parameter("r", parameters[1])], new MemberModifiers { IsStatic = true }),
+            ParameterTypes = parameters,
+        };
+    }
+
+    private static SourceRoot Evaluated(Expression value)
+    {
+        return new SourceRoot(HandBuiltRefinements.Evaluate(value), null, MistAssembly.Synthetic, Member: null);
+    }
+
+    private IMistType Named(string name)
+    {
+        return name switch
+        {
+            "Small" => small,
+            "BigPos" => bigPos,
+            _ => h.Built.Type(name),
+        };
+    }
+
     private UnionType Union(params IMistType[] constituents)
     {
         return (UnionType)h.Built.Interner.GetOrCreateUnionType(constituents);
@@ -60,11 +115,17 @@ public sealed class RecordedUnionEntryTests
 
     private string? Entered(object position, SourceRoot root)
     {
+        var (refused, entered) = Judged(position, root);
+        Assert.Null(refused);
+        return entered;
+    }
+
+    private (string? Refused, string? Entered) Judged(object position, SourceRoot root)
+    {
         var diagnostics = new DiagnosticBag();
         var analyzer = new RefinementAnalyzer();
         var context = h.Built.Context(analyzer, diagnostics, [root]);
         analyzer.Analyze(context);
-        Assert.Empty(diagnostics.ToImmutableArray());
-        return context.Refinements.EnteredAs(position)?.Constituent.Name;
+        return (diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value, context.Refinements.EnteredAs(position)?.Constituent.Name);
     }
 }

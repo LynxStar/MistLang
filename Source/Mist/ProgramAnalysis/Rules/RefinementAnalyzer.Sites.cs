@@ -192,7 +192,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        public bool NeedOperands(FactState state, BinaryExpression operation)
+        public bool NeedOperands(FactState state, BinaryExpression operation, Expression? stored = null)
         {
             if(operation.ParameterTypes is not [var left, var right])
             {
@@ -210,6 +210,13 @@ internal sealed partial class RefinementAnalyzer
                     ReportClosing(unproven, operand.Node, [operand]);
                     return false;
                 }
+
+                if(operand.Type is not ErrorType)
+                {
+                    NeedRefinement(
+                        state, operand, target, operand, RefinementFindings.Display(operand), measured: null, Reading.None, PlainEntry.Conversion,
+                        position: ReferenceEquals(operand, stored) ? operation : null);
+                }
             }
 
             return true;
@@ -217,7 +224,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool Operates(BinaryExpression operation)
         {
-            return SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
+            return Targets(operation.ParameterTypes) || SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
         }
 
         private static bool Lent(IReadOnlyList<Parameter>? parameters)

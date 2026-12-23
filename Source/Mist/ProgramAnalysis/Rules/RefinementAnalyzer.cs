@@ -181,7 +181,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     when StorageLocations.NotAssignable(compound.Target) is null:
                     var result = CompoundValue(ref state, compound);
-                    if(NeedOperands(state, (BinaryExpression)result))
+                    if(NeedOperands(state, (BinaryExpression)result, stored: compound.Target))
                     {
                         Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target), plain: PlainEntry.None);
                     }
@@ -318,7 +318,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedRefinement(
             FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading,
-            PlainEntry plain, LocalVariable? variable = null)
+            PlainEntry plain, object? position = null)
         {
             var considered = Considered(target, value.Type, value);
 
@@ -341,7 +341,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 var outcome = ProveRefinement(state, value, considered[i], reading, measured);
                 if(outcome is Proven)
                 {
-                    EnterProven(state, value, target, considered, reading, measured, plain, variable);
+                    EnterProven(state, value, target, considered, reading, measured, plain, position);
                     return;
                 }
 
@@ -365,11 +365,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(spelled is not null)
                 {
-                    context.Refinements.Enter((object?)variable ?? value, spelled, target);
+                    context.Refinements.Enter(position ?? value, spelled, target);
                 }
                 else
                 {
-                    EnterProven(state, value, target, considered, reading, measured, plain, variable);
+                    EnterProven(state, value, target, considered, reading, measured, plain, position);
                 }
 
                 return;
@@ -396,7 +396,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         // Where C# converts the value by itself it can select a refined constituent other than the one proven.
         private void EnterProven(
-            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, LocalVariable? variable)
+            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, object? position)
         {
             if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
             {
@@ -412,7 +412,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             var proven = considered.Where(meets).ToList();
             if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
             {
-                context.Refinements.Enter((object?)variable ?? value, entered, target);
+                context.Refinements.Enter(position ?? value, entered, target);
             }
 
             bool meets(IMistType constituent)

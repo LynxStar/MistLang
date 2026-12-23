@@ -1389,7 +1389,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } written:
+                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1718,6 +1718,10 @@ internal static partial class BodyEmitter
 
             case ThisExpression:
                 writer.Append(ReceiverSpelling.This);
+                break;
+
+            case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
+                EmitExpression(WrittenStatic.Of(expression), writer, diagnostics);
                 break;
 
             case FieldReferenceExpression fieldRef:

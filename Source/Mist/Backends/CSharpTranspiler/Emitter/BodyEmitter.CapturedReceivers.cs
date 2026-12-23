@@ -184,7 +184,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        var field = Unlocated(receiver) switch
+        var field = WrittenStatic.Of(Unlocated(receiver)) switch
         {
             MemberAccessExpression { IsConditional: false, Member: FieldResult } reached => reached,
             FieldReferenceExpression { Field.DeclaringType: { } declaring } implicitField => new MemberAccessExpression(

@@ -82,6 +82,20 @@ public sealed class SlotStampBindingTests : ProgramModelProbe
                 return numbers.Load<P>() + texts.Load<Caller>();
             }
         }
+
+        public abstract ICounter
+        {
+            int Count<K>();
+        }
+
+        public class Tally<T> : ICounter
+        {
+            public int Count<K>()
+            {
+                var entries = new Entry<T, K>[2];
+                return entries[0].State;
+            }
+        }
         """;
 
     protected override string Preamble { get; } = "";
@@ -100,9 +114,21 @@ public sealed class SlotStampBindingTests : ProgramModelProbe
         Assert.Equal(["Probe.Entry<(bool, int), Probe.P>", "Probe.Entry<(char, string), Probe.Caller>"], Closed("Probe.Memory<,>", "Load"));
     }
 
-    private IEnumerable<string> Closed(string type, string method)
+    [Fact]
+    public void AMethodAnsweringASlot_IsClosedWithEveryTypeThatMayAnswerAnAbstractThatNamesNoneOfItsArguments()
     {
-        var model = Build($"using Standard;\nnamespace Probe;\n{Fixtures}", out var diagnostics);
+        var closings = Enumerable.Range(0, 17).ToList();
+        var callers = string.Concat(closings.Select(ordinal =>
+            $"public class C{ordinal} {{ public static int Run() {{ ICounter counter = new Tally<C{ordinal}>(); return counter.Count<C{ordinal}>(); }} }}\n"));
+
+        Assert.Equal(
+            closings.SelectMany(first => closings.Select(second => $"Probe.Entry<Probe.C{first}, Probe.C{second}>")).Order(StringComparer.Ordinal),
+            Closed("Probe.Tally<>", "Count", callers).Order(StringComparer.Ordinal));
+    }
+
+    private IEnumerable<string> Closed(string type, string method, string callers = "")
+    {
+        var model = Build($"using Standard;\nnamespace Probe;\n{Fixtures}\n{callers}", out var diagnostics);
 
         Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 

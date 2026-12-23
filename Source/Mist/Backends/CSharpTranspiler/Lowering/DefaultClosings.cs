@@ -14,12 +14,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The closings a program gives each struct that declares a default, where a type parameter names what closes it. The
 /// arguments of one closing are followed together with those of the declarations around it
 /// (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once per call
-/// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. The
-/// ones reached from it are followed shallowest first up to <see cref="Limit"/> for each declaration, because a generic
-/// that nests itself has no finite list of them, and to <see cref="Nesting"/> levels, or as deep as the source writes
-/// one, because a type's name can double with each level. The model also holds types that analysis derived from these,
-/// and following the written ones reaches those again, so only the <see cref="Derived"/> shallowest of them are read. A
-/// type no single declaration closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The
+/// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. A
+/// generic that nests itself has no finite list of closings, so the ones reached by nesting are followed shallowest first
+/// up to <see cref="Limit"/> for each declaration, and to <see cref="Nesting"/> levels, or as deep as the source writes
+/// one, because a type's name can double with each level. Where no generic nests itself the list is finite and only its
+/// size is held, to <see cref="Paired"/> before that limit applies. The model also holds types that analysis derived from
+/// these, and following the written ones reaches those again, which then counts as reached from them, so only the
+/// <see cref="Derived"/> shallowest open ones are read. A type no single declaration closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The
 /// program may never form such a pair, so one that breaks a constraint between its arguments is dropped: C# refuses to
 /// name it. A captured value a C# name would spell is not followed, since only the capturing body can name it.
 /// </summary>
@@ -36,7 +37,8 @@ internal sealed class DefaultClosings
     private readonly Dictionary<TypeParameter, TypeParameter> owners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, List<TypeSubstitution>> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, int> reached = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<(TypeParameter Owner, string Name)> seen = [];
+    private readonly Dictionary<(TypeParameter Owner, string Name), bool> bounded = [];
+    private readonly HashSet<(TypeParameter Owner, string Name)> followed = [];
     private readonly PriorityQueue<Closing, (int Depth, int Order)> pending = new();
     private readonly Dictionary<TypeParameter, HashSet<TypeParameter>> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ConstructedType, bool> admitted = new(ReferenceEqualityComparer.Instance);
@@ -48,33 +50,41 @@ internal sealed class DefaultClosings
     private readonly CloneDerivation clones;
     private int nesting = Nesting;
     private int paired;
+    private int nested;
+    private int queued;
 
     private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
     {
         this.clones = clones;
         var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => (entry.Fill, entry.Declarations), (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        var recursive = Recursive(open);
 
         while(pending.TryDequeue(out var closing, out _))
         {
             var count = reached.GetValueOrDefault(closing.Owner);
-            if(!closing.IsWritten && count >= Limit)
+            if(!closing.IsBounded && (bounded[(closing.Owner, closing.Name)] || count >= Limit))
             {
                 continue;
             }
 
-            reached[closing.Owner] = closing.IsWritten ? count : count + 1;
-            Known(closing.Owner).Add(closing.Arguments);
+            reached[closing.Owner] = closing.IsBounded ? count : count + 1;
+
+            if(followed.Add((closing.Owner, closing.Name)))
+            {
+                Known(closing.Owner).Add(closing.Arguments);
+            }
 
             foreach(var (fill, declarations) in open[closing.Owner])
             {
-                foreach(var substitution in Substitutions(declarations, closing, fill.Ties).Take(Limit))
+                foreach(var substitution in Substitutions(declarations, closing, fill.Ties))
                 {
                     if(declarations.Count > 1 && ++paired > Paired)
                     {
                         break;
                     }
 
-                    Follow(fill, substitution, isWritten: closing.IsWritten && declarations.Count == 1 && !fill.Nests);
+                    var isBounded = closing.IsBounded || declarations.Count > 1;
+                    Follow(fill, substitution, isBounded && (!fill.Nests || (!recursive.Contains(fill) && ++nested <= Paired)));
                 }
             }
         }
@@ -172,34 +182,63 @@ internal sealed class DefaultClosings
             .SelectMany(entry => entry.Declarations.Select(owner => (Source: owner, entry.Fill, entry.Declarations)))];
     }
 
-    private void Follow(ClosingFill fill, TypeSubstitution substitution, bool isWritten)
+    private static HashSet<ClosingFill> Recursive(ILookup<TypeParameter, (ClosingFill Fill, List<TypeParameter> Declarations)> open)
     {
-        var arguments = fill.Arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
+        var following = new Dictionary<TypeParameter, HashSet<TypeParameter>>(ReferenceEqualityComparer.Instance);
 
-        if(IsKept(fill.Owner, arguments.Max(Depth), isWritten) && arguments.TrueForAll(IsAdmitted)
-            && Holds(fill.Own, TypeSubstitution.ForParameters(fill.Parameters, arguments)))
+        return open.SelectMany(entries => entries).Where(entry => entry.Fill.Nests && entry.Declarations.Exists(follow(entry.Fill.Owner).Contains))
+            .Select(entry => entry.Fill).ToHashSet<ClosingFill>(ReferenceEqualityComparer.Instance);
+
+        HashSet<TypeParameter> follow(TypeParameter owner)
         {
-            Enqueue(fill, arguments, isWritten);
+            if(!following.TryGetValue(owner, out var found))
+            {
+                found = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+                following[owner] = found;
+                var unfollowed = new Stack<TypeParameter>([owner]);
+
+                while(unfollowed.TryPop(out var next))
+                {
+                    if(found.Add(next))
+                    {
+                        open[next].Select(entry => entry.Fill.Owner).ToList().ForEach(unfollowed.Push);
+                    }
+                }
+            }
+
+            return found;
         }
     }
 
-    private bool IsKept(TypeParameter owner, int depth, bool isWritten)
+    private void Follow(ClosingFill fill, TypeSubstitution substitution, bool isBounded)
     {
-        return depth <= nesting && (isWritten || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit);
+        var arguments = fill.Arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
+
+        if(IsKept(fill.Owner, arguments.Max(Depth), isBounded) && arguments.TrueForAll(IsAdmitted)
+            && Holds(fill.Own, TypeSubstitution.ForParameters(fill.Parameters, arguments)))
+        {
+            Enqueue(fill, arguments, isBounded);
+        }
     }
 
-    private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isWritten)
+    private bool IsKept(TypeParameter owner, int depth, bool isBounded)
+    {
+        return depth <= nesting && (isBounded || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit);
+    }
+
+    private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isBounded)
     {
         var closed = fill.Parameters.Zip(arguments).ToList();
         var name = string.Join("|", closed.Select(pair => Name(pair.First, pair.Second)));
 
-        if(seen.Add((fill.Owner, name)))
+        if(!bounded.TryGetValue((fill.Owner, name), out var isSettled) || (isBounded && !isSettled))
         {
+            bounded[(fill.Owner, name)] = isBounded;
             var substitution = closed.Aggregate(TypeSubstitution.Empty, (all, pair) => all.With(pair.First, pair.Second));
             var depth = arguments.Max(Depth);
-            pending.Enqueue(new Closing(fill.Owner, substitution, isWritten), (depth, seen.Count));
+            pending.Enqueue(new Closing(fill.Owner, name, substitution, isBounded), (depth, ++queued));
 
-            if(!isWritten)
+            if(!isBounded)
             {
                 _ = shallower.TryAdd(fill.Owner, new int[nesting + 1]);
                 shallower[fill.Owner][depth]++;
@@ -215,7 +254,7 @@ internal sealed class DefaultClosings
             return [];
         }
 
-        var width = ties.Count > 0 ? int.MaxValue : Width(declarations);
+        var width = fixedAt is null ? Width(declarations) : int.MaxValue;
 
         return declarations.Aggregate((IEnumerable<TypeSubstitution>)[TypeSubstitution.Empty], (all, owner) => ReferenceEquals(owner, fixedAt?.Owner)
             ? all.Select(substitution => substitution.Extend(fixedAt!.Arguments))
@@ -335,5 +374,5 @@ internal sealed class DefaultClosings
         return depth;
     }
 
-    private sealed record Closing(TypeParameter Owner, TypeSubstitution Arguments, bool IsWritten);
+    private sealed record Closing(TypeParameter Owner, string Name, TypeSubstitution Arguments, bool IsBounded);
 }

@@ -19,6 +19,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// no spelling over the slot's parameter that is both types, so the interface lifts a second parameter for the optional
 /// (<see cref="Lifted"/>), which each conformer closes with its own. No C# conversion joins the two parameters, so a
 /// default that touches the optional keeps no body in the interface and each conformer states it closed.
+/// Where a struct would have left the default to the interface, it runs that body on one boxed copy, as C# would have.
 /// </summary>
 internal sealed class SlotOptionals : IDisposable
 {
@@ -113,6 +114,11 @@ internal sealed class SlotOptionals : IDisposable
         };
     }
 
+    public static bool Copies(AbstractType owner)
+    {
+        return current is { withdrawn: false } scope && owner.TypeSlotsList.Exists(scope.valued.Contains);
+    }
+
     public static string Empty(IMistType optional)
     {
         return OptionalUnion.InnerType(optional) is TypeSlot { TypeParametersList.Count: 0 } slot && current is { } scope
@@ -135,12 +141,6 @@ internal sealed class SlotOptionals : IDisposable
         }
 
         return closes;
-    }
-
-    public static bool Closes(IMistType closing)
-    {
-        return current is { lifted.Count: > 0 }
-            && AbstractInheritance.Reached([closing], interner: null).Any(reached => reached.Definition.MethodsList.Exists(Closes));
     }
 
     private static IMistType? Named(object node)

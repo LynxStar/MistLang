@@ -73,11 +73,10 @@ internal static class InheritedDefaultBridges
                     continue;
                 }
 
-                var closes = restated is not null && SlotOptionals.Closes(conformance.AbstractType);
                 for(var slot = 0; slot < conformance.Mappings.Count; slot++)
                 {
                     var mapping = conformance.Mappings[slot];
-                    if((restated is null || (mapping is MethodMapping && (closes || restated.Exists(closing => ContextKeys.Same(closing, mapping.Declarer)))))
+                    if((restated is null || (mapping is MethodMapping && restated.Exists(closing => ContextKeys.Same(closing, mapping.Declarer))))
                         && (ReferenceEquals(owner, type) || inherited.Contains(mapping)))
                     {
                         yield return (RelayName(owner, index, slot), mapping);

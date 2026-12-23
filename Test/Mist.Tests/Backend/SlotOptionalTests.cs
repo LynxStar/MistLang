@@ -99,27 +99,57 @@ public sealed class SlotOptionalTests
         Assert.Contains($"public {(closes ? "Point" : "string")}? Maybe()", Emit(words));
     }
 
-    [Fact]
-    public void AStructThatConformsThroughAWithBlock_RunsADefaultThatNamesTheOptionalOnItself()
+    [Theory]
+    [InlineData("with block", false)]
+    [InlineData("with block", true)]
+    [InlineData("inheriting", false)]
+    [InlineData("inheriting", true)]
+    [InlineData("declaring its name", false)]
+    public void AStructRunsTheDefaultItWouldLeaveToTheInterface_OnOneBoxedCopy(string form, bool asynchronous)
     {
-        var named = Default("Maybe", Optional(item));
-        var tag = Default("Tag", item);
+        var named = Default("Maybe", Optional(item), asynchronous);
         var raw = Declare(HandBuiltModel.Struct("Raw"));
-        Fill(raw, HandBuiltModel.Struct("Point"));
-        var step = DeclarationFragments.Method(source, "Step", built.Type("Boolean"));
-        var mapping = new MethodMapping(DeclarationFragments.Method(raw, "Move", built.Type("Boolean")), step, source);
-        raw.ConformancesList.Add(new ConformanceDeclaration(raw, source, "Probe", [mapping], [], HandBuiltModel.Node()));
+        var conformer = form == "inheriting" ? Declare(HandBuiltModel.Struct("Parent")) : raw;
+        Fill(conformer, HandBuiltModel.Struct("Point"));
+        if(form == "with block")
+        {
+            conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, source, "Probe", [], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            conformer.BaseAbstractTypes.Add(source);
+        }
+
+        if(form == "inheriting")
+        {
+            raw.BaseType = conformer;
+        }
+        else if(form == "declaring its name")
+        {
+            Hide(raw);
+        }
 
         using var scope = SlotOptionals.Enter(built.Model);
-        var restated = Assert.Single(DefaultMemberDuplication.For(raw, raw.MethodsList));
+        using var writes = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(named, raw)] = asynchronous && form == "with block" });
+        var diagnostics = new DiagnosticBag();
+        var lines = Emit(raw, diagnostics);
+        var answer = lines.IndexOf("Point? Probe.ISource<Point, Point?>.Maybe()");
 
-        Assert.Same(named, restated.Method);
-        Assert.NotSame(tag, restated.Method);
-        Assert.Equal((false, true), (restated.Explicit, restated.AnswersClosing));
-        Assert.Contains($"Point? Probe.ISource<Point, Point?>.Maybe() => this.{restated.GeneratedName}();", Emit(raw));
-        using var body = QualifiedCall.Restating(raw, named, restated.Path);
-        Assert.Null(QualifiedCall.Through(raw, step));
-        Assert.Equal(InheritedDefaultBridges.Relay(raw, mapping)!, QualifiedCall.Name(raw, step));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal($"{(asynchronous ? "async " : "")}Point? __mistHeldλ(Probe.ISource<Point, Point?> @this)", lines[answer + 2]);
+        Assert.Contains("return __mistHeldλ(this);", lines);
+    }
+
+    [Fact]
+    public void AClassThatDeclaresTheDefaultsNameForItself_AnswersTheClosingExplicitly()
+    {
+        _ = Default("Maybe", Optional(item));
+        var words = Filling("Points", HandBuiltModel.Struct("Point"));
+        Hide(words);
+
+        using var scope = SlotOptionals.Enter(built.Model);
+
+        _ = Assert.Single(Emit(words), line => line == "Point? Probe.ISource<Point, Point?>.Maybe()");
     }
 
     [Theory]
@@ -166,9 +196,32 @@ public sealed class SlotOptionalTests
         return (UnionType)built.Interner.GetOrCreateUnionType([type, built.Type("Void")]);
     }
 
-    private Method Default(string name, IMistType returns)
+    private Method Default(string name, IMistType returns, bool asynchronous = false)
     {
-        return QualifiedFixture.Default(source, name, returns);
+        if(!asynchronous)
+        {
+            return QualifiedFixture.Default(source, name, returns);
+        }
+
+        var method = new Method(name, returns, [], new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = true })
+        {
+            DeclarationNode = HandBuiltModel.Node(25),
+            DeclaringType = source,
+            Scope = new MethodScope(source.Scope),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(returns)),
+        };
+        source.MethodsList.Add(method);
+        return method;
+    }
+
+    private void Hide(ConcreteType conformer)
+    {
+        conformer.MethodsList.Add(new Method("Maybe", built.Type("Boolean"), [], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = conformer,
+            Scope = new MethodScope(conformer.Scope),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(built.Type("Boolean"))),
+        });
     }
 
     private Method Generic(Block? body = null)
@@ -203,10 +256,10 @@ public sealed class SlotOptionalTests
         return type;
     }
 
-    private static List<string> Emit(MemberType type)
+    private static List<string> Emit(MemberType type, DiagnosticBag? diagnostics = null)
     {
         var writer = new CSharpWriter();
-        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics ?? new DiagnosticBag());
         return [.. writer.ToString().Split('\n').Select(line => line.Trim())];
     }
 }

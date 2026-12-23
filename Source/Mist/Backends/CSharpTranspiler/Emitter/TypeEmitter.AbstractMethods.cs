@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -107,22 +108,32 @@ internal static partial class TypeEmitter
 
     /// <summary>
     /// The default's body runs in the interface, where its names mean what the abstract gave them. A struct hands it one
-    /// boxed copy and takes that copy back, so what the body writes stays in the struct.
+    /// boxed copy and takes that copy back, so what the body writes stays in the struct. A body the interface cannot state
+    /// (<see cref="SlotOptionals"/>) runs on that box here, and only a default that hides a member of <c>object</c> takes it
+    /// back: C# runs any other on a copy it drops.
     /// </summary>
     private static void EmitForwardedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        var held = SlotOptionals.Closes(method) ? IdentifierSpelling.Generated("__mistHeld", "") : null;
         var call = $"{AbstractDispatch.DefaultName(method)}({AbstractDispatch.DefaultArguments(method)});";
-        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
-        {
-            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}"));
-        }
-
+        var returning = OptionalUnion.IsVoid(method.ReturnType) && !method.Modifiers.IsAsync ? "" : "return ";
+        writer.WriteLine(ClosingSignature(method, closing, owner, diagnostics));
         using(writer.Block())
         {
-            if(owner is not StructType { IsReadonly: false })
+            if(held is not null)
             {
-                writer.WriteLine($"return (({spelled})this).{call}");
+                writer.WriteLine($"{(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitReturnType(method)} {held}({spelled} {ReceiverSpelling.Carrier})");
+                using(writer.Block())
+                using(ReceiverSpelling.Enter(closing, qualifiesEveryMember: true))
+                {
+                    EmitDefaultBody(method, writer, diagnostics);
+                }
+            }
+
+            if(owner is not StructType { IsReadonly: false } || (held is not null && !DefaultMemberDuplication.KeepsBody(method)))
+            {
+                writer.WriteLine(held is null ? $"return (({spelled})this).{call}" : $"{returning}{held}(this);");
                 return;
             }
 
@@ -131,7 +142,7 @@ internal static partial class TypeEmitter
             writer.WriteLine("try");
             using(writer.Block())
             {
-                writer.WriteLine($"return {receiver}.{call}");
+                writer.WriteLine(held is null ? $"return {receiver}.{call}" : $"{returning}{held}({receiver});");
             }
 
             writer.WriteLine("finally");
@@ -150,6 +161,14 @@ internal static partial class TypeEmitter
         var arguments = MethodEmitter.ForwardingArguments(method);
         var call = entry.SelfName + AsyncSlotReceiver.WithReceiver(TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner)), MethodEmitter.ForwardingTypeArguments(method))
             + $"(ref this{(arguments.Length == 0 ? "" : ", ")}{arguments});";
+        if(entry.Explicit)
+        {
+            using var slot = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
+            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{closing}.{OverloadNames.Spelled(method)}"));
+            writer.WriteLine($"    => {call}");
+            writer.WriteBlankLine();
+        }
+
         if(entry.GeneratedName is { } generated)
         {
             if(entry.AnswersClosing)
@@ -158,15 +177,9 @@ internal static partial class TypeEmitter
             }
 
             WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
+            writer.WriteLine($"    => {call}");
+            writer.WriteBlankLine();
         }
-        else
-        {
-            using var slot = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
-            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{closing}.{OverloadNames.Spelled(method)}"));
-        }
-
-        writer.WriteLine($"    => {call}");
-        writer.WriteBlankLine();
 
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var self = SelfRunDefaults.Self.Name;

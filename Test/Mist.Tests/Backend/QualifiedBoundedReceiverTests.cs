@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -128,17 +129,27 @@ public sealed class QualifiedBoundedReceiverTests
     [InlineData("two closings", "((Refusal.IG<int>)sink).Pick()")]
     [InlineData("with block", "((Refusal.IG<int>)sink).Pick()")]
     [InlineData("struct with block", "((Refusal.IG<int>)sink).Pick()")]
-    [InlineData("struct inheriting", "sink.__mistDefaultλ0()")]
+    [InlineData("struct inheriting", "((Refusal.IG<int>)sink).Pick()")]
+    [InlineData("struct inheriting, writing", "sink.__mistDefaultλ0()")]
+    [InlineData("struct with block, writing", "sink.__mistDefaultλ0()")]
     public void ACopyReachesADefaultItsArgumentHasOnlyThroughTheClosing(string form, string expected)
     {
         var shape = form == "two closings" ? new QualifiedFixture(withDefault: true) : Shape();
         ConcreteType argument = form.StartsWith("struct", StringComparison.Ordinal) ? HandBuiltModel.Struct("Value") : shape.Concrete;
-        if(form.EndsWith("with block", StringComparison.Ordinal))
+        if(form.EndsWith("writing", StringComparison.Ordinal))
+        {
+            shape.Contract.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+            var step = DeclarationFragments.Method(shape.Contract, "Step", shape.Integer);
+            var stepping = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), step), [], shape.Integer, step, []);
+            shape.Slot.Body!.Statements = [new ExpressionStatement(stepping), .. shape.Slot.Body.Statements];
+        }
+
+        if(form.Contains("with block", StringComparison.Ordinal))
         {
             argument.BaseAbstractTypes.Clear();
             argument.ConformancesList.Add(new ConformanceDeclaration(argument, shape.OfInt, "Refusal", [], [], HandBuiltModel.Node()));
         }
-        else if(form == "struct inheriting")
+        else if(form.StartsWith("struct inheriting", StringComparison.Ordinal))
         {
             var parent = HandBuiltModel.Struct("Parent");
             parent.BaseAbstractTypes.Add(shape.OfInt);
@@ -151,6 +162,22 @@ public sealed class QualifiedBoundedReceiverTests
         using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
 
         Assert.Equal(expected, Render(call));
+    }
+
+    [Theory]
+    [InlineData(false, "((Refusal.IG<int>)sink).Pick")]
+    [InlineData(true, "((Refusal.IG<string>)sink).Pick")]
+    public void ACopyOfAGenericBoundedByTwoClosings_ReachesTheDefaultThroughTheOneTheCallSelected(bool ofText, string expected)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        var item = Bounded("W", shape.OfInt, shape.OfText);
+        var node = HandBuiltModel.Node();
+        IReadOnlyList<ConstructedType> path = [(ConstructedType)(ofText ? shape.OfText : shape.OfInt)];
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, Local(item), "Pick", shape.Integer), [], shape.Integer, shape.Slot, []) { ReceiverPath = path };
+        var group = new FunctionReferenceExpression(node, Local(item), shape.Slot, new FunctionType([], shape.Integer)) { ReceiverPath = path };
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [shape.Concrete]));
+
+        Assert.Equal((expected + "()", expected), (Render(call), Render(group)));
     }
 
     private static Property Count(QualifiedFixture shape)

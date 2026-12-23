@@ -68,6 +68,7 @@ internal static class DefaultMemberDuplication
         var decided = new List<RestatedDefault>();
         var tied = new List<RestatedDefault>();
         var mapped = new List<RestatedDefault>();
+        var unheld = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
         var isRefStruct = type is StructType { IsRef: true };
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
@@ -135,6 +136,12 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
+                var closes = SlotOptionals.Closes(method) && !AbstractDispatch.Dispatched(method);
+                if(closes && type is StructType && !isRefStruct)
+                {
+                    unheld.Add(new RestatedDefault(method, path, closing, Explicit: true, Forwarded: true));
+                }
+
                 if(throughWith && isRefStruct)
                 {
                     if(!AnswersInterface(type, closing, method, substitution, restated))
@@ -145,7 +152,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(throughWith && type is StructType && !YieldsToObject(method, substitution) && !SlotOptionals.Closes(method))
+                if(throughWith && type is StructType && !YieldsToObject(method, substitution))
                 {
                     mapped.Add(new RestatedDefault(method, path, closing, Explicit: true));
                     continue;
@@ -184,14 +191,6 @@ internal static class DefaultMemberDuplication
                 var selectedClosing = type is StructType ? closing : null;
                 if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
-                    if(type is StructType && SlotOptionals.Closes(method) && !(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type)))
-                    {
-                        restated.Add(new RestatedDefault(method, path, closing,
-                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
-                            AnswersClosing: !AnswersInterface(type, closing, method, substitution, restated)));
-                        continue;
-                    }
-
                     if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)
                             || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
                         && !QualifiedAnswers.AnsweredByWith(type, closing))
@@ -229,7 +228,7 @@ internal static class DefaultMemberDuplication
                             !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || SlotOptionals.Closes(method) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
+                        if(inheritedConflict || (type is ClassType && SlotOptionals.Closes(method)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }
@@ -265,6 +264,10 @@ internal static class DefaultMemberDuplication
                             ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)
                             : new RestatedDefault(method, path, closing,
                                 GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: true));
+                    }
+                    else if(includeExplicit && closes && type is ClassType && !AnswersInterface(type, closing, method, substitution, restated))
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                     }
                 }
                 else if(!inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
@@ -308,16 +311,19 @@ internal static class DefaultMemberDuplication
                 }
 
                 var self = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex}");
-                restated.Add(entry.Explicit ? entry with { SelfName = self } : entry with
+                restated.Add(entry with
                 {
                     SelfName = self,
                     GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex}"),
-                    AnswersClosing = !answered,
+                    AnswersClosing = !entry.Explicit && !answered,
                 });
                 splitDefaultIndex++;
             }
         }
 
+        restated.AddRange(!includeExplicit ? [] : unheld.Where(entry => !restated.Exists(each => ReferenceEquals(each.Method, entry.Method) && ContextKeys.Same(each.Closing, entry.Closing)
+                && each is { Explicit: false, GeneratedName: null, NeedsAsyncStorage: false, RoutedClosing: false })
+            && !AnswersInterface(type, entry.Closing, entry.Method, Closing(type, entry), restated)).ToList());
         return restated;
     }
 

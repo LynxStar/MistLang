@@ -561,6 +561,6 @@ public sealed class HeldUnionTests
         var writer = new CSharpWriter();
         using var oblivious = TypeNameEmitter.Oblivious();
         UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, beside.Append(union).ToDictionary(UnionCarrierNames.CarrierName), writer);
-        return writer.ToString().ReplaceLineEndings("\n");
+        return writer.ToString();
     }
 }

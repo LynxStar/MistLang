@@ -424,11 +424,12 @@ internal sealed class SlotReach : IDisposable
     public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
     {
         var name = MistType.StripArity(method.Name);
+        var parameters = UnionSpecialization.CopyParameters(method);
 
         return OfSpecialized(
-            arguments, method.TypeParametersList,
-            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
-            TypeSubstitution.ForMethod(method, arguments),
+            arguments, parameters,
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(parameters)],
+            TypeSubstitution.ForParameters(parameters, arguments),
             $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
     }
 

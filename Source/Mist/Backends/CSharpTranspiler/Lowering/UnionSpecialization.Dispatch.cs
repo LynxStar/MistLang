@@ -62,13 +62,19 @@ internal sealed partial class UnionSpecialization
         return arguments is null ? IdentifierSpelling.Of(name) : Name(name, arguments);
     }
 
-    private static List<MethodUse> Calls(ProgramModelClass model, HashSet<Method> requiredMethods)
+    private static List<MethodUse> Calls(ProgramModelClass model, HashSet<Method> requiredMethods, CopiedBlocks blocks)
     {
-        return [.. model.GenericCalls.All().Select(call => new MethodUse(
-            call.Method.SourceDeclaration is { } source
-                && (source.DeclaringBlock?.DeclarationNode is not null || requiredMethods.Contains(source))
-                ? source : call.Method,
-            call.TypeArguments))];
+        return
+        [
+            .. model.GenericCalls.All().Select(call => new MethodUse(
+                call.Method.SourceDeclaration is { } source
+                    && (source.DeclaringBlock?.DeclarationNode is not null || requiredMethods.Contains(source))
+                    ? source : call.Method,
+                call.TypeArguments)
+            { BlockClosing = call.Method.BlockClosing }),
+            .. model.GenericCalls.Extended.Select(method => new MethodUse(method.SourceDeclaration ?? method, []) { BlockClosing = method.BlockClosing }),
+            .. model.GenericCalls.Read.Select(read => new MethodUse(blocks.Getter(read.Property), []) { BlockClosing = read.Closing }),
+        ];
     }
 
     private static List<MethodUse> Dispatched(List<MethodUse> calls, DispatchedMethods dispatched)
@@ -79,6 +85,8 @@ internal sealed partial class UnionSpecialization
 
     private sealed record MethodUse(Method Method, IReadOnlyList<IMistType> Arguments, Method? Slot = null)
     {
+        public TypeSubstitution BlockClosing { get; init; } = TypeSubstitution.Empty;
+
         public bool Admits(IReadOnlyList<IMistType> closing)
         {
             return Slot is null || (CopyVisibility.AdmitsInAssembly(Slot.DeclaringType!, Slot, closing)

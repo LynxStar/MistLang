@@ -119,7 +119,7 @@ public sealed class SpecializationGrowthDecisionTests
     {
         var widths = SpecializationGrowth.Widths(owner.TypeParametersList, unit);
         var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => widths);
-        return growth.Reaches(declaration, arguments, closed, unit, sourceWidths);
+        return growth.Reaches(declaration, declaration.TypeParametersList, arguments, closed, unit, sourceWidths);
     }
 
     private static TypeSubstitution Unit(ClassType owner, params IMistType[] arguments)

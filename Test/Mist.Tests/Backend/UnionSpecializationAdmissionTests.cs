@@ -208,6 +208,73 @@ public sealed class UnionSpecializationAdmissionTests
     }
 
     [Theory]
+    [InlineData("union", true)]
+    [InlineData("construction", true)]
+    [InlineData("optional", false)]
+    public void AnExtensionBlockWritingAUnionOverItsOwnParameterCopiesEveryMemberPerInstantiation(string written, bool copies)
+    {
+        var (block, key) = GenericBlock();
+        var result = written == "construction"
+            ? HoldingAUnion(key)
+            : built.Interner.GetOrCreateUnionType([key, built.Type(written == "union" ? "String" : "Void")]);
+        var writes = new Method("Text", result, [], Public) { DeclaringBlock = block };
+        var sibling = new Method("Same", key, [new Parameter("other", key)], Public) { DeclaringBlock = block };
+        var overload = new Method("Same", key, [new Parameter("other", built.Type("Boolean"))], Public) { DeclaringBlock = block };
+        var property = new Property("Head", result, Public) { Getter = new PropertyAccessor() };
+        block.MethodsList.AddRange([writes, sibling, overload]);
+        block.PropertiesList.Add(property);
+        var closing = TypeSubstitution.ForParameters([key], [built.Type("Boolean")]);
+        var calls = block.MethodsList.ConvertAll(method => ExtensionSpecialization.Close(method, block, [built.Type("Boolean")], built.Interner));
+        calls.ForEach(call => built.Model.GenericCalls.Record(call, []));
+        built.Model.GenericCalls.RecordRead(property, closing);
+        var getter = new ExtensionGetter(property, result) { DeclaringBlock = block, ClosedBlock = block, BlockClosing = closing };
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
+        var names = calls.Append(getter).Select(call =>
+        {
+            var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(call, []);
+            return (TypeNameEmitter.SpecializedCallName(arguments, parameters, out _) ?? call.Name) + BodyEmitter.EmitTypeArguments(arguments, parameters);
+        }).ToList();
+
+        Assert.Equal(copies
+            ? ["Text__Standard_Boolean", "Same__Standard_Boolean__o1", "Same__Standard_Boolean__o2", "get_Head__Standard_Boolean"]
+            : ["Text<bool>", "Same<bool>", "Same<bool>", "get_Head<bool>"], names);
+        Assert.All(names, name => Assert.Contains($"{(copies ? name : name.Replace("<bool>", "<A>"))}(this {(copies ? "bool" : "A")} self", writer.ToString()));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ABlockMemberCallingItselfAtAGrowingArgumentIsRefused()
+    {
+        var (block, key) = GenericBlock();
+        var method = new Method("Text", built.Interner.GetOrCreateUnionType([key, built.Type("String")]), [], Public) { DeclaringBlock = block };
+        block.MethodsList.Add(method);
+        built.Model.GenericCalls.Record(ExtensionSpecialization.Close(method, block, [built.Type("Boolean")], built.Interner), []);
+        built.Model.GenericCalls.Record(ExtensionSpecialization.Close(method, block, [HoldingAUnion(key)], built.Interner), []);
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal("MIST0027", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    private (ExtensionBlock Block, TypeParameter Key) GenericBlock()
+    {
+        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { CarrierName = "AExtensions" };
+        var key = new TypeParameter("A", 0, block.Scope, null);
+        block.TypeParametersList.Add(key);
+        block.ResolvedReceiverType = key;
+        unit.Extensions.Add(block);
+        return (block, key);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACopyAtATypeNestedInAnOpenGenericIsMadeOnlyWithTheEnclosingArguments(bool isMethod)

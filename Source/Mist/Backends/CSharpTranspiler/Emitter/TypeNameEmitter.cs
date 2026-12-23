@@ -104,8 +104,9 @@ internal static partial class TypeNameEmitter
             return null;
         }
 
-        var closed = typeArguments.TakeLast(method.TypeParametersList.Count).Select(Closed).ToList();
-        if(closed.Count != method.TypeParametersList.Count || !UnionSpecialization.IsClosed(closed))
+        var copied = UnionSpecialization.CopyParameters(method).Count;
+        var closed = typeArguments.TakeLast(copied).Select(Closed).ToList();
+        if(closed.Count != copied || !UnionSpecialization.IsClosed(closed))
         {
             return null;
         }

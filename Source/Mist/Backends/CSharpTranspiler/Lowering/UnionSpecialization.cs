@@ -74,6 +74,8 @@ internal sealed partial class UnionSpecialization
 
     private readonly Dictionary<TypeParameter, Method> methodsByLastParameter;
 
+    private readonly CopiedBlocks blocks;
+
     private readonly TypeInterner interner;
     private NestedUnionDependencies? dependencies;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
@@ -81,12 +83,14 @@ internal sealed partial class UnionSpecialization
     private UnionSpecialization(
         Dictionary<MemberType, List<ConstructedType>> types,
         Dictionary<Method, List<IReadOnlyList<IMistType>>> methods,
+        CopiedBlocks blocks,
         TypeInterner interner)
     {
         this.types = types;
         this.methods = methods;
+        this.blocks = blocks;
         this.interner = interner;
-        methodsByLastParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[^1]);
+        methodsByLastParameter = methods.Keys.Where(method => method.TypeParametersList.Count > 0).ToDictionary(method => method.TypeParametersList[^1]);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -241,7 +245,9 @@ internal sealed partial class UnionSpecialization
     public static Method? MethodDeclaring(IReadOnlyList<TypeParameter>? parameters)
     {
         // Extension carriers prepend the block parameters, which several methods can share.
-        return parameters is [.., var last] ? active?.methodsByLastParameter.GetValueOrDefault(last) : null;
+        return parameters is [.., var last]
+            ? active?.blocks.Declaring(parameters) ?? active?.methodsByLastParameter.GetValueOrDefault(last)
+            : null;
     }
 
     public static IDisposable For(ConstructedType instance)
@@ -283,12 +289,13 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(ConstructedType instance)
     {
-        return Name(MistType.StripArity(instance.Definition.Name), Normalized(instance.Definition as IHasTypeParameters, instance.TypeArguments));
+        return Name(MistType.StripArity(instance.Definition.Name), Normalized((instance.Definition as IHasTypeParameters)?.TypeParametersList, instance.TypeArguments));
     }
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        return Name(method.Name, Normalized(method, arguments));
+        var name = Name(method.Name, Normalized(CopyParameters(method), arguments));
+        return active?.blocks.IndexAmongAlike(method, arguments) is { } index ? $"{name}__o{index}" : name;
     }
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)
@@ -296,15 +303,15 @@ internal sealed partial class UnionSpecialization
         return $"{declaredName}__{string.Join("__", arguments.Select(Part))}";
     }
 
-    private static IReadOnlyList<IMistType> Normalized(IHasTypeParameters? definition, IReadOnlyList<IMistType> arguments)
+    private static IReadOnlyList<IMistType> Normalized(IReadOnlyList<TypeParameter>? parameters, IReadOnlyList<IMistType> arguments)
     {
         var normalized = arguments.ToList();
 
         for(var ordinal = 0; ordinal < normalized.Count; ordinal++)
         {
-            if(SlotRoutes.ValueRoutedSlot(definition, ordinal) is { } slot)
+            if(parameters is not null && ordinal < parameters.Count && SlotRoutes.IsValueRouted(parameters[ordinal]))
             {
-                normalized[ordinal] = slot;
+                normalized[ordinal] = parameters[ordinal];
             }
         }
 
@@ -313,7 +320,7 @@ internal sealed partial class UnionSpecialization
 
     private static ConstructedType Normalized(ConstructedType candidate, TypeInterner interner)
     {
-        var normalized = Normalized(candidate.Definition as IHasTypeParameters, candidate.TypeArguments);
+        var normalized = Normalized((candidate.Definition as IHasTypeParameters)?.TypeParametersList, candidate.TypeArguments);
 
         return normalized.Zip(candidate.TypeArguments).All(pair => ReferenceEquals(pair.First, pair.Second))
             ? candidate
@@ -458,6 +465,7 @@ internal sealed partial class UnionSpecialization
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();
         var requiredMethods = new HashSet<Method>();
+        var blocks = new CopiedBlocks(SourceTypes.ExtensionsOf(model));
 
         // A projected type nothing has read declares no method a body calls, so it has none to specialize.
         var read = model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations).ToList();
@@ -504,7 +512,7 @@ internal sealed partial class UnionSpecialization
 
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
-        var calls = Calls(model, requiredMethods);
+        var calls = Calls(model, requiredMethods, blocks);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>();
         foreach(var op in read.SelectMany(type => type.OperatorsList)
@@ -530,6 +538,10 @@ internal sealed partial class UnionSpecialization
                     && (fromCall || (ofExtensions && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
+                }
+                else if((fromCall || ofExtensions) && parameter is not PackElementType && blocks.Copy(declared) is { } members)
+                {
+                    requiredMethods.UnionWith(members);
                 }
                 else if(parameter is PackElementType element && !erased.Contains(element.Pack))
                 {
@@ -585,8 +597,9 @@ internal sealed partial class UnionSpecialization
                     }
                 }
 
-                foreach(var (method, arguments, _) in calls)
+                foreach(var call in calls)
                 {
+                    var (method, arguments) = (call.Method, blocks.Arguments(call));
                     if(requiredMethods.Contains(method))
                     {
                         foreach(var argument in arguments)
@@ -601,11 +614,11 @@ internal sealed partial class UnionSpecialization
         }
         while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes));
 
-        calls = Dispatched(calls, dispatched);
+        calls = Dispatched([.. calls.Select(call => call with { Arguments = blocks.Arguments(call) })], dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
-        var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
+        var units = new Queue<(TypeSubstitution Substitution, IReadOnlyList<TypeParameter> Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
         var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried, _ => false);
         var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carried,
@@ -643,7 +656,7 @@ internal sealed partial class UnionSpecialization
             list.Add(candidate);
 
             var substitution = TypeSubstitution.ForReceiver(candidate);
-            units.Enqueue((substitution, definition, null));
+            units.Enqueue((substitution, definition.TypeParametersList, null));
 
             foreach(var method in definition.MethodsList)
             {
@@ -651,7 +664,7 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Enqueue((
                         substitution.Extend(TypeSubstitution.ForMethod(method, arguments)),
-                        definition, method));
+                        definition.TypeParametersList, method));
                 }
             }
         }
@@ -659,16 +672,20 @@ internal sealed partial class UnionSpecialization
         void admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             if(!methods.TryGetValue(method, out var list)
-                || TypeParameterReach.Copied(method.DeclaringType, closing).Count > 0
-                || !seen(method).Add(Name(method, closing)))
+                || TypeParameterReach.Copied(method.DeclaringType, closing).Count > 0)
             {
                 return;
             }
 
-            var arguments = Normalized(method, closing);
+            var arguments = Normalized(blocks.Parameters(method), closing);
+            if(!seen(method).Add(Name(method.Name, arguments)))
+            {
+                return;
+            }
+
             list.Add(arguments);
 
-            var own = TypeSubstitution.ForMethod(method, arguments);
+            var own = TypeSubstitution.ForParameters(blocks.Parameters(method), arguments);
 
             if(method.DeclaringType is MemberType declaring && types.TryGetValue(declaring, out var instances))
             {
@@ -676,12 +693,12 @@ internal sealed partial class UnionSpecialization
                 {
                     units.Enqueue((
                         TypeSubstitution.ForReceiver(instance).Extend(own),
-                        declaring, method));
+                        declaring.TypeParametersList, method));
                 }
             }
             else
             {
-                units.Enqueue((own, method, null));
+                units.Enqueue((own, blocks.Parameters(method), null));
             }
         }
 
@@ -703,8 +720,8 @@ internal sealed partial class UnionSpecialization
         while(units.Count > 0 && !growth.Unbounded)
         {
             var (substitution, owner, methodOwner) = units.Dequeue();
-            var ownerWidths = SpecializationGrowth.Widths(owner.TypeParametersList, substitution);
-            var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => ownerWidths);
+            var ownerWidths = SpecializationGrowth.Widths(owner, substitution);
+            var sourceWidths = owner.ToDictionary(parameter => parameter, _ => ownerWidths);
             if(methodOwner is not null)
             {
                 var methodWidths = SpecializationGrowth.Widths(methodOwner.TypeParametersList, substitution);
@@ -729,7 +746,7 @@ internal sealed partial class UnionSpecialization
                 if((mentions || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
                     if(mentions && closed.Definition is MemberType definition && types.ContainsKey(definition)
-                        && IsClosedInstance(closed, carried.Of) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
+                        && IsClosedInstance(closed, carried.Of) && growth.Reaches(definition, definition.TypeParametersList, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
                     {
                         break;
                     }
@@ -755,7 +772,7 @@ internal sealed partial class UnionSpecialization
                         continue;
                     }
 
-                    if(IsClosed(closed) && growth.Reaches(method, arguments, closed, substitution, sourceWidths))
+                    if(IsClosed(closed) && growth.Reaches(method, blocks.Parameters(method), arguments, closed, substitution, sourceWidths))
                     {
                         break;
                     }
@@ -786,7 +803,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        return new UnionSpecialization(types, methods, interner);
+        return new UnionSpecialization(types, methods, blocks, interner);
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

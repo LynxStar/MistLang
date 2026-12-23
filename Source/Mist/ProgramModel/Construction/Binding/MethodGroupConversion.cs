@@ -167,8 +167,9 @@ internal static class MethodGroupConversion
             if(reference.TypeArguments.Count > 0)
             {
                 context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);
-                context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
             }
+
+            context.ProgramModel.GenericCalls.Record(reference.Method, reference.TypeArguments);
         }
 
         return converted;

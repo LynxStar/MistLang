@@ -70,6 +70,20 @@ public sealed class DynamicDispatchEmissionTests
     }
 
     [Fact]
+    public void EveryArgumentAParamsParameterOfAConstructorInitializerCollectsIsCast()
+    {
+        var collection = slots.Closed(slots.Array, held, slots.Literal(2));
+        var parent = HandBuiltModel.Class("Plain");
+        var reached = new Constructor("Plain", parent, [new Parameter("k", collection) { IsFlattened = true }], new MemberModifiers()) { DeclaringType = parent };
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([HandBuiltRefinements.Local(held, "a"), HandBuiltRefinements.Local(held, "b")], reached.ParametersList, [collection],
+            writer, new DiagnosticBag(), reached, initializes: true);
+
+        Assert.Equal("(object)(a), (object)(b)", writer.ToString());
+    }
+
+    [Fact]
     public void AGenericBaseEmittedOnceIsHandedAnArgumentReadFromADynamicValueAsItsNominalClosing()
     {
         var parent = HandBuiltModel.Class("Base<>");

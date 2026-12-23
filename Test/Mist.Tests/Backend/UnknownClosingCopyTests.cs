@@ -87,6 +87,18 @@ public sealed class UnknownClosingCopyTests
     }
 
     [Theory]
+    [InlineData("view", true)]
+    [InlineData("unknown", false)]
+    public void AnArrayLiteralIsAViewWhereItsElementsAre(string element, bool copied)
+    {
+        var target = slots.Closed(slots.Array, Named(element), slots.Literal(1));
+        Derived(Named(element), Chained(parent, slots.Closed(slots.Array, parent.TypeParametersList[0], slots.Literal(1))), target,
+            new ArrayLiteralExpression(HandBuiltModel.Node(), Named(element), [HandBuiltRefinements.Local(Named("derived"), "k")], target));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ACopyThatHandsItsOwnBaseAViewCopiesThatBaseToo(bool unknown)

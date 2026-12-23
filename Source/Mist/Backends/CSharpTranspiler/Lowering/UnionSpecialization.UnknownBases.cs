@@ -28,9 +28,20 @@ internal sealed partial class UnionSpecialization
 
     private static bool HandsView(Constructor constructor, TypeSubstitution closing)
     {
-        return constructor is { ChainedConstructor: { } chained, ChainParameterTypes: { } targets }
-            && constructor.ChainArgumentsList.Zip(targets, chained.ParametersList).Any(passed =>
-                TypeParameterReach.Carried(passed.Third.Type).Count > 0 && HandsView(passed.First, passed.Second, closing));
+        if(constructor is not { ChainedConstructor: { ParametersList: var parameters }, ChainParameterTypes: { } targets })
+        {
+            return false;
+        }
+
+        var collected = BodyEmitter.Collected(constructor.ChainArgumentsList, parameters, targets);
+
+        return constructor.ChainArgumentsList.Index().Any(passed =>
+        {
+            var (index, target) = collected is var (slot, element) && passed.Index >= slot ? (slot, element)
+                : (passed.Index, passed.Index < targets.Count ? targets[passed.Index] : null);
+
+            return target is not null && TypeParameterReach.Carried(parameters[index].Type).Count > 0 && HandsView(passed.Item, target, closing);
+        });
     }
 
     private static bool HandsView(Expression argument, IMistType target, TypeSubstitution closing)
@@ -41,7 +52,8 @@ internal sealed partial class UnionSpecialization
         {
             TupleLiteralExpression literal when taken is ITupleType tuple && literal.Elements.Count == tuple.ElementTypes.Count
                 => literal.Elements.Zip(tuple.ElementTypes).Any(element => HandsView(element.First, element.Second, closing)),
-            ArrayLiteralExpression => false,
+            ArrayLiteralExpression literal => Present(closing.Apply(literal.ElementType, interner: null)) is not UnknownType and var element
+                && TypeParameterOccurrences.BearsUnknown(element),
             _ => IsView(closing.Apply(value.Type, interner: null), taken),
         });
     }

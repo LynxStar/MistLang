@@ -632,15 +632,29 @@ internal static partial class BodyEmitter
     private static void EmitOperand(
         IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && RespelledOperands.Conversion(operands, position, declared, closed) is { } pinned)
+        var operand = operands[position];
+        var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false }
+            ? RespelledOperands.Conversion(operands, position, declared, closed)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
+        {
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"{closing})");
+            return;
+        }
+
+        if(pinned is not null)
         {
             writer.Append($"(({pinned})");
-            EmitSubExpression(operands[position], PrefixPrecedence, writer, diagnostics);
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        EmitSubExpression(operands[position], precedence, writer, diagnostics);
+        EmitSubExpression(operand, precedence, writer, diagnostics);
     }
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
@@ -2129,6 +2143,11 @@ internal static partial class BodyEmitter
         {
             var present = TemporaryName();
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
         }
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";

@@ -63,6 +63,12 @@ public sealed class PurityPatternReadTests
     [InlineData("tuple-in-tuple", "static", true)]
     [InlineData("struct-at-a-position", "static", false)]
     [InlineData("tuple-at-a-position", "static", true)]
+    [InlineData("optional-struct", "static", false)]
+    [InlineData("optional-struct", "this", true)]
+    [InlineData("optional-tuple", "static", false)]
+    [InlineData("optional-struct-tested-by-type", "parameter", false)]
+    [InlineData("optional-struct-in-struct", "static", false)]
+    [InlineData("optional-struct-at-a-position", "static", false)]
     public void APropertyPatternOverAValueInAReadonlyFieldIsAdmitted(string shape, string heldIn, bool switched)
     {
         Assert.Empty(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly: true, switched));
@@ -74,6 +80,11 @@ public sealed class PurityPatternReadTests
     [InlineData("tuple", "static", false, "field 'K'")]
     [InlineData("struct-in-struct", "this", false, "field 'K'")]
     [InlineData("struct-at-a-position", "parameter", false, "field 'K'")]
+    [InlineData("optional-struct", "static", false, "field 'K'")]
+    [InlineData("optional-struct-tested-by-type", "static", false, "field 'K'")]
+    [InlineData("optional-object", "static", true, "field 'N'")]
+    [InlineData("struct-in-union", "static", true, "the 'Point' boxed in 'K'")]
+    [InlineData("struct-in-optional-union", "static", true, "the 'Point' boxed in 'K'")]
     [InlineData("object", "static", true, "field 'N'")]
     [InlineData("object", "this", true, "field 'N'")]
     [InlineData("object-in-struct", "static", true, "field 'N'")]
@@ -83,6 +94,30 @@ public sealed class PurityPatternReadTests
     public void APropertyPatternThatReachesAnUnstableFieldIsRefusedOnceAtThatField(string shape, string heldIn, bool isReadonly, string named)
     {
         var finding = Assert.Single(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly));
+
+        Assert.Equal(ReadsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot read {named}", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    [InlineData("struct-in-struct", false)]
+    [InlineData("struct-in-struct", true)]
+    public void AStructAPatternBindsFromAReadonlyFieldIsTheScopesOwnCopy(string shape, bool switched)
+    {
+        Assert.Empty(new PurityFragments().BoundRead(shape, isReadonly: true, switched));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", false, "field 'K'")]
+    [InlineData("struct-in-struct", false, "field 'K'")]
+    [InlineData("object", true, "field 'N'")]
+    public void ABindingIsRefusedOnceWhereItsMatchOrItsObjectReadsAnUnstableField(string shape, bool isReadonly, string named)
+    {
+        var finding = Assert.Single(new PurityFragments().BoundRead(shape, isReadonly));
 
         Assert.Equal(ReadsMutable, finding.Number.Value);
         Assert.Contains($"Cannot read {named}", finding.Message, StringComparison.Ordinal);

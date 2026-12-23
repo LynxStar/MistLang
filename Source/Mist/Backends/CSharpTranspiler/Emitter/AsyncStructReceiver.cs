@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -36,6 +37,20 @@ internal static class AsyncStructReceiver
         var declaration = AsyncPromotion.Declaration(method);
         return (self ?? declaration.DeclaringType) is StructType receiver && !declaration.Modifiers.IsStatic && declaration.Body is not null
             && (AsyncReceiverSignatures.MayAliasReceiver(declaration) || AsyncReceiverSignatures.Writes(declaration, receiver));
+    }
+
+    public static bool LosesWrites(InvocationExpression call)
+    {
+        if(call.Method is not { Modifiers.IsStatic: false } method || AsyncPromotion.Declaration(method) is not { DeclaringType: AbstractType } declaration)
+        {
+            return false;
+        }
+
+        var receiver = Operands.ReceiverOf(call);
+        var held = receiver is null ? BodyEmitter.BodyWriter : TypeNameEmitter.Closed(receiver.Type);
+        var definition = held is null ? null : PurityJudge.DefinitionOf(OptionalUnion.InnerType(held) ?? held);
+        return definition is StructType structure && AsyncReceiverSignatures.LosesWrites(declaration, structure)
+            && (receiver is null || AsyncReceiverStorage.Location(receiver) is not null);
     }
 
     public static string? DeclarationRefusal(Method method, MemberType? self)

@@ -33,7 +33,7 @@ public sealed class ReadonlySetterEmissionTests
     [InlineData(true, false, "init")]
     public void ASetterIsSpelledInitWhenTheSourceOrTheReadonlyPropertyMakesItOne(bool declared, bool readonlySetter, string keyword)
     {
-        Assert.Equal(keyword, AccessorEmitter.Header(new PropertyAccessor { IsAuto = true, IsInit = declared }, isSetter: true, isReadonly: false, access: "", init: readonlySetter));
+        Assert.Equal(keyword, AccessorEmitter.Header(new PropertyAccessor { IsAuto = true, IsInit = declared }, isSetter: true, isReadonly: false, access: "", init: readonlySetter ? true : null));
     }
 
     [Theory]

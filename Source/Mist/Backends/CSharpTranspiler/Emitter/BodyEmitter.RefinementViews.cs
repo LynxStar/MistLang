@@ -18,14 +18,18 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// re-encoded value. The binding, and any slot compared at run time, is the value re-encoded to the tested closing's C#
 /// type. A union carrier holds a closing at its whole-domain carrier, and a box or a union carrier holds a tuple or
 /// function type holding one with that closing at its whole-domain carrier, so a value is re-encoded to that spelling
-/// where it is erased, and a test there names that spelling and re-encodes what it binds.
+/// where it is erased, and a test there names that spelling and re-encodes what it binds. A closing that holds
+/// <c>unknown</c> is asked of the object at run time instead, unless <see cref="Unstated"/> names a part of it that the
+/// question could not establish, or the test binds the value: what the question admits has no C# type but <c>dynamic</c>,
+/// which would share the box and take no lambda, no <c>ref</c> and no guard that proves the binding assigned.
 /// </summary>
 internal static partial class BodyEmitter
 {
-    private static ConstructedType? Viewing(IMistType tested, IMistType? subject)
+    private static ConstructedType? Viewing(IMistType tested, IMistType? subject, bool binds)
     {
         return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType closing
             && TypeNameEmitter.IsWholeCase(closing)
+            && (binds || UnknownClosings.Of(closing) is null || Unstated(tested) is not null)
             && (subject is null || TypeNameEmitter.Emit(subject) != TypeNameEmitter.Emit(closing))
                 ? closing
                 : null;
@@ -75,7 +79,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitViewedTest(TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest.Refinement is not null || Viewing(typeTest.NarrowedType, patternSubject) is not { } closing)
+        if(typeTest.Refinement is not null || Viewing(typeTest.NarrowedType, patternSubject, typeTest.Binding is not null) is not { } closing)
         {
             return false;
         }
@@ -101,10 +105,11 @@ internal static partial class BodyEmitter
     {
         var at = -1;
         ConstructedType? closing = null;
+        var binds = WholeBindings(conjunction).Any();
 
         for(var i = 0; hoisted is not null && i < conjunction.Operands.Count - 1 && at < 0; i++)
         {
-            if(conjunction.Operands[i] is TypeTestPattern { Refinement: null } test && !TestsAncestor(test) && Viewing(test.NarrowedType, patternSubject) is { } viewed && !Held(patternSubject, viewed))
+            if(conjunction.Operands[i] is TypeTestPattern { Refinement: null } test && !TestsAncestor(test) && Viewing(test.NarrowedType, patternSubject, binds) is { } viewed && !Held(patternSubject, viewed))
             {
                 (at, closing) = (i, viewed);
             }
@@ -142,7 +147,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitViewedProperty(PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(property.TypeTest is not { Refinement: null, TestsAbsence: false } typeTest || Viewing(typeTest.NarrowedType, patternSubject) is not { } closing)
+        if(property.TypeTest is not { Refinement: null, TestsAbsence: false } typeTest || Viewing(typeTest.NarrowedType, patternSubject, binds: true) is not { } closing)
         {
             return false;
         }
@@ -183,7 +188,7 @@ internal static partial class BodyEmitter
 
     private static string? ViewedAs(IMistType target, IMistType operand, string bound)
     {
-        if(Viewing(target, operand) is not { } closing)
+        if(Viewing(target, operand, binds: false) is not { } closing)
         {
             return null;
         }

@@ -167,6 +167,38 @@ public sealed class DerivedConformanceDemandTests
         Assert.Equal(closed != "untested", DerivedCloneEmitter.IsEmitted(point));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOpenTestInAMethodThatAnswersASlotNeedsTheTypesThatCloseTheSlot(bool answers)
+    {
+        var point = HandBuiltModel.Struct("Point");
+        var shape = new AbstractType("Shape", "Probe", new Scope(null), null, null);
+        var holder = new ClassType("Holder", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var slot = Generic(shape);
+        var answer = Generic(holder);
+        if(answers)
+        {
+            holder.BaseAbstractTypes.Add(shape);
+        }
+
+        _ = fragments.Model.Model.RegisterType(holder);
+        fragments.Model.Model.ConstructorConstraintClosures.RecordMethod(
+            slot, [point], TypeSubstitution.ForParameters(slot.TypeParametersList, [point]), node);
+        var tested = answer.TypeParametersList[0];
+        using var demand = Demand(Site("test", Value("value", UnknownType.Instance), Closing(tested)), [point], holder);
+
+        Assert.Equal(answers, DerivedCloneEmitter.IsEmitted(point));
+    }
+
+    private Method Generic(MemberType owner)
+    {
+        var method = new Method("Holds", integer, [new Parameter("value", UnknownType.Instance)], CloneFragments.Public) { DeclaringType = owner };
+        method.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(null), null) { DeclaringMethod = method });
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     private static TypeParameter Parameter(string name, ClassType owner)
     {
         var parameter = new TypeParameter(name, 0, owner.Scope, owner);

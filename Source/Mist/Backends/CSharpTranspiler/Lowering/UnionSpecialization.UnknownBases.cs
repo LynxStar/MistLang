@@ -15,58 +15,61 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// A base closed with <c>unknown</c> whose constructor is handed a view of another closing. One C# generic takes the
     /// nominal closing there, which no such object is, while a copy for that closing takes <c>dynamic</c>. C# converts a
-    /// <c>dynamic</c> element of a tuple literal at run time, so such an element asks for no copy.
+    /// <c>dynamic</c> element of a tuple literal at run time, so such an element asks only through <paramref name="views"/>.
     /// </summary>
-    private static MemberType? BaseTakingView(IMistType derived, TypeSubstitution closing)
+    private static MemberType? BaseTakingView(IMistType derived, TypeSubstitution closing, ConvertedViews? views = null)
     {
         using var closed = TypeNameEmitter.Substituting(closing);
 
         return derived is ClassType { BaseType: { } written } type
             && BodyEmitter.Unaliased(closing.Apply(written, interner: null)) is ConstructedType { Definition: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient } declared } reached
             && TypeParameterOccurrences.BearsUnknown(reached)
-            && type.ConstructorsList.Exists(constructor => constructor.ChainKind == ConstructorChainKind.Base && HandsView(constructor, closing))
+            && type.ConstructorsList.Exists(constructor => constructor.ChainKind == ConstructorChainKind.Base && HandsView(constructor, closing, views))
                 ? declared
                 : null;
     }
 
-    private static bool HandsView(Constructor constructor, TypeSubstitution closing)
+    private static bool HandsView(Constructor constructor, TypeSubstitution closing, ConvertedViews? views)
     {
-        if(constructor is not { ChainedConstructor.ParametersList: { } parameters, ChainParameterTypes: { } targets })
-        {
-            return false;
-        }
+        return constructor is { ChainedConstructor.ParametersList: { } parameters, ChainParameterTypes: { } targets }
+            && HandsView(constructor.ChainArgumentsList, parameters, targets, closing, views);
+    }
 
-        var collected = BodyEmitter.Collected(constructor.ChainArgumentsList, parameters, targets);
+    private static bool HandsView(
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType> targets, TypeSubstitution closing, ConvertedViews? views)
+    {
+        var collected = BodyEmitter.Collected(arguments, parameters, targets);
 
-        return constructor.ChainArgumentsList.Index().Any(passed =>
+        return arguments.Index().Any(passed =>
         {
             var (index, target) = collected is var (slot, element) && passed.Index >= slot ? (slot, element)
                 : (passed.Index, passed.Index < targets.Count ? targets[passed.Index] : null);
 
-            return target is not null && TypeParameterReach.Carried(parameters[index].Type).Count > 0 && HandsView(passed.Item, target, closing);
+            return target is not null && TypeParameterReach.Carried(parameters[index].Type).Count > 0 && HandsView(passed.Item, target, closing, views);
         });
     }
 
-    private static bool HandsView(Expression argument, IMistType target, TypeSubstitution closing)
+    private static bool HandsView(Expression argument, IMistType target, TypeSubstitution closing, ConvertedViews? views)
     {
         var taken = Present(closing.Apply(target, interner: null));
 
         return Operands.Selected(argument).Any(value => value switch
         {
             TupleLiteralExpression literal when taken is ITupleType tuple && literal.Elements.Count == tuple.ElementTypes.Count
-                => literal.Elements.Zip(tuple.ElementTypes).Any(element => !DynamicOperands.Is(element.First) && HandsView(element.First, element.Second, closing)),
+                => literal.Elements.Zip(tuple.ElementTypes).Any(element => (views is not null || !DynamicOperands.Is(element.First))
+                    && HandsView(element.First, element.Second, closing, views)),
             ArrayLiteralExpression => DynamicOperands.Respells(taken),
-            _ => IsView(closing.Apply(value.Type, interner: null), taken),
+            _ => IsView(closing.Apply(value.Type, interner: null), taken, views),
         });
     }
 
-    private static bool IsView(IMistType held, IMistType target)
+    private static bool IsView(IMistType held, IMistType target, ConvertedViews? views)
     {
         return (Present(held), Present(target)) switch
         {
-            (ITupleType given, ITupleType taken) => given.ElementTypes.Zip(taken.ElementTypes).Any(element => IsView(element.First, element.Second)),
+            (ITupleType given, ITupleType taken) => given.ElementTypes.Zip(taken.ElementTypes).Any(element => IsView(element.First, element.Second, views)),
             (var given, ConstructedType { Definition: MemberType declared } taken) when DynamicOperands.Respells(taken)
-                => (given is ConstructedType && TypeParameterOccurrences.BearsUnknown(given))
+                => (given is ConstructedType && TypeParameterOccurrences.BearsUnknown(given) && views?.HoldsAnother(taken) != false)
                     || (DeclaringConstruction(given, declared) is { } reached && !ConversionRelation.IsIdentity(reached, taken)),
             _ => false,
         };

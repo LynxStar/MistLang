@@ -1,0 +1,170 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class ConvertedViewCopyTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly CompilationUnit unit = new() { SourcePath = "probe.mist" };
+    private readonly ClassType box;
+    private readonly ClassType parent;
+    private readonly ConstructedType view;
+
+    public ConvertedViewCopyTests()
+    {
+        slots.Refinements.Built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        box = Generic("Box<>");
+        parent = Generic("Base<>");
+        view = slots.Closed(box, UnknownType.Instance);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABaseConstructorHandedAConvertedViewIsCopiedWhereTheProgramHoldsAnotherClosing(bool another)
+    {
+        Chain(parent);
+        HoldAnother(another);
+
+        Assert.Equal(another, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("an abstract over its parameter", false)]
+    [InlineData("an abstract its derived class closes with unknown", false)]
+    [InlineData("an extension over it", false)]
+    [InlineData("an overload taking unknown", false)]
+    [InlineData("an overload its derived class takes unknown with", false)]
+    [InlineData("an overload taking another type", true)]
+    public void ABaseStaysGenericWhereACopyCannotStandInForIt(string holding, bool copied)
+    {
+        var derived = Chain(parent);
+        HoldAnother(true);
+        Hold(holding, derived);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Fact]
+    public void ABaseThatCannotBeCopiedLeavesAnotherItsCopy()
+    {
+        var other = Generic("Other<>");
+        Hold("an abstract over its parameter", Chain(parent));
+        _ = Chain(other);
+        HoldAnother(true);
+
+        Assert.False(Copied(parent));
+        Assert.True(Copied(other));
+    }
+
+    [Fact]
+    public void AnOperatorReachedThroughAClosingWithUnknownIsCalledOnTheClass()
+    {
+        var negate = new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", parent)], default) { DeclaringType = parent };
+
+        Assert.StartsWith("Probe.Base<object>.", OperatorMethods.Call(negate, slots.Closed(parent, UnknownType.Instance), ["held"], diagnostics: null), StringComparison.Ordinal);
+    }
+
+    private void Hold(string holding, ClassType derived)
+    {
+        var element = parent.TypeParametersList[0];
+        var sight = new AbstractType("ISight<>", "Probe", new Scope(null), null, null);
+        sight.TypeParametersList.Add(new TypeParameter("T", 0, sight.Scope, sight));
+
+        switch(holding)
+        {
+            case "an abstract over its parameter":
+                parent.BaseAbstractTypes.Add(slots.Closed(sight, element));
+                break;
+            case "an abstract its derived class closes with unknown":
+                derived.BaseAbstractTypes.Add(slots.Closed(sight, view));
+                break;
+            case "an extension over it":
+                var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode());
+                block.TypeParametersList.Add(new TypeParameter("E", 0, new Scope(null), null!));
+                block.ResolvedReceiverType = slots.Closed(parent, block.TypeParametersList[0]);
+                unit.Extensions.Add(block);
+                break;
+            case "an overload taking unknown":
+                _ = Method(parent, "Look", element);
+                _ = Method(parent, "Look", UnknownType.Instance);
+                break;
+            case "an overload its derived class takes unknown with":
+                _ = Method(parent, "Look", element);
+                _ = Method(derived, "Look", UnknownType.Instance);
+                break;
+            case "an overload taking another type":
+                _ = Method(parent, "Look", element);
+                _ = Method(parent, "Look", slots.Int);
+                break;
+        }
+    }
+
+    private void HoldAnother(bool another)
+    {
+        _ = another ? slots.Closed(box, slots.Int) : null;
+    }
+
+    private bool Copied(ClassType type)
+    {
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        return UnionSpecialization.Specializes(type);
+    }
+
+    private ClassType Chain(ClassType owner)
+    {
+        var element = owner.TypeParametersList[0];
+        var pair = new TupleType([view, slots.Int]);
+        var held = HandBuiltRefinements.Local(view, "k");
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [held, HandBuiltModel.Literal(slots.Int, 3L)], [null, null], pair);
+        var constructor = new Constructor(owner.Name, owner, [new Parameter("k", new TupleType([element, slots.Int]))], default) { DeclaringType = owner };
+        owner.ConstructorsList.Add(constructor);
+        var derived = Derived(owner);
+        var chaining = new Constructor(derived.Name, derived, [], default)
+        {
+            DeclaringType = derived,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = constructor,
+            ChainParameterTypes = [pair],
+        };
+        chaining.ChainArgumentsList.Add(tuple);
+        derived.ConstructorsList.Add(chaining);
+        return derived;
+    }
+
+    private Method Method(ClassType owner, string name, IMistType taken)
+    {
+        var method = new Method(name, slots.Int, [new Parameter("k", taken)], default) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private ClassType Derived(ClassType owner)
+    {
+        var derived = HandBuiltModel.Class($"H{owner.Name[..^2]}", slots.Closed(owner, view));
+        unit.Types.Add(derived);
+        _ = slots.Refinements.Built.Model.RegisterType(derived);
+        return derived;
+    }
+
+    private ClassType Generic(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        _ = slots.Refinements.Built.Model.RegisterType(type);
+        return type;
+    }
+}

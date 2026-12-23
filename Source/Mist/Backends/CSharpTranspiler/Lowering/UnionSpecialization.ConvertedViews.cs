@@ -1,0 +1,143 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal sealed partial class UnionSpecialization
+{
+    private static UnionSpecialization Plan(ProgramModelClass model, DiagnosticBag diagnostics)
+    {
+        var views = new ConvertedViews(model);
+        var (plan, reported) = Attempt(model, diagnostics, views);
+        var refused = new HashSet<MemberType>();
+        var together = true;
+
+        while(!plan.IsEndless && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
+        {
+            var asked = together ? asking : asking.GetRange(0, 1);
+            var (widened, widenedReported) = Attempt(model, diagnostics, views.Asking(asked));
+            if(widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            {
+                (plan, reported) = (widened, widenedReported);
+                continue;
+            }
+
+            views.Withdraw(asked);
+            refused.UnionWith(asked.Count == 1 ? asked : []);
+            together = false;
+        }
+
+        reported.Commit();
+        return plan;
+    }
+
+    private static (UnionSpecialization Plan, Withheld Reported) Attempt(ProgramModelClass model, DiagnosticBag diagnostics, ConvertedViews views)
+    {
+        UnionSpecialization? plan = null;
+        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, views));
+        return (plan!, reported);
+    }
+
+    private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model)
+    {
+        var added = types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToList();
+        return !IsEndless
+            && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
+            && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model));
+    }
+
+    private static bool IsExtended(MemberType type, ProgramModelClass model)
+    {
+        var extending = SourceTypes.ExtensionsOf(model).SelectMany(block => block.TypeParametersList).ToHashSet();
+        return extending.Count > 0 && model.TypeInterner.ConstructedTypes.Any(constructed => ReferenceEquals(constructed.Definition, type)
+            && TypeParameterReach.Carried(constructed).Select(TypeParameterReach.Declared).Any(extending.Contains));
+    }
+
+    private static bool CoincidesInCopy(MemberType type, ConstructedType closing, ProgramModelClass model)
+    {
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+        var overloads = Overloads(type).Concat((type as ConcreteType)?.ConstructorsList ?? []).ToList();
+        var respelled = overloads.Where(member => member.ParametersList.Exists(parameter => TypeParameterReach.Carried(parameter.Type).Count > 0)).Select(signature).ToHashSet(StringComparer.Ordinal);
+
+        return overloads.Select(signature).Distinct(StringComparer.Ordinal).Count() < overloads.Count
+            || Deriving(type, model).Where(each => !ReferenceEquals(each, type)).SelectMany(Overloads).Any(member => respelled.Contains(signature(member)));
+
+        static string signature(IOverload member)
+        {
+            using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+            var types = member.ParametersList.Select(parameter => parameter.Type).Append((member as CastOperator)?.TargetType).OfType<IMistType>();
+            return $"{(member as Method)?.Name}`{member.TypeParametersList.Count}({string.Join(",", types.Select(TypeNameEmitter.Emit)).Replace("dynamic", "object", StringComparison.Ordinal)})";
+        }
+    }
+
+    private static IEnumerable<IOverload> Overloads(MemberType type)
+    {
+        return [.. type.MethodsList, .. type.OperatorsList, .. type.IndexersList, .. (type as ConcreteType)?.CastOperatorsList ?? []];
+    }
+
+    private static IEnumerable<MemberType> Deriving(MemberType type, ProgramModelClass model)
+    {
+        return model.TypesByFQN.Values.OfType<MemberType>()
+            .Where(each => !each.OwesDeclarations && (ReferenceEquals(each, type) || DeclaringConstruction(each, type) is not null));
+    }
+
+    private static bool AnswersClosedAbstract(MemberType type, ProgramModelClass model)
+    {
+        return Deriving(type, model)
+            .SelectMany(each => TypeSlots.Reached(each).Where(closing => !ReferenceEquals(closing, (each as ConcreteType)?.DerivedCloneConformance)))
+            .Any(closing => TypeParameterOccurrences.BearsUnknown(closing) || TypeParameterReach.Carried(closing).Count > 0);
+    }
+
+    /// <summary>
+    /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal.
+    /// The conversion takes an object that is nominally of the base's own closing, so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
+    /// </summary>
+    private sealed class ConvertedViews(ProgramModelClass model)
+    {
+        private readonly HashSet<MemberType> asked = [];
+
+        public HashSet<MemberType> Found { get; } = [];
+
+        public ConvertedViews Asking(IEnumerable<MemberType> bases)
+        {
+            asked.UnionWith(bases);
+            return this;
+        }
+
+        public void Withdraw(IEnumerable<MemberType> bases)
+        {
+            asked.ExceptWith(bases);
+        }
+
+        public IEnumerable<MemberType> Admitted(IReadOnlyList<MemberType> read)
+        {
+            return read.SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).ToList();
+        }
+
+        public IEnumerable<MemberType> Admitted(MemberType type, TypeSubstitution closing)
+        {
+            if(BaseTakingView(type, closing, this) is not { } reached)
+            {
+                return [];
+            }
+
+            _ = Found.Add(reached);
+            return asked.Contains(reached) ? [reached] : [];
+        }
+
+        public bool HoldsAnother(ConstructedType view)
+        {
+            return model.TypeInterner.ConstructedTypes.Any(constructed => ReferenceEquals(constructed.Definition, view.Definition)
+                && !ConversionRelation.IsIdentity(constructed, view)
+                && TypeParameterReach.Carried(constructed).All(parameter => !ReferenceEquals(TypeParameterReach.Declared(parameter).DeclaringType, view.Definition)));
+        }
+    }
+}

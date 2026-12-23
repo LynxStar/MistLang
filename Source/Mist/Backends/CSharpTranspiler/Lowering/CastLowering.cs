@@ -44,7 +44,7 @@ internal static class CastLowering
             ? OperatorMethods.Owner(operation, result, closing)
             : UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
         var writer = new CSharpWriter();
-        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(");
+        writer.Append($"{TypeNameEmitter.EmitNamed(declaring)}.{LocationName(operation)}(");
 
         foreach(var value in (routed ? BodyEmitter.SlotValues(declaring, diagnostics) : []).Concat(OperatorMethods.HiddenArguments(operation, declaring)))
         {

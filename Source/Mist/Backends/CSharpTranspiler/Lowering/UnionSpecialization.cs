@@ -75,6 +75,9 @@ internal sealed partial class UnionSpecialization
     private readonly Dictionary<TypeParameter, Method> methodsByLastParameter;
 
     private readonly TypeInterner interner;
+
+    private bool IsEndless { get; init; }
+
     private NestedUnionDependencies? dependencies;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
@@ -92,7 +95,7 @@ internal sealed partial class UnionSpecialization
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var enclosing = active;
-        var plan = Discover(model, diagnostics);
+        var plan = Plan(model, diagnostics);
         active = plan;
         try
         {
@@ -451,7 +454,7 @@ internal sealed partial class UnionSpecialization
         return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
     }
 
-    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics)
+    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, ConvertedViews views)
     {
         var interner = model.TypeInterner;
         var carried = new CarriedParameters();
@@ -563,6 +566,7 @@ internal sealed partial class UnionSpecialization
         }
 
         requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
+        requiredTypes.UnionWith(views.Admitted(read));
 
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
@@ -585,9 +589,13 @@ internal sealed partial class UnionSpecialization
                         require(constructed, ofExtensions: true);
                         requireEnclosing(carried.OfCopy(constructed));
 
-                        if(TypeParameterOccurrences.BearsUnknown(constructed) && BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                        if(TypeParameterOccurrences.BearsUnknown(constructed))
                         {
-                            _ = requiredTypes.Add(reached);
+                            requiredTypes.UnionWith(views.Admitted(definition, TypeSubstitution.ForReceiver(constructed)));
+                            if(BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                            {
+                                _ = requiredTypes.Add(reached);
+                            }
                         }
                     }
                 }
@@ -793,7 +801,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        return new UnionSpecialization(types, methods, interner);
+        return new UnionSpecialization(types, methods, interner) { IsEndless = growth.Unbounded };
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

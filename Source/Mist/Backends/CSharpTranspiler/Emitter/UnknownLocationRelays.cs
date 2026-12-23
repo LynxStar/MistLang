@@ -126,7 +126,7 @@ internal static class UnknownLocationRelays
         {
             var element = Written(closing, ValuePack.ElementOf(parameter)!);
             var structured = UnknownEntries.HasParts(lent.Viewed, element);
-            return (structured || (UnknownEntries.IsObject(lent.Viewed) && !UnknownEntries.IsObject(element)))
+            return (structured || (UnknownEntries.IsObject(lent.Viewed) ? !UnknownEntries.IsObject(element) : !UnknownEntries.IsArray(written)))
                 && (!UnknownEntries.IsArray(written) || arguments.Any(structured ? IsTypedByCSharp : IsHeldAsObject));
         }
 
@@ -150,6 +150,11 @@ internal static class UnknownLocationRelays
         return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, call.Method!.ParametersList, call.ParameterTypes) is not null;
     }
 
+    private static bool IsBuiltByRelay(InvocationExpression call, Parameter parameter)
+    {
+        return IsCollected(call, parameter) && !UnknownEntries.IsArray(parameter.Type) && !TypeParameterOccurrences.BearsUnknown(parameter.Type);
+    }
+
     private static bool IsArrayOfValues(Expression argument)
     {
         return argument is ImplicitConversionExpression { Operator: null } conversion ? IsArrayOfValues(conversion.Operand) : UnknownEntries.IsArrayOfValues(argument.Type);
@@ -168,7 +173,7 @@ internal static class UnknownLocationRelays
 
     private static List<Parameter> Reached(InvocationExpression call, Method method)
     {
-        return method.ParametersList.FindAll(parameter => TypeParameterOccurrences.In(parameter.Type).Any() && (parameter.Modifier.IsRef
+        return method.ParametersList.FindAll(parameter => (TypeParameterOccurrences.In(parameter.Type).Any() || IsBuiltByRelay(call, parameter)) && (parameter.Modifier.IsRef
             ? call.DefaultClosing is null && LendsLocation(parameter, method)
             : (!parameter.IsFlattened || ValuePack.ElementOf(parameter) is not null)
                 && !LendingConvention.PassesLocation(parameter) && !AsyncLentLocations.TakesCell(method, parameter)));

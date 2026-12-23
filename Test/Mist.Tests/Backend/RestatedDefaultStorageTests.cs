@@ -170,14 +170,15 @@ public sealed class RestatedDefaultStorageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AnInheritedBodysCallOfADefaultOnThis_LendsTheDerivedStructsStorage(bool rivalled)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnInheritedBodysCallOfADefaultOnThis_LendsTheDerivedStructsStorage(bool rivalled, bool bare)
     {
         var (shape, twice, structure) = AsyncChild(qualified: false, asyncDefault: false, writes: true, plain: true);
         twice.ParametersList.Add(new Parameter("by", shape.Integer));
         var reader = CloneFragments.Method(structure, "Reader", shape.Integer,
-            DeclarationFragments.Returning(CloneFragments.Call(twice, new ThisExpression(HandBuiltModel.Node(), structure), 40, HandBuiltModel.Literal(shape.Integer, 1L))),
+            DeclarationFragments.Returning(CloneFragments.Call(twice, bare ? null : new ThisExpression(HandBuiltModel.Node(), structure), 40, HandBuiltModel.Literal(shape.Integer, 1L))),
             DeclarationFragments.Public with { IsAsync = true });
         var leaf = new StructType("Leaf", "Refusal", null, null, null) { BaseType = structure };
         if(rivalled)

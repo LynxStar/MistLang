@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// unless that type is emitted per instantiation (<see cref="UnionSpecialization"/>), when the construction
 /// is a closed C# type and is named directly.
 /// </summary>
-internal sealed class UnsafeAccessors(MemberType? home, string prefix, DiagnosticBag diagnostics)
+internal sealed class UnsafeAccessors(MemberType? home, string prefix, DiagnosticBag diagnostics, bool spellsOpen = false)
 {
     private static string Attribute => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}";
 
@@ -65,23 +65,59 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         ]);
     }
 
-    public string Method(Method method, IMistType owner)
+    public string Suspending(object member, PropertyAccessor accessor, IMistType owner)
     {
-        var kind = method.Modifiers.IsStatic ? "StaticMethod" : "Method";
+        var (declared, modifiers, type, index, setter) = member is Property property
+            ? (property.DeclaringType!, property.Modifiers, property.Type, [], property.Setter)
+            : (((Indexer)member).DeclaringType!, ((Indexer)member).Modifiers, ((Indexer)member).Type, ((Indexer)member).ParametersList, ((Indexer)member).Setter);
+        var name = AsyncAccessors.Name(member, accessor);
+
+        return Declare((accessor, "suspending"), declared, owner, name.TrimStart('_'), (declaring, accessibility, accessorName) =>
+        {
+            var receiver = AsyncAccessorReceiver.ForPromoted(member, accessor, declaring as StructType);
+            var isStatic = modifiers.IsStatic || receiver is not null;
+            var parameters = AsyncAccessorEmitter.Parameters(receiver, index, ReferenceEquals(accessor, setter) ? type : null, diagnostics);
+            return
+            [
+                $"{Attribute}.{(isStatic ? "StaticMethod" : "Method")}, Name = \"{name}\")]",
+                $"{accessibility} static extern {Task(type)} {accessorName}({string.Join(", ", parameters.Prepend(Target(declaring, isStatic)))});",
+            ];
+        });
+    }
+
+    public string Factory(Constructor constructor, ConcreteType constructed, IMistType created)
+    {
+        return Declare((constructor, "suspending"), constructed, created, "new", (declaring, accessibility, name) =>
+        [
+            $"{Attribute}.StaticMethod, Name = \"{AsyncConstruction.Factory(constructor)}\")]",
+            $"{accessibility} static extern {Task(Itself(declaring))} {name}({Target(declaring, isStatic: true)}, {ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor)});",
+        ]);
+    }
+
+    private static string Task(IMistType result)
+    {
+        return $"{TypeNames.Of("System.Threading.Tasks.Task")}<{TypeNameEmitter.Emit(result)}>";
+    }
+
+    public string Method(Method method, IMistType owner, bool celled = false)
+    {
+        var isStatic = method.Modifiers.IsStatic || celled;
+        var kind = isStatic ? "StaticMethod" : "Method";
         var typeParameters = method.TypeParametersList.Count == 0
             ? ""
             : $"<{string.Join(", ", method.TypeParametersList.Select(TypeNameEmitter.Emit))}>";
 
-        return Declare(method, method.DeclaringType!, owner, method.Name, (declaring, accessibility, name) =>
+        return Declare(celled ? (method, "celled") : method, method.DeclaringType!, owner, method.Name, (declaring, accessibility, name) =>
         {
             var constraints = new CSharpWriter();
             ConstraintEmitter.Emit(method.TypeParametersList, constraints, liftSlots: true);
-            var parameters = method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+            var cell = celled ? $", {BodyEmitter.AsyncReceiverLoanType(RespelledGroups.OpenOwner(declaring), AsyncPromotion.Declaration(method))} {ReceiverSpelling.Carrier}" : "";
+            var parameters = cell + (method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
 
             string[] lines =
             [
                 $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
-                $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, method.Modifiers.IsStatic)}{parameters})",
+                $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, isStatic)}{parameters})",
                 .. constraints.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd()),
             ];
 
@@ -206,6 +242,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             }
 
             names[member] = known;
+            using var open = spellsOpen ? TypeNameEmitter.Unsubstituted() : null;
             members.Add((known, declare("public", known)));
         }
 

@@ -170,6 +170,23 @@ public sealed class StructUnsafeReachTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AnAssignmentReadAsAValueThroughAStructsPrivateProperty_WritesTheStructInPlace()
+    {
+        var note = new Property("Note", Integer, new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = tree,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("copy", tree), "Note", Integer, member: new PropertyResult(note, tree, []));
+
+        Assert.Equal(
+            "__Out_AssignedInPlace(copy, (object?)null, (int)(2), (in __t, __k, __v) => __Out_Probe_Tree_set_Note(__t, __v))",
+            Emit(new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(Integer, 2L), Integer)).Emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void AWriteToAPrivateAutoProperty_StoresThroughItsBackingField()
     {
         var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("copy", tree), "Count", Integer, member: new PropertyResult(Auto("Count", Integer), tree, []));

@@ -65,6 +65,33 @@ public sealed class CloneDiagnosticMemberLocationTests
         Assert.Equal(failure.Occurrence.Ordinal, finding.Cause);
     }
 
+    [Fact]
+    public void AFailureInTheClonesOwnWithBlockKeepsItsRuleAndItsPlace()
+    {
+        var text = new SourceText("clone.mist", "type Clone = new Source; with Clone : ICount { }");
+        var source = new ClassType("Source", "Probe", new Scope(null), null, null);
+        var clone = new ClassType("Clone", "Probe", new Scope(null), null, null)
+        {
+            CloneSource = source,
+            CloneSourceType = source,
+            NewtypeDeclaration = At<NewtypeDeclarationNode>(text, 0, 24),
+        };
+        var contract = new AbstractType("ICount", "Probe", new Scope(null), null, null);
+        clone.ConformancesList.Add(new ConformanceDeclaration(clone, contract, "Probe", [], [], At<NewtypeDeclarationNode>(text, 25, 23)));
+        var bag = new DiagnosticBag(PipelineStage.SemanticModelConstruction);
+        var failure = DiagnosticFactory.Create(
+            ProgramAnalysisDiagnostics.ConformanceSlotUnanswered,
+            new SourceRange(new SourceIdentity(text), 25, 23),
+            bag.Stage,
+            [DiagnosticSnapshot.Type(clone), DiagnosticSnapshot.Type(contract), new NameValue("int Missing()")]);
+
+        CloneDiagnostics.Run([clone], _ => bag.Admit(failure), bag);
+
+        var finding = Assert.Single(bag.Admitted);
+        Assert.Equal("MIST0189", finding.Number.Value);
+        Assert.Equal(new SourceRange(new SourceIdentity(text), 25, 23), finding.Location);
+    }
+
     private static T At<T>(SourceText text, int offset, int length) where T : Storm.Runtime.SyntaxNode, new()
     {
         return new T { Origin = new ParsedOrigin(text), Span = new Storm.Runtime.SourceSpan(offset, length) };

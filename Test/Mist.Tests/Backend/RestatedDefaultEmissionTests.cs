@@ -239,11 +239,42 @@ public sealed class RestatedDefaultEntryEmissionTests
         Assert.DoesNotContain("\u01C0Default", Emitted(conformer), StringComparison.Ordinal);
     }
 
-    private static string Emitted(MemberType type)
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(new int[0], new string[0])]
+    [InlineData(new[] { 2 }, new[] { "public int Take_2<T1, T2>((T1, T2) u)" })]
+    [InlineData(new[] { 0, 1 }, new[] { "public int Take_0(System.ValueTuple u)", "public int Take_1<T1>(System.ValueTuple<T1> u)" })]
+    public void ADefaultOverAPack_IsRestatedOnceForEachWidthItIsCalledAt(int[] widths, string[] expected)
+    {
+        var integer = new ClassType("Int32", "Standard", null, null, null);
+        var source = new AbstractType("ITake", "Probe", null, null, null);
+        var pack = new TypeParameter("U", 0, source.Scope, null) { PackKind = TypePackKind.Unbracketed };
+        var method = new Method("Take", integer, [new Parameter("u", new TupleType([new SpreadType(pack)])) { IsFlattened = true }], default)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 7L), integer)),
+            DeclaringType = source,
+        };
+        pack.DeclaringMethod = method;
+        method.TypeParametersList.Add(pack);
+        source.MethodsList.Add(method);
+        var conformer = new ClassType("Plain", "Probe", null, null, null);
+        conformer.BaseAbstractTypes.Add(source);
+        var uses = new VariadicUseRegistry();
+        foreach(var width in widths)
+        {
+            _ = uses.Record(method, [width]);
+        }
+
+        var lines = Emitted(conformer, uses).Split('\n').Select(line => line.Trim());
+
+        Assert.Equal(expected, lines.Where(line => line.StartsWith("public int Take", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+    }
+
+    private static string Emitted(MemberType type, VariadicUseRegistry? uses = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
-        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), uses ?? new VariadicUseRegistry(), writer, diagnostics);
         Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString();
     }

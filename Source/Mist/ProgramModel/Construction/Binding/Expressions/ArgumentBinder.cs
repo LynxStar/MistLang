@@ -20,7 +20,10 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 internal static class ArgumentBinder
 {
     internal readonly record struct BoundArguments(
-        IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, IReadOnlyList<EmptySpread> EmptySpreads);
+        IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, IReadOnlyList<EmptySpread> EmptySpreads)
+    {
+        public IReadOnlyList<ExpressionNode> Written { get; init; } = [];
+    }
 
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
@@ -85,6 +88,7 @@ internal static class ArgumentBinder
         var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
         var boundRefs = new List<bool>(expressions.Length);
+        var boundFrom = new List<ExpressionNode>(expressions.Length);
         var emptySpreads = new List<EmptySpread>();
 
         for(var i = 0; i < expressions.Length; i++)
@@ -93,6 +97,7 @@ internal static class ArgumentBinder
             {
                 bound.Add(new UnboundLambdaExpression(lambda));
                 boundRefs.Add(written[i]);
+                boundFrom.Add(expressions[i]);
                 continue;
             }
 
@@ -103,6 +108,7 @@ internal static class ArgumentBinder
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
                 boundRefs.Add(written[i]);
+                boundFrom.Add(expressions[i]);
                 continue;
             }
 
@@ -127,6 +133,7 @@ internal static class ArgumentBinder
                     written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, emptySpreads, context);
                 boundRefs.AddRange(Enumerable.Repeat(written[i], bound.Count - boundRefs.Count));
+                boundFrom.AddRange(Enumerable.Repeat(expressions[i], bound.Count - boundFrom.Count));
 
                 if(argument is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
                 {
@@ -136,12 +143,13 @@ internal static class ArgumentBinder
                         i++;
                         bound.Add(new ErrorExpression(expressions[i]));
                         boundRefs.Add(written[i]);
+                        boundFrom.Add(expressions[i]);
                     }
                 }
             }
         }
 
-        return new BoundArguments(bound, boundRefs, emptySpreads);
+        return new BoundArguments(bound, boundRefs, emptySpreads) { Written = boundFrom };
     }
 
     /// <summary>

@@ -50,8 +50,8 @@ internal static class ConformanceAnswers
 
         foreach(var nearest in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
         {
-            if(Answers(slot, nearest, substitution, interner)
-                && Kept(slot, nearest, substitution, fillers, interner) is { Method: { } method } filler)
+            if(Answers(slot, nearest, substitution, interner, conformer ?? receiver)
+                && Kept(slot, nearest, substitution, fillers, interner, conformer ?? receiver) is { Method: { } method } filler)
             {
                 if(method.ConstraintOverloadName is not null)
                 {
@@ -89,6 +89,31 @@ internal static class ConformanceAnswers
             : first;
     }
 
+    /// <summary>
+    /// Whether <paramref name="member"/> is a new overload beside a default its type inherits (method-overloading 5.3): it
+    /// requires more than the slot promises, and only an ancestor of its type lists the abstract. A type that lists the
+    /// abstract itself, or again below the member, has the member judged as its answer.
+    /// </summary>
+    public static bool AddsOverload(Method slot, Method member, TypeSubstitution substitution, TypeSubstitution source, IMistType? receiver)
+    {
+        if(slot is not { Body: not null, TypeParametersList.Count: > 0, DeclaringType: AbstractType owner }
+            || member is not { ConstraintOverloadName: null, ImplementedClosing: null, DeclarationNode: { } at, DeclaringType: ConcreteType { BaseType: not null } declaring }
+            || !member.TypeParametersList.Exists(parameter => parameter.ConstraintsList.Count > 0))
+        {
+            return false;
+        }
+
+        var nearer = ConformanceAnalyzer.ReceiverChain(receiver ?? declaring).Select(link => link.Type).TakeWhile(type => !ReferenceEquals(type, declaring));
+
+        return !nearer.Append(declaring).Any(lists) && ConformanceAnalyzer.ReceiverChain(declaring).Skip(1).Any(link => lists(link.Type))
+            && SlotSignatures.Strengthened(slot, member, substitution, source, at, new()).Any();
+
+        bool lists(ConcreteType type)
+        {
+            return AbstractInheritance.Reached(TypeSlots.Reached(type), interner: null).Any(reached => ReferenceEquals(reached.Definition, owner));
+        }
+    }
+
     private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(
         Method slot, Method overload, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
@@ -104,11 +129,12 @@ internal static class ConformanceAnswers
     /// interface again, so an overload declared below the nearest type that lists the abstract adds a method and fills nothing.
     /// </summary>
     private static ConformanceAnalyzer.Filler Kept(
-        Method slot, ConformanceAnalyzer.Filler nearest, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+        Method slot, ConformanceAnalyzer.Filler nearest, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner,
+        IMistType? receiver = null)
     {
         var declared = nearest.Method!;
         if(!fillers.Any(other => other.Method is { } candidate && candidate.Name == slot.Name
-            && InheritedConditions.SetApart(declared, candidate) && Answers(slot, other, substitution, interner)))
+            && InheritedConditions.SetApart(declared, candidate) && Answers(slot, other, substitution, interner, receiver)))
         {
             return nearest;
         }
@@ -118,7 +144,7 @@ internal static class ConformanceAnswers
             .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).ToList());
         var lister = listed.Index().Where(each => each.Item.Exists(reached => closes(reached.Substitution, chain[each.Index].Substitution)))
             .Select(each => each.Index).FirstOrDefault(listed.FindIndex(each => each.Count > 0));
-        var eligible = fillers.Where(other => Answers(slot, other, substitution, interner)
+        var eligible = fillers.Where(other => Answers(slot, other, substitution, interner, receiver)
             && (ReferenceEquals(other.Method!.DeclaringType, declared.DeclaringType) || InheritedConditions.SetApart(declared, other.Method))
             && chain.FindIndex(link => ReferenceEquals(link.Type, other.Method.DeclaringType)) >= lister).ToList();
 
@@ -141,10 +167,12 @@ internal static class ConformanceAnswers
                 && InheritedConditions.SetApart(own, candidate) && Answers(slot, filler, substitution, interner) && Admits(slot, filler, substitution, interner)));
     }
 
-    private static bool Answers(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)
+    private static bool Answers(
+        Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner, IMistType? receiver = null)
     {
         return filler.Method is { } method && method.Name == slot.Name
-            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner);
+            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner)
+            && !AddsOverload(slot, method, substitution, filler.Substitution, receiver ?? filler.Receiver);
     }
 
     private static bool Admits(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)

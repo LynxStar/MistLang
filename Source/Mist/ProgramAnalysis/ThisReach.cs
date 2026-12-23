@@ -4,8 +4,8 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Whether code reaches the enclosing member's <c>this</c>: by naming it, an instance field or property, or an
-/// instance member through it, or by calling or naming a non-static local function whose body does.
+/// Whether code reaches the enclosing member's <c>this</c>, named or implied, itself or through the body of a
+/// non-static local function it calls or names.
 /// </summary>
 internal static class ThisReach
 {

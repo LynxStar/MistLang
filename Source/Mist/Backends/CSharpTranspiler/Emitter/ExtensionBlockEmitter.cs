@@ -129,9 +129,8 @@ internal static class ExtensionBlockEmitter
     }
 
     /// <summary>
-    /// A property becomes a <c>get_</c> method, because C# has no extension property. The call site
-    /// has to be reclassified from an access to an invocation to match, which is the lookup half of
-    /// this layer rather than the emission half.
+    /// A property becomes a <c>get_</c> method, because a <c>this</c>-parameter extension has no property
+    /// form. The call site is reclassified from an access to an invocation to match.
     /// </summary>
     private static void EmitProperty(
         Property property,
@@ -188,10 +187,6 @@ internal static class ExtensionBlockEmitter
         return MemberModifierEmitter.Spell(isPublic ? Accessibility.Public : Accessibility.Internal);
     }
 
-    /// <summary>
-    /// A static member is namespaced under the type rather than called on an instance, so it takes no
-    /// receiver.
-    /// </summary>
     private static string Parameters(
         IReadOnlyList<string> declared,
         bool isStatic,

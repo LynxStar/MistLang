@@ -42,5 +42,7 @@ internal sealed class CastOperator(
     /// </summary>
     public bool IsCalled { get; internal set; }
 
+    public bool IsWritten => ClonesThrough is null || IsCalled;
+
     IParameter ICastOperator.SourceParameter => SourceParameter;
 }

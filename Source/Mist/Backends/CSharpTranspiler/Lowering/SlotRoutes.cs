@@ -383,7 +383,7 @@ internal sealed partial class SlotRoutes : IDisposable
             closings.Add((method, typeArguments));
         }
 
-        var reads = new List<TypeParameter>();
+        var reads = model.TypesByFQN.Values.OfType<AbstractType>().SelectMany(InheritedUnknown).ToList();
         var inferred = new List<(IHasTypeParameters Definition, int Ordinal)>();
 
         foreach(var root in SourceBodies.Of(model))

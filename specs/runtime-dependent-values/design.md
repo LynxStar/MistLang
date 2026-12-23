@@ -703,6 +703,9 @@ is value-routed when any of these holds, to a fixed point:
   is named by a creation or a type value, since the carrier route spells that
   closing `dynamic`, which neither can use (decided 2026-12-05, MIST-1688; a
   test and a read no longer route, below);
+- an abstract's own base list closes it with `unknown`, as in
+  `abstract ISub : ISized<unknown>`, since a C# interface's base list can spell
+  neither `dynamic` nor a carrier for it;
 - its slot is inferred from an `unknown` slot;
 - its domain is of the fourth kind;
 - another dependent parameter of its declaration is value-routed.

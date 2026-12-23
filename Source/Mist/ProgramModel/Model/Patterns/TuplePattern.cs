@@ -19,11 +19,9 @@ internal sealed class TuplePattern(
 
     /// <summary>
     /// The tuple type matching must establish at RUNTIME, or null where the scrutinee already is a
-    /// tuple and the pattern only reads its elements out. Resolved here rather than at emission because
-    /// the two answers are different C# constructs and not two spellings of one: a scrutinee already
-    /// typed as a tuple takes a bare positional pattern, while one that is not has to name the
-    /// ValueTuple first, C# reading a bare positional pattern as a deconstruction of whatever it was
-    /// given.
+    /// tuple and the pattern only reads its elements out. The two emit differently: a scrutinee that is
+    /// not a tuple has to name the ValueTuple first, because C# reads a bare positional pattern as a
+    /// deconstruction of whatever it was given.
     /// </summary>
     public IMistType? TestedType { get; } = testedType;
 

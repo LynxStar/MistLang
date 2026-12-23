@@ -434,8 +434,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            // A generic alias is judged as the slot's own use of it: its target with the alias's
-            // parameters standing for the slot's, which is what every application expands to.
+            // A generic alias is judged by what every application of the slot expands to: its target over the slot's own parameters.
             var judged = filler is TypeAlias { AliasedType: { } aliased } alias
                 ? TypeSubstitution.ForParameters(alias.TypeParametersList, slot.TypeParametersList).Apply(aliased, context.Model.TypeInterner)
                 : filler;

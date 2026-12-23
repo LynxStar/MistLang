@@ -17,11 +17,10 @@ namespace Mist.ProgramAnalysis.Rules;
 /// neither covers nothing alone, and beside other arms leaves the constituent unjudged, since it may hold what they miss.
 /// Constant arms alone prove a gap only in a string, an unsigned 64-bit or a real type, which has more values than any switch has arms.
 /// <para>
-/// A type test that differs from the type it meets only in a dependent slot compares the slot when the
-/// program runs, and is emitted as a `when` (runtime-dependent-values Requirement 9.2), so it is read as a
-/// guard: it covers that type only where the two slots are one refinement -- the same capture, literal,
-/// refinement argument or parameter -- and otherwise leaves the type
-/// to the other arms, so `Ring&lt;n&gt;` over `Ring&lt;m&gt; | string` leaves `Ring&lt;m&gt;` missing.
+/// A type test that differs from the type it meets only in a dependent slot is emitted as a `when` that compares the slot
+/// when the program runs (runtime-dependent-values Requirement 9.2), so it is read as a guard: it covers that type only
+/// where the two slots are one refinement -- the same capture, literal, refinement argument or parameter -- and otherwise
+/// leaves the type to the other arms.
 /// </para>
 /// </summary>
 internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer

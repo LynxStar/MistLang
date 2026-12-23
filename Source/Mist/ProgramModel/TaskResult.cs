@@ -6,9 +6,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel;
 
 /// <summary>
-/// What a task type produces, shared by the binder and the backend. A task is EXACTLY a construction
-/// of Standard's Task or ValueTask over one argument; anything else answers null, including a type
-/// that merely resembles one.
+/// A task is EXACTLY a construction of Standard's Task or ValueTask over one argument, never a type that
+/// merely resembles one.
 /// </summary>
 internal static class TaskResult
 {

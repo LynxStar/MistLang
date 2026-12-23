@@ -19,11 +19,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// block's own parameter is read through the receiver that closed it, as its
 /// length or its hidden field. The hidden argument comes first in the C# call, so the receiver and every
 /// argument written before the carrier are bound with it, in source order, or they would run after it; a
-/// receiver passed by location keeps its storage. A
-/// method group has no argument yet, so its lambda reads each slot from the delegate's parameter that
-/// carries it, or from the receiver bound when the group was formed. A value-routed type's deferred
-/// initializers run with the type as the enclosing one, so a static call they make finds its owner's
-/// closing; an ordinary type's run as they always have, with none.
+/// receiver passed by location keeps its storage. A method group has no argument yet, so its lambda reads each slot from
+/// the delegate's parameter that carries it, or from the receiver bound when the group was formed. A value-routed type's
+/// deferred initializers run with the type as the enclosing one, so a static call they make finds its owner's closing.
 /// </summary>
 internal static partial class BodyEmitter
 {

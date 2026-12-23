@@ -9,9 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: the argument binder's expansion of `f(operand...)` into the slots of `f(int, string, int)`, reached
-// through the postfix binder over hand-built syntax. A spread decomposes one tuple value (variadics Requirement
-// 8.2), so whatever evaluates is in the model once and the elements after the first read what it left.
 [Trait("Tier", "2")]
 public sealed class SpreadEvaluationBindingTests
 {

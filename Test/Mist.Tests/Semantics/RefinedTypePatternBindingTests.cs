@@ -13,7 +13,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PatternBinder's type-test chain over hand-built syntax, asserting the predicate the test carries.
 [Trait("Tier", "2")]
 public sealed class RefinedTypePatternBindingTests
 {

@@ -11,7 +11,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: PostfixBinder over `Name<value>.Member` for hand-built `class Box<N:int>`, `type Alias<M:int> = Box<M>`,
+// PostfixBinder over `Name<value>.Member` for hand-built `class Box<N:int>`, `type Alias<M:int> = Box<M>`,
 // `type Outer<P:int> = Box<P>` (Alias<P> once expanded) and `type Plain<T> = Box<3>`.
 [Trait("Tier", "2")]
 public sealed class AliasDependentProjectionBindingTests

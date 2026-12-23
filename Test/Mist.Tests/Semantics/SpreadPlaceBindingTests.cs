@@ -9,7 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: the argument binder's settlement of `take(items[index]...)` over hand-built syntax and declared shells.
 [Trait("Tier", "2")]
 public sealed class SpreadPlaceBindingTests
 {

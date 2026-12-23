@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -65,6 +66,14 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var node in context.Nodes)
+        {
+            foreach(var closing in ProjectedStructClosings(node).Where(closing => context.IsInSource(closing.Node)))
+            {
+                Judge(context, closing, new KeywordConstraint(TypeParameterConstraintKind.Struct));
+            }
+        }
+
         foreach(var use in context.Model.TypeClosings)
         {
             if(use.Definition is not TypeAlias || !context.IsInSource(use.Node))
@@ -77,6 +86,22 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 ReportConstructor(context, refusal, ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied, []);
             }
         }
+    }
+
+    internal static IEnumerable<TypeArgumentClosing> ProjectedStructClosings(object node)
+    {
+        var method = node switch
+        {
+            InvocationExpression call => call.Method,
+            FunctionReferenceExpression reference => reference.Method,
+            _ => null,
+        };
+
+        return method is { ClosedBlock: { DeclarationNode: null } block, BlockClosing: var closing }
+            ? block.TypeParametersList
+                .Where(parameter => parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Struct))
+                .Select(parameter => new TypeArgumentClosing(parameter, closing.Apply(parameter, interner: null), ((Expression)node).Node, closing))
+            : [];
     }
 
     private static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)

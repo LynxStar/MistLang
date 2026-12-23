@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -102,24 +103,43 @@ public sealed class InitializerExitLifetimeTests
     [Fact]
     public void AConstructionMadeAheadOfAnEntryThatLeavesEndsWithTheStatement()
     {
+        var emitted = EmittedAsync(Declare(f.Local("made", crate), CreateAcrossAwait()));
+
+        var constructed = emitted.IndexOf("new Crate(", StringComparison.Ordinal);
+        var left = emitted.IndexOf("return ", StringComparison.Ordinal);
+        Assert.True(constructed >= 0 && constructed < left, emitted);
+        Assert.Matches(@"(?s)Crate (__e\d+) = new Crate\(.*var (__e\d+) = true;.*made = MistOwnership\.Handed\(\1, ref \2\);.*if \(\2\)\s*\{\s*\1\.Drop\(\);", emitted);
+    }
+
+    [Fact]
+    public void AConstructionReadInPlaceEndsBeforeTheTemporariesOfItsEntries()
+    {
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), CreateAcrossAwait(), number.Name, f.Int32, member: new FieldResult(number, crate, []));
+
+        var emitted = EmittedAsync(Declare(f.Local("read", f.Int32), read));
+
+        Assert.Matches(@"(?s)Crate (__e\d+) = new Crate\(.*var (__e\d+) = true;.*Lease (__e\d+) = .*return .*\2 = false;\s*try\s*\{[^}]*read = \1\.Number;\s*\}"
+            + @"\s*finally\s*\{\s*\1\.Drop\(\);\s*\}.*\3\.Drop\(\);.*if \(\2\)\s*\{\s*\1\.Drop\(\);", emitted);
+    }
+
+    private NewExpression CreateAcrossAwait()
+    {
         var level = new Field("Level", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Lease };
         f.Lease.FieldsList.Add(level);
         var lease = f.Call(new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
         var read = new MemberAccessExpression(HandBuiltModel.Node(), lease, level.Name, f.Int32, member: new FieldResult(level, f.Lease, []));
         var parse = new Method("Parse", shapes.Result(shapes.Integer, shapes.Text), [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
-        var made = f.Local("made", crate);
-        var body = HandBuiltModel.Block(Declare(made,
-            Create(f.New(1), (number, Drop(f.Local("pending", f.Task))), (number, shapes.Propagate(f.Call(parse, read), parse.ReturnType)))));
-        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+        return Create(f.New(1), (number, Drop(f.Local("pending", f.Task))), (number, shapes.Propagate(f.Call(parse, read), parse.ReturnType)));
+    }
 
+    private static string EmittedAsync(LocalDeclarationStatement declaration)
+    {
+        var body = HandBuiltModel.Block(declaration);
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
         var emitted = "";
         BodyEmitter.WithCleanupAwaits(asynchronous: true, body, () => emitted = Emitted(body));
-
-        var constructed = emitted.IndexOf("new Crate(", StringComparison.Ordinal);
-        var left = emitted.IndexOf("return ", StringComparison.Ordinal);
-        Assert.True(constructed >= 0 && constructed < left, emitted);
-        Assert.Matches(@"(?s)Crate (__e\d+) = new Crate\(.*var (__e\d+) = true;.*made = MistOwnership\.Handed\(\1, ref \2\);.*if \(\2\)\s*\{\s*\1\.Drop\(\);", emitted);
+        return emitted;
     }
 
     private NewExpression Create(Expression argument, params (Field Field, Expression Value)[] entries)

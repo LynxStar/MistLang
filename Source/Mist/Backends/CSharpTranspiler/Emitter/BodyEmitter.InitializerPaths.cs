@@ -158,15 +158,10 @@ internal static partial class BodyEmitter
             using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList, creation.EmptySpreads), writer, diagnostics);
             var construction = BeginSequencedInitializer(creation, target, writer, diagnostics, useInitializerAccessor: false);
             var ends = pending.Contains(creation);
-            var leaves = LocalLifetimes.IsTracked(creation.Type) && InitializerExits.FollowArguments(creation);
-            var flag = leaves && !ends ? TemporaryName() : null;
+            var flag = LocalLifetimes.IsTracked(creation.Type) && InitializerExits.FollowArguments(creation) ? TemporaryName() : null;
             if(flag is not null)
             {
                 writer.WriteLine($"var {flag} = true;");
-            }
-
-            if(leaves)
-            {
                 EmitWrapped([(flag, release())], 0, () => emitEntry(0), writer);
             }
             else
@@ -182,7 +177,7 @@ internal static partial class BodyEmitter
             void finish()
             {
                 var made = target;
-                if(flag is not null)
+                if(flag is not null && !ends)
                 {
                     LifetimeLowering.RequireRuntime();
                     made = $"{TypeNames.Of("MistOwnership")}.Handed({target}, ref {flag})";
@@ -195,15 +190,18 @@ internal static partial class BodyEmitter
             {
                 if(index == creation.Initializer.Count)
                 {
-                    if(ends && !leaves)
-                    {
-                        EmitWrapped([(null, release())], 0, finish, writer);
-                    }
-                    else
+                    if(!ends)
                     {
                         finish();
+                        return;
                     }
 
+                    if(flag is not null)
+                    {
+                        writer.WriteLine($"{flag} = false;");
+                    }
+
+                    EmitWrapped([(null, release())], 0, finish, writer);
                     return;
                 }
 

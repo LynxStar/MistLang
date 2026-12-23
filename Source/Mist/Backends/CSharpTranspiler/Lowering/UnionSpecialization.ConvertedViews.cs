@@ -5,6 +5,8 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -97,13 +99,15 @@ internal sealed partial class UnionSpecialization
     }
 
     /// <summary>
-    /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal
-    /// or from a lambda. The conversion takes an object that is nominally of the base's own closing,
+    /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal,
+    /// from a lambda, or to an inherited method. The conversion takes an object that is nominally of the base's own closing,
     /// so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
     /// </summary>
     private sealed class ConvertedViews(ProgramModelClass model)
     {
         private readonly HashSet<MemberType> asked = [];
+
+        private ILookup<MistType?, InvocationExpression>? inherited;
 
         public HashSet<MemberType> Found { get; } = [];
 
@@ -120,18 +124,16 @@ internal sealed partial class UnionSpecialization
 
         public IEnumerable<MemberType> Admitted(IReadOnlyList<MemberType> read)
         {
-            return read.SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).ToList();
+            inherited ??= (read.OfType<ClassType>().Any(type => type.BaseType is { } written && IsCopiable(written)) ? InheritedCalls() : []).ToLookup(entry => entry.Owner, entry => entry.Call);
+            return read.Prepend(null).SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).ToList();
         }
 
-        public IEnumerable<MemberType> Admitted(MemberType type, TypeSubstitution closing)
+        public IEnumerable<MemberType> Admitted(MemberType? type, TypeSubstitution closing)
         {
-            if(BaseTakingView(type, closing, this) is not { } reached)
-            {
-                return [];
-            }
-
-            _ = Found.Add(reached);
-            return asked.Contains(reached) ? [reached] : [];
+            var chained = type is null ? null : BaseTakingView(type, closing, views: this);
+            var bases = inherited![type].Select(call => BaseCalledWithView(call, type, closing)).Append(chained).OfType<MemberType>().ToList();
+            Found.UnionWith(bases);
+            return bases.Where(asked.Contains);
         }
 
         public bool HoldsAnother(ConstructedType view)
@@ -139,6 +141,34 @@ internal sealed partial class UnionSpecialization
             return model.TypeInterner.ConstructedTypes.Any(constructed => ReferenceEquals(constructed.Definition, view.Definition)
                 && !ConversionRelation.IsIdentity(constructed, view)
                 && TypeParameterReach.Carried(constructed).All(parameter => !ReferenceEquals(TypeParameterReach.Declared(parameter).DeclaringType, view.Definition)));
+        }
+
+        private IEnumerable<(MistType? Owner, InvocationExpression Call)> InheritedCalls()
+        {
+            return SourceBodies.Of(model)
+                .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root).OfType<InvocationExpression>().Select(call => (root.Owner, Call: call)))
+                .Where(entry => entry.Call is { Method.DeclaringType: ClassType { TypeParametersList.Count: > 0, Assembly.Kind: not MistAssemblyKind.Ambient }, Arguments.Count: > 0 });
+        }
+
+        private MemberType? BaseCalledWithView(InvocationExpression call, MistType? owner, TypeSubstitution closing)
+        {
+            using var closed = TypeNameEmitter.Substituting(closing);
+
+            return call.Method is { DeclaringType: ClassType declaring } method
+                && (Operands.ReceiverOf(call)?.Type ?? owner) is { } held
+                && !ReferenceEquals((Present(held) as ConstructedType)?.Definition ?? Present(held), declaring)
+                && DeclaringConstruction(held, declaring) is { } written
+                && closing.Apply(written, interner: null) is ConstructedType reached
+                && IsCopiable(reached)
+                && method.ParametersList.ConvertAll(parameter => TypeSubstitution.ForReceiver(reached).Apply(parameter.Type, interner: null)) is var targets
+                && HandsView(call.Arguments, method.ParametersList, targets, closing, views: this)
+                    ? declaring
+                    : null;
+        }
+
+        private static bool IsCopiable(IMistType written)
+        {
+            return BodyEmitter.Unaliased(written) is ConstructedType { Definition: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient } } reached && TypeParameterOccurrences.BearsUnknown(reached);
         }
     }
 }

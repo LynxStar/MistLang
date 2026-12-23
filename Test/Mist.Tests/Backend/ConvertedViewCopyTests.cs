@@ -46,6 +46,26 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("own", "view", true, true)]
+    [InlineData("own", "view", false, false)]
+    [InlineData("variable", "view", true, true)]
+    [InlineData("variable", "derived", true, false)]
+    [InlineData("base", "view", true, false)]
+    public void AnInheritedMethodHandedAViewCopiesItsBase(string receiver, string argument, bool another, bool copied)
+    {
+        var derived = Derived(parent);
+        var look = Method(parent, "Look", parent.TypeParametersList[0]);
+        var handed = HandBuiltRefinements.Local(argument == "view" ? view : HandBuiltModel.Class("Y", view), "k");
+        Expression callee = receiver == "own" ? new MethodReferenceExpression(HandBuiltModel.Node(), look)
+            : new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(receiver == "base" ? slots.Closed(parent, view) : derived, "h"), "Look", look.ReturnType);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [handed], look.ReturnType, look, parameterTypes: null);
+        derived.MethodsList.Add(new Method("Go", slots.Int, [], default) { DeclaringType = derived, Body = HandBuiltModel.Block(LifetimeFragments.Return(call)) });
+        HoldAnother(another);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData("nothing", true)]
     [InlineData("an abstract over its parameter", false)]
     [InlineData("an abstract its derived class closes with unknown", false)]

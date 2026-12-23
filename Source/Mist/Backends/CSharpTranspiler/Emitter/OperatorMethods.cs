@@ -235,6 +235,33 @@ internal static class OperatorMethods
             is AbstractType or UnknownType or ClassType { FullyQualifiedName: "System.Object" };
     }
 
+    public static string Name(Method op, IMistType? owner)
+    {
+        var name = Name(op);
+
+        if(owner is not ConstructedType closing || op.DeclaringType is not ConcreteType declaring
+            || !ReferenceEquals(closing.Definition, declaring) || !IsCopied(declaring))
+        {
+            return name;
+        }
+
+        // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
+        using var unannotated = TypeNameEmitter.Oblivious();
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+        var declared = op is CastOperator cast ? Declared(cast) : op;
+        var family = declaring.OperatorsList.Concat<Method>(declaring.CastOperatorsList).ToList();
+        var signature = Signature(declared);
+
+        return family.Exists(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0 && Signature(other) == signature)
+            ? $"{name}__o{family.IndexOf(declared).ToString(CultureInfo.InvariantCulture)}"
+            : name;
+    }
+
+    private static string Signature(Method op)
+    {
+        return $"{Name(op)}({string.Join(",", op.ParametersList.Select(OverloadNames.ParameterKey))})";
+    }
+
     public static string Name(Method op)
     {
         var name = op switch
@@ -283,7 +310,7 @@ internal static class OperatorMethods
     {
         var values = BodyEmitter.SlotValues(owner, diagnostics);
 
-        return $"{TypeNameEmitter.EmitNamed(owner)}.{Name(op)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
+        return $"{TypeNameEmitter.EmitNamed(owner)}.{Name(op, owner)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
     }
 
     public static IMistType Owner(Method op, IMistType? converted, TypeSubstitution closing)

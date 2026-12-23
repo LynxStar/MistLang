@@ -14,15 +14,58 @@ internal static partial class BodyEmitter
     private static UnknownLocationRelay? EmitRelayedCallee(
         InvocationExpression invocation, bool lendSelectedReceiver, bool awaitFollows, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(invocation.Receiver is not MemberAccessExpression callee || UnknownLocationRelays.Of(invocation) is not { } relay)
+        if(UnknownLocationRelays.Of(invocation) is not { } relay)
         {
             return null;
         }
 
+        if(invocation.Receiver is not MemberAccessExpression callee)
+        {
+            EmitMethodReference((MethodReferenceExpression)invocation.Receiver, writer, relay.Name);
+            return relay;
+        }
+
         writer.Append(UnknownReturns.Opening(relay.Returned, invocation.Type));
-        EmitMemberAccess(callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics, relay.Name,
+        EmitMemberAccess(callee, relay.Stated is null ? ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments) : ([], null), writer, diagnostics, relay.Name,
             lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         return relay;
+    }
+
+    private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
+    {
+        var nativeBase = EnclosingType is { } enclosing
+            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
+                ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
+            : null;
+        var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
+        if((nativeBase ?? closingBase) is { } baseOwner)
+        {
+            writer.Append(methodRef.Method.Modifiers.IsStatic
+                ? TypeNameEmitter.Emit(baseOwner) + "."
+                : "((" + TypeNameEmitter.Emit(baseOwner) + ")" + HandedReceiver(methodRef, ReceiverSpelling.This) + ").");
+        }
+        else if(LifetimeLowering.MarksAfter(methodRef).Count > 0)
+        {
+            writer.Append(HandedReceiver(methodRef, ReceiverSpelling.This) + ".");
+        }
+        else
+        {
+            writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic, methodRef.Method.Name));
+        }
+
+        if(relay is not null)
+        {
+            writer.Append(relay);
+            return;
+        }
+
+        var colliding = closingBase is null
+            ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
+            : OverloadNames.Of(methodRef.Method);
+        var qualifiedCallee = QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
+        writer.Append(
+            CalleeName(qualifiedCallee ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+            + AbstractDispatch.RouteTypeArguments(ConfinedDefaultRelays.IsOpen(qualifiedCallee) ? qualifiedCallee : colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
     }
 
     private static bool EmitRelayedAccess(Expression access, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -48,7 +91,7 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         ReportUnreachedSlice(element.Slice, element.Receiver.Type, element.Node, diagnostics);
         if(!EmitLentElementReceiver(element, writer, diagnostics))

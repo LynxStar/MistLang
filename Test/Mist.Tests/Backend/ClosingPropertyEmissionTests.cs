@@ -70,6 +70,22 @@ public sealed class ClosingPropertyEmissionTests
         Assert.Contains("get { if(__at.Admits(1)) { return this.Count; } return this.B; }", Answers(both));
     }
 
+    [Theory]
+    [InlineData(false, "A")]
+    [InlineData(true, "Count")]
+    public void AClosingNamedAgainKeepsTheInheritedMappingUntilAMemberBelowItFillsTheProperty(bool fills, string answer)
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        var parent = Mapped(HandBuiltModel.Class("Parent"), (1, "A"), (2, "B"));
+        var middle = HandBuiltModel.Class("Middle", parent);
+        _ = Declare(fills ? middle : parent, "Count");
+        var again = HandBuiltModel.Class("Again", middle);
+        again.BaseAbstractTypes.Add(At(1));
+        using var properties = ClosingProperties.Enter([parent, again]);
+
+        Assert.Contains($"get {{ if(__at.Admits(1)) {{ return this.{answer}; }} return this.B; }}", Answers(again));
+    }
+
     [Fact]
     public void AnInheritedMappingAnswersItsClosingUntilAClassNamesTheClosingAgain()
     {
@@ -101,6 +117,18 @@ public sealed class ClosingPropertyEmissionTests
 
         Assert.False(ClosingProperties.IsKeyed(count));
         Assert.Equal("a.Count", ValueRouteProbes.Emit(Read(count)));
+    }
+
+    [Fact]
+    public void ATypeThatReachesNoValueRoutedAbstractKeepsItsMembersUnread()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        var plain = HandBuiltModel.Class("Plain");
+        plain.Owe(new Unread(), MemberParts.Declarations);
+
+        using var properties = ClosingProperties.Enter([plain]);
+
+        Assert.True(plain.OwesDeclarations);
     }
 
     [Fact]
@@ -754,5 +782,12 @@ public sealed class ClosingPropertyEmissionTests
         _ = AbstractDispatch.EmitDispatchers(type, [], writer, diagnostics);
         Assert.Empty(diagnostics.ToImmutableArray());
         return [.. writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim())];
+    }
+
+    private sealed class Unread : MemberSupply
+    {
+        public override void Supply(MemberType type, MemberParts part)
+        {
+        }
     }
 }

@@ -3,7 +3,9 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -193,6 +195,45 @@ public sealed class ConformanceInitAccessorTests
         declaring.BaseAbstractTypes.Add(contract);
         thing.BaseType = isInherited ? declaring : null;
         declaring.PropertiesList.Add(Automatic(declaring, new PropertyAccessor { IsAuto = isAuto, Body = isAuto ? null : HandBuiltModel.Block() }));
+
+        Assert.Equal(refused ? ["MIST0188"] : [], fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("readonly struct", false, "assigns", true)]
+    [InlineData("readonly struct", false, "compounds", true)]
+    [InlineData("readonly struct", false, "set-only", true)]
+    [InlineData("readonly struct", false, "reads", false)]
+    [InlineData("readonly struct", true, "assigns", false)]
+    [InlineData("readonly struct", true, "set-only", false)]
+    [InlineData("struct", false, "assigns", false)]
+    [InlineData("struct", false, "set-only", false)]
+    public void AReadonlyStructsOwnSetterThatStoresTheValueDoesNotAnswerASetSlot(string kind, bool isInherited, string setter, bool refused)
+    {
+        var text = fragment.Built.Type("String");
+        var contract = fragment.Abstract("IContract");
+        contract.PropertiesList.Add(new Property("Label", text, DeclarationFragments.Public) { DeclaringType = contract, Setter = new PropertyAccessor { IsAuto = true } });
+        var thing = Type(kind, "Thing", native: false);
+        var declaring = isInherited ? fragment.Struct("Base") : thing;
+        declaring.BaseAbstractTypes.Add(contract);
+        thing.BaseType = isInherited ? declaring : null;
+        var body = HandBuiltModel.Block();
+        var property = new Property("Label", text, DeclarationFragments.Public)
+        {
+            DeclaringType = declaring,
+            Getter = setter == "set-only" ? null : new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = setter == "set-only", Body = setter == "set-only" ? null : body },
+        };
+        var stored = new BackingFieldReferenceExpression(HandBuiltModel.Node(), property);
+        var value = HandBuiltModel.Literal(text);
+        body.Statements = [new ExpressionStatement(setter switch
+        {
+            "assigns" => new AssignmentExpression(HandBuiltModel.Node(), stored, value, text),
+            "compounds" => new CompoundAssignmentExpression(HandBuiltModel.Node(), stored, BinaryOperatorKind.Add, value, text, null, IncrementForm.None),
+            _ => stored,
+        })];
+        declaring.PropertiesList.Add(property);
 
         Assert.Equal(refused ? ["MIST0188"] : [], fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value));
     }

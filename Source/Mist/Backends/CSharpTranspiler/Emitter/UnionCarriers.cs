@@ -53,7 +53,7 @@ internal sealed class UnionCarriers
         return active is { } plan && from is not null && slot is not null
             && UnknownUnions.Carrier(from) is { } narrow && UnknownUnions.Carrier(slot) is { } wide
             && plan.carriers.GetValueOrDefault(UnionCarrierNames.CarrierName(narrow)) is { } source
-            && plan.carriers.GetValueOrDefault(UnionCarrierNames.CarrierName(wide)) is { } destination && source.Name != destination.Name
+            && plan.carriers.GetValueOrDefault(UnionCarrierNames.CarrierName(wide)) is { } destination
                 ? UnionCarrierEmitter.Entering(narrow, source, wide, destination)
                 : null;
     }

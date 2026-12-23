@@ -189,6 +189,16 @@ public sealed class CloneScopeLookupTests
     }
 
     [Fact]
+    public void AConstructionAnswersTheParametersOfTheTypesAroundIt()
+    {
+        var (outer, source) = Enclosed();
+        var argument = HandBuiltModel.Class("Int32");
+        var scope = new ConstructionScope(new Scope(null), new ConstructedType(source, [], new ConstructedType(outer, [argument])));
+
+        Assert.Same(argument, Find(scope, "T"));
+    }
+
+    [Fact]
     public void ThroughPrependsTheConstructionToFieldAndPropertyPaths()
     {
         var (construction, inherited) = Constructions();

@@ -47,9 +47,15 @@ internal sealed class ConstructionScope(Scope parent, ConstructedType constructi
 
     protected override LookupResult LookupSelf(LookupRequest request)
     {
-        return Construction.Definition is IHasTypeParameters generic
-            && generic.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter
-            ? new TypeResult(Construction.TypeArguments[parameter.Ordinal], Slot: parameter)
-            : new NotFoundResult();
+        for(var closing = Construction; closing is not null; closing = closing.Enclosing)
+        {
+            if(closing.Definition is IHasTypeParameters generic
+                && generic.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter)
+            {
+                return new TypeResult(closing.TypeArguments[parameter.Ordinal], Slot: parameter);
+            }
+        }
+
+        return new NotFoundResult();
     }
 }

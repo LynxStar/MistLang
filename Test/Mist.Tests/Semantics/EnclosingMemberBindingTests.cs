@@ -78,6 +78,34 @@ public sealed class EnclosingMemberBindingTests
         Assert.Same(built.Type("Int32"), call.Type);
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ATypeNamedInABodyBoundForAConstruction_IsClosedByTheTypesAroundThatConstruction()
+    {
+        var source = built.Interner.GetOrCreateConstructedType(own, [], closing);
+
+        Assert.Same(closing, context.Resolver.EnclosingConstruction(own, new ConstructionScope(own.Scope, source)));
+        Assert.Null(context.Resolver.EnclosingConstruction(own, own.Scope));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ATypeNamedInABodyBoundForAConstructionOfAGenericClone_IsClosedByTheConstructionsArgument()
+    {
+        var mine = new ClassType("Mine<>", "Probe", new Scope(null), null, null);
+        var parameter = new TypeParameter("V", 0, mine.Scope, mine);
+        mine.TypeParametersList.Add(parameter);
+        var around = new CloneScope(outer.Scope, own, new Scope(null))
+        {
+            Clone = mine,
+            Arguments = [],
+            Enclosing = built.Interner.GetOrCreateConstructedType(outer, [parameter]),
+        };
+        var source = built.Interner.GetOrCreateConstructedType(mine, [built.Type("Int32")]);
+
+        Assert.Same(closing, context.Resolver.EnclosingConstruction(own, new ConstructionScope(around, source)));
+    }
+
     private static BindingContext Within(Scope scope)
     {
         return new BindingContext(new BodyScope(scope), null);

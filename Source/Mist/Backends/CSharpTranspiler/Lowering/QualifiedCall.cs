@@ -145,7 +145,8 @@ internal static class QualifiedCall
 
     private static string? KeptDefaultName(object? selected, ConcreteType? writer)
     {
-        return restating is null && writer is StructType && selected is Method method && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } derived
+        return restating is null && writer is StructType && QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
+            && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } derived
             && !ReferenceEquals(derived, writer)
             ? DefaultMemberDuplication.For(derived, derived.MethodsList)
                 .Find(entry => ReferenceEquals(entry.Method, method.SourceDeclaration ?? method) && entry.CalledFrom?.Contains(writer) == true)?.GeneratedName

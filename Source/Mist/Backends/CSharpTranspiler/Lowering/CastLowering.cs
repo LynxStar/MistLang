@@ -65,7 +65,7 @@ internal static class CastLowering
     {
         if(cast.ParameterType is not { } parameter)
         {
-            return UnknownUnions.Widening(cast.Operand.Type, cast.Type, operand) ?? operand;
+            return UnknownUnions.Widening(cast.Operand.Type, cast.Type, operand) ?? OperatorChains.Unwound(cast.Operand.Type, cast.Type, operand);
         }
 
         return Argument(cast.Operand, parameter, cast.Operator, operand);
@@ -156,7 +156,7 @@ internal static class CastLowering
 
         return ConversionRelation.IsIdentity(from, parameter)
             ? operand
-            : $"({TypeNameEmitter.Emit(parameter)})({operand})"
+            : $"({TypeNameEmitter.Emit(parameter)})({OperatorChains.Unwound(from, parameter, operand)})"
             ;
     }
 }

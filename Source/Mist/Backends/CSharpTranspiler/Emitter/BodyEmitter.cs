@@ -723,8 +723,8 @@ internal static partial class BodyEmitter
         }
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var slots = CallSlotArguments(invocation, diagnostics);
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -3030,9 +3030,10 @@ internal static partial class BodyEmitter
         RefuseSuspendedConstruction(newExpression, diagnostics);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
-        var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
+        var restated = ConstructorWitnesses.Restated(newExpression);
+        var declaration = restated is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
         var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
-        var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
+        var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
         var splitConstructor = initialize || constructionFactory is not null ? null
             : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
         if(splitConstructor is not null && selected is null)
@@ -3051,7 +3052,7 @@ internal static partial class BodyEmitter
         var target = creatingMethod is not null
             ? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{creatingMethod}("
             : constructionFactory is not null
-            ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
+            ? $"{restated?.Source ?? ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null
@@ -3075,6 +3076,9 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
+        var slots = constructionFactory is null && product is not TypeParameter
+            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
+            : [];
         var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product, newExpression.Arguments.Any(DynamicOperands.Is));
         if(selected is not null && witnesses is not null)
         {
@@ -3087,9 +3091,7 @@ internal static partial class BodyEmitter
         // A creation with no semantic default witness calls the compatibility constructor, which still takes the
         // hidden slot values first.
         witnesses ??= [];
-        witnesses.InsertRange(0, constructionFactory is null && product is not TypeParameter
-            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
-            : []);
+        witnesses.InsertRange(0, slots);
 
         if(constructionFactory is null && OverloadNames.Marker(selected) is { } marker)
         {

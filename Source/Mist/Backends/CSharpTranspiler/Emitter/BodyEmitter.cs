@@ -2072,10 +2072,7 @@ internal static partial class BodyEmitter
         using var sharing = reads?.Enter();
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
-        if(reads is not null)
-        {
-            hoisted.Add(new HoistedTest(reads.Cells));
-        }
+        var tested = reads?.Hoist(hoisted);
 
         // Bind independent snapshots after structural reads and before the guards that can use them.
         using var bindings = copyBindings ? new BindingCopies(hoisted, optionalGuardReceiver) : null;
@@ -2089,7 +2086,7 @@ internal static partial class BodyEmitter
             EmitUnionArmPattern(pattern, carrier, hoisted, scratch, diagnostics);
         }
 
-        return (scratch.ToString(), hoisted);
+        return (string.IsNullOrEmpty(tested) ? scratch.ToString() : $"{tested}({scratch})", hoisted);
     }
 
     private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
@@ -2362,6 +2359,9 @@ internal static partial class BodyEmitter
 
         switch(pattern)
         {
+            case TypeTestPattern typeTest when EmitBoundCopy(typeTest, hoisted, writer, diagnostics):
+                break;
+
             case TypeTestPattern typeTest:
                 EmitTypeTest(typeTest, hoisted, writer, diagnostics);
                 break;

@@ -331,14 +331,16 @@ internal static partial class BodyEmitter
         held.Add((flag, Released(temp, type)));
     }
 
-    private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics, SharedReads? afterSelection = null)
     {
         if(SharedReads.Plan([test.Pattern]) is { } reads)
         {
             using var sharing = reads.Enter();
-            writer.Append($"({reads.Cells} && ");
-            EmitPatternTest(test, writer, diagnostics);
-            writer.Append(")");
+            var selects = reads.HoldsRefStructs && test.Scrutinee is not LocalReferenceExpression && LifetimeLowering.Active.BindingAt(test) is null;
+            var tested = reads.HoldsRefStructs && test.Scrutinee is LocalReferenceExpression ? Render(test.Scrutinee, diagnostics) : null;
+            writer.Append(selects ? "" : $"({reads.Cells(tested)} && ");
+            EmitPatternTest(test, writer, diagnostics, selects ? reads : null);
+            writer.Append(selects ? "" : ")");
             return;
         }
 
@@ -353,10 +355,17 @@ internal static partial class BodyEmitter
         var located = BorrowsPatternReceiver(test.Pattern, test.Scrutinee.Type);
         var storage = bindings.Length == 0 && !located ? null : LocateTestedSource([test.Pattern], test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
-        if(located && storage is not null)
+        if(storage is null && afterSelection is not null)
+        {
+            writer.Append($"({afterSelection.Cells(null)} && ");
+            EmitIsPattern(test, test.Pattern, writer, diagnostics);
+            writer.Append(")");
+        }
+        else if(located && storage is not null)
         {
             var condition = RenderLocatedPattern(test.Pattern, storage.Location, test.Scrutinee.Type, diagnostics);
-            writer.Append(storage.Selection is { } select ? $"({select} && {condition})" : condition);
+            var select = string.Join(" && ", new[] { storage.Selection, afterSelection?.Cells(storage.Location) }.OfType<string>());
+            writer.Append(select.Length > 0 ? $"({select} && {condition})" : condition);
         }
         else if(storage?.Selection is { } selection)
         {

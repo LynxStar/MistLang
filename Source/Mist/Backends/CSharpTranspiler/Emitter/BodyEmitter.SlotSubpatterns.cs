@@ -187,6 +187,24 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    private static bool EmitBoundCopy(TypeTestPattern test, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(hoisted is null || sharedReads?.Copy(test) is not { } copy || test is not { Refinement: null, TestsAbsence: false, MovesScrutinee: false, Binding: { } binding }
+            || LocalNames.PatternLocation(binding) is not null || ConstructionLowering.TracksStructFields(TypeNameEmitter.Closed(binding.Type)))
+        {
+            return false;
+        }
+
+        var held = TemporaryName();
+        using(LocalNames.RenamePatternBinding(binding, held))
+        {
+            EmitTypeTest(test, hoisted, writer, diagnostics);
+        }
+
+        hoisted.Add(new HoistedTest($"{copy.Hold(held)} && {copy.Value} is var {LocalNames.Designation(binding)}", ReadsSlot: true));
+        return true;
+    }
+
     private static bool SlotTested(List<HoistedTest> hoisted)
     {
         return hoisted.Any(test => test.ReadsSlot);
@@ -249,7 +267,8 @@ internal static partial class BodyEmitter
             if(PatternCalls.TestsOrBinds(subpattern.Pattern) && SlotRead(property, subpattern, held, diagnostics) is { } read)
             {
                 using var member = Subject(subpattern.MemberType);
-                hoisted.Add(new HoistedTest(RenderPatternCondition(subpattern.Pattern, read, diagnostics), ReadsSlot: true));
+                hoisted.Add(new HoistedTest(read.InPlace ? read.Test(RenderLocatedPattern(subpattern.Pattern, read.Text, subpattern.MemberType, diagnostics))
+                    : RenderPatternCondition(subpattern.Pattern, read.Text, diagnostics), ReadsSlot: true));
                 next++;
                 continue;
             }
@@ -275,7 +294,7 @@ internal static partial class BodyEmitter
 
     private static void EmitListByClosing(ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(PatternCalls.CountOf(list) is null)
+        if(PatternCalls.CountOf(list) is null && sharedReads?.Shares(list) != true)
         {
             writer.Append("{ }");
             return;
@@ -315,12 +334,18 @@ internal static partial class BodyEmitter
         hoisted.AddRange(nested);
     }
 
-    private static string? SlotRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
+    private static MemberRead? SlotRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
+    {
+        var read = UnsharedRead(property, subpattern, held, diagnostics);
+        return sharedReads?.Of(subpattern) is { } cell ? sharedReads.Read(cell, read ?? held + SharedReads.Access(property, subpattern))
+            : read is null ? null : new MemberRead(read);
+    }
+
+    private static string? UnsharedRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
     {
         if(InstanceSlotReads.Through(property, subpattern) is null)
         {
-            var read = ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
-            return sharedReads?.Of(subpattern) is { } cell ? cell.Read(read ?? held + SharedReads.Access(property, subpattern)) : read;
+            return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }
 
         var local = new LocalVariable(held, property.NarrowedType);

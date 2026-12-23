@@ -1475,7 +1475,9 @@ read, write and property pattern through a closing goes to that indexer, and so
 does the count that a list pattern or an index from the end reads. Patterns test
 such a member in the order it is written. One `is` test reads it once however many
 alternatives name it, and one `switch` once however many arms do, as C# reads a
-property (`SharedReads`). The exception is a `switch` that C# cannot test as one
+property (`SharedReads`). So is every other member those patterns name, one whose
+type is a ref struct included, and a struct's getters run on the one value the
+patterns share. The exception is a `switch` that C# cannot test as one
 decision, as where its result is a location or an arm takes ownership of the value.
 It tests its arms one after another, and each arm reads any property again,
 answered by closing or not. A property that no type answers in two ways stays a

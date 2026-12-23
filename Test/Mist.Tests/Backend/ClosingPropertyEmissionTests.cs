@@ -285,12 +285,119 @@ public sealed class ClosingPropertyEmissionTests
     }
 
     [Fact]
+    public void ArmsShareTheReadOfASpanMember()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, held) = RefStruct("Holder");
+        var span = new ConstructedType(RefStruct("Span<>").Type, [slots.Int]);
+        var items = Computed(holder, "Items", span);
+
+        var emitted = Chosen(holder, listing(1), listing(3));
+
+        var cell = Regex.Match(emitted, @"default\(bool\) is var (__e\d+) && \(false \? a\.Items : default\(Probe\.Span<int>\)!\) is var (__e\d+)");
+        Assert.True(cell.Success, emitted);
+        Assert.Equal(2, emitted.Split($"({cell.Groups[1].Value} || (({cell.Groups[2].Value} = a.Items) is var _ && ({cell.Groups[1].Value} = true)))").Length - 1);
+        Assert.Equal(3, emitted.Split("a.Items").Length - 1);
+
+        PropertyPattern listing(long value)
+        {
+            var listed = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(Equal(value), IsSlice: false, slots.Int)], span);
+            return Of(holder, (held, Members((count, 1))), (items, listed));
+        }
+    }
+
+    [Fact]
+    public void AConjunctionBindsFromTheRefStructMemberItTested()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (view, held) = RefStruct("View");
+        var size = Computed(view, "Size", slots.Int);
+        var (holder, _) = RefStruct("Holder");
+        var inner = Computed(holder, "Inner", view);
+        var bound = new CatchAllPattern(HandBuiltModel.Node(), slots.Int, new LocalVariable("s", slots.Int));
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), holder,
+            [Of(holder, (inner, Of(view, (held, Members((count, 1)))))), Of(holder, (inner, Of(view, (size, bound))))]);
+
+        var emitted = ValueRouteProbes.Emit(ValueRouteProbes.Is(slots, HandBuiltRefinements.Local(holder, "a"), both));
+
+        var cell = Regex.Match(emitted, @"\(false \? a\.Inner : default\(View\)!\) is var (__e\d+)");
+        Assert.True(cell.Success, emitted);
+        Assert.Equal(2, emitted.Split($"{cell.Groups[1].Value} = a.Inner").Length - 1);
+        Assert.Contains($" = {cell.Groups[1].Value}.Size : ", emitted, StringComparison.Ordinal);
+        Assert.Equal(3, emitted.Split("a.Inner").Length - 1);
+    }
+
+    [Fact]
+    public void AnArmAfterAGuardThatWaitsDoesNotReadARefStructInsideAnother()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (view, held) = RefStruct("View");
+        var (holder, _) = RefStruct("Holder");
+        var inner = Computed(holder, "Inner", view);
+
+        var emitted = ValueRouteProbes.Emit(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"),
+            [arm(holding(1), Waits(), 0), arm(holding(2), null, 1), arm(new CatchAllPattern(HandBuiltModel.Node(), holder, null), null, 2)], slots.Int));
+
+        var cell = Regex.Match(emitted, @"\(false \? a\.Inner : default\(View\)!\) is var (__e\d+)");
+        Assert.True(cell.Success, emitted);
+        var waits = emitted.IndexOf("await ", StringComparison.Ordinal);
+        Assert.Contains($" = {cell.Groups[1].Value}.Held", emitted[..waits], StringComparison.Ordinal);
+        Assert.DoesNotContain("a.Inner", emitted[waits..], StringComparison.Ordinal);
+        Assert.DoesNotMatch($@"\b{cell.Groups[1].Value}\b", emitted[waits..]);
+
+        SwitchArm arm(Pattern pattern, Expression? guard, long result)
+        {
+            return new SwitchArm(HandBuiltModel.Node(), pattern, guard, HandBuiltModel.Literal(slots.Int, result));
+        }
+
+        PropertyPattern holding(long value)
+        {
+            return Of(holder, (inner, Of(view, (held, Members((count, value))))));
+        }
+    }
+
+    [Fact]
+    public void AnArmBindsAStructMemberAsEarlierGettersLeftIt()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var part = HandBuiltModel.Struct("Part");
+        var held = Computed(part, "Held", At(1));
+        var size = Computed(part, "Size", slots.Int);
+        var holder = HandBuiltModel.Class("Holder");
+        var inner = Computed(holder, "Inner", part);
+        var bound = new CatchAllPattern(HandBuiltModel.Node(), part, new LocalVariable("p", part));
+
+        var emitted = Chosen(holder, Of(holder, (inner, Of(part, (held, Members((count, 1))), (size, Equal(2))))), Of(holder, (inner, bound)));
+
+        var cell = Assert.Single(Regex.Matches(emitted, @"default\(Part\)! is var (__e\d+)")).Groups[1].Value;
+        Assert.Contains($" = {cell}.Size : ", emitted, StringComparison.Ordinal);
+        Assert.Contains($"({cell} is var p)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ADiscardedMemberIsNotRead()
     {
         using var routes = SlotRoutes.Enter([slot]);
         using var properties = Keyed();
 
         Assert.Equal("a is { }", Tested(Members(new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null))));
+    }
+
+    private (StructType Type, Property Held) RefStruct(string name)
+    {
+        var type = HandBuiltModel.Struct(name);
+        type.Modifiers = new MemberModifiers { IsRef = true };
+        return (type, Computed(type, "Held", At(1)));
+    }
+
+    private static PropertyPattern Of(ConcreteType type, params (Property Member, Pattern Tested)[] members)
+    {
+        return new PropertyPattern(HandBuiltModel.Node(), type, [.. members.Select(member =>
+            new PropertySubpattern(HandBuiltModel.Node(), member.Member.Name, member.Tested, member.Member.Type, new PropertyResult(member.Member, type, [])))]);
     }
 
     private static string Shared(string receiver)

@@ -19,6 +19,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// cannot change (MIST0175). C# runs a struct's getters on the struct it tests, so its members stay in the pattern until a
 /// closing's read comes before one of its getters; then all of them are read into cells, on that struct or on one copy of it.
 /// <para>
+/// A member that is itself a struct has its own members read on its cell, so a later arm sees what a getter wrote there. C#
+/// lets a ref struct be assigned only to a variable that lives no longer than what it refers to, so the cell of one is
+/// declared from a read of the tested value that never runs.
+/// </para>
+/// <para>
 /// C# cannot read a ref struct after an arm's guard has waited, so the arms after the first such arm use only cells.
 /// That arm fills them: where it matches, with what they read of the struct; where it does not, by running their tests.
 /// </para>
@@ -44,11 +49,13 @@ internal static partial class BodyEmitter
 
         private readonly Dictionary<string, Cell> copies = [];
 
+        private readonly HashSet<string> refStructs = [];
+
         private bool keyed;
 
         private bool filled;
 
-        public string Cells => string.Join(" && ", Shared.Select(cell => $"default(bool) is var {cell.Seen} && default({cell.Type})! is var {cell.Value}"));
+        public bool HoldsRefStructs { get; private set; }
 
         private IEnumerable<Cell> Shared => cells.Values.Where(IsShared).Concat(copies.Where(copy => displaced.Contains(copy.Key)).Select(copy => copy.Value));
 
@@ -80,7 +87,7 @@ internal static partial class BodyEmitter
                     return null;
                 }
 
-                reads.Walk(pattern, "");
+                reads.Walk(pattern, "", "");
             }
 
             if(!reads.keyed)
@@ -107,13 +114,25 @@ internal static partial class BodyEmitter
             return new Scope(this);
         }
 
-        public void Declare(CSharpWriter writer)
+        public string Cells(string? tested)
+        {
+            return string.Join(" && ", Shared.Select(cell => $"default(bool) is var {cell.Seen} && {cell.Initial(tested)} is var {cell.Value}"));
+        }
+
+        public void Declare(string? tested, CSharpWriter writer)
         {
             foreach(var cell in Shared)
             {
                 writer.WriteLine($"bool {cell.Seen} = false;");
-                writer.WriteLine($"{cell.Type} {cell.Value} = default!;");
+                writer.WriteLine($"{cell.Type} {cell.Value} = {cell.Initial(tested)};");
             }
+        }
+
+        public string Hoist(List<HoistedTest> hoisted)
+        {
+            var tested = HoldsRefStructs ? TemporaryName() : null;
+            hoisted.Add(new HoistedTest(Cells(tested)));
+            return tested is null ? "" : $"var {tested} and ";
         }
 
         public Cell? Of(PropertySubpattern subpattern)
@@ -139,6 +158,16 @@ internal static partial class BodyEmitter
         public bool Forwards(IMistType type)
         {
             return forwarded is not null && RefStructs.Is(type);
+        }
+
+        public bool ReadsInPlace(IMistType type)
+        {
+            return (forwarded is not null || HoldsRefStructs) && RefStructs.Is(type);
+        }
+
+        public MemberRead Read(Cell cell, string read)
+        {
+            return cell.InPlace ? new MemberRead(cell.Value, filled && cell.Forwarded ? null : cell.Hold(read), InPlace: true) : new MemberRead(cell.Read(read));
         }
 
         public string RenderForwarded(SwitchArm arm, string location, IMistType type, DiagnosticBag diagnostics)
@@ -175,7 +204,8 @@ internal static partial class BodyEmitter
         {
             return pattern switch
             {
-                PropertyPattern property => property.Subpatterns.Select(part => Of(part)?.Hold(location + Access(property, part))).OfType<string>(),
+                PropertyPattern property => property.Subpatterns.Where(part => Of(part) is not null)
+                    .SelectMany(part => held(Of(part)!, UnsharedRead(property, part, location, EmissionDiagnostics.Ambient) ?? location + Access(property, part), part.Pattern)),
                 ListPattern list when Of(list, null) is { } count => [count.Hold($"{location}.{CountName(list)}"), .. elements(list, count.Value)],
                 NegatedPattern or ConjunctionPattern or DisjunctionPattern => Parts(pattern).SelectMany(part => ForwardedReads(part, location)),
                 _ => [],
@@ -184,7 +214,12 @@ internal static partial class BodyEmitter
             IEnumerable<string> elements(ListPattern list, string size)
             {
                 return Enumerable.Range(0, list.Elements.Count).Where(i => Of(list, i) is not null)
-                    .Select(i => $"({size} < {FixedSize(list)} || {Of(list, i)!.Hold(LocatedElement(list, location, size, i))})");
+                    .Select(i => $"({size} < {FixedSize(list)} || ({string.Join(" && ", held(Of(list, i)!, LocatedElement(list, location, size, i), list.Elements[i].Subpattern!))}))");
+            }
+
+            IEnumerable<string> held(Cell cell, string read, Pattern tested)
+            {
+                return cell.Scope is null ? [cell.Hold(read)] : [cell.Hold(read), .. ForwardedReads(tested, cell.Value)];
             }
         }
 
@@ -200,11 +235,17 @@ internal static partial class BodyEmitter
 
         private bool IsShared(Cell cell)
         {
-            return forwarded is not null || (cell.Struct is null ? cell.Reads > 1 : displaced.Contains(cell.Struct));
+            return cell.OnlyInPlace ? cell.InPlace : forwarded is not null || (cell.Scope is not null ? HoldsRefStructs : cell.Struct is null ? cell.Reads > 1 : displaced.Contains(cell.Struct));
         }
 
         private void Displace(IReadOnlyList<Pattern> patterns, bool inPlace)
         {
+            HoldsRefStructs = cells.Values.Any(cell => cell.Scope is not null && (forwarded is not null || cell.Reads > 1));
+            if(HoldsRefStructs)
+            {
+                displaced.UnionWith(refStructs);
+            }
+
             if(inPlace)
             {
                 foreach(var path in patterns.SelectMany(PropertyClauses).Select(clause => receivers.GetValueOrDefault(clause)).OfType<string>())
@@ -217,6 +258,7 @@ internal static partial class BodyEmitter
             if(forwarded is not null)
             {
                 displaced.UnionWith(receivers.Values);
+                ReadInPlace();
                 return;
             }
 
@@ -226,57 +268,80 @@ internal static partial class BodyEmitter
             {
                 before = displaced.Count;
                 displaced.UnionWith(patterns.SelectMany(DisplacedStructClauses).Select(clause => receivers.GetValueOrDefault(clause)).OfType<string>().ToList());
+                ReadInPlace();
             }
             while(displaced.Count > before);
         }
 
-        private void Walk(Pattern pattern, string path)
+        private void ReadInPlace()
+        {
+            foreach(var (path, cell) in cells.Where(entry => entry.Value.Reads > 1 && entry.Value.Scope is null))
+            {
+                var whole = $"{path}<{cell.Type}>";
+                if(displaced.Contains(whole) && copies.Remove(whole))
+                {
+                    cell.InPlace = true;
+                    _ = cell.Struct is null || displaced.Add(cell.Struct);
+                }
+            }
+        }
+
+        private void Walk(Pattern pattern, string path, string? scope)
         {
             _ = tested.Add(pattern.Node);
             switch(pattern)
             {
                 case NegatedPattern negated:
-                    Walk(negated.Operand, path);
+                    Walk(negated.Operand, path, scope);
                     break;
 
                 case ConjunctionPattern conjunction:
-                    WalkEach(conjunction.Operands, path);
+                    WalkEach(conjunction.Operands, path, scope);
                     break;
 
                 case DisjunctionPattern disjunction:
-                    WalkEach(disjunction.Operands, path);
+                    WalkEach(disjunction.Operands, path, scope);
                     break;
 
                 case TuplePattern tuple:
                     for(var i = 0; i < tuple.Elements.Count; i++)
                     {
-                        Walk(tuple.Elements[i], $"{path}({i})");
+                        Walk(tuple.Elements[i], $"{path}({i})", scope: null);
                     }
 
                     break;
 
+                case TypeTestPattern { Binding: not null }:
+                    receivers[pattern] = $"{path}<{TypeNameEmitter.Emit(pattern.NarrowedType)}>";
+                    break;
+
                 case ListPattern list:
-                    WalkList(list, $"{path}<{TypeNameEmitter.Emit(list.NarrowedType)}>");
+                    WalkList(list, $"{path}<{TypeNameEmitter.Emit(list.NarrowedType)}>", RefStructs.Is(list.NarrowedType) ? scope : null);
                     break;
 
                 case PropertyPattern property when property.NarrowedType is not UnknownType && !UnknownClosings.ReadsMembers(property):
-                    WalkMembers(property, $"{path}<{TypeNameEmitter.Emit(property.NarrowedType)}>");
+                    WalkMembers(property, $"{path}<{TypeNameEmitter.Emit(property.NarrowedType)}>", RefStructs.Is(property.NarrowedType) ? scope : null);
                     break;
             }
         }
 
-        private void WalkEach(IEnumerable<Pattern> patterns, string path)
+        private void WalkEach(IEnumerable<Pattern> patterns, string path, string? scope)
         {
             foreach(var pattern in patterns)
             {
-                Walk(pattern, path);
+                Walk(pattern, path, scope);
             }
         }
 
-        private void WalkMembers(PropertyPattern property, string path)
+        private void WalkMembers(PropertyPattern property, string path, string? scope)
         {
             var held = TypeNameEmitter.IsValueKind(property.NarrowedType) ? path : null;
             receivers[property] = path;
+            if(scope is not null)
+            {
+                _ = refStructs.Add(path);
+            }
+
             if(held is not null && !RefStructs.Is(property.NarrowedType) && !IsBoxedStruct(property.NarrowedType))
             {
                 _ = copies.TryAdd(path, new Cell(TypeNameEmitter.Emit(property.NarrowedType), held, false));
@@ -287,21 +352,23 @@ internal static partial class BodyEmitter
                 var through = ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient);
                 var read = path + (through ?? Access(property, subpattern));
                 keyed |= through is not null;
-                if(through is not null || IsRepeatable(property, subpattern))
+                var within = scope is null || !RefStructs.Is(subpattern.MemberType) ? null : scope + Access(property, subpattern);
+                var forwards = scope is not null && forwarded is not null;
+                if(through is not null || IsRepeatable(property, subpattern) || (forwards && subpattern.Member is not (PropertyResult { Property.Modifiers.IsStatic: true } or FieldResult { Field.Modifiers.IsStatic: true })))
                 {
-                    Record(subpattern.Node, subpattern.MemberName, read, subpattern.MemberType, subpattern.Pattern, held, Forwards(property.NarrowedType));
+                    Record(subpattern.Node, subpattern.MemberName, read, subpattern.MemberType, subpattern.Pattern, held, forwards, within);
                 }
 
-                Walk(subpattern.Pattern, read);
+                Walk(subpattern.Pattern, read, within);
             }
         }
 
-        private void WalkList(ListPattern list, string path)
+        private void WalkList(ListPattern list, string path, string? scope)
         {
             var counted = PatternCalls.CountOf(list) is null || HoldsAcrossWait(list.NarrowedType) ? null : list.CountMember;
             var through = ClosingProperties.Through(counted, list.NarrowedType, "", EmissionDiagnostics.Ambient);
             keyed |= through is not null;
-            var forwards = Forwards(list.NarrowedType);
+            var forwards = scope is not null && forwarded is not null;
             if(counted is not null || (forwards && !AlwaysHolds(list, list.NarrowedType)))
             {
                 Record(list.Node, CountPlace, path + (through ?? $".{(counted is null ? null : BaseMembers.PatternForwarder(list.NarrowedType, counted)) ?? CountName(list)}"),
@@ -316,25 +383,28 @@ internal static partial class BodyEmitter
                 }
 
                 var read = path + Place(list, i);
-                if(counted is not null || forwards)
+                var within = scope is null || !RefStructs.Is(type) ? null : LocatedElement(list, scope, "0", i);
+                var repeats = counted is not null || forwards;
+                if(repeats || (within is null && TypeNameEmitter.IsValueKind(type)))
                 {
-                    Record(list.Node, Place(list, i), read, type, part, forwards: forwards);
+                    Record(list.Node, Place(list, i), read, type, part, forwards: forwards, scope: within, onlyInPlace: !repeats);
                 }
 
-                Walk(part, read);
+                Walk(part, read, within);
             }
         }
 
-        private void Record(object node, string place, string path, IMistType? type, Pattern? tested, string? held = null, bool forwards = false)
+        private void Record(object node, string place, string path, IMistType? type, Pattern? tested, string? held = null, bool forwards = false, string? scope = null,
+            bool onlyInPlace = false)
         {
-            if((type is not null && (AnonymousReach.Mentions(type) || RefStructs.Is(type)))
+            if((type is not null && (AnonymousReach.Mentions(type) || (RefStructs.Is(type) && scope is null)))
                 || (tested is not null && (WritesPatternReceiver(tested) || BodyWalker.DescendantsAndSelf(tested).Any(node => node is Pattern { Binding.IsRef: true }))))
             {
                 return;
             }
 
             paths[(node, place)] = path;
-            _ = cells.TryAdd(path, new Cell(type is null ? "int" : TypeNameEmitter.Emit(type), held, forwards));
+            _ = cells.TryAdd(path, new Cell(type is null ? "int" : TypeNameEmitter.Emit(type), held, forwards, scope) { OnlyInPlace = onlyInPlace });
             cells[path].Reads++;
         }
 
@@ -357,17 +427,30 @@ internal static partial class BodyEmitter
             return element == slice ? $"[{element}..{suffix}]" : slice >= 0 && element > slice ? $"[^{suffix + 1}]" : $"[{element}]";
         }
 
-        public sealed class Cell(string type, string? held, bool forwarded)
+        public sealed class Cell(string type, string? held, bool forwarded, string? scope = null)
         {
             public string Type { get; } = type;
 
             public string? Struct { get; } = held;
+
+            public string? Scope { get; } = scope;
+
+            public bool Forwarded { get; } = forwarded;
+
+            public bool InPlace { get; set; } = scope is not null;
+
+            public bool OnlyInPlace { get; init; }
 
             public int Reads { get; set; }
 
             public string Seen { get; set; } = "";
 
             public string Value { get; set; } = "";
+
+            public string Initial(string? tested)
+            {
+                return Scope is null || tested is null ? $"default({Type})!" : $"(false ? {tested}{Scope} : default({Type})!)";
+            }
 
             public string Hold(string read)
             {
@@ -376,7 +459,7 @@ internal static partial class BodyEmitter
 
             public string Read(string read)
             {
-                return forwarded && sharedReads?.filled == true ? Value : $"({Seen} ? {Value} : ({Seen} = true) ? {Value} = {read} : {Value})";
+                return Forwarded && sharedReads?.filled == true ? Value : $"({Seen} ? {Value} : ({Seen} = true) ? {Value} = {read} : {Value})";
             }
         }
 
@@ -400,6 +483,14 @@ internal static partial class BodyEmitter
     {
         return scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } }
             && TypeNameEmitter.IsValueKind(scrutinee.Type) && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType && !IsBoxedStruct(scrutinee.Type);
+    }
+
+    private readonly record struct MemberRead(string Text, string? Hold = null, bool InPlace = false)
+    {
+        public string Test(string test)
+        {
+            return Hold is null ? test : $"({Hold} && {test})";
+        }
     }
 
     private sealed record SharedStorage(SharedReads Reads, PatternStorage? Located) : PatternStorage(Located?.Location ?? "");

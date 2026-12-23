@@ -99,7 +99,7 @@ internal static partial class BodyEmitter
         {
             var reads = SharedReads.Plan(choice);
             using var sharing = reads?.Enter();
-            reads?.Declare(writer);
+            reads?.Declare(choice.Scrutinee is LocalReferenceExpression ? Render(choice.Scrutinee, diagnostics) : null, writer);
             using(writer.Block())
             {
                 EmitNativeArms(choice, tail.SubjectArms, guards, emitResult, writer, diagnostics, tail);

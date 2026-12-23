@@ -311,7 +311,7 @@ internal static partial class BodyEmitter
             || (storage is not null && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
         if(live)
         {
-            var selected = string.Join(" && ", new[] { storage!.Selection, reads?.Cells }.OfType<string>());
+            var selected = string.Join(" && ", new[] { storage!.Selection, reads?.Cells(storage.Location) }.OfType<string>());
             writer.Append(selected.Length > 0 ? $"({selected})" : "true");
         }
         else
@@ -320,7 +320,7 @@ internal static partial class BodyEmitter
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
             EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
-            writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells} ? {held} : default!)");
+            writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells(held)} ? {held} : default!)");
         }
 
         return reads is null ? storage : new SharedStorage(reads, storage);
@@ -372,10 +372,7 @@ internal static partial class BodyEmitter
         var reads = SharedReads.Plan([arm.Pattern], SharedReads.Suspends(arm));
         using var sharing = reads?.Enter();
         var hoisted = new List<HoistedTest>();
-        if(reads is not null)
-        {
-            hoisted.Add(new HoistedTest(reads.Cells));
-        }
+        var tested = reads?.Hoist(hoisted);
 
         var evaluating = owned.Count > 0 ? TemporaryName() : null;
         var head = evaluating is null ? writer : new CSharpWriter();
@@ -413,6 +410,7 @@ internal static partial class BodyEmitter
         else
         {
             var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
+            patternText = string.IsNullOrEmpty(tested) ? patternText : $"{tested}({patternText})";
             head.Append(original is not null && members is CatchAllPattern { Binding: null } ? "_" : patternText);
             hoisted.AddRange(nested);
         }

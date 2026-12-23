@@ -15,7 +15,7 @@ internal static partial class BodyEmitter
 {
     private static bool BorrowsPatternReceiver(Pattern pattern, IMistType scrutinee)
     {
-        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern) || sharedReads?.Forwards(scrutinee) == true;
+        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern) || sharedReads?.ReadsInPlace(scrutinee) == true;
     }
 
     private static bool WritesPatternReceiver(Pattern pattern)
@@ -116,7 +116,7 @@ internal static partial class BodyEmitter
 
             if(SlotRead(property, part, location, diagnostics) is { } read)
             {
-                tests.Add(RenderLocatedPattern(part.Pattern, read, part.MemberType, diagnostics));
+                tests.Add(read.Test(RenderLocatedPattern(part.Pattern, read.Text, part.MemberType, diagnostics)));
                 continue;
             }
 
@@ -139,7 +139,7 @@ internal static partial class BodyEmitter
         var slice = SlicePosition(list);
         var tests = new List<string>
         {
-            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}")} is var {size}",
+            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}").Text} is var {size}",
             $"{size} {(slice < 0 ? "==" : ">=")} {FixedSize(list)}",
         };
         for(var i = 0; i < list.Elements.Count; i++)
@@ -149,14 +149,15 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            tests.Add(RenderLocatedMember(part, shared(i, LocatedElement(list, location, size, i)), type, diagnostics));
+            var read = shared(i, LocatedElement(list, location, size, i));
+            tests.Add(read.InPlace ? read.Test(RenderLocatedPattern(part, read.Text, type, diagnostics)) : RenderLocatedMember(part, read.Text, type, diagnostics));
         }
 
         return "(" + string.Join(" && ", tests) + ")";
 
-        string shared(int? element, string read)
+        MemberRead shared(int? element, string read)
         {
-            return sharedReads?.Of(list, element)?.Read(read) ?? read;
+            return sharedReads?.Of(list, element) is { } cell ? sharedReads.Read(cell, read) : new MemberRead(read);
         }
     }
 

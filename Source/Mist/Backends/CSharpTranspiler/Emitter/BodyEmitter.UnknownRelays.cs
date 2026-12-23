@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -59,6 +60,11 @@ internal static partial class BodyEmitter
         writer.Append($".{relay.Name}({(relay.IsExact ? $"({TypeNameEmitter.Emit(element.ParameterType!)})(" : "")}");
         EmitCoerced(element.Index, element.ParameterType, writer, diagnostics);
         writer.Append(relay.IsExact ? ")" : "");
+    }
+
+    private static bool ReadsTupleAtRunTime(Expression value, IMistType? slot)
+    {
+        return value is not SwitchExpression && slot is not null && UnknownEntries.IsTuple(slot) && DynamicOperands.Is(value);
     }
 
     private static bool EmitTypedForBinder(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

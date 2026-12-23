@@ -30,7 +30,15 @@ internal static partial class BodyEmitter
                 target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
 
             writer.Write($"({string.Join(", ", targets)}) = ");
-            EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
+            if(initial is null && ReadsTupleAtRunTime(deconstruction.Initializer, tupleType))
+            {
+                EmitEntering(deconstruction.Initializer, tupleType, writer, diagnostics);
+            }
+            else
+            {
+                EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
+            }
+
             writer.Append(";");
             writer.AppendLine();
             return;

@@ -98,6 +98,49 @@ public sealed class UnknownEntryTests
         Assert.Empty(Emit());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleAnsweredByTheRuntimeBinderIsRebuiltAsTheOneItsCallerSpells(bool mentionsClosing)
+    {
+        var made = new TupleType([mentionsClosing ? UnknownType.Instance : shape.Integer, shape.Integer]);
+        var make = DeclarationFragments.Method(box, "Make", made);
+        var written = Entering(Answered(make, made), made);
+
+        Assert.Equal(mentionsClosing ? $"MistUnknown.Enter<dynamic, {Viewed}>((object)view.Make(), __part0 => ((object)__part0.Item1, ({Integer})__part0.Item2))" : "view.Make()", written);
+    }
+
+    [Fact]
+    public void ATupleInsideAnAnsweredTupleIsRebuiltToo()
+    {
+        var made = new TupleType([new TupleType([UnknownType.Instance, shape.Integer]), shape.Integer]);
+
+        Assert.Contains(
+            $"__part0 => (MistUnknown.Enter<dynamic, {Viewed}>((object)__part0.Item1, __part1 => ((object)__part1.Item1, ({Integer})__part1.Item2)), ({Integer})__part0.Item2)",
+            Entering(Answered(DeclarationFragments.Method(box, "Make", made), made), made), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAnsweredTupleStoredAsUnknownKeepsTheTypeItWasMadeWith()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+
+        Assert.Equal("view.Make()", Entering(Answered(DeclarationFragments.Method(box, "Make", made), made), UnknownType.Instance));
+    }
+
+    private InvocationExpression Answered(Method make, IMistType made)
+    {
+        var view = Local("view", new ConstructedType(box, [UnknownType.Instance]));
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), view, make.Name, made), [], made, make, []);
+    }
+
+    private static string Entering(Expression value, IMistType slot)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(value, slot, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
     private string Integer => TypeNameEmitter.Emit(shape.Integer);
 
     private string Viewed => $"(object, {Integer})";

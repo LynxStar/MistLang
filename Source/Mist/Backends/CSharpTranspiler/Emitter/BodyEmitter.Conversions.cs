@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -75,6 +74,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression.Kind is AsConversionKind.Widening && IsDecomposed(asExpression.Operand, asExpression.TargetType))
+        {
+            writer.Append($"(({target}){RenderDecomposed(asExpression.Operand, asExpression.TargetType, diagnostics)})");
+            return;
+        }
+
         if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
         {
             writer.Append($"{entry}({Render(asExpression.Operand, diagnostics)})");
@@ -92,6 +97,12 @@ internal static partial class BodyEmitter
         if(asExpression.Kind is AsConversionKind.UnionExtraction)
         {
             ReportUnboundRefinement(asExpression.TargetType, asExpression.Refinement, asExpression.Node, diagnostics);
+        }
+
+        if(asExpression.Kind is AsConversionKind.Narrowing && UnknownUnions.Carrier(asExpression.TargetType) is { } rebuilt)
+        {
+            writer.Append(RenderRebuilt(asExpression, rebuilt, diagnostics));
+            return;
         }
 
         var accessor = Accessor(asExpression);
@@ -173,10 +184,19 @@ internal static partial class BodyEmitter
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
-    private static bool IsWidenedTo(Expression value, IMistType? slot)
+    private static string RenderRebuilt(AsExpression asExpression, UnionType union, DiagnosticBag diagnostics)
     {
-        return value is ImplicitConversionExpression { Operator: not null } conversion
-            && conversion.TargetType is UnionType && slot is not null && ConversionRelation.IsIdentity(conversion.TargetType, slot);
+        var bound = new LocalVariable($"__as{asExpression.Node.Span.Start}", union);
+        var operand = Render(asExpression.Operand, diagnostics);
+        var held = UnknownUnions.Entering(asExpression.Operand, UnknownType.Instance, operand) ?? operand;
+        var test = RenderPatternCondition(new TypeTestPattern(asExpression.Node, union, bound), held, diagnostics);
+
+        return $"({test} ? ({TypeNameEmitter.Emit(asExpression.Type)}){bound.Name} : {DefaultSynthesis.Expression(asExpression.Type)})";
+    }
+
+    private static bool IsWidened(Expression value)
+    {
+        return value is ImplicitConversionExpression { Operator: not null } conversion && UnknownUnions.Carrier(conversion.TargetType) is not null;
     }
 
     private static string? Accessor(AsExpression asExpression)
@@ -396,20 +416,17 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null && !IsWidenedTo(value, slot))
+        if(IsDecomposed(value, slot))
+        {
+            writer.Append(RenderDecomposed(value, slot, diagnostics));
+            return;
+        }
+
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null && !IsWidened(value))
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);
             writer.Append(")");
-            return;
-        }
-
-        if(value is not TupleLiteralExpression && UnionEntry.Decomposed(value.Type, slot, "") is not null)
-        {
-            var bound = TemporaryName();
-            writer.Append("(");
-            EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
-            writer.Append($" is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)");
             return;
         }
 
@@ -436,17 +453,47 @@ internal static partial class BodyEmitter
             return;
         }
 
+        writer.Append(RenderAtSlots(tuple, elements, diagnostics));
+    }
+
+    private static string RenderAtSlots(TupleLiteralExpression tuple, IReadOnlyList<IMistType> slots, DiagnosticBag diagnostics)
+    {
         var enclosing = enteringTuple;
-        enteringTuple = (tuple, elements);
+        enteringTuple = (tuple, slots);
 
         try
         {
-            EmitExpression(value, writer, diagnostics);
+            return Render(tuple, diagnostics);
         }
         finally
         {
             enteringTuple = enclosing;
         }
+    }
+
+    private static bool IsDecomposed(Expression value, IMistType? slot)
+    {
+        return value is not TupleLiteralExpression { UnionEntry: not null } && UnionEntry.Decomposed(value.Type, slot, "") is not null;
+    }
+
+    private static string RenderDecomposed(Expression value, IMistType? slot, DiagnosticBag diagnostics)
+    {
+        if(value is TupleLiteralExpression literal)
+        {
+            var (tuple, entry) = UnionEntry.Literal(value.Type, slot!);
+            var entering = RenderAtSlots(literal, TypeNameEmitter.TupleSlots(tuple)!, diagnostics);
+            return entry.Length == 0 ? entering : $"{entry}({entering})";
+        }
+
+        var bound = TemporaryName();
+        return $"({RenderAt(value, RelationalPrecedence, diagnostics)} is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)";
+    }
+
+    private static string? EnteringRead(object position, IMistType from, IMistType slot, string read)
+    {
+        return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
+            ? $"{opening}{read}{closing}"
+            : UnionEntry.Decomposed(from, slot, read);
     }
 
     private static bool EmitNumberComparison(BinaryExpression binary, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -498,7 +545,7 @@ internal static partial class BodyEmitter
         if(target is null || UnknownUnions.Carrier(target) is not { } carrier
             || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
             || OptionalUnion.InnerType(TypeNameEmitter.Closed(operand.Type)) is not { } payload
-            || UnionEntry.Arm(payload, carrier) is not { Entry: var entry })
+            || UnionEntry.Arm(payload, carrier) is null)
         {
             return false;
         }
@@ -513,7 +560,7 @@ internal static partial class BodyEmitter
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
-        writer.Append($" is {{ }} {present} ? {entry}({present}) : ");
+        writer.Append($" is {{ }} {present} ? {UnionEntry.Entering(payload, carrier, present)} : ");
         EmitEntering(absence, carrier, writer, diagnostics);
         writer.Append(")");
         return true;

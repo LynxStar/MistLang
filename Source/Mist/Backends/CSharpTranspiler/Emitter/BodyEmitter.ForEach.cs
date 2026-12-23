@@ -21,12 +21,12 @@ internal static partial class BodyEmitter
 
         var conversion = loop.ElementConversion;
         var yielded = conversion is null ? EnumerableElement.OfLoop(loop.Collection.Type) : null;
-        var based = yielded is null ? null : SlotPredicates.Entering(loop.Variable, yielded) ?? EnteringBase(yielded, loop.Variable.Type);
+        var enters = yielded is not null && EnteringRead(loop.Variable, yielded, loop.Variable.Type, "") is not null;
         var copy = BoxedTuples.CopiesBinding(loop.Variable);
         var writable = LendingConvention.Located(loop.Variable.Type);
         var name = LocalNames.Identifier(loop.Variable);
-        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is not null ? TemporaryName() : name;
-        if(conversion is null && based is null && (copy || writable))
+        var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : enters ? TemporaryName() : name;
+        if(conversion is null && !enters && (copy || writable))
         {
             element = $"ǀ{TemporaryName()}";
         }
@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
 
         using(EmitHoisted(loop.Collection, writer, diagnostics))
         {
-            var elementType = conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!);
+            var elementType = conversion?.Operand.Type ?? (enters ? yielded! : loop.Variable.Type);
             writer.Write($"foreach ({TypeNameEmitter.EmitInferable(elementType)} {element} in ");
             EmitLoopSource(loop.Collection, writer, diagnostics);
             writer.Append(")");
@@ -49,9 +49,9 @@ internal static partial class BodyEmitter
             {
                 writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {CastLowering.Implicit(conversion, element, diagnostics)};");
             }
-            else if(based is var (opening, closing))
+            else if(enters)
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {opening}{element}{closing};");
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {EnteringRead(loop.Variable, yielded!, loop.Variable.Type, element)};");
             }
             else if(copy)
             {

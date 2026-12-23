@@ -89,6 +89,7 @@ internal static partial class BodyEmitter
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
             var taking = parameter ?? (collected is var (last, _) && index > last ? parameters![last] : null);
             var bound = (initializes || callee?.ClrReceiver is not null) && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            using var nominal = initializes && taking is not null ? HandingNominally(DynamicOperands.NominalLambdas(argument, taking, callee)) : null;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {

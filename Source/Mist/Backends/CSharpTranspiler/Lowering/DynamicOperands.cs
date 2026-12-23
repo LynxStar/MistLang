@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -68,6 +70,25 @@ internal static class DynamicOperands
         }
 
         return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
+    }
+
+    /// <summary>
+    /// The lambdas such a constructor is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
+    /// </summary>
+    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument, Parameter parameter, Method? callee)
+    {
+        return TakesNominalClosing(parameter, callee) ? handed(argument) : [];
+
+        static IEnumerable<LambdaExpression> handed(Expression value)
+        {
+            return Operands.Selected(value).SelectMany(each => each switch
+            {
+                LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
+                    when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
+                TupleLiteralExpression tuple => tuple.Elements.SelectMany(handed),
+                _ => Enumerable.Empty<LambdaExpression>(),
+            });
+        }
     }
 
     private static bool TakesNominalClosing(Parameter parameter, Method? callee)

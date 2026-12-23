@@ -20,6 +20,24 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool blockingAwaits;
 
+    [ThreadStatic]
+    private static HashSet<LambdaExpression>? nominalLambdas;
+
+    private static NominalScope HandingNominally(IEnumerable<LambdaExpression> lambdas)
+    {
+        var enclosing = nominalLambdas;
+        nominalLambdas = new HashSet<LambdaExpression>(lambdas, ReferenceEqualityComparer.Instance);
+        return new NominalScope(enclosing);
+    }
+
+    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            nominalLambdas = enclosing;
+        }
+    }
+
     private static void EmitLocalReceiverLambda(
         LocalVariable local, LambdaExpression lambda, LocalReceiverLambdas receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -71,6 +89,15 @@ internal static partial class BodyEmitter
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics,
         (string Function, string Receiver)? localFunction = null)
     {
+        if(nominalLambdas?.Remove(lambda) == true)
+        {
+            var handed = string.Join(", ", lambda.Parameters.Select(_ => TemporaryName()));
+            writer.Append($"({handed}) => (({TypeNameEmitter.Emit(lambda.Type)})(");
+            EmitLambda(lambda, writer, diagnostics);
+            writer.Append($"))({handed})");
+            return;
+        }
+
         var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
         var track = target is IFunctionType function && TracksDelegate(function);
         var call = track ? TemporaryName() : null;

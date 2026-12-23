@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -107,6 +108,31 @@ public sealed class DynamicDispatchEmissionTests
         ConstructorEmitter.Emit(source, derived, writer, new DiagnosticBag());
 
         Assert.Contains(" : base((Probe.Box<object>)(b.Inner))", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("view", false)]
+    [InlineData("view", true)]
+    [InlineData("unknown", false)]
+    public void ALambdaHandedToAGenericBaseEmittedOnceTakesTheNominalClosingItsDelegateNames(string closing, bool inTuple)
+    {
+        var parent = HandBuiltModel.Class("Base<>");
+        var item = new TypeParameter("T", 0, parent.Scope, parent);
+        parent.TypeParametersList.Add(item);
+        var closed = closing == "view" ? held : UnknownType.Instance;
+        var taken = new FunctionType([item], slots.Int);
+        var given = new FunctionType([closed], slots.Int);
+        var reached = new Constructor("Base", parent, [new Parameter("f", inTuple ? new TupleType([taken, slots.Int]) : taken)], new MemberModifiers()) { DeclaringType = parent };
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("b", closed)], HandBuiltModel.Literal(slots.Int, 3L), null, false, given);
+        var target = new TupleType([given, slots.Int]);
+        Expression passed = inTuple ? new TupleLiteralExpression(HandBuiltModel.Node(), [lambda, HandBuiltModel.Literal(slots.Int, 4L)], [null, null], target) : lambda;
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([passed], reached.ParametersList, [inTuple ? target : given], writer, new DiagnosticBag(), reached, initializes: true);
+
+        var written = Regex.Replace(writer.ToString(), "__e[0-9]+", "__e");
+        var wrapped = closing == "view" ? "(__e) => ((System.Func<dynamic, int>)((dynamic b) => 3))(__e)" : "(object b) => 3";
+        Assert.Equal(inTuple ? $"({wrapped}, 4)" : wrapped, written);
     }
 
     [Theory]

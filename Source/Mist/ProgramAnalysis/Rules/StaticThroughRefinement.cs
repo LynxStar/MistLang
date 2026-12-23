@@ -10,13 +10,13 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The first thing a static member reached through a closing written with a refinement would need the slot's value
-/// for: its signature naming the parameter, or a read of it or of the declaration's static storage, in the member's
-/// body, its lambdas and local functions, or the body of a static member of the declaration it calls through its own
-/// closing (runtime-dependent-values Requirement 10.4). The backend reaches the per-value holder for a declaration
-/// with a static constructor on every static member, and for a computed property always, so the constructor, and for
-/// a property a static initializer, are uses too. <see cref="Through"/> names
-/// the callee the use sits in.
+/// The first use that would need the slot's value where a static member is reached through a closing written with a
+/// refinement. <see cref="Common.Diagnostics.ProgramAnalysisDiagnostics.StaticThroughRefinement"/> states which uses
+/// count (runtime-dependent-values Requirement 10.4), but a call or static storage counts only where it is reached
+/// through the declaration's own closing, since any other closing has its own argument for the slot. The backend
+/// reaches the per-value holder for every static member of a declaration with a static constructor, and for every
+/// computed property, which is why the constructor and, for a computed property, a static initializer are uses too.
+/// <see cref="Through"/> names the callee the use sits in.
 /// </summary>
 internal sealed record RefinementUse(string Uses, string What, string? Through);
 

@@ -34,7 +34,7 @@ internal static partial class UnitHoisting
     private static Block? body;
 
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -67,6 +67,11 @@ internal static partial class UnitHoisting
     internal static string? CompoundRead(Expression target)
     {
         return substitutions?.GetValueOrDefault(target).CompoundRead;
+    }
+
+    internal static string? CarriedRoot(Expression lender)
+    {
+        return substitutions?.GetValueOrDefault(lender).CarriedRoot;
     }
 
     public static Body? Enter(Block block)
@@ -883,6 +888,11 @@ internal static partial class UnitHoisting
         public void BindCompoundRead(Expression target, string text)
         {
             Bind(target, (substitutions?.GetValueOrDefault(target) ?? default) with { CompoundRead = text });
+        }
+
+        public void BindCarriedRoot(Expression lender, string name)
+        {
+            Bind(lender, (substitutions?.GetValueOrDefault(lender) ?? default) with { CarriedRoot = name });
         }
 
         public void Bind(Expression expression, Func<string> render)

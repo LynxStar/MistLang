@@ -9,17 +9,15 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The slots of a member's signature that are the receiver's own where the receiver's class, struct or abstract,
-/// or the constraint the member is found through, closes them with <c>unknown</c> (runtime-dependent-values
-/// Requirement 7.6; see <see cref="SlotReads.Holdings"/>). An object is one closing
-/// of its own class, and a value held as an abstract holds one of its object's closings of that abstract
-/// (Requirement 11.2), so such a slot still holds one value, the receiver's own read. The binder leaves the
-/// slot <c>unknown</c>, and one <c>unknown</c> stands for every unknown value of a domain, so which slot is
-/// the receiver's is read from where the declared signature names the receiver's own parameter, or the
-/// base's parameter its class closes with that one, or the extension block's parameter its receiver type
-/// closes with that one, never from the closed type argument. Each becomes a
-/// capture initialized by that read, which <see cref="SlotMeeting"/> meets by equality, as it meets a slot
-/// the binder gave the receiver's read.
+/// The slots of a member's signature that are the receiver's own where the receiver's type, or the constraint the
+/// member is found through (<see cref="SlotReads.Holdings"/>), closes them with <c>unknown</c>
+/// (runtime-dependent-values Requirement 7.6). An object is one closing of its own class, and a value held as an
+/// abstract holds one of its object's closings of that abstract (Requirement 11.2), so such a slot still holds one
+/// value, the receiver's own read. One <c>unknown</c> stands for every unknown value of a domain, so the
+/// receiver's slot is found from the declared signature, which names the receiver's own parameter directly, through
+/// a base or through an extension block's receiver type, never from the closed type argument. Each becomes a
+/// capture initialized by that read, which <see cref="SlotMeeting"/> meets by equality, as it meets a slot the
+/// binder gave the receiver's read.
 /// </summary>
 internal static class OwnSlots
 {

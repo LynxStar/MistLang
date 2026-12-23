@@ -41,7 +41,7 @@ internal static partial class BodyEmitter
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
                 reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments).Concat(FactoryDefaultReads(reference)),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => DefaultReads(getter),
-            _ => [],
+            _ => FactoryDefaultReads(node),
         };
     }
 

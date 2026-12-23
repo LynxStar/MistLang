@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -34,7 +36,7 @@ internal static partial class BodyEmitter
     {
         var nativeBase = EnclosingType is { } enclosing
             ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
-                ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)
+                ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;
         var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
         if((nativeBase ?? closingBase) is { } baseOwner)
@@ -49,7 +51,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic));
+            writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic, methodRef.Method.Name));
         }
 
         if(relay is not null)
@@ -69,6 +71,11 @@ internal static partial class BodyEmitter
 
     private static bool EmitRelayedAccess(Expression access, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitPlace(access, writer, diagnostics))
+        {
+            return true;
+        }
+
         if(UnknownAccessorRelays.Of(access) is not { } relay)
         {
             return false;
@@ -87,6 +94,66 @@ internal static partial class BodyEmitter
 
         writer.Append($"){(relay.Returned == UnknownReturn.Declared ? ".Value" : UnknownReturns.Closing(relay.Returned))}");
         writer.Append(access is IndexExpression copied && CopiesElement(copied) && !IsLocated(copied) ? $".{SlotBases.Copy}" : "");
+        return true;
+    }
+
+    internal static bool NeedsLocation(AssignmentExpression assignment)
+    {
+        return RebindsCapturedStorage(assignment.Target) || ConstructionLowering.Carries(TypeNameEmitter.Closed(assignment.Target.Type)) || MayWriteConstructedContents(assignment.Target)
+            || OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones);
+    }
+
+    private static bool EmitPlaceStore(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnknownPlaceRelays.Of(assignment.Target) is not { IsStored: true, Relay: { } relay, Root: var root })
+        {
+            return false;
+        }
+
+        writer.Append($"(({UnknownPlaceRelays.Spelled(relay, assignment.Target.Type)})(object)");
+        EmitBaseReceiver(root, writer, diagnostics);
+        writer.Append(").Store(");
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static bool EmitPlace(Expression place, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnknownPlaceRelays.Of(place) is not { } route)
+        {
+            return false;
+        }
+
+        if(route is { As: null, Relay: null })
+        {
+            var field = (MemberAccessExpression)place;
+            diagnostics.ReportAtNodeTyped(ProgramAnalysisDiagnostics.ReferenceToNonLocation, place.Node, null,
+                new NameValue(UnknownViewReferences.Describe($"'{field.MemberName}'", field.Receiver)), new EnumValue("written"));
+            writer.Append("default!");
+            return true;
+        }
+
+        if(place is IndexExpression && (boundParts?.ContainsKey(route.Root) == true))
+        {
+            return false;
+        }
+
+        writer.Append($"(({(route.Relay is { } relay ? UnknownPlaceRelays.Spelled(relay, place.Type) : TypeNameEmitter.Emit(route.As!))})(object)");
+        EmitBaseReceiver(route.Root, writer, diagnostics);
+        writer.Append(")");
+
+        if(place is IndexExpression element)
+        {
+            writer.Append("[");
+            EmitCoerced(element.Index, element.ParameterType, writer, diagnostics);
+            writer.Append("]");
+        }
+        else
+        {
+            writer.Append($".{(route.Relay is null ? IdentifierSpelling.Of(((MemberAccessExpression)place).MemberName) : "At")}");
+        }
+
         return true;
     }
 

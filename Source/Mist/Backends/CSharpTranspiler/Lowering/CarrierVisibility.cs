@@ -18,7 +18,7 @@ internal static class CarrierVisibility
         return (access, assemblyAccess) switch
         {
             (Accessibility.Protected, false) when isAssemblyOnly => "private protected ",
-            (Accessibility.Protected, true) when isAssemblyOnly => MemberModifierEmitter.Spell(Accessibility.Internal),
+            (Accessibility.Protected, true) or (Accessibility.Public, _) when isAssemblyOnly => MemberModifierEmitter.Spell(Accessibility.Internal),
             (Accessibility.Protected, true) => "protected internal ",
             (Accessibility.Private, true) => MemberModifierEmitter.Spell(Accessibility.Internal),
             _ => MemberModifierEmitter.Spell(access),
@@ -95,7 +95,7 @@ internal static class CarrierVisibility
         if(definition is DeclaredType { DeclaringType: MemberType owner }
             && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
         {
-            yield return new Site(owner, construction?.Enclosing, access, UnionSpecialization.GrantsAssemblyAccess(type));
+            yield return new Site(owner, construction?.Enclosing, access, UnionSpecialization.GrantsAssemblyAccess(type)) { IsAssemblyOnly = UnionSpecialization.IsAssemblyOnly(type) };
         }
 
         if(definition is DeclaredType { DeclaringType: MemberType declaring })

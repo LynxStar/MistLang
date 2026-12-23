@@ -46,6 +46,27 @@ public sealed class NativeDefaultCallTests
         Assert.Equal(closed.FullyQualifiedName, receiver?.FullyQualifiedName);
     }
 
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public void AQualifiedMember_IsCalledByItsHiddenNameOnAStructAndWhereverThatNameIsSpelled(bool structure, bool spellsQualified, bool casts)
+    {
+        var (greeter, greet) = Greeter(ambient: true);
+        ConcreteType conformer = structure ? HandBuiltModel.Struct("Counter") : Conformer(greeter);
+        if(structure)
+        {
+            conformer.BaseAbstractTypes.Add(greeter);
+        }
+
+        Assert.Same(greeter, NativeDefaultCall.ReceiverType(conformer, greet, spellsQualified));
+
+        conformer.MethodsList.Add(new Method("Greet", built.Type("String"), [], DeclarationFragments.Public) { DeclaringType = conformer, ImplementedClosing = greeter });
+
+        Assert.Same(casts ? greeter : null, NativeDefaultCall.ReceiverType(conformer, greet, spellsQualified));
+    }
+
     [Fact]
     public void AnythingElse_IsWrittenAsItWas()
     {

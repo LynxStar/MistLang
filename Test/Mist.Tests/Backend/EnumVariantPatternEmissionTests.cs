@@ -118,6 +118,23 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVariantOverAnOpenParameter_IsAskedOfTheValueItHolds(bool optional)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        IMistType held = optional ? new UnionType([open, built.Type("Void")]) : open;
+        var switched = new SwitchExpression(HandBuiltModel.Node(), Reference("v", held),
+        [
+            new SwitchArm(HandBuiltModel.Node(), Variant("South", held), null, Number(1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), held, null), null, Number(0)),
+        ], built.Type("Int32"));
+
+        Assert.Equal("((object)v is Probe.Direction __e1 && __e1 == Probe.Direction.North)", Emit(Is(Reference("v", held), Variant("North", held))));
+        Assert.Equal("v switch { var __e1 when (object)__e1 is Probe.Direction __e2 && __e2 == Probe.Direction.South => 1, var _ => 0 }", Emit(switched));
+    }
+
+    [Theory]
     [InlineData("Direction", "(v == Probe.Direction.North)")]
     [InlineData("Int32", "((object)v is Probe.Direction __e1 && __e1 == Probe.Direction.North)")]
     public void AVariantOverAParameter_IsComparedInACopyOnlyWithAValueOfItsEnum(string closing, string expected)

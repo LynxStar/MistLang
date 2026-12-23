@@ -268,12 +268,18 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, "Go")]
-    [InlineData(true, "Run")]
-    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgain(bool listed, string answer)
+    [InlineData(false, false, "Go")]
+    [InlineData(true, false, "Go")]
+    [InlineData(true, true, "Run")]
+    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgainAndFillsTheSlot(bool listed, bool fills, string answer)
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: true);
-        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking"), "Deriving");
+        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking", fills: !fills), "Deriving");
+        if(fills)
+        {
+            declarations.Fill(conformer);
+        }
+
         if(listed)
         {
             conformer.BaseAbstractTypes.Add(declarations.Contract);
@@ -323,6 +329,26 @@ public sealed class UnionSpecializationTests
         Assert.Contains($"{(forwarded ? "internal" : "public")} int Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
         Assert.Equal(forwarded, emitted.Contains("IRun.Run__Probe_Hidden(", StringComparison.Ordinal));
         Assert.DoesNotContain("IRun.Run__Standard_Int32(", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberThatAwaitsCompletesForEachCopyOfTheSlotItAnswers()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.DropTaskIn(declarations.Splitting);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var bridges = Lines(declarations.Emit(declarations.Splitting.DeclaringType!)).Where(line => line.Contains("Probe.IRun.", StringComparison.Ordinal)).ToList();
+
+        foreach(var copy in new[] { "Run__Probe_Hidden", "Run__Standard_Int32" })
+        {
+            _ = Assert.Single(bridges, line => line.StartsWith($"int Probe.IRun.{copy}(", StringComparison.Ordinal)
+                && line.EndsWith($"=> this.{copy}(value).GetAwaiter().GetResult();", StringComparison.Ordinal));
+        }
+
+        Assert.Equal(2, bridges.Count);
     }
 
     [Theory]

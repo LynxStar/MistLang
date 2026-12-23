@@ -53,7 +53,7 @@ internal static class MethodEmitter
         var declared = StaticCopyReach.Modifiers(method, owner);
         declared = declared with
         {
-            Accessibility = MemberAccessibility.Of(closing is null ? declared.Accessibility : Accessibility.Public, self, method),
+            Accessibility = closing is null ? MemberAccessibility.Of(declared.Accessibility, self, method) : MemberAccessibility.Widest(method, self!),
         };
         if(copy is not null)
         {
@@ -238,7 +238,8 @@ internal static class MethodEmitter
     private static void EmitSlotReceiver(Method method, IMistType receiver, string? hidden, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        var accessibility = MemberAccessibility.Of(hidden is null ? method.Modifiers.Accessibility : Accessibility.Public, method.DeclaringType, method);
+        var accessibility = hidden is null ? MemberAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method)
+            : MemberAccessibility.Widest(method, method.DeclaringType!);
         if(UnionSpecialization.CopyOf(method) is not null)
         {
             accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);
@@ -253,14 +254,15 @@ internal static class MethodEmitter
         writer.WriteBlankLine();
     }
 
-    private static void EmitCopyingForm(Method method, IMistType receiver, string? name, string modifiers, bool fills, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitCopyingForm(
+        Method method, IMistType receiver, string? name, string modifiers, bool fills, CSharpWriter writer, DiagnosticBag diagnostics, Method? member = null)
     {
         writer.WriteLine(modifiers + EmitSignature(method, diagnostics, out var callName, name));
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         var type = TypeNameEmitter.Emit(receiver);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(method, parameter, null, index)))
-            .Prepend(BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(type)}(this)", receiver, AsyncPromotion.Declaration(method)));
+            .Prepend(BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(type)}(this)", receiver, member ?? AsyncPromotion.Declaration(method)));
         writer.WriteLine($"    => {type}.{callName}({string.Join(", ", arguments)});");
         writer.WriteBlankLine();
     }

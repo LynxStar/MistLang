@@ -56,6 +56,8 @@ internal sealed class ExtensionBlock : IExtensionBlock, IHasTypeParameters, IMet
 
     public string NamespaceName { get; }
 
+    public MistAssembly? Assembly { get; init; }
+
     public Scope Scope { get; }
 
     /// <summary>

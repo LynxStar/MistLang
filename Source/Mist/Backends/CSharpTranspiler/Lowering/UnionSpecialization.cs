@@ -161,13 +161,19 @@ internal sealed partial class UnionSpecialization
         List<ConstructedType> instances = [.. types.Values.SelectMany(instances => instances)];
         dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving: []);
         var moving = dependencies.NeededMoves(model, instances);
-        if(moving.Count == 0)
+        if(moving.Count > 0)
         {
-            return dependencies;
+            dependencies = null;
+            dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving);
         }
 
-        dependencies = null;
-        return new NestedUnionDependencies(model, instances, methods.Keys, moving);
+        dependencies.CoverExposures(instances);
+        return dependencies;
+    }
+
+    internal static bool IsAssemblyOnly(IMistType type)
+    {
+        return active?.dependencies?.IsAssemblyOnly(type) == true;
     }
 
     internal static bool GrantsAssemblyAccess(IMistType type)
@@ -185,6 +191,11 @@ internal sealed partial class UnionSpecialization
     {
         var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance : (IMistType)owner;
         return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
+    }
+
+    public static (Accessibility Access, bool IsAssemblyOnly) InheritedAccess(IMistType signature, IMistType owner)
+    {
+        return active?.dependencies?.InheritedAccess(signature, owner) ?? (Accessibility.Protected, false);
     }
 
     public static bool CanName(IMistType type, MistType owner)

@@ -38,7 +38,7 @@ internal static class EndedValues
     public static Expression? AwaitedBy(object site)
     {
         return site is LambdaExpression { IsAsync: true } && DiscardedBy(site) is { } result
-            && TaskResult.Awaits(result.Type) && Discard(result) is not DiscardedLifetime.None ? result : null;
+            && TaskResult.Awaits(Owed(result).Type) && Discard(result) is not DiscardedLifetime.None ? result : null;
     }
 
     public static IEnumerable<DiscardedEnd> EndingAt(object site)
@@ -49,7 +49,7 @@ internal static class EndedValues
         }
 
         return site is LambdaExpression { IsAsync: true }
-            ? Ending(discarded).Where(end => !TaskResult.Awaits(end.Value.Type))
+            ? Ending(discarded).Where(end => !TaskResult.Awaits(Owed(end.Value).Type))
             : Ending(discarded, scopeless: site is ForStatement or LambdaExpression);
     }
 
@@ -88,22 +88,45 @@ internal static class EndedValues
     private static IEnumerable<DiscardedEnd> SelectedEnds(Expression left)
     {
         return Operands.Selected(left)
-            .Where(leaf => IsTemporary(leaf) && (TaskResult.Awaits(leaf.Type) || EndsAtScopeExit(leaf.Type)))
+            .Where(leaf => IsUnheld(leaf) && Owes(leaf.Type))
             .Select(leaf => new DiscardedEnd(leaf, WhenSelected: true));
     }
 
-    public static DiscardedLifetime Discard(Expression expression)
+    /// <summary>
+    /// A discarded value under the casts that hide what it owes, as a task written as an object does. Such a cast reaches
+    /// only a type the value already is, so it cannot fail and the value under it is what a statement ends.
+    /// </summary>
+    public static Expression Owed(Expression discarded)
     {
+        if(Owes(discarded.Type))
+        {
+            return discarded;
+        }
+
+        var operand = discarded switch
+        {
+            CastExpression { Operator: null } cast => cast.Operand,
+            ImplicitConversionExpression { Operator: null } conversion => conversion.Operand,
+            AsExpression converted => converted.Operand,
+            _ => null,
+        };
+
+        return operand is not null && Owed(operand) is var owed && Owes(owed.Type) ? owed : discarded;
+    }
+
+    public static DiscardedLifetime Discard(Expression discarded)
+    {
+        var expression = Owed(discarded);
         var unwrapped = Operands.Unwrapped(expression);
         if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false }
-                || ((unwrapped is SwitchExpression || AwaitsSelection(unwrapped)) && Operands.Selected(unwrapped).All(StartsTask)))
+                || YieldedReads.Yields(unwrapped) || ((unwrapped is SwitchExpression || AwaitsSelection(unwrapped)) && Operands.Selected(unwrapped).All(StartsTask)))
             && TaskResult.Awaits(expression.Type))
         {
             return DiscardedLifetime.Scope;
         }
 
         var leaves = unwrapped is CoalesceExpression ? Operands.Selected(unwrapped) : [unwrapped];
-        return leaves.All(IsTemporary) && (TaskResult.Awaits(expression.Type) || EndsAtScopeExit(expression.Type))
+        return leaves.All(IsUnheld) && Owes(expression.Type)
             ? DiscardedLifetime.Statement
             : DiscardedLifetime.None;
     }
@@ -112,7 +135,7 @@ internal static class EndedValues
     {
         if(Discard(discarded) is DiscardedLifetime.Scope)
         {
-            return [discarded];
+            return [Owed(discarded)];
         }
 
         return Operands.Unwrapped(discarded) switch
@@ -130,7 +153,7 @@ internal static class EndedValues
     /// </summary>
     public static bool OwesResult(Expression discarded)
     {
-        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression
+        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression || YieldedReads.SharesResult(leaf)
             || (leaf is InvocationExpression { Method.DeclaringType: { } declaring }
                 && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName)));
     }
@@ -144,12 +167,22 @@ internal static class EndedValues
 
     private static bool AwaitsSelection(Expression expression)
     {
-        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true });
+        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true } || YieldedReads.Yields(leaf));
     }
 
     private static bool StartsTask(Expression leaf)
     {
-        return leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf);
+        return leaf is AsyncExpression or AsyncBlockExpression || IsUnheld(leaf);
+    }
+
+    private static bool IsUnheld(Expression leaf)
+    {
+        return IsTemporary(leaf) || YieldedReads.Yields(leaf);
+    }
+
+    internal static bool Owes(IMistType type)
+    {
+        return TaskResult.Awaits(type) || EndsAtScopeExit(type);
     }
 
     public static bool IsTemporary(Expression value)

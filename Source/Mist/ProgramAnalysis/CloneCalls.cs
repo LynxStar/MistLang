@@ -51,6 +51,16 @@ internal static class CloneCalls
             && Operands.ReceiverOf(call)?.Type is TypeParameter parameter && OwnedTypes.ConstrainedOwned(parameter);
     }
 
+    /// <summary>
+    /// What a position takes: the source itself where the ownership check made the inserted copy a move of it.
+    /// </summary>
+    public static Expression Taken(Expression expression)
+    {
+        return Operands.Unwrapped(expression) is CloneExpression clone && FlowGraphs.Shared.Check()?.RunsClone(clone) == false
+            ? Taken(clone.Source)
+            : expression;
+    }
+
     public static IEnumerable<(IMistType Type, Method? Method)> ForOwnedFields(CloneExpression clone, CloneDerivation clones)
     {
         if(FlowGraphs.Shared.Check()?.RunsClone(clone) == false)

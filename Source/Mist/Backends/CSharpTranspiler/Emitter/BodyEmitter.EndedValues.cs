@@ -8,13 +8,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static bool TryEmitEndingValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool TryEmitEndingValue(Expression discarded, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!LifetimeLowering.Active.EndsAtStatement(expression))
+        if(!LifetimeLowering.Active.EndsAtStatement(discarded))
         {
             return false;
         }
 
+        var awaits = AwaitsEndingValue(discarded);
+        var expression = EndedValues.Owed(discarded);
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
         var ended = TemporaryName();
         if(ConstructionLowering.Tracks(TypeNameEmitter.Closed(expression.Type)))
@@ -28,7 +30,7 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
-        if(AwaitsEndingValue(expression))
+        if(awaits)
         {
             writer.Append($"await {TypeNames.Of("MistOwnership")}.EndedAsync(");
             EmitUnmarked(expression, writer, diagnostics);

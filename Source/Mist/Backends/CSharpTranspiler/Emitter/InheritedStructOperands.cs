@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -11,7 +12,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class InheritedStructOperands
 {
-    public static string? Conversion(IMistType operand, IMistType parameter)
+    public static string? Conversion(Expression operand, IMistType parameter)
+    {
+        return Conversion(Held(operand), parameter);
+    }
+
+    private static IMistType Held(Expression operand)
+    {
+        return operand is ThisExpression
+            ? ReceiverSpelling.CarriedType ?? BodyEmitter.EnclosingType ?? FieldReceiver.Emitting ?? operand.Type
+            : operand.Type;
+    }
+
+    private static string? Conversion(IMistType operand, IMistType parameter)
     {
         if(Definition(TypeNameEmitter.Closed(operand)) is not StructType derived
             || Definition(TypeNameEmitter.Closed(parameter)) is not StructType ancestor)

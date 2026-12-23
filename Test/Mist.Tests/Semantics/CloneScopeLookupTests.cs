@@ -136,6 +136,79 @@ public sealed class CloneScopeLookupTests
         Assert.Same(around, Answer(scope, "N", MemberVisibility.InstanceAndStatic).Type);
     }
 
+    [Theory]
+    [InlineData("count")]
+    [InlineData("Size")]
+    [InlineData("Next")]
+    public void AStaticOfATypeAroundTheSourceIsReachedThroughThatTypeAsTheSourceClosesIt(string name)
+    {
+        var (outer, source) = Enclosed();
+        var closing = new ConstructedType(outer, [HandBuiltModel.Class("Int32")]);
+        var clone = new CloneScope(outer.Scope, source, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [], Enclosing = closing };
+        var construction = new ConstructionScope(source.Scope, new ConstructedType(source, [], closing));
+
+        Assert.Same(closing, clone.Lookup(Static(name)).Encloser);
+        Assert.Same(closing, construction.Lookup(Static(name)).Encloser);
+    }
+
+    [Theory]
+    [InlineData("Size")]
+    [InlineData("Next")]
+    public void APropertyOrMethodOfAPlainTypeAroundTheSourceIsReachedThroughThatType(string name)
+    {
+        var (outer, source) = Enclosed(isGeneric: false);
+        var clone = new CloneScope(outer.Scope, source, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [] };
+
+        Assert.Same(outer, clone.Lookup(Static(name)).Encloser);
+    }
+
+    [Fact]
+    public void AFieldOfAPlainTypeAroundTheSourceNamesNoEnclosingType()
+    {
+        var (outer, source) = Enclosed(isGeneric: false);
+        var clone = new CloneScope(outer.Scope, source, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [] };
+
+        Assert.Null(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).Encloser);
+    }
+
+    [Fact]
+    public void ACloneDeclaredInsideTheTypeThatAnswersIsMarkedAsWithinIt()
+    {
+        var (outer, source) = Enclosed();
+        var clone = new CloneScope(outer.Scope, source, new Scope(null))
+        {
+            Clone = new ClassType("Near", "Probe", outer.Scope, outer, null),
+            Arguments = [],
+            Enclosing = new ConstructedType(outer, [HandBuiltModel.Class("Int32")]),
+        };
+
+        Assert.True(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).IsWithinEncloser);
+    }
+
+    [Fact]
+    public void AStaticTheSourceDeclaresHidesTheOneAroundItAndNamesNoEnclosingType()
+    {
+        var (outer, source) = Enclosed();
+        var own = new Field("count", source, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true });
+        source.FieldsList.Add(own);
+        var scope = new ConstructionScope(source.Scope, new ConstructedType(source, [], new ConstructedType(outer, [HandBuiltModel.Class("Int32")])));
+
+        var found = Assert.IsType<FieldResult>(scope.Lookup(Static("count")));
+
+        Assert.Same(own, found.Field);
+        Assert.Null(found.Encloser);
+    }
+
+    [Fact]
+    public void AConstructionAnswersTheParametersOfTheTypesAroundIt()
+    {
+        var (outer, source) = Enclosed();
+        var argument = HandBuiltModel.Class("Int32");
+        var scope = new ConstructionScope(new Scope(null), new ConstructedType(source, [], new ConstructedType(outer, [argument])));
+
+        Assert.Same(argument, Find(scope, "T"));
+    }
+
     [Fact]
     public void ThroughPrependsTheConstructionToFieldAndPropertyPaths()
     {
@@ -175,6 +248,22 @@ public sealed class CloneScopeLookupTests
     {
         var argument = HandBuiltModel.Class("Int32");
         return (new ConstructedType(Generic("Box<>", null, "T"), [argument]), new ConstructedType(Generic("Base<>", null, "B"), [argument]));
+    }
+
+    private static LookupRequest Static(string name)
+    {
+        return new LookupRequest(name, MemberVisibility.StaticOnly, null);
+    }
+
+    // class Outer<T> { static T count; static T Size { get; } static T Next(); class Own { } }
+    private static (ClassType Outer, ClassType Source) Enclosed(bool isGeneric = true)
+    {
+        var outer = isGeneric ? Generic("Outer<>", null, "T") : Generic("Outer", null);
+        var modifiers = new MemberModifiers { IsStatic = true };
+        outer.FieldsList.Add(new Field("count", outer, OwnershipKind.Unrestricted, modifiers));
+        outer.PropertiesList.Add(new Property("Size", outer, modifiers));
+        outer.MethodsList.Add(new Method("Next", outer, [], modifiers) { DeclaringType = outer });
+        return (outer, new ClassType("Own", "Probe", outer.Scope, outer, null));
     }
 
     private static ClassType Generic(string name, ClassType? declaring, params string[] parameters)

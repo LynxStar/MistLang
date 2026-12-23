@@ -93,6 +93,8 @@ internal static class AsyncAccessorEmitter
             parameters = $"{runtime}.Call {construction}{(parameters.Length == 0 ? "" : $", {parameters}")}";
         }
 
+        var declaring = modifiers.IsStatic ? null : (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType;
+        using var naming = BodyEmitter.EnterAccessorBody(self ?? (declaring is StructType ? FieldReceiver.Emitting : null) ?? declaring as ConcreteType, declaring);
         using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell,
             isLent: receiver.HasCell && AsyncReceiverSignatures.TakesLoan(accessor));
         writer.WriteLine($"{prefix}async {task}<{type}> {nameOf}({parameters})");
@@ -138,7 +140,7 @@ internal static class AsyncAccessorEmitter
     public static bool EmitUse(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var assignment = expression as AssignmentExpression;
-        var target = assignment?.Target ?? expression;
+        var target = WrittenStatic.Of(assignment?.Target ?? expression);
         if(target is IndexExpression { Receiver: ThisExpression } inherited
             && AsyncAccessorReceiver.InheritedIndexerPosition(inherited, ReceiverSpelling.CarriedType ?? BodyEmitter.EnclosingType ?? FieldReceiver.HoldingType) is { } position)
         {

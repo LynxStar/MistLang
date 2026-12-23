@@ -19,6 +19,8 @@ internal static class CloneDiagnostics
         foreach(var clone in clones)
         {
             var newtype = DiagnosticHelper.ResolveLocation(clone.NewtypeDeclaration!);
+            var own = clone.ConformancesList.Select(conformance => DiagnosticHelper.ResolveLocation(conformance.DeclarationNode).Location)
+                .Prepend(newtype.Location).ToList();
             var sourceOrdinals = bag.Admitted.Select(occurrence => occurrence.Ordinal).ToHashSet();
             Withheld withheld;
             using(bag.ReplayOwnedFailures())
@@ -33,7 +35,7 @@ internal static class CloneDiagnostics
                     continue;
                 }
 
-                if(newtype.Location.Contains(occurrence.Location))
+                if(own.Exists(written => written.Contains(occurrence.Location)))
                 {
                     withheld.Replay(occurrence);
                     continue;

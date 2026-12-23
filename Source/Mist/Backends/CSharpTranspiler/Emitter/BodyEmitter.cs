@@ -630,20 +630,17 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitOperand(
-        Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
-            && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
-                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+        if(declared is { Modifiers.IsIntrinsic: false } && RespelledOperands.Conversion(operands, position, declared, closed) is { } pinned)
         {
             writer.Append($"(({pinned})");
-            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            EmitSubExpression(operands[position], PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        EmitSubExpression(operand, precedence, writer, diagnostics);
+        EmitSubExpression(operands[position], precedence, writer, diagnostics);
     }
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
@@ -1264,7 +1261,7 @@ internal static partial class BodyEmitter
             case BinaryExpression binary when NarrowArithmetic.Promotes(binary.Type):
                 writer.Append(NarrowArithmetic.Spell(
                     binary.Type,
-                    $"{RenderOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand(binary.Right, binary.Operator, binary.ParameterTypes, 1, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
+                    $"{RenderOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
                 break;
 
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { Modifiers.IsIntrinsic: true } } chain
@@ -1275,9 +1272,9 @@ internal static partial class BodyEmitter
                 break;
 
             case BinaryExpression binary:
-                EmitOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), writer, diagnostics);
+                EmitOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), writer, diagnostics);
                 writer.Append($" {MapBinaryOperator(binary.OperatorKind)} ");
-                EmitOperand(binary.Right, binary.Operator, binary.ParameterTypes, 1, GetPrecedence(binary.OperatorKind) + 1, writer, diagnostics);
+                EmitOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, writer, diagnostics);
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
@@ -1291,7 +1288,7 @@ internal static partial class BodyEmitter
 
             case UnaryExpression unary:
                 writer.Append(Prefixed(
-                    unary.OperatorKind, RenderOperand(unary.Operand, unary.Operator, unary.ParameterTypes, 0, PrefixPrecedence, diagnostics)));
+                    unary.OperatorKind, RenderOperand([unary.Operand], 0, unary.Operator, unary.ParameterTypes, PrefixPrecedence, diagnostics)));
                 break;
 
             case IsPatternExpression isPattern:
@@ -1379,7 +1376,8 @@ internal static partial class BodyEmitter
                 // parameter reaches one a restated default released converts through `object`, as it does
                 // when it enters implicitly: C# knows no conversion from it to the closed type.
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
-                    () => $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
+                    () => CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics)))
+                        ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
                 break;
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
@@ -1396,7 +1394,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } written:
+                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1614,7 +1612,7 @@ internal static partial class BodyEmitter
                     ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
                     : OverloadNames.Of(methodRef.Method);
                 writer.Append(
-                    CalleeName(QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing, BodyWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+                    CalleeName(QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
                     + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
                 break;
 
@@ -1727,6 +1725,10 @@ internal static partial class BodyEmitter
                 writer.Append(ReceiverSpelling.This);
                 break;
 
+            case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
+                EmitExpression(WrittenStatic.Of(expression), writer, diagnostics);
+                break;
+
             case FieldReferenceExpression fieldRef:
                 writer.Append(
                     UnsafeReach.Implicit(fieldRef)
@@ -1748,7 +1750,7 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
-                    ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property, writer: BodyWriter) is { } answering
+                    ?? (QualifiedCall.Name(ImplicitReceiver, propertyRef.Property, writer: ImplicitWriter) is { } answering
                         ? $"{ReceiverSpelling.This}.{answering}"
                         : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
@@ -2244,10 +2246,10 @@ internal static partial class BodyEmitter
     }
 
     private static string RenderOperand(
-        Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, DiagnosticBag diagnostics)
+        IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, DiagnosticBag diagnostics)
     {
         var scratch = new CSharpWriter();
-        EmitOperand(operand, declared, closed, position, precedence, scratch, diagnostics);
+        EmitOperand(operands, position, declared, closed, precedence, scratch, diagnostics);
         return scratch.ToString();
     }
 
@@ -3258,8 +3260,8 @@ internal static partial class BodyEmitter
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(
-                reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : EnclosingType, reference.Method, reference.DefaultClosing,
-                reference.Receiver is null ? BodyWriter : null, reference.Receiver)
+                reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : ImplicitReceiver, reference.Method, reference.DefaultClosing,
+                reference.Receiver is null ? ImplicitWriter : null, reference.Receiver)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
@@ -100,6 +101,11 @@ internal sealed class AnalysisContext(
     public object? MemberOf(object node)
     {
         return roots.TryGetValue(node, out var root) ? root.Member : null;
+    }
+
+    public Scope? ScopeOf(object node)
+    {
+        return roots.TryGetValue(node, out var root) ? root.Scope : null;
     }
 
     public object? RootOf(object node)

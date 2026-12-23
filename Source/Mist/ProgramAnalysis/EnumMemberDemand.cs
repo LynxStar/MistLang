@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -117,7 +118,7 @@ internal sealed class EnumMemberDemand
             case Pattern:
                 return false;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType looked } cast:
+            case CastExpression { LookupParameterType: not null, TargetType: var target } cast when EnumClosings.Declared(target) is { } looked:
                 return evaluated(cast) && !cast.IsConditional && starts(looked);
 
             case InvocationExpression { Method: not null } call:
@@ -195,7 +196,7 @@ internal sealed class EnumMemberDemand
         }
 
         var inside = EnumMemberOrder.Evaluated(node, deferred: true).SelectMany(TouchedBy);
-        return node is CastExpression { LookupParameterType: not null } cast ? inside.Append(cast.TargetType) : inside;
+        return node is CastExpression { LookupParameterType: not null } cast ? inside.Append(EnumClosings.Declared(cast.TargetType)!) : inside;
     }
 
     private static IEnumerable<MemberAccessExpression> Certain(EnumMember member)

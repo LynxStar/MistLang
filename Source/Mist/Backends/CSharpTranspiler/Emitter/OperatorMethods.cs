@@ -140,10 +140,10 @@ internal static class OperatorMethods
         return [.. stored.Zip(FromOperand(op, ConstructorWitnesses.Names(stored), ConstructorWitnesses.DefaultArguments(stored)))];
     }
 
-    public static IReadOnlyList<(TypeParameter Parameter, string Source)> OperandDefaults(Method op)
+    public static IReadOnlyList<(IMistType Passed, string Source)> OperandDefaults(Method op)
     {
         return DefaultWitnesses.StaticParameters(op) is { Count: > 0 } stored && !TakesDefaults(op)
-            ? [.. stored.Zip(FromOperand(op, stored.Select(DefaultConstraintWitness.Name), stored.Select(DefaultWitnesses.CompatibilityArgument)))]
+            ? [.. stored.Zip<IMistType, string>(FromOperand(op, stored.Select(DefaultConstraintWitness.Name), stored.Select(DefaultWitnesses.CompatibilityArgument)))]
             : [];
     }
 

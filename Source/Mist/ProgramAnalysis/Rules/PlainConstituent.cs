@@ -110,7 +110,7 @@ internal static class PlainConstituent
 
     private static IMistType? Entering(IMistType type, UnionType union, bool callsFactory)
     {
-        return Bare(type) is not EnumType { UnderlyingType: { } underlying } || union.Constituents.Any(constituent => Same(type, constituent)) ? type
+        return EnumClosings.Underlying(Bare(type)) is not { } underlying || union.Constituents.Any(constituent => Same(type, constituent)) ? type
             : callsFactory ? underlying
             : null;
     }

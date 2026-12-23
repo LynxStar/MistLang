@@ -14,7 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which readonly properties take a C# <c>init</c> accessor (readonly-contexts Requirement 17.2): those whose
 /// setter only a C# constructor of the declaring type calls. The others keep <c>set</c>, because C# has no static
-/// <c>init</c>, because an async constructor and the constructor of an absorbed struct run as methods, or because
+/// <c>init</c>, because an async constructor and the constructor of an absorbed struct run as methods (one a readonly
+/// struct absorbs writes the storage of a wholly automatic property instead, <see cref="AbsorbedStorage"/>), or because
 /// the property answers an abstract's or a CLR base's <c>set</c> accessor, which C# lets no <c>init</c> answer.
 /// </summary>
 internal static class ReadonlySetters
@@ -47,7 +48,8 @@ internal static class ReadonlySetters
     public static bool EmitsInit(Property property, IMistType? emittedIn = null)
     {
         return property.Setter is { } setter
-            && (setter.IsInit || (inScope?.Contains(property) == true && (emittedIn is not StructType || ReferenceEquals(emittedIn, property.DeclaringType))));
+            && (setter.IsInit || (inScope?.Contains(property) == true && (emittedIn is not StructType absorbing || ReferenceEquals(absorbing, property.DeclaringType)
+                || (absorbing.IsReadonly && BackingStorage.DeclaredField(property) is null))));
     }
 
     public static Property? InitializedBy(NewExpression creation, ObjectInitializerAssignment entry)

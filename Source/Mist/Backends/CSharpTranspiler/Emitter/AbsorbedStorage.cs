@@ -8,12 +8,16 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// How an ancestor's constructor body names readonly storage once <see cref="StructInitEmitter"/> has made it a
 /// method of the absorbing struct. C# writes a readonly field, and any storage of a readonly struct, only from a
-/// constructor, so inside that method the storage is named by reference through <c>Unsafe.AsRef</c>.
+/// constructor, so inside that method, and inside a <c>set</c> accessor it calls, the storage is named by reference
+/// through <c>Unsafe.AsRef</c>.
 /// </summary>
 internal sealed class AbsorbedStorage : IDisposable
 {
     [ThreadStatic]
     private static AbsorbedStorage? current;
+
+    [ThreadStatic]
+    private static (Property Property, string Storage)? written;
 
     private readonly StructType absorbing;
     private readonly FlattenedStruct flattened;
@@ -49,6 +53,29 @@ internal sealed class AbsorbedStorage : IDisposable
         };
     }
 
+    public static IDisposable? EnterSetter(object owner, StructType? absorbing)
+    {
+        if(owner is not Property property || SetterStorage(property, absorbing) is not { } storage)
+        {
+            return null;
+        }
+
+        var outer = written;
+        written = (property, storage);
+        return new SetterScope(outer);
+    }
+
+    public static string? Written(Property property)
+    {
+        return written is { } setter && ReferenceEquals(setter.Property, property) ? setter.Storage : null;
+    }
+
+    public static string? SetterStorage(Property property, StructType? absorbing)
+    {
+        return absorbing is { IsReadonly: true } && !ReferenceEquals(absorbing, property.DeclaringType) && property is { Modifiers.IsStatic: false, Setter.IsInit: false }
+            && BackingStorage.DeclaredField(property) is { } storage ? $"{AsRef}(in this.{storage})" : null;
+    }
+
     public void EmitAccessors(CSharpWriter writer)
     {
         foreach(var (name, type) in accessors)
@@ -68,8 +95,9 @@ internal sealed class AbsorbedStorage : IDisposable
     private bool Holds(Property property)
     {
         return absorbing.IsReadonly
-            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsInit: true } }
+            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsAuto: true } }
             && BackingStorage.DeclaredField(property) is null
+            && (property.Setter is null || ReadonlySetters.EmitsInit(property, absorbing))
             && !ConstructionLowering.TracksPropertyStorage(property)
             && flattened.Properties.Contains(property);
     }
@@ -83,5 +111,13 @@ internal sealed class AbsorbedStorage : IDisposable
     private static string Accessor(string name)
     {
         return $"{SlotAnchors.Stored}Absorbed{name}";
+    }
+
+    private sealed class SetterScope((Property, string)? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            written = outer;
+        }
     }
 }

@@ -201,7 +201,7 @@ internal static class PropertyEmitter
             }
             else if(storage is not null && AccessorEmitter.IsBodiless(setter))
             {
-                AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, access.Setter, init);
+                AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, AbsorbedStorage.SetterStorage(property, self) ?? storage, writer, access.Setter, init);
             }
             else
             {

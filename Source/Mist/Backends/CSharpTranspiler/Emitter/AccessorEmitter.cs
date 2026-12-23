@@ -40,6 +40,7 @@ internal static class AccessorEmitter
         var constructedGetter = !isSetter && ConstructionLowering.TracksGetter(owner) ? owner : null;
         var constructedSetter = isSetter && ConstructionLowering.ConstructionSetter(owner) is not null ? owner : null;
         var returnsRef = !isSetter && ConstructionLowering.GetterModifiers(owner).IsRef;
+        using var absorbed = isSetter ? AbsorbedStorage.EnterSetter(owner, self) : null;
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);

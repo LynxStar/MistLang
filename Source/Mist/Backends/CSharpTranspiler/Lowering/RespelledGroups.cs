@@ -80,6 +80,11 @@ internal static class RespelledGroups
             receiverType = OpenOwner(restated);
         }
 
+        if(reference.Receiver is ThisExpression && BodyEmitter.EnclosingType is StructType host && AbstractDispatch.RouteName(method, reference.Receiver) is not null)
+        {
+            receiverType = OpenOwner(host);
+        }
+
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
         if(absorbing is not null)
         {
@@ -138,13 +143,24 @@ internal static class RespelledGroups
         {
             target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
         }
+        else if(method is { Modifiers.IsStatic: true, DeclaringType: StructType absorbed } && reference.Receiver is null && SlotRoutes.ValueRouted(absorbed).Count > 0
+            && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is StructType absorber && !ReferenceEquals(absorber, absorbed) && UnsafeReach.DerivesFrom(absorber, absorbed))
+        {
+            target = null;
+        }
 
         var carrier = ExtensionCalls.Carrier(method);
-        if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
-            && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing, receiverType is null ? BodyEmitter.BodyWriter : null)
-                ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
+        var throughClosing = false;
+        if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver)
         {
-            target = $"(({TypeNameEmitter.Emit(baseType)}){target})";
+            var baseType = QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing, receiverType is null ? BodyEmitter.BodyWriter : null)
+                ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method);
+            var closing = baseType is null && reference.Receiver is null ? QualifiedCall.Through(BodyEmitter.EnclosingType, method) : null;
+            throughClosing = closing is not null;
+            if((baseType ?? closing) is { } cast)
+            {
+                target = $"(({TypeNameEmitter.Emit(cast)}){target})";
+            }
         }
 
         if(carrier is not null)
@@ -161,7 +177,7 @@ internal static class RespelledGroups
             ? IntrinsicCalls.Rewrite(method, captured, receiverType, arguments)
             : carrier is null && InvariantCulture.FormatsItself(method) && receiverType is not null && !InvariantCulture.Fixes(receiverType)
                 ? InvariantCulture.ObjectText(captured ?? ReceiverSpelling.This, receiverType)
-                : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference)}({string.Join(", ", callArguments)})";
+                : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference, throughClosing)}({string.Join(", ", callArguments)})";
         // The delegate retains Mist's synchronous result contract, so completion must precede its return.
         if(QualifiedCall.RunsPromoted(method, reference.Receiver))
         {

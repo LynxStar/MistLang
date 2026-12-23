@@ -13,7 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// it, so the two cannot disagree about what the language allows. An intrinsic or projected type takes
 /// equality against itself because its equality is the CLR's to define and Roslyn's to judge, where a
 /// Mist class has none unless it declares one. An indeterminate operand defers the decision, except
-/// that equality on a type parameter requires an applicable operator. Unknown admits NOTHING, which
+/// that equality on a type parameter requires an applicable operator, and any other operator beside one is a
+/// declared operator where one applies and a string where it joins one. Unknown admits NOTHING, which
 /// is the unknown-type spec's rule, and a union admits nothing either, its constituents being what an
 /// operator would have to agree on.
 /// </summary>
@@ -30,21 +31,29 @@ internal static class OperatorAdmissibility
         IReadOnlyList<Int128?>? constants = null, TypeInterner? interner = null)
     {
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
-        if(IsIndeterminate(left, allowTypeParameter: !equality) || IsIndeterminate(right, allowTypeParameter: !equality))
+        if(IsIndeterminate(left, allowTypeParameter: false) || IsIndeterminate(right, allowTypeParameter: false))
         {
             return OperatorChoice.Typed(left);
         }
 
+        var open = !equality && (left is TypeParameter || right is TypeParameter);
+
         if(left is UnknownType || right is UnknownType || left is UnionType || right is UnionType)
         {
-            return OperatorChoice.None;
+            return open ? OperatorChoice.Typed(left) : OperatorChoice.None;
         }
 
         if(DeclaredKind(op) is { } kind
             && OperatorSelection.Select(kind, [left, right], constants, interner) is var (selected, tied)
-            && (selected is not null || tied.Count > 0))
+            && (selected is not null || tied.Count > 0)
+            && !(open && tied.Append(selected).Any(candidate => candidate is { Declaration.Modifiers.IsIntrinsic: true })))
         {
             return new OperatorChoice(selected?.ReturnType, selected, tied);
+        }
+
+        if(open)
+        {
+            return OperatorChoice.Typed(op == BinaryOperatorKind.Add && Is(Underlying(right), WellKnownTypes.String) ? wellKnown(WellKnownTypes.String) : left);
         }
 
         return OperatorChoice.Typed(Builtin(op, left, right, wellKnown, interner));

@@ -137,10 +137,13 @@ internal static class DefaultMemberDuplication
                 if(mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
-                    if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method, link => Maps(link.Type, link.Substitution, closing, method)) is { Count: > 0 } callers)
+                    if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false)
                     {
-                        keep(callers);
+                        var callers = AncestorsCalling((StructType)type, closing, method, link => Maps(link.Type, link.Substitution, closing, method));
+                        if(callers.Count > 0 || mappings.Exists(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method)))
+                        {
+                            keep(callers);
+                        }
                     }
 
                     continue;

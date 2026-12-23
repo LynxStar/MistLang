@@ -121,6 +121,39 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return null;
     }
 
+    public static IMistType? SkippedOwner(MemberType declaring)
+    {
+        for(var copy = UnionSpecialization.Current(); copy is not null;)
+        {
+            if(UnsafeReach.DerivesFrom(copy, declaring))
+            {
+                return null;
+            }
+
+            if(For(copy) is not { } placement)
+            {
+                copy = copy.Enclosing;
+                continue;
+            }
+
+            var enclosing = copy.Enclosing;
+            for(var owner = ((MemberType)copy.Definition).DeclaringType; owner is not null && !ReferenceEquals(owner, placement.Owner); owner = owner.DeclaringType)
+            {
+                var closing = (IMistType?)enclosing ?? owner;
+                if(UnsafeReach.DerivesFrom(closing, declaring))
+                {
+                    return UnsafeReach.ClosedOwner(declaring, closing);
+                }
+
+                enclosing = enclosing?.Enclosing;
+            }
+
+            copy = placement.Construction;
+        }
+
+        return null;
+    }
+
     private static bool NamesFurther(ConstructedType instance, MemberType definition, CarrierVisibility.Site site, FurtherNames further)
     {
         bool named(bool exported, bool widened)

@@ -442,6 +442,34 @@ public sealed class NestedUnionSpecializationTests
         Assert.StartsWith("Probe.Outer.__MistUnion", TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("the skipped owner", "return Middle.Zed()")]
+    [InlineData("a base of the skipped owner", "return Far.Zed()")]
+    [InlineData("the destination", "return Zed()")]
+    [InlineData("the copy itself", "return Zed()")]
+    public void ARelocatedBodyQualifiesABareStaticCallOnlyWhenItsOwnerWasLeftBehind(string declaring, string expected)
+    {
+        var (middle, inner, token) = DeclareStoring(Accessibility.Public);
+        var far = Declare("Far");
+        middle.BaseType = far;
+        var owner = declaring switch
+        {
+            "the skipped owner" => middle,
+            "a base of the skipped owner" => far,
+            "the destination" => (ClassType)token.DeclaringType!,
+            _ => inner,
+        };
+        var zed = new Method("Zed", integer, [], Public with { IsStatic = true }) { DeclarationNode = HandBuiltModel.Node(), DeclaringType = owner };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), zed), [], integer, zed, []);
+        inner.MethodsList.Add(new Method("Go", integer, [], Public) { DeclaringType = inner, Body = HandBuiltModel.Block(new ReturnStatement(call, integer)) });
+        _ = built.Interner.GetOrCreateConstructedType(inner, [token]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Contains(expected, Emit((ClassType)token.DeclaringType!, diagnostics), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AWidenedHelperGrantsAccessToWhatACopyNestedInItExposes()
     {

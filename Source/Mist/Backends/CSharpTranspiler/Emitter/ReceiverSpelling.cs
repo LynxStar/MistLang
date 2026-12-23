@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -54,6 +55,11 @@ internal static class ReceiverSpelling
         if(abstractDefaultReceiver is not null && declaringType is AbstractType && !isStatic)
         {
             return This + ".";
+        }
+
+        if(isStatic && declaringType is not null && NestedUnionPlacement.SkippedOwner(declaringType) is { } skipped)
+        {
+            return TypeNameEmitter.Emit(skipped) + ".";
         }
 
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))

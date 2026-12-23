@@ -362,6 +362,12 @@ internal static class LentValues
                 ? carrier : null;
     }
 
+    public static Expression? HeldScrutinee(object node)
+    {
+        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee) && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee)
+            ? test.Scrutinee : null;
+    }
+
     private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf)
     {
         var lent = new List<Expression>();
@@ -384,10 +390,9 @@ internal static class LentValues
                 }
             }
 
-            if(node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
-                && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee) && !lent.Contains(test.Scrutinee))
+            if(HeldScrutinee(node) is { } scrutinee && !lent.Contains(scrutinee))
             {
-                lent.Add(test.Scrutinee);
+                lent.Add(scrutinee);
             }
 
             if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))

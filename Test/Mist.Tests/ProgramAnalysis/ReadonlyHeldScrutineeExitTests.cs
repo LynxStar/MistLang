@@ -55,37 +55,78 @@ public sealed class ReadonlyHeldScrutineeExitTests
         Assert.Empty(Reported(arm, isReadonly: false));
     }
 
+    [Theory]
+    [InlineData("call", "type-test", true)]
+    [InlineData("call", "discard", true)]
+    [InlineData("call", "type-binding", false)]
+    [InlineData("local", "type-test", false)]
+    public void AnIsTestEndsTheTemporaryItsPatternLeavesUnowned(string scrutinee, string pattern, bool ends)
+    {
+        var test = Test(scrutinee, pattern);
+
+        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(test)), member: null);
+
+        Assert.Equal(ends ? ["matched temporary"] : [], exits.Where(exit => ReferenceEquals(exit.At, test.Scrutinee.Node)).Select(exit => exit.Name));
+    }
+
+    [Theory]
+    [InlineData("type-test")]
+    [InlineData("type-binding")]
+    public void AReadonlyMemberIsRefusedOnceForTheTemporaryItsIsTestEnds(string pattern)
+    {
+        Assert.Equal([Refused], Reported(Test("call", pattern), isReadonly: true));
+        Assert.Empty(Reported(Test("call", pattern), isReadonly: false));
+    }
+
     private List<string> Reported(string arm, bool isReadonly)
+    {
+        return Reported(Choose("call", arm), isReadonly);
+    }
+
+    private List<string> Reported(Expression returned, bool isReadonly)
     {
         var peek = new Method("Peek", f.Int32, [], new MemberModifiers { IsReadonly = isReadonly })
         {
-            Body = HandBuiltModel.Block(Return(Choose("call", arm))),
+            Body = HandBuiltModel.Block(Return(returned)),
             DeclaringType = f.Box,
         };
 
         return [.. f.Model.Analyze(new ReadonlyAnalyzer(), peek.Body, owner: f.Box, member: peek).Select(finding => $"{finding.Number.Value}: {finding.Message}")];
     }
 
+    private IsPatternExpression Test(string scrutinee, string pattern)
+    {
+        return new IsPatternExpression(HandBuiltModel.Node(), Matched(scrutinee), Written(pattern), f.Boolean);
+    }
+
     private SwitchExpression Choose(string scrutinee, string arm)
     {
+        return new SwitchExpression(HandBuiltModel.Node(), Matched(scrutinee),
+            [
+                new SwitchArm(HandBuiltModel.Node(), Written(arm), null, HandBuiltModel.Literal(f.Int32, 1L)),
+                new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, HandBuiltModel.Literal(f.Int32, 0L)),
+            ], f.Int32);
+    }
+
+    private Expression Matched(string scrutinee)
+    {
         var make = new Method("Make", f.Token, [], new MemberModifiers { IsStatic = true, IsReadonly = true }) { DeclaringType = f.Sink };
-        var matched = scrutinee switch
+        return scrutinee switch
         {
             "selection" => f.Selected("switch", f.Call(make), f.Call(make)),
             "local" => Ref(f.Local("source", f.Token, OwnershipKind.Owned)),
             _ => f.Call(make),
         };
-        Pattern first = arm switch
+    }
+
+    private Pattern Written(string pattern)
+    {
+        return pattern switch
         {
             "discard" => new CatchAllPattern(HandBuiltModel.Node(), f.Token, null),
             "binding" => new CatchAllPattern(HandBuiltModel.Node(), f.Token, f.Local("bound")),
+            "type-binding" => new TypeTestPattern(HandBuiltModel.Node(), f.Token, f.Local("bound")),
             _ => new TypeTestPattern(HandBuiltModel.Node(), f.Token, null),
         };
-
-        return new SwitchExpression(HandBuiltModel.Node(), matched,
-            [
-                new SwitchArm(HandBuiltModel.Node(), first, null, HandBuiltModel.Literal(f.Int32, 1L)),
-                new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, HandBuiltModel.Literal(f.Int32, 0L)),
-            ], f.Int32);
     }
 }

@@ -609,7 +609,7 @@ public sealed class AbsorbedAbstractsTests
         Assert.Equal(runs, entry?.SelfName is not null);
         if(runs)
         {
-            var text = Emit(root);
+            var text = Emit(root).ReplaceLineEndings("\n");
             Assert.Contains($"IHold.Label()\n        => {entry!.SelfName}<Root>(ref this);", text, StringComparison.Ordinal);
             Assert.Contains($"private static int {entry.SelfName}<ǀSelf>(ref ǀSelf @this)", text, StringComparison.Ordinal);
             Assert.Contains("return @this.Held();", text, StringComparison.Ordinal);

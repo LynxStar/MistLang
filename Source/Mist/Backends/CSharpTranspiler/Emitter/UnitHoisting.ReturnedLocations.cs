@@ -71,6 +71,18 @@ internal static partial class UnitHoisting
         return reads.Count == 0 || (location is InvocationExpression && !PlaceReads.MayChange(reads, value));
     }
 
+    private static bool AwaitsBeforeNamedPlace(Expression write)
+    {
+        var (target, value) = write switch
+        {
+            AssignmentExpression { IsCoalescing: false } assignment => (assignment.Target, assignment.Value),
+            CompoundAssignmentExpression { Value: not FlagChangeExpression } compound => (compound.Target, compound.Value),
+            _ => (null, null),
+        };
+        return target is not null && value is not null && BodyEmitter.ContainsAwait(value)
+            && WrittenLocation(target) is { } written && OnlyNamesPlace(written.Location, value);
+    }
+
     private static bool NamesPlace(Expression expression)
     {
         return ProgramAnalysis.Operands.Unwrapped(expression) switch

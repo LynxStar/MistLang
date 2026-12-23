@@ -16,7 +16,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class ClrSpelling
 {
-    public readonly record struct Entry(string? Spelling, string MetadataName);
+    public readonly record struct Entry(string? Spelling, string MetadataName, bool IsCovariant = false);
 
     private static readonly Dictionary<string, Entry> ByMistName = new(StringComparer.Ordinal)
     {
@@ -45,8 +45,8 @@ internal static class ClrSpelling
         ["Standard.ReadOnlySpan<,>"] = new("System.ReadOnlySpan", "System.ReadOnlySpan`1"),
         ["Standard.Task<>"] = new("System.Threading.Tasks.Task", "System.Threading.Tasks.Task`1"),
         ["Standard.ValueTask<>"] = new("System.Threading.Tasks.ValueTask", "System.Threading.Tasks.ValueTask`1"),
-        ["Standard.IEnumerable<>"] = new("System.Collections.Generic.IEnumerable", "System.Collections.Generic.IEnumerable`1"),
-        ["Standard.IEnumerator<>"] = new("System.Collections.Generic.IEnumerator", "System.Collections.Generic.IEnumerator`1"),
+        ["Standard.IEnumerable<>"] = new("System.Collections.Generic.IEnumerable", "System.Collections.Generic.IEnumerable`1", IsCovariant: true),
+        ["Standard.IEnumerator<>"] = new("System.Collections.Generic.IEnumerator", "System.Collections.Generic.IEnumerator`1", IsCovariant: true),
         ["Standard.List<>"] = new("System.Collections.Generic.List", "System.Collections.Generic.List`1"),
         ["Standard.Array<,>"] = new(Spelling: null, "System.Array"),
         ["Standard.Func<,>"] = new(Spelling: null, "System.Func"),
@@ -75,6 +75,11 @@ internal static class ClrSpelling
     public static string? MetadataName(IMistType definition)
     {
         return ByMistName.TryGetValue(definition.FullyQualifiedName, out var entry) ? entry.MetadataName : null;
+    }
+
+    public static bool IsCovariant(IMistType definition, TypeParameter parameter)
+    {
+        return parameter.ClrDeclaresOut || ByMistName.GetValueOrDefault(definition.FullyQualifiedName).IsCovariant;
     }
 
     public static string DeclaredName(IMistType definition)

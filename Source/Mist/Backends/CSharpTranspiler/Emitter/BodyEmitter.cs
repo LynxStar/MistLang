@@ -632,15 +632,29 @@ internal static partial class BodyEmitter
     private static void EmitOperand(
         IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && RespelledOperands.Conversion(operands, position, declared, closed) is { } pinned)
+        var operand = operands[position];
+        var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false }
+            ? RespelledOperands.Conversion(operands, position, declared, closed)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
+        {
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"{closing})");
+            return;
+        }
+
+        if(pinned is not null)
         {
             writer.Append($"(({pinned})");
-            EmitSubExpression(operands[position], PrefixPrecedence, writer, diagnostics);
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;
         }
 
-        EmitSubExpression(operands[position], precedence, writer, diagnostics);
+        EmitSubExpression(operand, precedence, writer, diagnostics);
     }
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
@@ -963,6 +977,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        using var viewed = ThroughAncestor(expression);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
@@ -1387,7 +1402,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
+                when ReachedAssignment(assignment, diagnostics) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1443,7 +1458,7 @@ internal static partial class BodyEmitter
                 break;
 
             case IndexExpression elementAccess
-                when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
+                when UnsafeReach.Index(elementAccess, RenderReached(elementAccess, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
                 break;
 
@@ -1714,8 +1729,8 @@ internal static partial class BodyEmitter
                 writer.Append(LocalRead(localRef));
                 break;
 
-            case ThisExpression:
-                writer.Append(ReceiverSpelling.This);
+            case ThisExpression self:
+                writer.Append(ReferenceEquals(self, ancestral) ? $"(({TypeNameEmitter.Emit(self.Type)}){ReceiverSpelling.This})" : ReceiverSpelling.This);
                 break;
 
             case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
@@ -2123,6 +2138,11 @@ internal static partial class BodyEmitter
         {
             var present = TemporaryName();
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
         }
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
@@ -2870,7 +2890,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2941,7 +2961,7 @@ internal static partial class BodyEmitter
 
         if(initialized is { } helper)
         {
-            writer.Append($"{helper.Helper}(");
+            writer.Append(helper.Open);
         }
 
         writer.Append(target);
@@ -3002,12 +3022,12 @@ internal static partial class BodyEmitter
 
         if(initialized is { } entries)
         {
-            writer.Append($", {entries.Target} => {{ ");
+            writer.Append(entries.Lead);
 
             foreach(var entry in newExpression.Initializer)
             {
                 var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null);
-                writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
+                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, value)));
             }
 
             writer.Append(entries.Close);

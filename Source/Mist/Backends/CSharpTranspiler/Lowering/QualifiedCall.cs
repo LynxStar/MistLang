@@ -137,7 +137,11 @@ internal static class QualifiedCall
         var previous = restating;
         restating = through is null ? null : (type, through);
         using var scope = new Scope(() => restating = previous);
+        return Answering(type, selected);
+    }
 
+    public static Method? Answering(ConcreteType type, Method selected)
+    {
         if(Within(type, selected, onSelf: true) is { } within)
         {
             return within.Member as Method;

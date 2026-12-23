@@ -219,7 +219,7 @@ internal static class OperatorMethods
             : $"_{Escaped(conversion.TargetType.FullyQualifiedName)}";
     }
 
-    private static CastOperator Declared(CastOperator conversion)
+    internal static CastOperator Declared(CastOperator conversion)
     {
         return conversion is { DeclarationNode: { } node, DeclaringType: ConcreteType declaring }
             ? declaring.CastOperatorsList.Find(declared => ReferenceEquals(declared.DeclarationNode, node)) ?? conversion

@@ -93,7 +93,8 @@ internal static class CastLowering
         var argument = Argument(conversion.Operand, parameter, called, operand);
         var result = ReadsPattern(called, parameter) ? Pattern(argument)
             : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
-            : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
+            : CoincidingConversions.Call(called, conversion.Type, conversion.OperatorClosing, argument)
+                ?? $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
         return Widen(conversion, result);
     }

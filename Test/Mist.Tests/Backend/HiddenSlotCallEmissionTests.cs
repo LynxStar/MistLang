@@ -124,6 +124,24 @@ public sealed class HiddenSlotCallEmissionTests
         Assert.Contains(bound, Relays(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ACopysConditionalCallOnAStructReachesTheClosingOnItsPresentValue()
+    {
+        var argument = HandBuiltModel.Struct("Value");
+        argument.BaseAbstractTypes.Add(child);
+        _ = Method(argument, "Int32");
+        _ = Method(argument, "Int64");
+        var item = Bounded();
+        using var relaying = HiddenSlotRelays.Enter();
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        var held = Held(new UnionType([item, built.Type("Void")]));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), held, "Add", selected.ReturnType, isConditional: true);
+        var rendered = Rendered(new InvocationExpression(HandBuiltModel.Node(), access, [Literal()], new UnionType([selected.ReturnType, built.Type("Void")]), selected, null));
+        Assert.Contains("PresentPayload(ref held)", rendered, StringComparison.Ordinal);
+        Assert.Contains("Hidden_Probe_IParent.Add0(ref __e1[0], 1)", rendered, StringComparison.Ordinal);
+    }
+
     private static string Relays()
     {
         var writer = new CSharpWriter();

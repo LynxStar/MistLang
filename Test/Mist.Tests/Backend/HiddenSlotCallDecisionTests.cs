@@ -110,6 +110,23 @@ public sealed class HiddenSlotCallDecisionTests
         Assert.Same(parent, HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
     }
 
+    [Theory]
+    [InlineData("Put", "Int64", true)]
+    [InlineData("Put", "String", false)]
+    [InlineData("Other", "Int64", false)]
+    public void ACopyNamesTheClosingWhereItsArgumentOverloadsTheMethodThatAWithBlockMaps(string name, string rival, bool hidden)
+    {
+        var selected = Method(parent, "Add", "Int32");
+        var argument = HandBuiltModel.Struct("Value");
+        argument.BaseAbstractTypes.Add(child);
+        var mapped = new MethodMapping(Method(argument, "Put", "Int32"), selected, parent);
+        argument.ConformancesList.Add(new ConformanceDeclaration(argument, parent, "Probe", [mapped], [], HandBuiltModel.Node()));
+        _ = Method(argument, name, rival);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([bounded], [argument]));
+
+        Assert.Same(hidden ? parent : null, HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
+    }
+
     private static LocalReferenceExpression Held(IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", type));

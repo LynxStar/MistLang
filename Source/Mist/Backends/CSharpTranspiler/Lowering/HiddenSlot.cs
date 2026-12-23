@@ -106,6 +106,14 @@ internal static class HiddenSlot
             return null;
         }
 
+        if(QualifiedCall.NamedInCopy(receiver, selected, path) is { } called)
+        {
+            var closed = Received(receiver);
+            var takers = ConformanceAnalyzer.ReceiverChain(closed).Sum(link => link.Type.MethodsList.Count(candidate => candidate.Name == called && Takes(candidate.ParametersList, arguments, link.Substitution)));
+            return takers > 1 && QualifiedCall.ClosingInCopy((TypeParameter)SlotReads.Receiving(receiver.Type), closed, owner, path) is { } reached
+                ? QualifiedCall.Spelled(reached.Closing, (MemberType)Definition(closed), closed) : null;
+        }
+
         var name = Spelled(selected);
         return OnArgument(receiver, owner, selected, path, (nearer, substitution, answer) => nearer.PropertiesList.Exists(property => property.Name == selected.Name) || takes(nearer, substitution, answer))
             ?? OnAbstract(Received(receiver), owner, path, (nearer, substitution) => takes(nearer, substitution, null));
@@ -122,8 +130,7 @@ internal static class HiddenSlot
     {
         var closed = Received(receiver);
         if(SlotReads.Receiving(receiver.Type) is not TypeParameter parameter || Definition(closed) is not ConcreteType type
-            || QualifiedCall.ClosingInCopy(parameter, closed, owner, path) is not var (closing, substitution)
-            || (selected is Method method && type is StructType structure && QualifiedCall.IsGeneratedInCopy(receiver, method, path, structure)))
+            || QualifiedCall.ClosingInCopy(parameter, closed, owner, path) is not var (closing, substitution))
         {
             return null;
         }

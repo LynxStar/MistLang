@@ -319,10 +319,10 @@ internal static class QualifiedCall
             ? Spelled(closing, type, TypeNameEmitter.Closed(OptionalUnion.InnerType(receiver!) ?? receiver!)) : null;
     }
 
-    public static bool IsGeneratedInCopy(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, StructType type)
+    public static string? NamedInCopy(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path)
     {
-        return ThroughConstraint(Receiver(receiver), selected, path) is null && Name(Receiver(receiver), selected, target: receiver, path: path) is { } name
-            && !type.MethodsList.Exists(declared => declared.Name == name);
+        return InCopy(Receiver(receiver), selected, path) is { Type: StructType } && ThroughConstraint(Receiver(receiver), selected, path) is null
+            ? Name(Receiver(receiver), selected, target: receiver, path: path) : null;
     }
 
     public static IMistType Spelled(IMistType closing, MemberType type, IMistType receiver)

@@ -63,7 +63,7 @@ internal static partial class BodyEmitter
 
         public static SharedReads? Plan(SwitchExpression choice, bool copied, bool forwards = false)
         {
-            var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+            var arms = PackTuplePatterns.Reached(choice).ToList();
             var suspends = arms.Exists(Suspends);
             return Plan(arms.ConvertAll(arm => arm.Pattern), suspends, !copied && TestedInPlace(choice.Scrutinee), forwards && suspends && RefStructs.Is(choice.Scrutinee.Type) ? arms : null);
         }

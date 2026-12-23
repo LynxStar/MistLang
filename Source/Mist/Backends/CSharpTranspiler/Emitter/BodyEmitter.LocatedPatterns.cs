@@ -61,7 +61,7 @@ internal static partial class BodyEmitter
 
     private static bool CopiesScrutinee(SwitchExpression choice, bool native)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        var arms = PackTuplePatterns.Reached(choice).ToList();
         return (!native || arms.Exists(arm => arm.Guard is not null)) && !arms.Exists(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, choice.Scrutinee.Type)));
     }
 

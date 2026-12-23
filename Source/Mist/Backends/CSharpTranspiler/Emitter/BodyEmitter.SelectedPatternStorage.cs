@@ -133,7 +133,7 @@ internal static partial class BodyEmitter
 
     private static bool Selectable(SwitchExpression choice, Func<Expression, bool>? acceptsLeaf = null, Func<Expression, Expression>? operand = null)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
+        var arms = PackTuplePatterns.Reached(choice).ToArray();
         return arms.Length > 0 && UnitHoisting.Substitution(choice) is null && arms.All(isSelectable);
 
         bool isSelectable(SwitchArm arm)

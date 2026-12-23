@@ -37,13 +37,18 @@ internal static class PackTuplePatterns
         return (true, width == 0 ? null : tuple.TestedType);
     }
 
-    public static IEnumerable<SwitchArm> Reached(IReadOnlyList<SwitchArm> arms)
+    public static IEnumerable<SwitchArm> Reached(SwitchExpression choice)
+    {
+        return Reached(choice.Arms, choice.Scrutinee.Type);
+    }
+
+    public static IEnumerable<SwitchArm> Reached(IReadOnlyList<SwitchArm> arms, IMistType input)
     {
         var unguarded = new List<Pattern>();
 
         foreach(var arm in arms)
         {
-            if(unguarded.Exists(earlier => ClosedArmTests.Answers(earlier, arm.Pattern)))
+            if(unguarded.Exists(earlier => ClosedArmTests.Answers(earlier, arm.Pattern)) || ClosedPatterns.Covered(unguarded, arm.Pattern, input))
             {
                 continue;
             }

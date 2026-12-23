@@ -2522,6 +2522,9 @@ internal static partial class BodyEmitter
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
+            case ConjunctionPattern conjunction when EmitUnknownUnionConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 

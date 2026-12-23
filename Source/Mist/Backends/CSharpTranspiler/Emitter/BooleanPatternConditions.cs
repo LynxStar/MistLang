@@ -131,7 +131,7 @@ internal static class BooleanPatternConditions
                 $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
-                || NarrowsForOperand(conjunction, subject)
+                || NarrowsForOperand(conjunction, subject) || BodyEmitter.NarrowsToUnion(conjunction)
                 => match(conjunction, value),
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",

@@ -3,7 +3,6 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -41,7 +40,7 @@ internal sealed class AbsentArguments
         {
             switch(node)
             {
-                case InvocationExpression { Method: { } called } call when Slots(called) is var (method, slots):
+                case InvocationExpression { Method: { } called } call when declaration(called) is var (method, slots):
                     var closing = call.Receiver switch
                     {
                         MemberAccessExpression access => access.TypeArguments,
@@ -60,13 +59,13 @@ internal sealed class AbsentArguments
 
                     break;
 
-                case FunctionReferenceExpression group when Slots(group.Method) is var (method, slots):
+                case FunctionReferenceExpression group when declaration(group.Method) is var (method, slots):
                     handed.AddRange(slots.Where(slot => slot >= 0).Select(slot => (method, group.TypeArguments[slot], false)));
                     break;
             }
         }
 
-        (Method Method, List<int> Slots)? Slots(Method method)
+        (Method Method, List<int> Slots)? declaration(Method method)
         {
             var declared = method.SourceDeclaration ?? method;
             return optional.TryGetValue(declared, out var slots) ? (declared, slots) : null;

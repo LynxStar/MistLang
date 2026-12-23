@@ -1,6 +1,4 @@
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 

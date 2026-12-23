@@ -28,7 +28,7 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
             trial.Discard();
             outcome = reports ? Outcome.Refused
                 : PriorFailure.Of(bound) ? Outcome.FailedEarlier
-                : bound is not ArrayLiteralExpression { Elements.Count: > 0 }
+                : (!ArrayArguments.IsNonEmpty(bound) || AcceptsElements(expression, bound))
                     && !FlagsBinder.HoldsForeignElement(bound, ctx.Flags.IsSecondChoice || bound is SwitchExpression, context.ProgramModel.TypeInterner)
                     && AcceptsConstruction(bound) && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner) ? Outcome.Fits
                 : Outcome.Refused;
@@ -36,6 +36,18 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
         }
 
         return outcome;
+    }
+
+    private bool AcceptsElements(UnboundContextualExpression expression, Expression bound)
+    {
+        return ArrayArguments.AwaitsElementType(expression.Syntax)
+            && !FlagsBinder.HoldsForeignElement(bound, inSecondChoice: true, context.ProgramModel.TypeInterner)
+            && accepts(bound);
+
+        bool accepts(Expression value)
+        {
+            return value is ArrayLiteralExpression literal ? literal.Elements.All(accepts) : AcceptsConstruction(value);
+        }
     }
 
     private bool AcceptsConstruction(Expression expression)

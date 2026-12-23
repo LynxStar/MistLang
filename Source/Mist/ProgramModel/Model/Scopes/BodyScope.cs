@@ -256,6 +256,27 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         return null;
     }
 
+    public Action Remember()
+    {
+        return restoring(locals) + restoring(functions) + restoring(functionsByNode) + restoring(narrowed)
+            + restoring(forgotten) + restoring(aliases) + restoring(rebound);
+
+        static Action restoring<T>(ICollection<T> held)
+        {
+            T[] remembered = [.. held];
+
+            return () =>
+            {
+                held.Clear();
+
+                foreach(var item in remembered)
+                {
+                    held.Add(item);
+                }
+            };
+        }
+    }
+
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         // A local is neither instance nor static state, so member visibility does not apply: one

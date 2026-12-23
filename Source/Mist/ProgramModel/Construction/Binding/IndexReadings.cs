@@ -48,6 +48,19 @@ internal sealed class IndexReadings
         }
     }
 
+    public (T Result, Action Keep) Attempting<T>(Func<T> attempt)
+    {
+        List<(ExpressionNode, IMistType, bool)> attempted = [];
+        var result = Trying(() =>
+        {
+            var bound = attempt();
+            attempted = made!;
+            return bound;
+        }, followed: false);
+
+        return (result, () => made?.AddRange(attempted));
+    }
+
     public T AsTried<T>(Func<T> binding)
     {
         var outer = known;

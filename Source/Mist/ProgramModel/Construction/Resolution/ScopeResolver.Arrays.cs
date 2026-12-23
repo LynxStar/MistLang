@@ -49,8 +49,10 @@ internal sealed partial class ScopeResolver
     /// <summary>
     /// The single place an array type is built. A null <paramref name="length"/> is a length not
     /// statically known; a known length is lifted into a <see cref="LiftedType"/> so
-    /// <c>ArrayBounds</c> can constrain indexing. Callers that hold array syntax report their own
-    /// diagnostic for the <see cref="ErrorType"/> returned when <c>Standard.Array</c> is not registered.
+    /// <c>ArrayBounds</c> can constrain indexing. The lift is <see cref="LiftInt"/>, as for a written type
+    /// argument, so <c>string[7]</c> and <c>Array</c> closed over <c>string</c> and 7 are one type. Callers
+    /// that hold array syntax report their own diagnostic for the <see cref="ErrorType"/> returned when
+    /// <c>Standard.Array</c> is not registered.
     /// </summary>
     public IMistType ConstructArray(IMistType elementType, int? length)
     {

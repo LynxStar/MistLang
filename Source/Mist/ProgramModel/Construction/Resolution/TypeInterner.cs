@@ -165,9 +165,8 @@ internal sealed class TypeInterner
     }
 
     /// <summary>
-    /// The interner does not normalize inputs — callers pass types exactly as resolved.
-    /// Structurally equivalent types that differ only by decoration (e.g., named vs unnamed
-    /// tuples) will produce distinct interned instances. The type checker handles equivalence.
+    /// Arguments are keyed by reference, so ones that differ only by decoration, such as named and
+    /// unnamed tuples, give distinct instances; <see cref="Binding.TypeIdentity.Same"/> reads through that.
     /// </summary>
     public ConstructedType GetOrCreateConstructedType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)

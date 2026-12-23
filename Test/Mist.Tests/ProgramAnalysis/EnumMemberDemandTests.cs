@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -258,6 +259,33 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AMemberReadOnAnotherThreadIsOnlyOneTheValueMayWaitFor()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
+        p.Value = Call(Read(y, q));
+        var block = Member(x, "T", Call(Block(Number(Read(y, q)))));
+        var lifted = Member(x, "U", Call(Async(Call(Read(y, q)), isLift: true)));
+        var looksUp = Member(x, "V", Call(Block(Lookup(y))));
+        var awaited = Member(x, "W", Call(Async(Call(Read(y, q)), isLift: false)));
+        var waits = Demand(x)!.Waits!;
+
+        Assert.All([block, lifted], member => Assert.Equal([new EnumBlocker(q, EnumReadKind.Possible)], waits.Blockers(member)));
+        Assert.Empty(waits.Blockers(looksUp));
+        Assert.Equal([new EnumBlocker(q, EnumReadKind.Converted)], waits.Blockers(awaited));
+    }
+
+    [Fact]
+    public void NoValueWaitsWhereOnlyAnotherThreadConvertsAMember()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
+        p.Value = Call(Block(Number(Read(y, q))));
+
+        Assert.Null(Demand(x)!.Waits);
+    }
+
+    [Fact]
     public void AValueThatLooksUpWaitsForTheFirstVariantAndMayForTheRest()
     {
         var r = Member(x, "R", Call(Five()));
@@ -294,6 +322,16 @@ public sealed class EnumMemberDemandTests
     private static LambdaExpression Lambda(Expression result)
     {
         return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, result.Type);
+    }
+
+    private AsyncBlockExpression Block(Expression result)
+    {
+        return new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(new ReturnStatement(result, integer)), integer, false);
+    }
+
+    private AsyncExpression Async(Expression operand, bool isLift)
+    {
+        return new AsyncExpression(HandBuiltModel.Node(), operand, integer, isLift);
     }
 
     private BinaryExpression Sum(Expression left, Expression right)

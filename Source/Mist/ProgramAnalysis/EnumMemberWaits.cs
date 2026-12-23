@@ -112,7 +112,7 @@ internal sealed class EnumMemberWaits
         }
 
         var certain = Certain(value);
-        var converted = EnumValueReads.Of(member, from).Where(read => read.IsCertain).Select(read => read.Access).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        var converted = EnumValueReads.Of(member, from).Where(read => read.IsCertain).Select(read => read.Access).Where(certain.Contains).ToHashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in BodyWalker.DescendantsAndSelf(value))
         {
@@ -155,7 +155,7 @@ internal sealed class EnumMemberWaits
 
         void visit(object node)
         {
-            if(node is Pattern || !certain.Add(node))
+            if(node is Pattern or AsyncBlockExpression or AsyncExpression { IsLift: true } || !certain.Add(node))
             {
                 return;
             }

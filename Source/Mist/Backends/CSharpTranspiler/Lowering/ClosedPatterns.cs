@@ -48,35 +48,6 @@ internal static class ClosedPatterns
             && !ConversionRelation.IsIdentity(Requirement.Unrefined(constant.Bound.Type), Requirement.Unrefined(OptionalUnion.InnerType(held) ?? held));
     }
 
-    private static IReadOnlyList<Pattern> Narrowed(IReadOnlyList<Pattern> operands)
-    {
-        return [.. operands.Select((operand, i) => operands.Take(i).Select(Tested).LastOrDefault(tested => tested is not null) is { } tested
-            && ReferenceEquals(Closed(tested), tested) ? Against(operand, tested) : operand)];
-    }
-
-    private static IMistType? Tested(Pattern pattern)
-    {
-        return pattern switch
-        {
-            TypeTestPattern { TestsAbsence: false } test => test.NarrowedType,
-            PropertyPattern { TypeTest: { TestsAbsence: false } heading } => heading.NarrowedType,
-            ConjunctionPattern every => every.Operands.Select(Tested).LastOrDefault(tested => tested is not null),
-            _ => null,
-        };
-    }
-
-    private static Pattern Against(Pattern pattern, IMistType named)
-    {
-        return pattern switch
-        {
-            ComparisonPattern constant => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound),
-            NegatedPattern negated => new NegatedPattern(negated.Node, negated.NarrowedType, Against(negated.Operand, named)),
-            ConjunctionPattern every => new ConjunctionPattern(every.Node, every.NarrowedType, [.. every.Operands.Select(operand => Against(operand, named))]),
-            DisjunctionPattern any => new DisjunctionPattern(any.Node, any.NarrowedType, [.. any.Operands.Select(operand => Against(operand, named))]),
-            _ => pattern,
-        };
-    }
-
     private static bool HoldsPresent(Pattern pattern, IMistType input)
     {
         return pattern is PropertyPattern { TypeTest: null, Subpatterns.Count: 0, IsFailed: false }
@@ -109,7 +80,7 @@ internal static class ClosedPatterns
             PropertyPattern property => Closed(property, typed),
             NegatedPattern negated => Closed(negated.Operand, typed) is var operand && ReferenceEquals(operand, negated.Operand)
                 ? negated : new NegatedPattern(negated.Node, Closed(negated.NarrowedType), operand),
-            ConjunctionPattern every => Closed(typed ? Narrowed(every.Operands) : every.Operands, typed) is { } operands ? new ConjunctionPattern(every.Node, Closed(every.NarrowedType), operands) : every,
+            ConjunctionPattern every => Closed(typed ? ConjunctionConstants.Narrowed(every.Operands, tested => ReferenceEquals(Closed(tested), tested)) : every.Operands, typed) is { } operands ? new ConjunctionPattern(every.Node, Closed(every.NarrowedType), operands) : every,
             DisjunctionPattern any => Closed(any.Operands, typed) is { } operands ? new DisjunctionPattern(any.Node, Closed(any.NarrowedType), operands) : any,
             TuplePattern { OpenPack: null } tuple => Closed(tuple, typed),
             ListPattern list => Closed(list, typed),

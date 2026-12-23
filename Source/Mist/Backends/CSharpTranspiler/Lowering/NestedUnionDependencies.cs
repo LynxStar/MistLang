@@ -270,7 +270,7 @@ internal sealed partial class NestedUnionDependencies
         {
             return UnionSpecialization.InstancesOf(method).SelectMany(arguments =>
             {
-                var closed = receiver.Extend(TypeSubstitution.ForMethod(method, arguments));
+                var closed = receiver.Extend(UnionSpecialization.Closing(method, arguments));
                 return types.Select(type => closed.Apply(type, interner: null));
             });
         }

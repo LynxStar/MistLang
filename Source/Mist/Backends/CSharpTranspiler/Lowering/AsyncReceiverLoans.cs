@@ -43,25 +43,31 @@ internal static class AsyncReceiverLoans
             wanted.UnionWith(Uses(source.Root, owner: null).Where(use => use.Receiver is { } receiver && NamesInnerStorage(receiver)).Select(use => use.Member));
         }
 
+        foreach(var stored in StoredAsyncDefaults.InScope ?? [])
+        {
+            roots.Add(stored.Member, stored.Member.Body!);
+            owners.Add(stored.Member, stored.Receiver);
+        }
+
         _ = wanted.RemoveWhere(member => !roots.ContainsKey(member));
         var pending = new Queue<object>(wanted);
         while(pending.TryDequeue(out var member))
         {
-            foreach(var callee in PassedTo(roots[member], owners[member]).Where(callee => roots.ContainsKey(callee) && wanted.Add(callee)))
+            foreach(var callee in PassedTo(member, roots[member], owners[member]).Where(callee => roots.ContainsKey(callee) && wanted.Add(callee)))
             {
                 pending.Enqueue(callee);
             }
         }
 
-        _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member]));
-        while(wanted.RemoveWhere(member => PassedTo(roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
+        _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member], StoredAsyncDefaults.Of(member) is not null));
+        while(wanted.RemoveWhere(member => PassedTo(member, roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
         {
         }
 
         return wanted;
     }
 
-    internal static bool HoldsReceiver(object body)
+    internal static bool HoldsReceiver(object body, bool restated = false)
     {
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
         var settled = nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression).Where(StoresAwaitedValue)
@@ -75,7 +81,7 @@ internal static class AsyncReceiverLoans
             SwapExpression or ReplaceExpression => Suspends(node) && Exchanges.Written(node).Any(OnReceiver),
             IndexExpression index => IsValue(index.Receiver) && OnReceiver(index.Receiver) && Suspends(index.Index),
             NewExpression creation => LendsReceiver(creation.Arguments, creation.Constructor),
-            InvocationExpression call => LendsReceiver(call.Arguments, call.Method) || (CallsOnReceiver(call) && call.Arguments.Any(Suspends) && !LendsBeforeArguments(call)),
+            InvocationExpression call => LendsReceiver(call.Arguments, call.Method) || (CallsOnReceiver(call, restated) && call.Arguments.Any(Suspends) && !LendsBeforeArguments(call)),
             _ => false,
         });
     }
@@ -108,7 +114,7 @@ internal static class AsyncReceiverLoans
         return false;
     }
 
-    private static bool CallsOnReceiver(InvocationExpression call)
+    private static bool CallsOnReceiver(InvocationExpression call, bool restated)
     {
         if(call.Method is not { Modifiers.IsStatic: false } method)
         {
@@ -117,7 +123,13 @@ internal static class AsyncReceiverLoans
 
         return Operands.ReceiverOf(call) is { } receiver
             ? IsValue(receiver) && OnReceiver(receiver) && !(receiver is ThisExpression && AsyncStructReceiver.AcceptsStorage(QualifiedCall.Callee(call)))
-            : method.DeclaringType is StructType && !AsyncStructReceiver.AcceptsStorage(method);
+            : (method.DeclaringType is StructType || (restated && method.DeclaringType is AbstractType)) && !AsyncStructReceiver.AcceptsStorage(method);
+    }
+
+    private static IReadOnlyList<object> PassedTo(object member, object body, MemberType? owner)
+    {
+        using var restating = StoredAsyncDefaults.Of(member)?.Restating();
+        return [.. PassedTo(body, owner).SelectMany(StoredAsyncDefaults.Alternatives)];
     }
 
     private static IEnumerable<object> PassedTo(object body, MemberType? owner)

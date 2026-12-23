@@ -39,6 +39,22 @@ internal static class AsyncStructReceiver
             && (AsyncReceiverSignatures.MayAliasReceiver(declaration) || AsyncReceiverSignatures.Writes(declaration, receiver));
     }
 
+    /// <summary>
+    /// A synchronous default restated on a struct blocks on each call, so its body can run on one cell and store it back.
+    /// A <c>ref</c> argument may name the struct's own storage, which that store would overwrite.
+    /// </summary>
+    public static bool CanStoreBack(Method method, StructType receiver)
+    {
+        return method is { Body: not null, Modifiers: { IsAsync: false, IsStatic: false, IsRef: false } } && receiver is { IsRef: false, IsReadonly: false }
+            && !method.ParametersList.Exists(parameter => parameter.Modifier.IsRef);
+    }
+
+    public static bool StoresBack(Method method, StructType receiver)
+    {
+        return CanStoreBack(method, receiver) && BodyWalker.DescendantsAndSelf(method.Body!).OfType<InvocationExpression>()
+            .Any(call => QualifiedCall.RestatesOn(Operands.ReceiverOf(call)) && AcceptsStorage(QualifiedCall.StorageAnswer(call.Method, call.DefaultClosing)));
+    }
+
     public static bool LosesWrites(InvocationExpression call)
     {
         if(call.Method is not { Modifiers.IsStatic: false } method || AsyncPromotion.Declaration(method) is not { DeclaringType: AbstractType } declaration)

@@ -13,12 +13,13 @@ internal static partial class BodyEmitter
 {
     private static bool SuppliesStorageForm(InvocationExpression call)
     {
-        if(call.Receiver is MemberAccessExpression { IsConditional: true } || !AsyncStructReceiver.HasStorageForm(call.Method))
+        var callee = QualifiedCall.Callee(call);
+        if(call.Receiver is MemberAccessExpression { IsConditional: true } || !AsyncStructReceiver.HasStorageForm(callee))
         {
             return false;
         }
 
-        var member = AsyncPromotion.Declaration(call.Method!);
+        var member = AsyncPromotion.Declaration(callee!);
         return Operands.ReceiverOf(call) is { } receiver
             ? SuppliesAsyncReceiver(receiver, receiver.Type, member)
             : ReceiverSpelling.HasCell && LendsOwnReceiver(member);

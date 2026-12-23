@@ -231,8 +231,9 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   out of scope. It belongs to the runtime-dependent-values branch.
 - The ambiguity of abstract-type-unification 15.7 for an abstract the type qualifies no slot of is left
   to MIST-2350. `MIST0638` is ready for it.
-- A `with` mapping's async method that writes its struct is awaited on a copy, so a restated default on
-  that struct loses the write (MIST-3262).
+- An async member that writes its struct runs on a copy where it is called through the abstract, since the
+  boxed struct has no storage cell to hand it, so that write is lost. A call of a restated default on the
+  struct itself keeps the write (MIST-3764).
 - In a restated default on a struct (Requirement 8.5), a slot whose Answer is neither qualified nor mapped
   is called through a cast of `this` to the closing, which boxes the struct. A mutation that call makes
   is lost, as it is for a projected interface's native default (abstract-type-unification 16.7). A

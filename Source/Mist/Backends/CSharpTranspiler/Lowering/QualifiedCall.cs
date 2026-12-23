@@ -24,19 +24,24 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class QualifiedCall
 {
     [ThreadStatic]
-    private static (ConcreteType Type, IMistType Through)? restating;
+    private static (ConcreteType Type, IMistType Through, bool HasCell)? restating;
 
-    public static IDisposable Restating(ConcreteType type, Method method, IReadOnlyList<ConstructedType> path)
+    public static IDisposable Restating(ConcreteType type, Method method, IReadOnlyList<ConstructedType> path, bool hasCell = false)
     {
         var previous = restating;
         var through = path.Count > 0 && ReferenceEquals(path[^1].Definition, method.DeclaringType) ? (IMistType)path[^1] : method.DeclaringType!;
-        restating = (type, TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(through, interner: null));
+        restating = (type, TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(through, interner: null), hasCell);
         return new Scope(() => restating = previous);
     }
 
     public static IMistType Receiver(Expression receiver)
     {
         return receiver is ThisExpression && restating is { } scope ? scope.Type : receiver.Type;
+    }
+
+    public static bool RestatesOn(Expression? target)
+    {
+        return restating is not null && OnSelf(target);
     }
 
     public static bool OnSelf(Expression? target)
@@ -107,7 +112,7 @@ internal static class QualifiedCall
     public static Method? Answering(ConcreteType type, Method selected, IMistType? through)
     {
         var previous = restating;
-        restating = through is null ? null : (type, through);
+        restating = through is null ? null : (type, through, HasCell: false);
         using var scope = new Scope(() => restating = previous);
 
         if(Within(type, selected, onSelf: true) is { } within)
@@ -119,6 +124,34 @@ internal static class QualifiedCall
             || QualifiedAnswers.Call(type, selected) is not [{ Qualified: true, Member: Method answer }] ? null : answer;
     }
 
+    /// <summary>
+    /// The member of the struct's own that a call or a property access on <c>this</c> runs in the body being restated,
+    /// whether it is plain, qualified or named by a <c>with</c> mapping.
+    /// </summary>
+    public static object? RestatedAnswer(object? selected, ConcreteType? type = null)
+    {
+        if(restating is not { } scope || (type is not null && !ReferenceEquals(type, scope.Type)) || RestatedReach(scope.Type, selected) is not { } reach)
+        {
+            return null;
+        }
+
+        var answer = Within(scope.Type, selected, onSelf: true) is { } within ? within.Member
+            : ReachedClosing(scope.Type, selected, onSelf: true) is null && QualifiedAnswers.Call(scope.Type, selected) is [var only] && (only.Qualified || IsDerived(scope.Type)) ? only.Member
+            : selected is Method slot ? Plain(scope.Type, slot, reach.Substitution) : null;
+        return answer is Method { DeclaringType: ConcreteType } or Property { DeclaringType: ConcreteType } ? answer : null;
+    }
+
+    public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
+    {
+        return RestatedAnswer(selected) as Method
+            ?? (restating is { Type: StructType structure } && selected is not null ? StoredAsyncDefaults.Called(structure, selected, selectedClosing) : null);
+    }
+
+    public static bool Restates(IMistType closing)
+    {
+        return restating is { } scope && ContextKeys.Same(scope.Through, closing);
+    }
+
     public static Method? Callee(InvocationExpression call)
     {
         return Callee(call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
@@ -126,7 +159,12 @@ internal static class QualifiedCall
 
     public static Method? Callee(Method? selected, Expression? target, IMistType? selectedClosing, IMistType? enclosing = null)
     {
-        if(QualifiedAnswers.SlotOwner(selected) is null || (OnSelf(target) && restating is not null)
+        if(RestatesOn(target))
+        {
+            return (restating!.Value.HasCell || ReceiverSpelling.HasCell) && StorageAnswer(selected, selectedClosing) is { } own && AsyncStructReceiver.AcceptsStorage(own) ? own : selected;
+        }
+
+        if(QualifiedAnswers.SlotOwner(selected) is null
             || (target?.Type ?? enclosing ?? BodyEmitter.EnclosingType) is not { } held)
         {
             return selected;
@@ -137,7 +175,9 @@ internal static class QualifiedCall
         var answer = Definition(receiver) is not StructType ? null
             : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
             : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;
-        return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) ? qualified : selected;
+        return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) ? qualified
+            : answer is null or { Member: Method { DeclaringType: AbstractType } } ? StoredAsyncDefaults.Called(receiver, selected!, selectedClosing) ?? selected
+            : selected;
     }
 
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
@@ -302,6 +342,11 @@ internal static class QualifiedCall
     {
         return type.ConformancesList.Exists(conformance => conformance.Mappings.Contains(answer.Mapping))
             && AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null).Any(reached => ContextKeys.Same(reached.Type, answer.Closing));
+    }
+
+    public static string OwnName(Method member)
+    {
+        return member.ImplementedClosing is null ? OverloadNames.Spelled(member) : HiddenName(member);
     }
 
     public static bool IsHidden(string name, Method method)

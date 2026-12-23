@@ -96,9 +96,20 @@ internal static class DefaultMemberDuplication
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
                     || (throughWith && type is StructType structure && (structure.IsRef || !YieldsToObject(method, substitution)))
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
-                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
-                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method)))
                 {
+                    continue;
+                }
+
+                if(QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                {
+                    if(type is StructType { BaseType: not null } qualifying && !throughWith
+                        && AncestorsCalling(qualifying, closing, method, substitution) is { Count: > 0 } ancestors)
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: ancestors));
+                    }
+
                     continue;
                 }
 
@@ -106,7 +117,7 @@ internal static class DefaultMemberDuplication
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
                     if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                        && AncestorsCalling((StructType)type, closing, method, substitution) is { Count: > 0 } callers)
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
@@ -278,14 +289,18 @@ internal static class DefaultMemberDuplication
     }
 
     /// <summary>
-    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves. Struct
-    /// inheritance overrides nothing, so those bodies keep the default where the struct's closing runs the mapped member.
+    /// The ancestors above every <c>with</c> block or qualified member that answers the slot whose bodies call its default on
+    /// themselves. Struct inheritance overrides nothing, so those bodies keep the default where the struct's closing runs
+    /// that answer.
     /// </summary>
-    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot)
+    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot, TypeSubstitution substitution)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(derived).ToList();
         var mapper = chain.FindLastIndex(link => link.Type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))));
+            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
+            || link.Type.MethodsList.Exists(member => member.Name == slot.Name && member.ImplementedClosing is { } named
+                && ContextKeys.Same(link.Substitution.Apply(named, interner: null), closing)
+                && SlotSignatures.Answers(slot, member, substitution, link.Substitution, interner: null)));
         var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
 
         return [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()

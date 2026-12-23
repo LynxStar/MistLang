@@ -59,6 +59,19 @@ internal static partial class BodyEmitter
         });
     }
 
+    private static IEnumerable<TypeParameter> PassedDefaults(object node)
+    {
+        return Defaults(HiddenInputs(node).Concat(node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
+                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+            _ => [],
+        })).Concat(node is ExtensionPropertyAccessExpression property && ExtensionPropertyCalls.Getter(property) is { } getter
+            ? PassedDefaults(getter) : []);
+    }
+
     private static IEnumerable<TypeParameter> Defaults(IEnumerable<ConstructorInput> inputs)
     {
         return inputs.Where(input => input.Factory is null).Select(input => input.Parameter);
@@ -85,6 +98,11 @@ internal static partial class BodyEmitter
 
     internal static string ReadDefault(TypeParameter parameter)
     {
+        if(SlotReach.Default(parameter) is { } supplied)
+        {
+            return supplied;
+        }
+
         var name = DefaultConstraintWitness.Name(parameter);
         if(capturedDefaults?.Contains(parameter) == true)
         {

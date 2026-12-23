@@ -71,13 +71,22 @@ internal static partial class BodyEmitter
         return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression), stored).Count > 0;
     }
 
-    internal static bool ReadsOwnFactories(Method method)
+    internal static HiddenKinds OwnHiddenReads(Method method)
     {
         using var types = TypeNameEmitter.Unsubstituted();
-        using var factories = ConstructorWitnesses.DeclaredScope();
+        using var declared = ConstructorWitnesses.DeclaredScope();
 
-        return method.Body is { } body && StoredFactoryReads(
-            BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression), ConstructorWitnesses.StaticParameters(method)).Count > 0;
+        if(method.Body is not { } body)
+        {
+            return HiddenKinds.None;
+        }
+
+        var factories = ConstructorWitnesses.StaticParameters(method);
+        var defaults = DefaultWitnesses.StaticParameters(method).Where(DefaultConstraintWitness.Constrains).ToHashSet(ReferenceEqualityComparer.Instance);
+        var nodes = BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression).ToList();
+
+        return (factories.Count > 0 && StoredFactoryReads(nodes, factories).Count > 0 ? HiddenKinds.Factories : HiddenKinds.None)
+            | (defaults.Count > 0 && nodes.SelectMany(PassedDefaults).Any(defaults.Contains) ? HiddenKinds.Defaults : HiddenKinds.None);
     }
 
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
@@ -131,7 +140,9 @@ internal static partial class BodyEmitter
             FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, method)
                 => CallFactoryInputs(method, reference.Receiver?.Type, parameters, arguments),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallFactoryInputs(getter),
-            Expression expression when OperatorMethods.FactoryCall(expression) is var (called, owner) => CallFactoryInputs(called, owner, [], []),
+            Expression expression when OperatorMethods.HiddenCall(expression) is var (called, owner)
+                => (OperatorMethods.TakesFactories(called) ? CallFactoryInputs(called, owner, [], []) : []).Concat(
+                    OperatorMethods.TakesDefaults(called) ? DefaultWitnesses.CallInputs(called, owner, []) : []),
             _ => [],
         };
     }

@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// what it writes so that <see cref="DependentCarrierNames.ValueRead"/> finds the innermost: a C# operator or
 /// conversion takes no hidden parameter, so it reads the owner's slot from the first operand whose type carries
 /// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>), and the
-/// owner's construction factories from its operands of the declaring type; an
+/// owner's construction factories and default witnesses from its operands of the declaring type; an
 /// attribute argument is a constant; an abstract's default body
 /// restated in an implementing type reads the abstract's slot as that type's closing supplies it; a
 /// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
@@ -39,15 +39,18 @@ internal sealed class SlotReach : IDisposable
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
+    private readonly IReadOnlyList<(TypeParameter Parameter, string Source)> defaults;
     private readonly bool every;
     private readonly string site;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
-        IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null)
+        IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
+        IReadOnlyList<(TypeParameter Parameter, string Source)>? defaults = null)
     {
         enclosing = current;
         this.sources = sources;
         this.factories = factories ?? [];
+        this.defaults = defaults ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -168,8 +171,9 @@ internal sealed class SlotReach : IDisposable
     {
         var routed = SlotRoutes.Carried(op.DeclaringType);
         var factories = OperatorMethods.OperandFactories(op);
+        var defaults = OperatorMethods.OperandDefaults(op);
 
-        if(routed.Count == 0 && factories.Count == 0)
+        if(routed.Count == 0 && factories.Count == 0 && defaults.Count == 0)
         {
             return null;
         }
@@ -188,7 +192,7 @@ internal sealed class SlotReach : IDisposable
             _ => $"'{op.Name}', whose operands do not carry it",
         };
 
-        return new SlotReach(sources, every: false, site, factories);
+        return new SlotReach(sources, every: false, site, factories, defaults);
     }
 
     public static IDisposable? OfConverted(StructType derived, string operand)
@@ -286,6 +290,22 @@ internal sealed class SlotReach : IDisposable
             foreach(var (held, source) in reach.factories)
             {
                 if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                {
+                    return source;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public static string? Default(TypeParameter parameter)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            foreach(var (held, source) in reach.defaults)
+            {
+                if(ReferenceEquals(held, parameter))
                 {
                     return source;
                 }

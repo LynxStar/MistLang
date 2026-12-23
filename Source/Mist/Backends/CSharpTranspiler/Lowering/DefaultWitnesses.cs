@@ -72,6 +72,16 @@ internal static partial class DefaultWitnesses
             .SelectMany(pair => TypeParameterReach.Collect(TypeNameEmitter.Closed(pair.Second))));
     }
 
+    internal static IEnumerable<ConstructorInput> CallInputs(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
+    {
+        var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
+            ? parameters.Select(parameter => TypeSubstitution.ForReceiver(closed as ConstructedType).Apply(parameter, interner: null))
+            : [];
+        return stored.Concat(method.TypeParametersList.Zip(typeArguments)
+            .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
+            .SelectMany(ConstructorWitnesses.DefaultInputs);
+    }
+
     public static List<string?> MethodArguments(
         Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null)
     {
@@ -142,7 +152,7 @@ internal static partial class DefaultWitnesses
             .Concat(ConstructorWitnesses.DefaultArguments(ConstructorWitnesses.Stored(declaration))).ToList();
     }
 
-    private static string CompatibilityArgument(IMistType type)
+    public static string CompatibilityArgument(IMistType type)
     {
         var name = type is TypeParameter parameter ? DependentCarrierNames.Parameter(parameter) : TypeNameEmitter.Emit(type);
         var value = $"default({name})";

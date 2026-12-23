@@ -371,7 +371,7 @@ internal static partial class BodyEmitter
         {
             writer.Append($"({selection} && {RenderPatternCondition(test.Pattern, storage.Location, diagnostics)})");
         }
-        else
+        else if(storage is not null || !EmitOrderedStruct(test, writer, diagnostics))
         {
             EmitIsPattern(test, test.Pattern, writer, diagnostics);
         }
@@ -527,6 +527,12 @@ internal static partial class BodyEmitter
                 (HasSwitchGuardBindings(arms) || (TypeNameEmitter.IsReferenceKind(choice.Scrutinee.Type)
                     && arms.Any(arm => plan.BindingAt(arm) is RelevantPatternLifetime)))
                 ? ObserveSequentialArms(choice, arms, writer) : null;
+            if(storage is not null && !SwitchNeedsHandoff(choice) && ObserveRepeatedReads(choice, storage) is var (repeated, tests))
+            {
+                repeated.Declare(writer);
+                observed = tests;
+            }
+
             var values = splitGuard is not null && storage is null && available is null ? MatchedValues.Scalar(choice.Scrutinee.Type) : null;
             emitFrom(0, null);
 
@@ -575,6 +581,7 @@ internal static partial class BodyEmitter
             writer.Write("case ");
             if(observation is not null)
             {
+                BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage);
                 writer.Append($"var _ when {SwitchObservations.Render(observation, scrutinee, diagnostics)}");
             }
             else

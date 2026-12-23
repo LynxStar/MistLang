@@ -2,6 +2,8 @@ using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -138,6 +140,16 @@ internal static class ConstructorConstraintInterfaces
     private static IEnumerable<int> OpenPositions(IReadOnlyList<IMistType> signature)
     {
         return Enumerable.Range(0, signature.Count).Where(i => IsOpen(signature[i]));
+    }
+
+    public static bool IsConfined(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<ConstructorConstraint>().Any(constraint => IsConfined(constraint.ParameterTypes));
+    }
+
+    public static bool IsConfined(IReadOnlyList<IMistType> signature)
+    {
+        return signature.Any(type => !IsOpen(type) && !CarrierVisibility.IsPublic(type));
     }
 
     public static bool IsOpen(IMistType type)

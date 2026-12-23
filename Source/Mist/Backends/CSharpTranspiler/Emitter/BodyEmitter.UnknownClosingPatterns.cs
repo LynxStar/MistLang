@@ -47,7 +47,7 @@ internal static partial class BodyEmitter
             AddDynamicTest(refinement, held, hoisted, diagnostics);
         }
 
-        hoisted.AddRange(bindings.Select(binding => new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is var {LocalNames.Designation(binding)}")));
+        hoisted.AddRange(bindings.Select(binding => new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is var {LocalNames.Designation(binding)}", Binds: true)));
         if(property is not null)
         {
             AddDynamicMemberTests(property, held, hoisted, diagnostics);

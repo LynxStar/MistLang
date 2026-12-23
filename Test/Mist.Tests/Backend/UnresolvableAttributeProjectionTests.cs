@@ -50,6 +50,16 @@ public sealed class UnresolvableAttributeProjectionTests
         Assert.Equal(nameof(Sample.Value), Assert.Single(shell.ImportedStorage.Fields).Name);
     }
 
+    [Theory]
+    [InlineData(typeof(ScopedRefAttribute), true)]
+    [InlineData(typeof(ObsoleteAttribute), false)]
+    public void AByRefParameterIsProjectedWithTheMarkersThatResolve(Type sibling, bool isScoped)
+    {
+        var projected = ParameterProjector.Project([new MarkedByRefParameter(sibling)], HandBuiltModel.Struct(nameof(Sample)).Scope, Resolver());
+
+        Assert.Equal((true, isScoped), (Assert.Single(projected!).Modifier.IsRef, projected![0].Modifier.IsScoped));
+    }
+
     [Fact]
     public void AMarkerFailureThatIsNotAboutMetadataPropagates()
     {
@@ -86,6 +96,23 @@ public sealed class UnresolvableAttributeProjectionTests
         public override IList<CustomAttributeTypedArgument> ConstructorArguments => [];
 
         public override IList<CustomAttributeNamedArgument> NamedArguments => [];
+    }
+
+    private sealed class MarkedByRefParameter(Type sibling) : ParameterInfo
+    {
+        public override Type ParameterType => typeof(int).MakeByRefType();
+
+        public override string Name => "x";
+
+        public override IList<CustomAttributeData> GetCustomAttributesData()
+        {
+            return Beside(sibling);
+        }
+
+        public override Type[] GetRequiredCustomModifiers()
+        {
+            return [];
+        }
     }
 
     private sealed class MarkedType(Type sibling) : TypeDelegator(typeof(Sample))

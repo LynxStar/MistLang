@@ -52,7 +52,7 @@ internal static class AsyncSlotBridgeEmitter
                 }
 
                 if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source) || IsWithheld(slot, reached)
-                    || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null)
+                    || AbsorbedAbstracts.AnswersExplicitly(type, reached, slot, substitution, source))
                 {
                     continue;
                 }

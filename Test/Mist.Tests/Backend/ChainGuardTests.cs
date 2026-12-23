@@ -16,6 +16,7 @@ namespace Mist.Tests.Backend;
 public sealed class ChainGuardTests
 {
     private const string Ends = "ǀends";
+    private const string Entered = "ǀentered";
     private const string Present = @"MistOwnership\.Present(?:<Token>)?";
     private static readonly ParameterModifier Frozen = new(IsReadonly: false, IsRef: false, OwnershipKind.Frozen);
 
@@ -256,6 +257,69 @@ public sealed class ChainGuardTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructorLeavesTheParametersItOwnsForItsOwnInitializers(bool isStruct)
+    {
+        ConcreteType declaring = isStruct ? HandBuiltModel.Struct("Taker") : HandBuiltModel.Class("Taker");
+        _ = Initialized("Risky", f.Call(f.Risky), declaring);
+        var source = Declared(declaring, owned, LifetimeFragments.Owned("b", f.Token));
+        using var guards = Guarding(declaring);
+
+        var emitted = Emit(source);
+
+        Assert.Contains("public Taker(Token a, Token b) : this(a, b, new MistOwnership.LentEnds(() => { b.Drop(); a.Drop(); }).Entering(1))", emitted, StringComparison.Ordinal);
+        Assert.Contains($"private Taker(Token a, Token b, MistOwnership.LentEnds {Entered})", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("nothing may throw")]
+    [InlineData("nothing is owned")]
+    [InlineData("another constructor runs the initializers")]
+    public void AConstructorWithNothingToEndAheadOfItsBodyIsWrittenOnce(string shape)
+    {
+        _ = Initialized("Value", shape == "nothing may throw" ? HandBuiltModel.Literal(f.Int32, 1) : f.Call(f.Risky));
+        var source = shape.StartsWith("another", StringComparison.Ordinal)
+            ? Delegating(Declared(parent, owned, new Parameter("n", f.Int32)), LifetimeFragments.Ref(owned), HandBuiltModel.Literal(f.Int32, 1))
+            : Declared(parent, shape == "nothing is owned" ? Lending() : owned);
+        using var guards = Guarding(parent);
+
+        Assert.DoesNotContain("LentEnds", Emit(source), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGuardedConstructorThatOwnsAParameterEndsBothForItsInitializers()
+    {
+        _ = Initialized("Risky", f.Call(f.Risky));
+        var chained = Declared(parent, LifetimeFragments.Owned("t", f.Token));
+        var kept = LifetimeFragments.Owned("b", f.Token);
+        var source = Chaining(chained, [owned, kept], LifetimeFragments.Ref(owned));
+        using var guards = Guarding(source);
+
+        var target = Emit(chained);
+
+        Assert.Contains($"Parent(Token t, MistOwnership.LentEnds {Ends}) : this(t, {Ends}, new MistOwnership.LentEnds(() => {{ t.Drop(); {Ends}.End(); }}).Entering(1))", target, StringComparison.Ordinal);
+        Assert.Contains($"private Parent(Token t, MistOwnership.LentEnds {Ends}, MistOwnership.LentEnds {Entered})", target, StringComparison.Ordinal);
+        Assert.Contains(" : base(a, new MistOwnership.LentEnds(() => { b.Drop(); }))", Emit(source), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnInitializerThatWaitsForTheBodyEndsWhatTheConstructorOwnsThere()
+    {
+        var witnessed = new TypeParameter("T", 0, new Scope(null), null);
+        witnessed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        parent.TypeParametersList.Add(witnessed);
+        _ = Initialized("Risky", f.Call(f.Risky, new DefaultExpression(HandBuiltModel.Node(), witnessed)));
+        var source = Declared(parent, owned);
+        using var guards = Guarding(parent);
+
+        var emitted = Emit(source);
+
+        Assert.DoesNotContain("LentEnds", emitted, StringComparison.Ordinal);
+        Assert.Matches(@"try\s*\{[^}]*this\.Risky = [^}]*\}\s*catch\s*\{\s*a\.Drop\(\);\s*throw;", emitted);
+    }
+
+    [Theory]
     [InlineData(Accessibility.Private, "private ")]
     [InlineData(Accessibility.Protected, "private protected ")]
     [InlineData(Accessibility.Public, "internal ")]
@@ -276,10 +340,11 @@ public sealed class ChainGuardTests
         return new Parameter("rest", SizedSequenceTypes.ArrayOf(f.Int32, null)) { IsFlattened = true };
     }
 
-    private Field Initialized(string name, Expression initializer)
+    private Field Initialized(string name, Expression initializer, ConcreteType? declaring = null)
     {
-        var field = new Field(name, f.Int32, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = parent, Initializer = initializer };
-        parent.FieldsList.Add(field);
+        declaring ??= parent;
+        var field = new Field(name, f.Int32, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = declaring, Initializer = initializer };
+        declaring.FieldsList.Add(field);
         return field;
     }
 
@@ -300,7 +365,7 @@ public sealed class ChainGuardTests
         return ChainGuards.Enter(types);
     }
 
-    private static Constructor Declared(ClassType declaring, params Parameter[] parameters)
+    private static Constructor Declared(ConcreteType declaring, params Parameter[] parameters)
     {
         var constructor = new Constructor(declaring.Name, declaring, [.. parameters], new MemberModifiers { Accessibility = Accessibility.Public })
         {
@@ -309,6 +374,21 @@ public sealed class ChainGuardTests
         };
         declaring.ConstructorsList.Add(constructor);
         return constructor;
+    }
+
+    private Constructor Delegating(Constructor chained, params Expression[] arguments)
+    {
+        var source = new Constructor("Parent", parent, [owned], new MemberModifiers())
+        {
+            DeclaringType = parent,
+            ChainKind = ConstructorChainKind.This,
+            ChainedConstructor = chained,
+            ChainParameterTypes = [.. chained.ParametersList.Select(parameter => parameter.Type)],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.AddRange(arguments);
+        parent.ConstructorsList.Add(source);
+        return source;
     }
 
     private static Constructor Chaining(ClassType target, List<Parameter> own, Parameter parameter, Expression argument)

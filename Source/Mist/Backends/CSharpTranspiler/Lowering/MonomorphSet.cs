@@ -70,11 +70,11 @@ internal static class MonomorphSet
     /// <summary>
     /// A method never called is never specialized, which is correct: nothing names it.
     /// </summary>
-    public static IEnumerable<Monomorph> MethodSpecializations(Method method, VariadicUseRegistry uses)
+    public static IEnumerable<Monomorph> MethodSpecializations(Method method, VariadicUseRegistry uses, MemberType? writer = null)
     {
         foreach(var widths in uses.WidthsOf(method))
         {
-            if(Monomorph.For(method.TypeParametersList, widths, EnclosingParameters(method)) is { } monomorph)
+            if(Monomorph.For(method.TypeParametersList, widths, EnclosingParameters(method).Concat(EnclosingParameters(writer))) is { } monomorph)
             {
                 yield return monomorph;
             }

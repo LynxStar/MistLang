@@ -142,6 +142,12 @@ internal static class ConformanceAnswers
             .FirstOrDefault(mapping => OverloadSignature.Of(mapping.Target, substitution, interner) == signature);
     }
 
+    public static bool Explicit(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
+    {
+        return Mapped(type, closing, slot, substitution, answer, interner: null) is not null
+            || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+    }
+
     public static PropertyMapping? Mapped(IMistType receiver, IMistType closing, Property slot, Property answer)
     {
         return Mappings<PropertyMapping>(receiver, closing, slot.Name, answer.DeclaringType).FirstOrDefault();

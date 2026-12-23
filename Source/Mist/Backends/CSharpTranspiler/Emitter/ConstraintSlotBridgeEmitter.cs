@@ -46,12 +46,9 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type))
-                    && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
-                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
-                var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && !renamed && (SamePassing(slot, source)
-                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
+                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type);
+                if((!renamed && !Diverges(slot, source, substitution, filler.Substitution))
+                    || ConformanceAnswers.Explicit(type, reached, slot, substitution, source))
                 {
                     continue;
                 }

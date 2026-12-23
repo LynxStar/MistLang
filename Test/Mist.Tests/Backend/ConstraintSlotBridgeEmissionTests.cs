@@ -86,6 +86,26 @@ public sealed class ConstraintSlotBridgeEmissionTests
         Assert.Equal(expected, Bridge(picker));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotAnsweredByItsOwnExplicitMember_IsNotBridgedToALooserPublicOne(bool mapped)
+    {
+        var (slot, picker) = Declare("IShow", "");
+        var contract = slot.DeclaringType!;
+        if(mapped)
+        {
+            var source = picker.MethodsList.Single();
+            picker.ConformancesList.Add(new ConformanceDeclaration(picker, contract, "Probe", [new MethodMapping(source, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            _ = Generic(picker, "V", "IShow", contract);
+        }
+
+        Assert.Equal("", Bridge(picker));
+    }
+
     [Fact]
     public void AnInterfaceSlotDeclaresItsMethodTypeParametersConstraints()
     {
@@ -107,13 +127,14 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return (slot, picker);
     }
 
-    private Method Generic(MemberType owner, string name, string constraints)
+    private Method Generic(MemberType owner, string name, string constraints, MemberType? qualifier = null)
     {
         var parameter = new TypeParameter(name, 0, new Scope(owner.Scope), declaringType: null);
         var method = new Method("Pick", built.Type("String"), [new Parameter("value", parameter)], Public)
         {
             DeclaringType = owner,
             DeclarationNode = HandBuiltModel.Node(),
+            ImplementedClosing = qualifier,
         };
         method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);

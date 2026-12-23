@@ -290,7 +290,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(built.Type(closing));
 
-        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, union));
     }
 
     private SwitchArm Nested(string shape, IMistType tested, int beside = 1, Field? member = null)

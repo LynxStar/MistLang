@@ -218,7 +218,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
-        var tested = test.Constituent ?? test.NarrowedType;
+        var tested = test.Constituent is null or ITupleType ? test.NarrowedType : test.Constituent;
         var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
@@ -256,7 +256,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
-            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
@@ -373,6 +374,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
         return earlier.Any(pattern => Covers(pattern, later, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
+                || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }
@@ -395,7 +397,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)
     {
-        return input is UnknownType or TypeParameter
+        return input is TypeParameter
             && earlier is TypeTestPattern
             && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal }
             && MatchedValues.Covered([earlier], later, literal.Type);

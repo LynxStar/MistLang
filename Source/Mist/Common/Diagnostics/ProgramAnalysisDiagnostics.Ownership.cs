@@ -436,7 +436,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0262"),
         Title: "Readonly field assigned",
         Template: "Cannot assign to readonly field '{field}' outside a constructor of '{type}'.",
-        Description: "A readonly field is assigned only while its declaring type is being constructed, and this write is elsewhere. Move the assignment into a constructor or initializer, or remove 'readonly' from the field.",
+        Description: "A readonly field is assigned only while its declaring type is being constructed, and this write is elsewhere. Move the assignment into a constructor or initializer, or remove 'readonly' from the field, or from the struct that declares or inherits it.",
         Category: DiagnosticCategory.Eff,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

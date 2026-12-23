@@ -98,6 +98,53 @@ public sealed class AsyncOperatorTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false, "return new Copy(await Sink.Read());")]
+    [InlineData(true, " = Sink.Read().GetAwaiter().GetResult();")]
+    public void AConversionCopiedFromACloneIsAStaticMethodOverItsOperand(bool stored, string statement)
+    {
+        var f = new LifetimeFragments();
+        var source = new DeclarationFragments().Class("Source");
+        var copy = new DeclarationFragments().Class("Copy");
+        copy.CloneSource = source;
+        var made = new Field("made", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private, IsStatic = true }) { DeclaringType = source };
+        source.FieldsList.Add(made);
+        var constructor = new Constructor("Copy", copy, [new Parameter("n", f.Int32)], DeclarationFragments.Public) { DeclaringType = copy };
+        copy.ConstructorsList.Add(constructor);
+        var callee = new Method("Read", f.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var node = HandBuiltModel.Node();
+        Expression read = stored ? LifetimeFragments.Ref(made) : f.Call(callee);
+        var returned = LifetimeFragments.Return(new NewExpression(node, copy, [read], constructor, [], [f.Int32]));
+        var body = stored
+            ? HandBuiltModel.Block(LifetimeFragments.Run(new AssignmentExpression(node, LifetimeFragments.Ref(made), f.Call(callee), f.Int32)), returned)
+            : HandBuiltModel.Block(returned);
+        var conversion = new CastOperator(copy, new Parameter("value", source), false, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = copy,
+            ClonesThrough = new Method("Clone", source, [], DeclarationFragments.Public) { DeclaringType = source },
+            IsCalled = true,
+            Body = body,
+        };
+        copy.CastOperatorsList.Add(conversion);
+        var unit = new CompilationUnit { SourcePath = "copy.mist" };
+        unit.Types.AddRange([source, copy]);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
+        f.Model.Model.TaskDrops.RecordDrop(callee);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using(AsyncPromotion.Enter(f.Model.Model))
+        {
+            CastOperatorEmitter.Emit(conversion, writer, diagnostics);
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("public static async System.Threading.Tasks.Task<Copy> __Convert_0(Source @this)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(statement, writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("short circuit", "short-circuit")]
     [InlineData("mixed comparison", "comparison paired")]
     [InlineData("native binary", "native operator contract")]

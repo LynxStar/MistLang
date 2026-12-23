@@ -46,7 +46,7 @@ internal static partial class UsesTable
     {
         var (stored, destination) = view.Initializes switch
         {
-            Field field => (field.Type, $"in '{field.Name}'"),
+            Field field => (view.StoredType ?? field.Type, $"in '{field.Name}'"),
             Property property => (property.Type, $"in '{property.Name}'"),
             _ => (null, ""),
         };

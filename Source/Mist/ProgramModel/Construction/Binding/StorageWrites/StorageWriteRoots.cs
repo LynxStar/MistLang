@@ -153,9 +153,9 @@ internal static class StorageWriteRoots
         }
 
         // A declared constructor never runs the default block, so its entries are roots of the default alone.
-        foreach(var (entry, field) in MemberBinder.DefaultValues(concrete))
+        foreach(var (entry, field, stored) in MemberBinder.DefaultValues(concrete, context.ProgramModel.TypeInterner))
         {
-            GatherInitializer(entry, entry.Value, new(field.Type, field.TypeIsFailed), [concrete], concrete, typeScope, context, complete, roots);
+            GatherInitializer(entry, entry.Value, new(stored, field.TypeIsFailed), [concrete], concrete, typeScope, context, complete, roots);
         }
     }
 

@@ -176,7 +176,8 @@ internal static partial class ConstructionLowering
 
     public static string ForwardSetter(Property target, Property source, string access)
     {
-        return $"set => {ForwardedWrite(target, source, access)};";
+        var keyword = target.Setter is { IsInit: true } && source.Setter is { IsInit: true } ? "init" : "set";
+        return $"{keyword} => {ForwardedWrite(target, source, access)};";
     }
 
     public static string ForwardedWrite(Property target, Property source, string access)

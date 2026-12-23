@@ -13,10 +13,10 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// A constraint promises a signature, and which constructor answers it is each type argument's. Arguments that fit
-/// some constraint as first bound select among the constraints as an ordinary call selects among constructors.
-/// Any others leave the choice to C#, which makes it from the arguments as they are emitted, and binding one again
-/// can emit it differently: an array literal takes another element type, and <c>void</c> turns from a type into
-/// absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
+/// some constraint as first bound select among the constraints as an ordinary call selects among constructors, though
+/// a sized array drops its length to do so only where C# could not choose from them as emitted. Any others leave
+/// the choice to C#, which makes it from the arguments as they are emitted, and binding one again can emit it
+/// differently: an array literal takes another element type, and <c>void</c> turns from a type into absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
 /// it can take them for none are they bound again, each against the best signature's type or, where none is proven
 /// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
 /// can be best. Where that takes reading an array literal as a flags value, <see cref="FlagsConstruction"/> chooses first.
@@ -62,6 +62,11 @@ internal static class TypeParameterConstruction
         }
         else if(Selection(parameter, arguments, bound.WrittenRef, context) is { } selection)
         {
+            if(selection is { Selected: null, Ambiguous.Count: 0 } && IsBeyondCSharp(parameter, arguments, context))
+            {
+                selection = Selection(parameter, arguments, bound.WrittenRef, context, erasesLengths: true)!;
+            }
+
             if(selection.Ambiguous.Count > 0)
             {
                 selection.FailureExpression = OverloadFailure.Retain(
@@ -76,7 +81,7 @@ internal static class TypeParameterConstruction
     }
 
     private static OverloadChoice<Constructor>? Selection(
-        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context)
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context, bool erasesLengths = false)
     {
         return arguments.Count == 0 || parameter.HasInvalidConstraints || writtenRef.Contains(true)
             || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument))
@@ -84,7 +89,23 @@ internal static class TypeParameterConstruction
                 : OverloadResolution.Select(
                     ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
                     context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask,
-                    erasesLengths: false);
+                    erasesLengths: erasesLengths);
+    }
+
+    private static bool IsBeyondCSharp(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var fitting = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature =>
+            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => ConstructorConstraintSelection.Fits(pair.First, pair.Second, context)));
+
+        return arguments.Any(argument => argument is MethodGroupExpression)
+            || fitting.TrueForAll(signature => arguments.Zip(signature).Any(pair => EntersResult(pair.First, pair.Second)))
+            || !fitting.Exists(signature => ConstraintSignatureOrder.MayBeBest(signature, fitting, arguments, interner));
+    }
+
+    private static bool EntersResult(Expression argument, IMistType target)
+    {
+        return ResultTypes.Of(target) is not null && ResultTypes.Of(argument.Type) is null;
     }
 
     private static IReadOnlyList<Expression>? Retargeted(
@@ -171,7 +192,7 @@ internal static class TypeParameterConstruction
             return arguments[i] switch
             {
                 MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, target, context, ctx.Scope),
-                var argument when !writtenRef[i] && ResultTypes.Of(target) is not null && ResultTypes.Of(argument.Type) is null =>
+                var argument when !writtenRef[i] && EntersResult(argument, target) =>
                     ImplicitConversions.At(argument, target, interner, (ctx.Scope, context)),
                 var argument => argument,
             };

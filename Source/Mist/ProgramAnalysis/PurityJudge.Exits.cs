@@ -242,6 +242,15 @@ internal static partial class PurityJudge
                     }
                 }
             }
+
+            foreach(var site in planned().ReleasedCallResults.Select(lifetime => lifetime.Site)
+                .Where(site => scoped.Contains(site.Test) && planned().ReleaseOf(site.Binding) != LifetimeRelease.None))
+            {
+                foreach(var (drop, isAwait) in Ending(site.Binding.Type, awaitable: true))
+                {
+                    yield return new ExitDrop(site.Binding.Name, drop, site.Pattern.Node, isAwait);
+                }
+            }
         }
 
         if(member is Method { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } owner, DeclarationNode: { } declared } dropping

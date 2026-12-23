@@ -55,7 +55,7 @@ internal static class QualifiedCall
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
-                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName
+                ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
 
@@ -66,13 +66,18 @@ internal static class QualifiedCall
                 { Qualified: true } => CallName(within.Member),
                 { Member: Method { DeclaringType: not AbstractType } } => MappedName(within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => IdentifierSpelling.Of(mapped.Name),
-                _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
+                _ => CopyName(StructRestatement(receiver, within.Member, within.Closing)),
             };
         }
 
         if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
         {
             return PlainName(receiver, selected);
+        }
+
+        if(OnSelf(target) && KeptDefaultName(selected, target is null ? writer : BodyEmitter.ImplicitWriter) is { } kept)
+        {
+            return kept;
         }
 
         if(CallReceiver(receiver, selected) is not { } type)
@@ -143,11 +148,21 @@ internal static class QualifiedCall
         return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) && !AsyncPromotion.IsPromoted(qualified) ? qualified : selected;
     }
 
+    private static string? KeptDefaultName(object? selected, ConcreteType? writer)
+    {
+        return restating is null && writer is StructType && QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
+            && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } derived
+            && !ReferenceEquals(derived, writer)
+            ? DefaultMemberDuplication.For(derived, derived.MethodsList)
+                .Find(entry => ReferenceEquals(entry.Method, method.SourceDeclaration ?? method) && entry.CalledFrom?.Contains(writer) == true)?.GeneratedName
+            : null;
+    }
+
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit) is [var only]
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit && entry.CalledFrom is null) is [var only]
             ? only.GeneratedName : null;
     }
 
@@ -222,6 +237,11 @@ internal static class QualifiedCall
         return restatement is not null;
     }
 
+    private static string? CopyName(RestatedDefault? copy)
+    {
+        return copy is { RoutedClosing: true } ? AbstractDispatch.ClosingRestatedName(copy.Method, copy.Closing) : copy?.GeneratedName;
+    }
+
     private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)
     {
         if(receiver is null || selected is not Method method)
@@ -238,7 +258,7 @@ internal static class QualifiedCall
 
         var substitution = TypeSubstitution.ForReceiver(construction);
         return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
-            !entry.Explicit && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+            !entry.Explicit && entry.CalledFrom is null && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)
@@ -277,8 +297,9 @@ internal static class QualifiedCall
         var type = restating!.Value.Type;
 
         // A subclass can reimplement this closing after the restated body is emitted.
-        var dispatchesDefault = throughDefault && type is ClassType && selected is Method method
-            && (method.SourceDeclaration ?? method).Body is not null;
+        var dispatchesDefault = throughDefault && selected is Method method && (method.SourceDeclaration ?? method).Body is not null
+            && (type is ClassType || (AbstractDispatch.Dispatched(method) && QualifiedAnswers.At(type, closing, method) is { Member: Method { DeclaringType: AbstractType } }
+                && Plain(type, method, substitution) is null or { DeclaringType: AbstractType }));
 
         return dispatchesDefault || QualifiedAnswers.Splits(type, QualifiedAnswers.SlotOwner(selected)!)
             || DefaultSlots.CompetingClosings(OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1

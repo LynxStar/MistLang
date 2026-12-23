@@ -97,10 +97,21 @@ internal static class DefaultMemberDuplication
                     || (throughWith && type is StructType structure && (structure.IsRef || !YieldsToObject(method, substitution)))
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
                         && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
-                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null
-                    || mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
-                        && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
+                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
                 {
+                    continue;
+                }
+
+                if(mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
+                    && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
+                {
+                    if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
+                        && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
+                    }
+
                     continue;
                 }
 
@@ -264,6 +275,34 @@ internal static class DefaultMemberDuplication
     {
         var reached = AbstractInheritance.Reached([entry.Closing], interner: null).Select(each => each.Definition);
         return TypeSubstitution.ForPath(receiver: null, entry.Path, interner: null).Extend(TypeSlots.Closing(type, reached));
+    }
+
+    /// <summary>
+    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves. Struct
+    /// inheritance overrides nothing, so those bodies keep the default where the struct's closing runs the mapped member.
+    /// </summary>
+    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot)
+    {
+        var chain = ConformanceAnalyzer.ReceiverChain(derived).ToList();
+        var mapper = chain.FindLastIndex(link => link.Type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
+            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))));
+        var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
+
+        return [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
+            .Where(ancestor => SourceBodies.OfMembers(ancestor).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node => CallsOnSelf(node, slot))))];
+    }
+
+    private static bool CallsOnSelf(object node, Method slot)
+    {
+        var (called, receiver) = node switch
+        {
+            MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
+            FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
+            InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
+            _ => (null, null),
+        };
+
+        return called is not null && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
     }
 
     public static bool KeepsBody(Method method)
@@ -483,4 +522,5 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Forwarded = false);
+    bool AnswersClosing = false, bool Forwarded = false,
+    IReadOnlyList<StructType>? CalledFrom = null);

@@ -383,7 +383,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         foreach(var arm in switchExpression.Arms)
         {
-            if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner) is { } descriptor)
+            if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner, parameter => context.Model.SharedBodies.Holds(parameter)) is { } descriptor)
             {
                 context.Report(descriptor, arm.Node, [switchExpression.Scrutinee]);
             }
@@ -395,10 +395,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
+    internal static MistDiagnostic? ArmFinding(
+        IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner, Func<TypeParameter, bool>? isShared = null)
     {
         return earlier.Any(pattern => Covers(pattern, later, input, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
-                || NarrowedArms.Covered(earlier, later, input, interner)
+                || NarrowedArms.Covered(earlier, later, input, interner, isShared)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }

@@ -36,6 +36,9 @@ public sealed class NarrowedArmTests
     [InlineData("tuple-property-after-a-disjunction-holding-it")]
     [InlineData("nested-tuple-property-after-its-whole-constituent")]
     [InlineData("tuple-property-beside-an-open-parameter-left-whole")]
+    [InlineData("member-property-after-its-whole-constituent")]
+    [InlineData("member-property-below-two-members")]
+    [InlineData("member-property-beside-the-test-of-its-holder")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -60,11 +63,27 @@ public sealed class NarrowedArmTests
     [InlineData("tuple-property-after-another-value")]
     [InlineData("tuple-property-after-a-sibling")]
     [InlineData("tuple-property-beside-a-tested-open-parameter")]
+    [InlineData("member-property-after-another-value")]
+    [InlineData("member-property-after-another-member")]
+    [InlineData("member-test-after-a-property")]
+    [InlineData("member-property-after-a-negated-disjunction")]
     public void AnArmSomethingStillReaches_StaysSilent(string shape)
     {
         var (input, earlier, later) = Arms(shape);
 
         Assert.Null(PatternAnalyzer.ArmFinding(earlier, later, input, h.Built.Interner));
+    }
+
+    [Theory]
+    [InlineData("tuple-property-beside-a-tested-open-parameter", true)]
+    [InlineData("tuple-property-beside-a-tested-open-parameter-after-another-value", false)]
+    [InlineData("tuple-open-parameter-left-whole-after-its-test", false)]
+    public void AnArmOverATypeParameter_IsUnreachableOnlyWhereOneBodyServesEveryClosing(string shape, bool isCovered)
+    {
+        var (input, earlier, later) = Arms(shape);
+
+        Assert.Equal(isCovered ? "MIST0199" : null, PatternAnalyzer.ArmFinding(earlier, later, input, h.Built.Interner, _ => true)?.Number.Value);
+        Assert.Null(PatternAnalyzer.ArmFinding(earlier, later, input, h.Built.Interner, _ => false));
     }
 
     private (IMistType Input, Pattern[] Earlier, Pattern Later) Arms(string shape)
@@ -115,6 +134,17 @@ public sealed class NarrowedArmTests
         TuplePattern pair(IMistType second, params Pattern[] elements)
         {
             return new TuplePattern(HandBuiltModel.Node(), elements, new TupleType([pets, second]), null, null);
+        }
+
+        var hold = HandBuiltModel.Class("Hold");
+        var pet = new Property("Pet", pets, new MemberModifiers()) { DeclaringType = hold, Getter = new PropertyAccessor { IsAuto = true } };
+        var spare = new Property("Spare", pets, new MemberModifiers()) { DeclaringType = hold, Getter = new PropertyAccessor { IsAuto = true } };
+        var inner = new Property("Inner", hold, new MemberModifiers()) { DeclaringType = hold, Getter = new PropertyAccessor { IsAuto = true } };
+
+        PropertyPattern member(Property property, Pattern pattern, TypeTestPattern? head = null)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), hold,
+                [new PropertySubpattern(HandBuiltModel.Node(), property.Name, pattern, property.Type, new PropertyResult(property, hold, []))], typeTest: head);
         }
 
         var whole = new CatchAllPattern(HandBuiltModel.Node(), integer, null);
@@ -172,6 +202,18 @@ public sealed class NarrowedArmTests
             "tuple-property-after-another-value" => (petPair, [pair(integer, aged(test(dog, dog), ComparisonKind.Equal, 4), whole)], pair(integer, three(dog, dog), one)),
             "tuple-property-after-a-sibling" => (animalPair, [pair(integer, test(cat), whole)], pair(integer, three(dog), one)),
             "tuple-property-beside-a-tested-open-parameter" => (openPair, [pair(open, test(dog, dog), test(open))], pair(open, three(dog, dog), test(open))),
+            "tuple-property-beside-a-tested-open-parameter-after-another-value"
+                => (openPair, [pair(open, aged(test(dog, dog), ComparisonKind.Equal, 4), test(open))], pair(open, three(dog, dog), test(open))),
+            "tuple-open-parameter-left-whole-after-its-test" => (openPair, [pair(open, test(dog, dog), test(open))], pair(open, three(dog, dog), whole)),
+            "member-property-after-its-whole-constituent" => (hold, [member(pet, test(dog, dog))], member(pet, three(dog, dog))),
+            "member-property-below-two-members" => (hold, [member(inner, member(pet, test(dog, dog)))], member(inner, member(pet, three(dog, dog)))),
+            "member-property-beside-the-test-of-its-holder"
+                => (unknown, [member(pet, test(dog, dog), test(hold))], member(pet, three(dog, dog), test(hold))),
+            "member-property-after-another-value" => (hold, [member(pet, aged(test(dog, dog), ComparisonKind.Equal, 4))], member(pet, three(dog, dog))),
+            "member-property-after-another-member" => (hold, [member(spare, test(dog, dog))], member(pet, three(dog, dog))),
+            "member-test-after-a-property" => (hold, [member(pet, three(dog, dog))], member(pet, test(dog, dog))),
+            "member-property-after-a-negated-disjunction"
+                => (hold, [member(pet, new NegatedPattern(HandBuiltModel.Node(), pets, any(pets, test(integer, integer), three(dog, dog))))], member(pet, three(dog, dog))),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

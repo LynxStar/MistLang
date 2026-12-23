@@ -14,6 +14,7 @@ namespace Mist.ProgramAnalysis;
 internal sealed class AnalysisModel
 {
     private readonly Lazy<IReadOnlyList<ClosedTypeUse>> closedTypes;
+    private readonly Lazy<SharedBodies> sharedBodies;
 
     public AnalysisModel(ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths, Lazy<IReadOnlyList<ClosedTypeUse>>? allClosings = null)
     {
@@ -21,6 +22,8 @@ internal sealed class AnalysisModel
         TypesByFQN = model.TypesByFQN;
         TaskDrops = model.TaskDrops;
         Clones = model.Clones.IsEmpty ? new CloneDerivation(scope.Types) : model.Clones;
+
+        sharedBodies = new Lazy<SharedBodies>(() => Rules.SharedBodies.Of(model));
 
         bool includes(SyntaxNode node, Scope? boundIn)
         {
@@ -58,6 +61,8 @@ internal sealed class AnalysisModel
     public IReadOnlyList<TypeClosing> TypeClosings { get; }
 
     public IReadOnlyList<ClosedTypeUse> ClosedTypes => closedTypes.Value;
+
+    public SharedBodies SharedBodies => sharedBodies.Value;
 
     public ScopedOptionalApplications OptionalApplications { get; }
 

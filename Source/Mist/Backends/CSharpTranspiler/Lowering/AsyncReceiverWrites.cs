@@ -18,20 +18,72 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class AsyncReceiverWrites
 {
-    public static bool Of(StructType receiver, MemberModifiers modifiers, object? body, bool followsRebinds = true)
+    public static bool Of(StructType receiver, MemberModifiers modifiers, object? body, bool followsRebinds = true,
+        bool followsQualified = false, AbstractType? contract = null)
     {
-        return !receiver.IsReadonly && !modifiers.IsStatic && !modifiers.IsReadonly && body is not null
-            && new Writes(null, [], receiver, followsRebinds).In(body);
+        if(receiver.IsReadonly || modifiers.IsStatic || modifiers.IsReadonly || body is null)
+        {
+            return false;
+        }
+
+        var closings = followsQualified && contract is not null ? Closings(receiver, contract) : [];
+        return closings.Count == 0
+            ? new Writes(null, [], receiver, followsRebinds, followsQualified, null).In(body)
+            : closings.Exists(closing => new Writes(null, [], receiver, followsRebinds, followsQualified, closing).In(body));
     }
 
-    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer, bool followsRebinds)
+    /// <summary>
+    /// Whether an abstract's default, restated on the struct, calls an async member there that writes the struct and that
+    /// only a <c>with</c> mapping or a qualified member makes the answer. The default has no cell to hand that member.
+    /// </summary>
+    public static bool ThroughAnswer(StructType receiver, object body, AbstractType contract)
+    {
+        return !receiver.IsReadonly && Closings(receiver, contract).Exists(closing => ThroughAnswer(receiver, body, closing, []));
+    }
+
+    private static bool ThroughAnswer(StructType receiver, object body, IMistType through, HashSet<(object, string)> visited)
+    {
+        return visited.Add((body, through.FullyQualifiedName)) && BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>()
+            .Where(call => QualifiedCall.OnSelf(Operands.ReceiverOf(call)) && QualifiedAnswers.SlotOwner(call.Method) is not null)
+            .Select(call => call.Method!.SourceDeclaration ?? call.Method).Distinct().Any(slot =>
+            {
+                if(Answering(receiver, slot, through) is { } answer)
+                {
+                    return AsyncReceiverSignatures.MayAliasReceiver(answer) || Of(receiver, answer.Modifiers, answer.Body, followsRebinds: false, followsQualified: true);
+                }
+
+                return slot.Body is { } nested && Reached(receiver, through, slot.DeclaringType) is { Type: { } closing, Substitution: var substitution }
+                    && ConformanceAnswers.Method(slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver)?.Member is null or { DeclaringType: AbstractType }
+                    && ThroughAnswer(receiver, nested, closing, visited);
+            });
+    }
+
+    private static List<IMistType> Closings(StructType receiver, AbstractType contract)
+    {
+        return [.. ConformanceAnalyzer.ReachedTypes(AbsorbedAbstracts.WithWithheld(receiver), interner: null, receiver)
+            .Where(each => ReferenceEquals(each.Abstract, contract)).Select(each => each.Type)];
+    }
+
+    private static (IMistType? Type, AbstractType Abstract, TypeSubstitution Substitution) Reached(StructType receiver, IMistType through, MemberType? owner)
+    {
+        return ConformanceAnalyzer.ReachedTypes([through], interner: null, receiver).FirstOrDefault(each => ReferenceEquals(each.Abstract, owner));
+    }
+
+    private static Method? Answering(StructType receiver, Method slot, IMistType? through)
+    {
+        return QualifiedCall.Answering(receiver, slot, through) is { DeclaringType: StructType, Body: not null } answer
+            && AsyncPromotion.EmitsAsync(answer) ? answer : null;
+    }
+
+    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?, string?)> visited, StructType? conformer, bool followsRebinds,
+        bool followsQualified, IMistType? through)
     {
         private readonly HashSet<LocalVariable> aliases = [];
         private readonly HashSet<LocalReferenceExpression> rebound = new(ReferenceEqualityComparer.Instance);
 
         public bool In(object root)
         {
-            if(!visited.Add((root, parameter, conformer)))
+            if(!visited.Add((root, parameter, conformer, through?.FullyQualifiedName)))
             {
                 return false;
             }
@@ -155,12 +207,19 @@ internal static class AsyncReceiverWrites
 
         private Writes For(StructType? type)
         {
-            return ReferenceEquals(type, conformer) ? this : new Writes(parameter, visited, type, followsRebinds);
+            return ReferenceEquals(type, conformer) ? this : new Writes(parameter, visited, type, followsRebinds, followsQualified, null);
         }
 
         private bool Calls(Method method)
         {
             var declaration = method.SourceDeclaration ?? method;
+            if(followsQualified && conformer is not null && declaration.DeclaringType is AbstractType
+                && Answering(conformer, declaration, through) is { } answer && QualifiedAnswers.IsQualified(answer))
+            {
+                return AsyncReceiverSignatures.MayAliasReceiver(answer)
+                    || (!answer.Modifiers.IsReadonly && new Writes(null, visited, conformer, followsRebinds, followsQualified, null).In(answer.Body!));
+            }
+
             if(Closing(declaration.DeclaringType) is { } closing)
             {
                 declaration = ConformanceAnswers.Method(declaration, closing, [.. ConformanceAnalyzer.Fillers(conformer!)],
@@ -173,7 +232,9 @@ internal static class AsyncReceiverWrites
             }
 
             return AsyncReceiverSignatures.MayAliasReceiver(declaration) || (!declaration.Modifiers.IsReadonly && declaration.DeclaringType is not StructType { IsReadonly: true }
-                && (declaration.Body is null || new Writes(null, visited, conformer ?? declaration.DeclaringType as StructType, followsRebinds).In(declaration.Body)));
+                && (declaration.Body is null || new Writes(null, visited, conformer ?? declaration.DeclaringType as StructType, followsRebinds, followsQualified,
+                    through is null || conformer is null ? null : Reached(conformer, through, declaration.DeclaringType).Type)
+                    .In(declaration.Body)));
         }
 
         private TypeSubstitution? Closing(MemberType? owner)
@@ -221,7 +282,7 @@ internal static class AsyncReceiverWrites
 
         private bool Accessor(PropertyAccessor? part)
         {
-            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited, conformer, followsRebinds).In(root);
+            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited, conformer, followsRebinds, followsQualified, null).In(root);
         }
 
         private bool Slice(CountedSlice? slice)
@@ -262,7 +323,7 @@ internal static class AsyncReceiverWrites
                 if(!formal.Modifier.IsReadonly && LendingConvention.PassesLocation(formal) && Location(arguments[i]))
                 {
                     var declaration = callee?.SourceDeclaration ?? callee;
-                    if(declaration?.Body is null || new Writes(declaration.ParametersList[i], visited, null, followsRebinds).In(declaration.Body))
+                    if(declaration?.Body is null || new Writes(declaration.ParametersList[i], visited, null, followsRebinds, followsQualified, null).In(declaration.Body))
                     {
                         return true;
                     }

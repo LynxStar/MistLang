@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -15,6 +16,9 @@ internal static class AsyncReceiverSignatures
     private static IReadOnlySet<(object Member, StructType Receiver)>? rebinding;
 
     [ThreadStatic]
+    private static IReadOnlySet<(object Member, StructType Receiver)>? losing;
+
+    [ThreadStatic]
     private static IReadOnlySet<object>? lent;
 
     public static bool Writes(object member, StructType receiver)
@@ -25,6 +29,11 @@ internal static class AsyncReceiverSignatures
     public static bool WritesThroughRebind(object member, StructType receiver)
     {
         return rebinding?.Contains((member, receiver)) == true;
+    }
+
+    public static bool LosesWrites(object member, StructType receiver)
+    {
+        return losing?.Contains((member, receiver)) == true;
     }
 
     public static bool TakesLoan(object member)
@@ -42,42 +51,55 @@ internal static class AsyncReceiverSignatures
     {
         var signatures = new Dictionary<(object, StructType), bool>();
         var rebinds = new HashSet<(object, StructType)>();
+        var losses = new HashSet<(object, StructType)>();
         foreach(var receiver in SourceTypes.Of(model).OfType<StructType>())
         {
+            var answered = Answers(receiver);
             foreach(var owner in Declarations(receiver, model))
             {
-                foreach(var method in owner.EnumerateDelegates().Where(AsyncPromotion.EmitsAsync))
+                var contract = owner as AbstractType;
+                foreach(var method in owner.EnumerateDelegates())
                 {
                     var declaration = AsyncPromotion.Declaration(method);
-                    record(declaration, declaration.Modifiers, declaration.Body);
+                    if(AsyncPromotion.EmitsAsync(method))
+                    {
+                        record(declaration, declaration.Modifiers, declaration.Body, answered && (contract is null || method.Modifiers.IsAsync), contract);
+                    }
+
+                    if(answered && contract is not null && declaration is { Body: { } body, Modifiers.IsStatic: false }
+                        && !(method.Modifiers.IsAsync && signatures[(declaration, receiver)]) && AsyncReceiverWrites.ThroughAnswer(receiver, body, contract))
+                    {
+                        _ = losses.Add((declaration, receiver));
+                    }
                 }
 
                 foreach(var property in owner.PropertiesList)
                 {
-                    recordAccessor(property.Getter, property.Modifiers);
-                    recordAccessor(property.Setter, property.Modifiers);
+                    recordAccessor(property.Getter, property.Modifiers, contract);
+                    recordAccessor(property.Setter, property.Modifiers, contract);
                 }
 
                 foreach(var indexer in owner.IndexersList)
                 {
-                    recordAccessor(indexer.Getter, indexer.Modifiers);
-                    recordAccessor(indexer.Setter, indexer.Modifiers);
+                    recordAccessor(indexer.Getter, indexer.Modifiers, contract);
+                    recordAccessor(indexer.Setter, indexer.Modifiers, contract);
                 }
             }
 
-            void recordAccessor(PropertyAccessor? accessor, MemberModifiers modifiers)
+            void recordAccessor(PropertyAccessor? accessor, MemberModifiers modifiers, AbstractType? contract)
             {
                 if(accessor is not null && AsyncPromotion.IsPromoted(accessor))
                 {
-                    record(accessor, accessor.OwnModifiers ?? modifiers, accessor.Body ?? (object?)accessor.ExpressionBody);
+                    record(accessor, accessor.OwnModifiers ?? modifiers, accessor.Body ?? (object?)accessor.ExpressionBody,
+                        answered && contract is null, contract);
                 }
             }
 
-            void record(object member, MemberModifiers modifiers, object? body)
+            void record(object member, MemberModifiers modifiers, object? body, bool followsQualified, AbstractType? contract)
             {
                 if(signatures.TryAdd((member, receiver), false))
                 {
-                    signatures[(member, receiver)] = AsyncReceiverWrites.Of(receiver, modifiers, body, followsRebinds: false);
+                    signatures[(member, receiver)] = AsyncReceiverWrites.Of(receiver, modifiers, body, followsRebinds: false, followsQualified, contract);
                     if(!signatures[(member, receiver)] && AsyncReceiverWrites.Of(receiver, modifiers, body))
                     {
                         _ = rebinds.Add((member, receiver));
@@ -86,19 +108,26 @@ internal static class AsyncReceiverSignatures
             }
         }
 
-        var scope = Enter(signatures, rebinds);
+        var scope = Enter(signatures, rebinds, losses);
         lent = AsyncReceiverLoans.Of(model);
         return scope;
     }
 
     internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures,
-        IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null)
+        IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null, IReadOnlySet<(object Member, StructType Receiver)>? losses = null)
     {
-        var scope = new Scope(inScope, rebinding, lent);
+        var scope = new Scope(inScope, rebinding, losing, lent);
         inScope = signatures;
         rebinding = rebinds;
+        losing = losses;
         lent = null;
         return scope;
+    }
+
+    private static bool Answers(StructType receiver)
+    {
+        return ConformanceAnalyzer.ReceiverChain(receiver).Any(link =>
+            link.Type.ConformancesList.Count > 0 || link.Type.MethodsList.Exists(method => method.ImplementedClosing is not null));
     }
 
     private static IEnumerable<MemberType> Declarations(StructType receiver, Model model)
@@ -115,12 +144,14 @@ internal static class AsyncReceiverSignatures
     }
 
     private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
-        IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<object>? outerLent) : IDisposable
+        IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<(object Member, StructType Receiver)>? outerLosing,
+        IReadOnlySet<object>? outerLent) : IDisposable
     {
         public void Dispose()
         {
             inScope = outer;
             rebinding = outerRebinding;
+            losing = outerLosing;
             lent = outerLent;
         }
     }

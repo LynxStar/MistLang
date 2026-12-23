@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -162,6 +163,30 @@ public sealed class UnionSpecializationTests
 
         Assert.Contains(expected, lines);
         Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("new()")]
+    [InlineData("default")]
+    public void ACallNamingAnInstancePassesNoneOfTheHiddenArgumentsItsDeclarationDrops(string constraint)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        var generic = declarations.Helper();
+        foreach(var method in new[] { declarations.Splitting, declarations.Slot, generic })
+        {
+            method.TypeParametersList[0].ConstraintsList.Add(constraint == "default" ? new KeywordConstraint(TypeParameterConstraintKind.Default) : new ConstructorConstraint([]));
+        }
+
+        declarations.Call(declarations.Splitting, declarations.Integer);
+
+        using(declarations.Enter())
+        {
+            _ = Assert.Single(DefaultWitnesses.MethodArguments(generic, [declarations.Integer], generic.DeclaringType));
+            Assert.Empty(DefaultWitnesses.MethodArguments(declarations.Splitting, [declarations.Integer], declarations.Splitting.DeclaringType));
+            using var instance = UnionSpecialization.For(declarations.Splitting, [declarations.Integer]);
+            Assert.Equal("value", MethodEmitter.ForwardingArguments(declarations.Splitting));
+        }
     }
 
     [Fact]

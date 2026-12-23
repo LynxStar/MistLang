@@ -1,7 +1,5 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;

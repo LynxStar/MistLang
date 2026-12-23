@@ -106,7 +106,7 @@ internal sealed partial class HeldValues
         foreach(var clause in taken)
         {
             var key = called.Closing.Apply(clause.ContextType, interner: null);
-            Ambient? ambient = innermost;
+            var ambient = innermost;
 
             while(ambient is not null && !ContextKeys.Same(ambient.Key, key))
             {

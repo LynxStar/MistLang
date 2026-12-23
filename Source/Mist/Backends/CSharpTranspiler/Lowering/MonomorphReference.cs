@@ -53,6 +53,16 @@ internal static class MonomorphReference
         };
     }
 
+    /// <summary>
+    /// What each pack of a declaration became where a body names that declaration bare, as it names a type nested in it.
+    /// </summary>
+    public static Dictionary<TypeParameter, IReadOnlyList<TypeParameter>> Expansions(IReadOnlyList<TypeParameter> parameters)
+    {
+        return Monomorph.InScope() is { } monomorph
+            ? Monomorph.PacksIn(parameters).Where(monomorph.Binds).ToDictionary(pack => pack, monomorph.Expansion)
+            : [];
+    }
+
     public static int? Width(IMistType pack)
     {
         return Elements(pack)?.Count;

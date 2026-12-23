@@ -32,49 +32,7 @@ internal sealed class RefLocalScopes
         }
 
         var scopes = new RefLocalScopes();
-        var scrutinees = FrameLifetimes.ScrutineesIn(BodyWalker.DescendantsAndSelf(root));
-        foreach(var (node, (depth, stackallocDepth)) in BodyWalker.DescendantsAndSelf(root, (Depth: 0, StackallocDepth: 0), static (node, scope) => node switch
-        {
-            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement or WhileStatement => (scope.Depth + 1, scope.Depth + 1),
-            SwitchArm => (scope.Depth + 1, scope.StackallocDepth),
-            _ => scope,
-        }))
-        {
-            switch(node)
-            {
-                case LocalDeclarationStatement declaration:
-                    scopes.Declare(declaration.Local, depth, declaration.Initializer);
-                    break;
-
-                case StackallocExpression allocation:
-                    scopes.allocations[allocation] = stackallocDepth;
-                    break;
-
-                case InvocationExpression call when ReferenceReceivers.Temporary(call) is not null:
-                    scopes.temporaries[call] = depth;
-                    break;
-
-                case TupleDeconstructionStatement deconstruction:
-                    foreach(var local in deconstruction.Targets)
-                    {
-                        scopes.Declare(local, depth, deconstruction.Initializer);
-                    }
-
-                    break;
-
-                case ForEachStatement loop:
-                    scopes.Declare(loop.Variable, depth, loop.Collection);
-                    break;
-
-                case WithBlockStatement { Binding: { } local } with:
-                    scopes.Declare(local, depth, with.Value);
-                    break;
-
-                case Pattern { Binding: { } local } pattern:
-                    scopes.Declare(local, depth, scrutinees.GetValueOrDefault(pattern));
-                    break;
-            }
-        }
+        scopes.Read(root, forStores: false);
 
         // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
         var previous = -1;
@@ -95,6 +53,22 @@ internal sealed class RefLocalScopes
         return scopes;
     }
 
+    /// <summary>
+    /// The scopes C# compares when a ref struct is stored in a local of <paramref name="body"/>. Stack memory lasts
+    /// until the method returns there, and a switch arm opens no scope, where a rebound ref local is held to both.
+    /// </summary>
+    public static RefLocalScopes OfStores(object body)
+    {
+        var scopes = new RefLocalScopes();
+        scopes.Read(body, forStores: true);
+        return scopes;
+    }
+
+    public bool OutlivesValue(Expression target, Expression value)
+    {
+        return ValueDepth(value) > ValueDepth(target);
+    }
+
     public bool RequiresScoped(LocalVariable local)
     {
         return scoped.Contains(local);
@@ -103,6 +77,53 @@ internal sealed class RefLocalScopes
     public bool OutlivesSource(RefRebindStatement rebind)
     {
         return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && Depth(rebind.Source, MethodScope) > depth;
+    }
+
+    private void Read(object root, bool forStores)
+    {
+        var scrutinees = FrameLifetimes.ScrutineesIn(BodyWalker.DescendantsAndSelf(root));
+        foreach(var (node, (depth, stackallocDepth)) in BodyWalker.DescendantsAndSelf(root, (Depth: 0, StackallocDepth: 0), (node, scope) => node switch
+        {
+            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement or WhileStatement => (scope.Depth + 1, scope.Depth + 1),
+            SwitchArm when !forStores => (scope.Depth + 1, scope.StackallocDepth),
+            _ => scope,
+        }))
+        {
+            switch(node)
+            {
+                case LocalDeclarationStatement declaration:
+                    Declare(declaration.Local, depth, declaration.Initializer);
+                    break;
+
+                case StackallocExpression allocation:
+                    allocations[allocation] = forStores ? MethodScope : stackallocDepth;
+                    break;
+
+                case InvocationExpression call when ReferenceReceivers.Temporary(call) is not null:
+                    temporaries[call] = depth;
+                    break;
+
+                case TupleDeconstructionStatement deconstruction:
+                    foreach(var local in deconstruction.Targets)
+                    {
+                        Declare(local, depth, deconstruction.Initializer);
+                    }
+
+                    break;
+
+                case ForEachStatement loop:
+                    Declare(loop.Variable, depth, loop.Collection);
+                    break;
+
+                case WithBlockStatement { Binding: { } local } with:
+                    Declare(local, depth, with.Value);
+                    break;
+
+                case Pattern { Binding: { } local } pattern:
+                    Declare(local, depth, scrutinees.GetValueOrDefault(pattern));
+                    break;
+            }
+        }
     }
 
     private void Declare(LocalVariable local, int depth, Expression? source)

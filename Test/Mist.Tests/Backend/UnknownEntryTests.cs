@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -136,8 +137,53 @@ public sealed class UnknownEntryTests
         var made = new TupleType([UnknownType.Instance, shape.Integer]);
         var answered = Answered(DeclarationFragments.Method(box, "Make", made), made);
 
-        Assert.Equal("view.Take(view.Make())", Render(Call(Take(new TupleType([element, shape.Integer])), answered)));
-        Assert.Contains("MistUnknown.Enter<dynamic, ", Render(Call(Take(made), answered)), StringComparison.Ordinal);
+        Assert.Equal("view.Take(view.Make())", Handed(Call(Take(new TupleType([element, shape.Integer])), answered)));
+        Assert.Contains("MistUnknown.Enter<dynamic, ", Handed(Call(Take(made), answered)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a switch", "view.Make()")]
+    [InlineData("a coalescing", "view.Make() ?? view.Make()")]
+    public void AnAnsweredTupleChosenAmongOthersIsHandedToTheObjectsOwnClosingAsItIs(string chosen, string written)
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var answered = Answered(DeclarationFragments.Method(box, "Make", made), made);
+        Expression value = chosen == "a switch"
+            ? new SwitchExpression(HandBuiltModel.Node(), Number(), [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), shape.Integer, null), null, answered)], made)
+            : new CoalesceExpression(HandBuiltModel.Node(), answered, answered, made);
+
+        var call = Handed(Call(Take(new TupleType([element, shape.Integer])), value));
+
+        Assert.Contains(written, call, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistUnknown.Enter", call, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAnsweredTupleHandedToAFunctionIsPassedAsItIsWhereTheObjectAnswersTheFunction(bool isAnswered)
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var function = new FunctionType([made], shape.Integer);
+        var member = new Property("Read", new FunctionType([new TupleType([element, shape.Integer])], shape.Integer), default) { DeclaringType = box };
+        Expression callee = isAnswered
+            ? new MemberAccessExpression(HandBuiltModel.Node(), Local("view", new ConstructedType(box, [UnknownType.Instance])), "Read", function, member: new PropertyResult(member, box, []))
+            : Local("read", function);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Answered(DeclarationFragments.Method(box, "Make", made), made)], shape.Integer, method: null, [made]);
+
+        Assert.Equal(!isAnswered, Handed(call).Contains("MistUnknown.Enter", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAnsweredTupleHandedToAReceiverCSharpTypesIsRebuilt()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var take = Take(new TupleType([element, shape.Integer]));
+        var derived = Local("derived", HandBuiltModel.Class("Derived", new ConstructedType(box, [UnknownType.Instance])));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), derived, "Take", shape.Integer),
+            [Answered(DeclarationFragments.Method(box, "Make", made), made)], shape.Integer, take, [made]);
+
+        Assert.StartsWith("derived.Take(MistUnknown.Enter<dynamic, ", Handed(call), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -148,7 +194,7 @@ public sealed class UnknownEntryTests
         var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", new ConstructedType(box, [UnknownType.Instance])), "Pair", made, member: new PropertyResult(stored, box, []));
         var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, Answered(DeclarationFragments.Method(box, "Make", made), made), made);
 
-        Assert.Equal("view.Pair = view.Make()", Render(assignment));
+        Assert.Equal("view.Pair = view.Make()", Handed(assignment));
     }
 
     private InvocationExpression Answered(Method make, IMistType made)
@@ -208,6 +254,12 @@ public sealed class UnknownEntryTests
         var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(box, [UnknownType.Instance])));
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), view, method.Name, shape.Integer);
         return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
+    }
+
+    private static string Handed(Expression value)
+    {
+        using var handed = HandedTuples.Enter([value]);
+        return Render(value);
     }
 
     private static string Render(Expression value)

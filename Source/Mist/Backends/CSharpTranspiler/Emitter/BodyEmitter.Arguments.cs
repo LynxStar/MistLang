@@ -312,7 +312,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        HandWhole(argument, parameter?.Type);
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))

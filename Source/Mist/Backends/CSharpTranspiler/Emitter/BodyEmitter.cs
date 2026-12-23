@@ -941,7 +941,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        HandWhole(expression);
         using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {

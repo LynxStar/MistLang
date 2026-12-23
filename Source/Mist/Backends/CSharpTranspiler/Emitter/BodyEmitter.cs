@@ -669,7 +669,7 @@ internal static partial class BodyEmitter
         }
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";
 
@@ -2931,7 +2931,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
-        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product);
+        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product, newExpression.Arguments.Any(DynamicOperands.Is));
         if(selected is not null && witnesses is not null)
         {
             var closing = TypeSubstitution.ForReceiver(product as ConstructedType);

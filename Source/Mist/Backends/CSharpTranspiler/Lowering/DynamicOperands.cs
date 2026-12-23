@@ -1,0 +1,47 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// Which expressions C# types <c>dynamic</c>: one whose own type is spelled so, and one computed from such a value, whatever
+/// type Mist gives it. C# binds the operation holding one at run time, and with that gives up three things: a bare lambda as
+/// another argument, a constructor initializer, and the variables an operand of <c>&amp;&amp;</c> assigns.
+/// </summary>
+internal static class DynamicOperands
+{
+    public static bool Is(Expression expression)
+    {
+        return Spells(expression.Type) || expression switch
+        {
+            MemberAccessExpression access => Is(access.Receiver),
+            ExtensionPropertyAccessExpression access => Is(access.Receiver),
+            IndexExpression index => Is(index.Receiver) || Is(index.Index),
+            InvocationExpression call => Dispatches(call),
+            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => false,
+            BinaryExpression binary => Is(binary.Left) || Is(binary.Right),
+            UnaryExpression unary => Is(unary.Operand),
+            CoalesceExpression coalesce => Is(coalesce.Left) || Is(coalesce.Right),
+            SwitchExpression selection => selection.Arms.Any(arm => Is(arm.Result)),
+            AsyncExpression awaited => Is(awaited.Operand),
+            ImplicitConversionExpression conversion => Is(conversion.Operand),
+            ResultIdentityExpression identity => Is(identity.Operand),
+            CloneExpression clone => Is(clone.Source),
+            _ => false,
+        };
+    }
+
+    public static bool Dispatches(InvocationExpression call)
+    {
+        return Is(call.Receiver) || call.Arguments.Any(Is);
+    }
+
+    public static bool Spells(IMistType type)
+    {
+        return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
+    }
+}

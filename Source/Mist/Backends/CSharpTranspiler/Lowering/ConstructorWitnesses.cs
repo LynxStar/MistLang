@@ -126,15 +126,15 @@ internal static partial class ConstructorWitnesses
         return witnesses.Select(Parameter).ToList();
     }
 
-    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments)
+    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
     {
-        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0);
+        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
     }
 
-    public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null)
+    public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null, bool typed = false)
     {
         return Arguments(witnesses, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(receiver) as ConstructedType),
-            new HashSet<string>(StringComparer.Ordinal), 0, witnessReceiver);
+            new HashSet<string>(StringComparer.Ordinal), 0, witnessReceiver, typed: typed);
     }
 
     public static IReadOnlyList<ConstructorFactoryWitness> RequiredBy(IMistType product)
@@ -289,7 +289,7 @@ internal static partial class ConstructorWitnesses
 
     private static List<string> Arguments(
         IReadOnlyList<ConstructorFactoryWitness> witnesses, TypeSubstitution substitution, HashSet<string> visiting, int depth,
-        string? witnessReceiver = null, List<(string Value, string Name)>? captured = null)
+        string? witnessReceiver = null, List<(string Value, string Name)>? captured = null, bool typed = false)
     {
         var arguments = new List<string>();
 
@@ -303,6 +303,10 @@ internal static partial class ConstructorWitnesses
                 var name = $"__factory{depth}_{arguments.Count}";
                 captured.Add(($"({DelegateType(product, signature)})({factory})", name));
                 factory = name;
+            }
+            else if(typed && forwarded is null)
+            {
+                factory = $"({DelegateType(product, signature)})({factory})";
             }
 
             arguments.Add(factory);

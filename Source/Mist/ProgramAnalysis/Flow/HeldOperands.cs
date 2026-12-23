@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -12,6 +13,34 @@ namespace Mist.ProgramAnalysis.Flow;
 internal static class HeldOperands
 {
     public static IEnumerable<Expression> Of(object node)
+    {
+        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index));
+    }
+
+    /// <summary>
+    /// The operands still held when a later operand can leave the statement. This is narrower than
+    /// <see cref="LocalLifetimes.Settled"/>, which also waits for operators and field reads: those never leave, so a
+    /// pure method that writes only them after a propagated payload never drops it.
+    /// </summary>
+    public static IEnumerable<Expression> Exposed(object node)
+    {
+        return Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).SelectMany(PurityJudge.ScopeNodes).Any(CanLeave))
+            .Select(taken => taken.Operands[taken.Index]);
+    }
+
+    private static bool CanLeave(object node)
+    {
+        return node switch
+        {
+            BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => false,
+            ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or CastExpression { Operator.Modifiers.IsIntrinsic: true } => false,
+            CoalesceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => false,
+            Expression expression => LocalLifetimes.MayThrow(expression),
+            _ => false,
+        };
+    }
+
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Taken(object node)
     {
         return node switch
         {
@@ -26,7 +55,7 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<Expression> OfCall(InvocationExpression call)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> OfCall(InvocationExpression call)
     {
         var operands = OwnedReceivers.OperandsOf(call);
         var taken = operands.Count - call.Arguments.Count;
@@ -50,8 +79,8 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<Expression> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken)
     {
-        return Enumerable.Range(0, operands.Count).Where(taken).SelectMany(i => At(operands, i));
+        return Enumerable.Range(0, operands.Count).Where(taken).Select(i => (operands, i));
     }
 }

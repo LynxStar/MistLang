@@ -1,11 +1,13 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -103,6 +105,78 @@ public sealed class ResultFlowTests
             var method = new Method("Use", shapes.Void, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = resource };
             return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [payload], shapes.Void, method, [resource]);
         }
+    }
+
+    [Theory]
+    [InlineData("propagates", true)]
+    [InlineData("calls", true)]
+    [InlineData("propagates before a last one that adds", true)]
+    [InlineData("adds", false)]
+    [InlineData("reads a field", false)]
+    [InlineData("reads a local", false)]
+    public void APayloadHandedOnWithLaterOperandsEndsInTheScopeWhenOneOfThemCanLeave(string later, bool ends)
+    {
+        var (resource, drop, payload) = LinearPayload();
+        var number = shapes.Result(shapes.Integer, shapes.Text);
+        var local = new LocalReferenceExpression(Node(), new LocalVariable("k", shapes.Integer));
+        var sum = new BinaryExpression(Node(), local, BinaryOperatorKind.Add, Literal(shapes.Integer, 1L), shapes.Integer)
+        {
+            Operator = new Operator(OperatorKind.Plus, shapes.Integer, [], new MemberModifiers { IsIntrinsic = true }),
+        };
+        var propagated = shapes.Propagate(Calls(Static(resource, "Num", number)), number);
+        Expression[] operands = later switch
+        {
+            "propagates" => [propagated],
+            "calls" => [Calls(Static(resource, "Same", shapes.Integer))],
+            "propagates before a last one that adds" => [propagated, sum],
+            "adds" => [sum],
+            "reads a field" => [new FieldReferenceExpression(Node(), new Field("Limit", shapes.Integer, default, new MemberModifiers { IsStatic = true }) { DeclaringType = resource })],
+            _ => [local],
+        };
+        var take = Static(resource, "Take", shapes.Void, [Owned(resource), .. operands.Select((_, i) => new Parameter($"n{i}", shapes.Integer))]);
+
+        var exits = PurityJudge.ExitDrops(Block(new ExpressionStatement(Calls(take, [payload, .. operands]))), member: null);
+
+        Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    [Fact]
+    public void APayloadHandedToAMethodOfAnotherObjectIsHandedOn()
+    {
+        var (resource, _, payload) = LinearPayload();
+        var sink = Class("Sink");
+        var take = new Method("Take", shapes.Void, [Owned(resource)], default) { DeclaringType = sink };
+        var receiver = new LocalReferenceExpression(Node(), new LocalVariable("s", sink));
+        var call = new InvocationExpression(
+            Node(), new MemberAccessExpression(Node(), receiver, "Take", shapes.Void, member: new MethodGroupResult([take])), [payload], shapes.Void, take, [resource]);
+
+        Assert.Empty(PurityJudge.ExitDrops(Block(new ExpressionStatement(call)), member: null));
+    }
+
+    private (ClassType Resource, Method Drop, ResultPropagationExpression Payload) LinearPayload()
+    {
+        var resource = Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var drop = new Method("Drop", shapes.Void, [], default) { DeclaringType = resource };
+        resource.MethodsList.Add(drop);
+        var type = shapes.Result(resource, shapes.Text);
+        return (resource, drop, shapes.Propagate(Calls(Static(resource, "Get", type)), type));
+    }
+
+    private static Parameter Owned(ClassType type)
+    {
+        return new Parameter("given", type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Owned));
+    }
+
+    private static Method Static(ClassType holder, string name, IMistType returned, List<Parameter>? parameters = null)
+    {
+        return new Method(name, returned, parameters ?? [], new MemberModifiers { IsStatic = true }) { DeclaringType = holder };
+    }
+
+    private static InvocationExpression Calls(Method method, params IReadOnlyList<Expression> arguments)
+    {
+        return new InvocationExpression(
+            Node(), new MethodReferenceExpression(Node(), method), arguments, method.ReturnType, method, [.. arguments.Select(argument => argument.Type)]);
     }
 
     [Fact]

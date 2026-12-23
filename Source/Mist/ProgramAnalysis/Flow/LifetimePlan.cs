@@ -158,7 +158,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         var failing = read is ResultPropagationExpression propagation
             ? BodyWalker.DescendantsAndSelf(propagation.FailureReturn).ToHashSet(ReferenceEqualityComparer.Instance) : [];
         return !marks.Any(found => !failing.Contains(found.Key)
-            && found.Value.Exists(mark => ReferenceEquals(mark.Owner, carrier) && mark is { Owned: false, Gate: null }));
+            && found.Value.Exists(mark => ReferenceEquals(mark.Owner, carrier) && !mark.Owned));
     }
 
     public bool Follows(object owner)

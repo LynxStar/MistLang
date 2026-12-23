@@ -178,13 +178,21 @@ internal static partial class PurityJudge
             }
         }
 
+        HashSet<Expression>? exposed = null;
         foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)
-            && LentValues.ResultCarrierOf(read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read) && planned().EndsPayload(read, carrier)))
+            && LentValues.ResultCarrierOf(read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read)
+            && (planned().EndsPayload(read, carrier) || (planned().ReleaseOf(carrier) != LifetimeRelease.None && isExposed(read)))))
         {
             foreach(var (drop, isAwait) in Ending(payload.Type, awaitable: false))
             {
                 yield return new ExitDrop("propagated result", drop, payload.Node, isAwait);
             }
+        }
+
+        bool isExposed(Expression read)
+        {
+            exposed ??= nodes.SelectMany(HeldOperands.Exposed).Select(LocalLifetimes.Peeled).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+            return exposed.Contains(read);
         }
 
         if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)

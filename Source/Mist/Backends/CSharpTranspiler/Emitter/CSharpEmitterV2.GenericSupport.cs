@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -12,6 +13,20 @@ internal sealed partial class CSharpEmitterV2
     private IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> monomorphs = [];
     private ILookup<MistType, IReadOnlyList<int>>? nestedWidths;
     private VariadicUseRegistry variadicUses = new();
+
+    private IDisposable SpecializeUnions(ProgramModelClass model)
+    {
+        var specialization = UnionSpecialization.Enter(model, diagnostics);
+
+        while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(SourceBodies.Of(model))))
+        {
+            specialization.Dispose();
+            _ = ClosingProperties.Enter(model);
+            specialization = UnionSpecialization.Enter(model, diagnostics);
+        }
+
+        return specialization;
+    }
 
     private bool DiscoverMonomorphs(ProgramModelClass model)
     {

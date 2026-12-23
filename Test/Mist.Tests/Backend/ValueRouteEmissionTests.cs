@@ -96,6 +96,16 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
+    public void AStaticMethodReachedThroughASlotWrittenUnknownIsHandedAPlaceholder()
+    {
+        var twice = new Method("Twice", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ring };
+        using var routes = SlotRoutes.Enter([capacity]);
+        var through = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(ring, UnknownType.Instance));
+
+        Assert.Equal("Probe.Ring.Twice(default)", Emit(Through(through, twice, [], [], [])));
+    }
+
+    [Fact]
     public void AValueRoutedAbstractDeclaresAHiddenTestAndReadEachImplementingTypeAnswersForItsClosing()
     {
         var (sized, n) = Sized();

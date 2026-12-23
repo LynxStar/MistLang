@@ -8,16 +8,22 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-// C# refuses a member whose signature is less accessible than the member, or whose body names a type out of its reach.
+// A copy names its type arguments wherever its declaration stands. A type Mist emits can be granted assembly access for that
+// (see NestedUnionDependencies), but one from a compiled assembly keeps the access it has.
 internal static class CopyVisibility
 {
     public static bool Admits(MemberType declaring, Method method, IReadOnlyList<IMistType> arguments)
     {
         var closing = TypeSubstitution.ForMethod(method, arguments);
 
-        return arguments.All(argument => Sites(argument).All(site => Names(declaring, site)))
+        return arguments.All(argument => Sites(argument).All(site => IsEmitted(site) || Names(declaring, site.Access, site.Owner)))
             && method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
-                .All(type => Exposes(declaring, closing.Apply(type, interner: null)));
+                .All(type => Admits(declaring, closing.Apply(type, interner: null)));
+    }
+
+    public static bool Admits(MemberType declaring, IMistType type)
+    {
+        return Sites(type).All(site => IsEmitted(site) || Exposes(declaring, site));
     }
 
     public static bool AdmitsInAssembly(MemberType declaring, Method method, IReadOnlyList<IMistType> arguments)
@@ -28,7 +34,12 @@ internal static class CopyVisibility
 
     public static bool Exposes(MemberType declaring, IMistType type)
     {
-        return Sites(type).All(site => site.Access switch
+        return Sites(type).All(site => Exposes(declaring, site));
+    }
+
+    private static bool Exposes(MemberType declaring, Site site)
+    {
+        return site.Access switch
         {
             Accessibility.Public => true,
             Accessibility.Internal => Levels(declaring).Any(level => level.Access is Accessibility.Internal or Accessibility.Private),
@@ -36,17 +47,27 @@ internal static class CopyVisibility
                 && level.Owner is { } owner && Levels(owner).Any(outer => ReferenceEquals(outer.Type, site.Owner))),
             _ => Levels(declaring).Any(level => level.Access is Accessibility.Private or Accessibility.Protected
                 && level.Owner is { } owner && Inherits(owner, site.Owner)),
-        });
+        };
     }
 
-    private static bool Names(MemberType declaring, Site site)
+    public static bool Names(MemberType declaring, IMistType type)
     {
-        return site.Access switch
+        return Sites(type).All(site => Names(declaring, site.Access, site.Owner));
+    }
+
+    public static bool Names(MemberType declaring, Accessibility access, IMistType? owner)
+    {
+        return access switch
         {
-            Accessibility.Private => Levels(declaring).Any(level => ReferenceEquals(level.Type, site.Owner)),
-            Accessibility.Protected => Inherits(declaring, site.Owner),
+            Accessibility.Private => Levels(declaring).Any(level => ReferenceEquals(level.Type, owner)),
+            Accessibility.Protected => Inherits(declaring, owner),
             _ => true,
         };
+    }
+
+    private static bool IsEmitted(Site site)
+    {
+        return site.Type is DeclaredType { Assembly.HasMistSource: true };
     }
 
     private static bool Inherits(IMistType declaring, IMistType? owner)

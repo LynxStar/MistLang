@@ -23,4 +23,33 @@ public sealed class NestedUnionDependenciesTests
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(copy.Hidden));
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(copy.Outer));
     }
+
+    [Theory]
+    [InlineData(Accessibility.Private, "a class inside the outer type", false)]
+    [InlineData(Accessibility.Private, "a class outside", true)]
+    [InlineData(Accessibility.Protected, "a class outside", true)]
+    [InlineData(Accessibility.Private, "a struct inside the outer type", false)]
+    [InlineData(Accessibility.Private, "a struct outside", true)]
+    [InlineData(Accessibility.Private, "a struct outside deriving from one inside", true)]
+    public void ARestatedDefaultIsGrantedTheRestrictedTypeItsBodyNames_OnlyWhereTheConformerCannotReachIt(Accessibility access, string taking, bool granted)
+    {
+        var copy = new RestatedDefaultCopy(access);
+        var nested = !taking.EndsWith("outside", StringComparison.Ordinal);
+        if(taking.StartsWith("a class", StringComparison.Ordinal))
+        {
+            copy.ClassTakingTheDefault(nested);
+        }
+        else
+        {
+            var type = copy.StructTakingTheDefault(nested);
+            if(taking.Contains("deriving", StringComparison.Ordinal))
+            {
+                copy.StructDerivingFrom(type);
+            }
+        }
+
+        using var specialization = UnionSpecialization.Enter(copy.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(copy.Inner));
+    }
 }

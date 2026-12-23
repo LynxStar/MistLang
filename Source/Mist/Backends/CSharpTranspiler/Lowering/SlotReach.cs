@@ -39,13 +39,13 @@ internal sealed class SlotReach : IDisposable
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
-    private readonly IReadOnlyList<(TypeParameter Parameter, string Source)> defaults;
+    private readonly IReadOnlyList<(IMistType Passed, string Source)> defaults;
     private readonly bool every;
     private readonly string site;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
-        IReadOnlyList<(TypeParameter Parameter, string Source)>? defaults = null)
+        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null)
     {
         enclosing = current;
         this.sources = sources;
@@ -274,7 +274,10 @@ internal sealed class SlotReach : IDisposable
     public static IDisposable? OfConverted(StructType derived, string operand)
     {
         var sources = ClosingWitnesses.Stored(derived).ToDictionary(slot => slot, string? (slot) => $"{operand}.{SlotRoutes.Hidden(slot)}", (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the conversion to an absorbed struct");
+        var defaults = DefaultWitnesses.Stored(derived).Select(parameter => ((IMistType)parameter, $"{operand}.{DefaultConstraintWitness.Name(parameter)}")).ToList();
+        var factories = ConstructorWitnesses.Stored(derived).Select(factory => (factory, $"{operand}.{ConstructorWitnesses.Name(factory)}")).ToList();
+        return sources.Count == 0 && defaults.Count == 0 && factories.Count == 0 ? null
+            : new SlotReach(sources, every: false, "the conversion to an absorbed struct", factories, defaults);
     }
 
     public static IDisposable OfAttributeArgument()
@@ -348,7 +351,7 @@ internal sealed class SlotReach : IDisposable
             factories, defaults);
     }
 
-    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(TypeParameter, string)> Defaults) Restated(
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults) Restated(
         MemberType declaring, StructType absorbing, ConstructedType? closing)
     {
         return declaring is StructType ancestor && closing is not null
@@ -388,13 +391,13 @@ internal sealed class SlotReach : IDisposable
         return null;
     }
 
-    public static string? Default(TypeParameter parameter)
+    public static string? Default(IMistType type)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             foreach(var (held, source) in reach.defaults)
             {
-                if(ReferenceEquals(held, parameter))
+                if(ReferenceEquals(held, type) || (held is not TypeParameter && ConversionRelation.IsIdentity(held, type)))
                 {
                     return source;
                 }

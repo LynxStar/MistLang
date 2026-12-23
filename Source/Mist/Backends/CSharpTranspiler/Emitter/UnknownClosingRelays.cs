@@ -157,27 +157,43 @@ internal static class UnknownClosingRelays
         var restricted = method.ParametersList.FindAll(parameter => stated is null
             && !lent.ContainsKey(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
         var reference = returned == UnknownReturn.Declared ? GenericReadonlyLoan.RefPrefix(method) : "";
-        var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, _ => "object"),
+        var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, parameter =>
+                lent.TryGetValue(parameter, out var each) && IsTyped(each, method) ? TypeNameEmitter.Emit(each.Viewed) : "object"),
             Returned: returned != UnknownReturn.Declared || (stated is null && reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null);
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: UnknownLocationRelays.StatedParameters(stated ?? []), erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
             lent.TryGetValue(parameter, out var entered) ? Lend(entered, method)
                 : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
-        var located = entering.Select(each => each.Parameter).Where(parameter => parameter.Modifier.IsRef).ToList();
-        var asynchronous = located.Count > 0 && AsyncPromotion.EmitsAsync(method);
+        var asynchronous = AsyncPromotion.EmitsAsync(method) && entering.Any(each => each.Parameter.Modifier.IsRef);
+        var located = entering.Select(each => each.Parameter).Where(parameter => parameter.Modifier.IsRef && (asynchronous || !BorrowedCarrier.IsReadonly(parameter))).ToList();
+        var copied = entering.Where(each => !asynchronous && BorrowedCarrier.IsReadonly(each.Parameter) && IsConverted(each)).ToList();
         var declaration = $"{MemberModifierEmitter.Spell(access)}{(method.Modifiers.IsStatic ? "static " : "")}{(asynchronous ? "async " : "")}{signature}{constraints}";
-        var call = $"{reference}{UnknownReturns.Answer(returned, method.ReturnType, $"{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded})")};";
-        if(located.Count == 0)
+        var member = $"{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded}){(GenericReadonlyLoan.ReturnsLoan(method) ? ".Value" : "")}";
+        var call = $"{reference}{UnknownReturns.Answer(returned, method.ReturnType, member)};";
+        if(located.Count == 0 && copied.Count == 0)
         {
             writer.WriteLine($"{declaration} => {call}");
             return;
         }
 
         var unchanged = $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.Equals";
+        var result = asynchronous && !AsyncPromotion.IsPromoted(method) ? TaskResult.Of(method.ReturnType) ?? method.ReturnType : method.ReturnType;
+        var completing = $"{(OptionalUnion.IsVoid(result) ? "" : "return ")}{(asynchronous ? "await " : "")}{call}";
         writer.WriteLine(declaration);
         using(writer.Block())
         {
+            foreach(var each in copied)
+            {
+                writer.WriteLine($"var {Held(each.Parameter)} = {UnknownEntries.Enter(IdentifierSpelling.Of(each.Parameter.Name), each.Viewed, each.Parameter.Type)};");
+            }
+
+            if(located.Count == 0)
+            {
+                writer.WriteLine(completing);
+                return;
+            }
+
             foreach(var parameter in located)
             {
                 writer.WriteLine($"var {Held(parameter)} = {(asynchronous ? HeldCell(parameter) : UnknownEntries.Cast(IdentifierSpelling.Of(parameter.Name), parameter.Type))};");
@@ -187,8 +203,7 @@ internal static class UnknownClosingRelays
             writer.WriteLine("try");
             using(writer.Block())
             {
-                var result = asynchronous && !AsyncPromotion.IsPromoted(method) ? TaskResult.Of(method.ReturnType) ?? method.ReturnType : method.ReturnType;
-                writer.WriteLine($"{(OptionalUnion.IsVoid(result) ? "" : "return ")}{(asynchronous ? "await " : "")}{call}");
+                writer.WriteLine(completing);
             }
 
             writer.WriteLine("finally");
@@ -198,8 +213,8 @@ internal static class UnknownClosingRelays
                 {
                     var (location, value) = (IdentifierSpelling.Of(parameter.Name), HeldValue(parameter, asynchronous));
                     var stored = HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({value})" : value;
-                    var copied = asynchronous ? $"!ReferenceEquals({Held(parameter)}, {location}) && " : "";
-                    writer.WriteLine($"if ({copied}!{unchanged}({Entered(parameter)}, {value})) {{ {location}{(asynchronous ? ".Value" : "")} = {stored}; }}");
+                    var separate = asynchronous ? $"!ReferenceEquals({Held(parameter)}, {location}) && " : "";
+                    writer.WriteLine($"if ({separate}!{unchanged}({Entered(parameter)}, {value})) {{ {location}{(asynchronous ? ".Value" : "")} = {stored}; }}");
                 }
             }
         }
@@ -215,8 +230,28 @@ internal static class UnknownClosingRelays
                 : parameter.IsFlattened ? UnknownEntries.EnterWhole(value, lent.Viewed, parameter.Type) : UnknownEntries.Enter(value, lent.Viewed, parameter.Type);
         }
 
-        return AsyncPromotion.EmitsAsync(method) ? Held(parameter)
-            : $"ref ({IsObject(parameter)} ? ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {TypeNameEmitter.Emit(parameter.Type)}>(ref {IdentifierSpelling.Of(parameter.Name)}) : ref {Held(parameter)})";
+        if(AsyncPromotion.EmitsAsync(method))
+        {
+            return Held(parameter);
+        }
+
+        var (name, access) = (IdentifierSpelling.Of(parameter.Name), TypeNames.Of("System.Runtime.CompilerServices.Unsafe"));
+        var isReadonly = BorrowedCarrier.IsReadonly(parameter);
+        var location = !UnknownEntries.IsObject(lent.Viewed) ? IsConverted(lent) ? Held(parameter) : name
+            : $"({IsObject(parameter)} ? ref {access}.As<object, {TypeNameEmitter.Emit(parameter.Type)}>(ref {(isReadonly ? $"{access}.AsRef(in {name})" : name)}) : ref {Held(parameter)})";
+        return !isReadonly ? $"ref {location}"
+            : !BorrowedCarrier.PassesLoan(parameter, method) ? $"in {location}"
+            : $"new {(GenericReadonlyLoan.Applies(parameter, method) ? GenericReadonlyLoan.Type(parameter.Type) : BorrowedCarrier.Type(parameter.Type, readOnly: true))}(in {location})";
+    }
+
+    private static bool IsConverted(LentParameter lent)
+    {
+        return UnknownEntries.IsObject(lent.Viewed) || UnknownEntries.HasParts(lent.Viewed, lent.Parameter.Type);
+    }
+
+    private static bool IsTyped(LentParameter lent, Method method)
+    {
+        return BorrowedCarrier.IsReadonly(lent.Parameter) && !AsyncPromotion.EmitsAsync(method) && !UnknownEntries.IsObject(lent.Viewed);
     }
 
     private static string HeldCell(Parameter parameter)
@@ -227,7 +262,8 @@ internal static class UnknownClosingRelays
 
     private static string IsObject(Parameter parameter)
     {
-        return $"typeof({TypeNameEmitter.EmitUnannotated(parameter.Type)}) == typeof(object)";
+        var type = TypeNameEmitter.EmitUnannotated(parameter.Type);
+        return $"typeof({(type == TypeNameEmitter.Dynamic ? "object" : type)}) == typeof(object)";
     }
 
     private static string HeldValue(Parameter parameter, bool asynchronous)

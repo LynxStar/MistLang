@@ -10,14 +10,15 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// closing names a protected type, so C# refuses a member that names the copy and is reached through that protected type.
 /// Such a member is written internal, which reaches every use Mist admits because a project is emitted into one assembly
 /// with the projects it references. C# accepts only a public member as the implicit answer to an abstract, so the slot
-/// bridges implement the slot explicitly for one that is confined. A member that fills a .NET slot keeps that slot's level.
+/// bridges implement the slot explicitly for one that is confined. A member another copy of its type reaches is written
+/// internal too (<see cref="CopyReach"/>). A member that fills a .NET slot keeps that slot's level.
 /// </summary>
 internal static class MemberAccessibility
 {
     public static Accessibility Of(Accessibility declared, MemberType? owner, object member)
     {
         var access = StructAccessibility.Of(declared, owner, member);
-        return IsConfined(access, owner, member) ? Accessibility.Internal : access;
+        return IsConfined(access, owner, member) || IsReached(access, member) ? Accessibility.Internal : access;
     }
 
     /// <summary>
@@ -57,6 +58,11 @@ internal static class MemberAccessibility
         }
 
         return false;
+    }
+
+    private static bool IsReached(Accessibility access, object member)
+    {
+        return access is Accessibility.Private or Accessibility.Protected && CopyReach.Crosses(member) && !NativeSlotFills.Fills(member);
     }
 
     private static MemberType? Emitted(MemberType? declaring, ConcreteType conformer)

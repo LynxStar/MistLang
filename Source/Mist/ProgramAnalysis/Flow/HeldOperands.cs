@@ -13,7 +13,7 @@ internal static class HeldOperands
 {
     public static IEnumerable<Expression> Of(object node)
     {
-        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index));
+        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows));
     }
 
     /// <summary>
@@ -24,22 +24,23 @@ internal static class HeldOperands
     /// </summary>
     public static IEnumerable<Expression> Exposed(object node, ProvenOffsets offsets)
     {
-        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
+        var exposed = Taken(node).Where(taken => taken.ExitFollows || taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
             .Select(taken => taken.Operands[taken.Index]);
 
         return node is NewExpression { Initializer: { Count: > 0 } entries }
             && entries.ToList().FindLastIndex(StatementExits.Propagates) is >= 0 and var last
-            ? exposed.Concat(Taken(node).Select(taken => taken.Operands[taken.Index])).Concat(entries.Take(last).Select(entry => entry.Value))
+            ? exposed.Concat(entries.Take(last).Select(entry => entry.Value))
             : exposed;
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Taken(object node)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Taken(object node)
     {
         return node switch
         {
             InvocationExpression invocation => OfCall(invocation),
             NewExpression creation
-                => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i)),
+                => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i), InitializerExits.FollowArguments(creation))
+                    .Concat(OfEntries(creation)),
             ArrayLiteralExpression literal
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
@@ -48,16 +49,22 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> OfCall(InvocationExpression call)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfCall(InvocationExpression call)
     {
         var operands = OwnedReceivers.OperandsOf(call);
         var taken = operands.Count - call.Arguments.Count;
         return Held(operands, i => i < taken || LocalLifetimes.Hands(call.Arguments, call.Parameters, i - taken));
     }
 
-    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfEntries(NewExpression creation)
     {
-        if(LocalLifetimes.Settled(operands, index) == index)
+        return creation.Initializer.Where(LocalLifetimes.Stores)
+            .Select(entry => ((IReadOnlyList<Expression>)[entry.Value], 0, InitializerExits.Follow(creation, entry)));
+    }
+
+    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false)
+    {
+        if(!exitFollows && LocalLifetimes.Settled(operands, index) == index)
         {
             return [];
         }
@@ -72,8 +79,9 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Held(
+        IReadOnlyList<Expression> operands, Func<int, bool> taken, bool exitFollows = false)
     {
-        return Enumerable.Range(0, operands.Count).Where(taken).Select(i => (operands, i));
+        return Enumerable.Range(0, operands.Count).Where(taken).Select(i => (operands, i, exitFollows));
     }
 }

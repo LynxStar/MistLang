@@ -6,8 +6,8 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -54,8 +54,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                     {
                         if((refusedProducts ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).Add(argument))
                         {
-                            context.Report(ProgramModelDiagnostics.ClosingHasNoValue, closing.Node, [], DiagnosticSnapshot.Type(argument),
-                                new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
+                            ReportNoValue(context, closing.Node, argument, slot);
                         }
 
                         continue;
@@ -68,9 +67,16 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            foreach(var closing in ProjectedStructClosings(node).Where(closing => context.IsInSource(closing.Node)))
+            foreach(var (closing, constraint) in ProjectedReceiverConstraints.Refused(node, context.Model, context.ScopeOf(node))
+                .Where(refused => context.IsInSource(refused.Closing.Node)))
             {
-                Judge(context, closing, new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                if(constraint is ConstructorConstraint && RefinementClosings.NoCreationValue(closing.Argument) is { } slot)
+                {
+                    ReportNoValue(context, closing.Node, closing.Argument, slot);
+                    continue;
+                }
+
+                Judge(context, closing, constraint);
             }
         }
 
@@ -88,23 +94,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static IEnumerable<TypeArgumentClosing> ProjectedStructClosings(object node)
-    {
-        var method = node switch
-        {
-            InvocationExpression call => call.Method,
-            FunctionReferenceExpression reference => reference.Method,
-            _ => null,
-        };
-
-        return method is { ClosedBlock: { DeclarationNode: null } block, BlockClosing: var closing }
-            ? block.TypeParametersList
-                .Where(parameter => parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Struct))
-                .Select(parameter => new TypeArgumentClosing(parameter, closing.Apply(parameter, interner: null), ((Expression)node).Node, closing))
-            : [];
-    }
-
-    private static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)
+    internal static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)
     {
         // The written new() lets the body bind new T() even when its own value-type bound makes the emitted constraint redundant.
         var valueBound = ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct);
@@ -291,7 +281,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
     }
 
-    private static MistDiagnostic? DecideArgument(
+    internal static MistDiagnostic? DecideArgument(
         TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
         return closing.Argument is TypeParameter
@@ -329,6 +319,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
                 new NameValue(closing.Parameter.Name));
         }
+    }
+
+    private static void ReportNoValue(AnalysisContext context, SyntaxNode node, IMistType argument, TypeParameter slot)
+    {
+        context.Report(ProgramModelDiagnostics.ClosingHasNoValue, node, [], DiagnosticSnapshot.Type(argument),
+            new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
     }
 
     private static void ReportConstructor(AnalysisContext context, TypeArgumentClosing closing, MistDiagnostic descriptor, IReadOnlyList<IMistType> signature)
@@ -414,7 +410,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     /// </summary>
     private static bool Is(IMistType argument, IMistType constraint, TypeInterner? interner)
     {
-        return ConversionClassifier.Classify(argument, constraint, interner) switch
+        return ConversionClassifier.ClassifyBuiltInCast(argument, constraint, interner) switch
         {
             ConversionKind.Identity or ConversionKind.Unclassified => true,
             ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint)

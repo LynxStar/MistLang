@@ -53,6 +53,16 @@ internal static class MonomorphReference
         };
     }
 
+    /// <summary>
+    /// What each pack of a declaration became where a body names that declaration bare, as it names a type nested in it.
+    /// </summary>
+    public static Dictionary<TypeParameter, IReadOnlyList<TypeParameter>> Expansions(IReadOnlyList<TypeParameter> parameters)
+    {
+        return Monomorph.InScope() is { } monomorph
+            ? Monomorph.PacksIn(parameters).Where(monomorph.Binds).ToDictionary(pack => pack, monomorph.Expansion)
+            : [];
+    }
+
     public static int? Width(IMistType pack)
     {
         return Elements(pack)?.Count;
@@ -124,9 +134,19 @@ internal static class MonomorphReference
     /// declaration, which the specialization already answers with its own parameters. The arguments
     /// are spelled only once the reference is known to be one: spelling a type can report a
     /// refusal, which a construction answered elsewhere would then report twice. A value-routed
-    /// slot is left out, as the specialization leaves it out of its parameter list.
+    /// slot is written as the specialization declares it: the carrier of its anchor, or nothing.
     /// </summary>
     public static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType, string? enclosing = null)
+    {
+        return Emit(constructed, emitType, enclosing, view: false);
+    }
+
+    public static string? EmitView(ConstructedType constructed, Func<IMistType, string> emitType)
+    {
+        return Emit(constructed, emitType, enclosing: null, view: true);
+    }
+
+    private static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType, string? enclosing, bool view)
     {
         if(constructed.Definition is not MistType definition
             || definition is not IHasTypeParameters generic)
@@ -144,19 +164,14 @@ internal static class MonomorphReference
                 continue;
             }
 
-            if(constructed.TypeArguments[i] is not LiftedType { Value: TypePackValue pack })
-            {
-                return null;
-            }
-
             // A spread among the elements is the enclosing declaration's own pack, `Inner<TArgs...>` inside
             // `Outer<params TArgs>`, so only the specialization in scope says how wide it is.
-            if(Expand(pack, out var elements) is not true)
+            if(Elements(constructed.TypeArguments[i]) is not { } elements)
             {
                 return null;
             }
 
-            expanded[i] = elements;
+            expanded[i] = [.. elements];
         }
 
         if(expanded.Count == 0)
@@ -166,6 +181,7 @@ internal static class MonomorphReference
 
         var arguments = new List<string>();
         var widths = new List<int>();
+        var whole = TypeNameEmitter.TakesWhole(constructed);
 
         for(var i = 0; i < parameters.Count && i < constructed.TypeArguments.Count; i++)
         {
@@ -174,13 +190,13 @@ internal static class MonomorphReference
                 widths.Add(elements.Count);
                 arguments.AddRange(elements.Select(emitType));
             }
-            else if(!SlotRoutes.IsValueRouted(parameters[i]))
+            else if((!view || !SlotRoutes.IsValueRouted(parameters[i])) && TypeNameEmitter.Spelled(constructed, i, whole) is { } argument)
             {
-                arguments.Add(TypeNameEmitter.EmitArgument(definition, i, constructed.TypeArguments[i]));
+                arguments.Add(argument);
             }
         }
 
-        var name = MonomorphSet.SpecializedName(definition.Name, widths);
+        var name = $"{MonomorphSet.SpecializedName(definition.Name, widths)}{(view ? SlotAnchors.Stored : "")}";
         var qualified = enclosing is null ? TypeNames.Of(NamespaceOf(definition), name) : $"{enclosing}.{name}";
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }

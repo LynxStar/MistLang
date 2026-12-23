@@ -58,10 +58,14 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
             return [];
         }
 
-        var entered = value is TupleLiteralExpression { UnionEntry: { } entry } ? entry.Constituent
+        return Entered(value, target) is { } entered ? Paired(value, entered) ?? [] : [];
+    }
+
+    public static IMistType? Entered(Expression value, IMistType target)
+    {
+        return value is TupleLiteralExpression { UnionEntry: { } entry } ? entry.Constituent
             : Normalized(target) is UnionType union ? Settled(value, union)
             : target;
-        return entered is null ? [] : Paired(value, entered) ?? [];
     }
 
     private static IMistType? Settled(Expression value, UnionType union)

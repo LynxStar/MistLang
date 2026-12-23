@@ -1238,7 +1238,7 @@ internal static partial class BodyEmitter
                 writer.Append("default!");
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located):
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located) || CellDefaults.Called(located) is not null:
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -2087,7 +2087,7 @@ internal static partial class BodyEmitter
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null || constrained);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
-            exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
+            relay: relay, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");
         writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }
@@ -2520,6 +2520,9 @@ internal static partial class BodyEmitter
                 break;
 
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
+            case ConjunctionPattern conjunction when EmitUnknownUnionConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
             case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):

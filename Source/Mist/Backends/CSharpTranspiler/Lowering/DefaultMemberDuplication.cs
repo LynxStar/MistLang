@@ -659,4 +659,4 @@ internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
     bool AnswersClosing = false, bool Forwarded = false, bool Unreached = false, string? SelfName = null,
-    IReadOnlyList<StructType>? CalledFrom = null, bool YieldsByName = false);
+    IReadOnlyList<StructType>? CalledFrom = null, bool YieldsByName = false, bool OnCell = false);

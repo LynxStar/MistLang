@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -265,7 +266,7 @@ internal static class StorageStamping
 
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
-        return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable
+        return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable && !TypeParameterOccurrences.BearsUnknown(type)
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
             && Value(type) is not null)];
     }

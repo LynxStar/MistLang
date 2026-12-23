@@ -218,9 +218,44 @@ public sealed class SpecializedTypeEmissionTests
         return type;
     }
 
+    private AbstractType Abstract(string name)
+    {
+        var type = new AbstractType(name, "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = Public };
+        _ = built.Model.RegisterType(type);
+        return type;
+    }
+
     private IMistType Optional(IMistType type)
     {
         return built.Interner.GetOrCreateUnionType([type, built.Type("Void")]);
+    }
+
+    [Fact]
+    public void AMappingFillsOnlyTheConditionedSlotItsClosingDeclares()
+    {
+        var text = built.Type("String");
+        var put = Abstract("IPut<>");
+        var item = DeclarationFragments.Parameter(put, put.Scope, "U");
+        var closing = built.Interner.GetOrCreateConstructedType(put, [text]);
+        var show = Type("Show");
+        var any = DeclarationFragments.Method(show, "Any", text, text);
+        var mappings = new[] { TypeParameterConstraintKind.Struct, TypeParameterConstraintKind.Class }.Select(condition =>
+        {
+            var slot = DeclarationFragments.Method(put, "Put", text, item);
+            var assumption = new TypeParameter("U", 0, slot.Scope, put) { EnclosingParameter = item };
+            assumption.ConstraintsList.Add(new KeywordConstraint(condition));
+            slot.EnclosingConditions.Add(assumption);
+            var closed = new Method("Put", text, any.ParametersList, Public) { DeclaringType = put, DeclarationNode = slot.DeclarationNode, SourceDeclaration = slot };
+            closed.EnclosingConditions.Add(assumption);
+            return new MethodMapping(any, closed, closing);
+        });
+        show.ConformancesList.Add(new ConformanceDeclaration(show, closing, "Probe", [.. mappings], [], node));
+
+        var emitted = Emit(show, instance: null);
+
+        Assert.Contains("string Probe.IPut__Standard_String.Put__o1(string p0) => this.Any(p0);", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("IPut__Standard_String.Put__o0", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("IPut__Standard_String.Put(", emitted, StringComparison.Ordinal);
     }
 
     private static Field AddField(ConcreteType owner, string name, IMistType type, MemberModifiers modifiers)

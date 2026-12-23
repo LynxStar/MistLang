@@ -13,8 +13,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// What <see cref="AbstractClosingEmitter"/> writes for an abstract with two value-routed slots (runtime-dependent-values
-/// Requirements 9.7 and 11): the predicate a test or a read passes, where <c>unknown</c> admits every value and a literal
-/// is compared, and the hidden answers a type implementing several closings gives for each slot.
+/// Requirements 9.7 and 11).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class AbstractClosingEmissionTests

@@ -23,6 +23,9 @@ public sealed class OperatorChainTests
         var (integer, text) = (built.Type("Int32"), built.Type("String"));
         var word = Newtype("Word", text);
         var plain = Enum("Plain", integer);
+        var day = Enum("Day", integer);
+        day.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
+        var days = Enum("Days", day);
         var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = Source };
         var point = HandBuiltModel.Class("Pt");
         point.Assembly = Source;
@@ -40,6 +43,9 @@ public sealed class OperatorChainTests
             ["Words"] = Enum("Words", word),
             ["Nested"] = Enum("Nested", plain),
             ["Mixed"] = Enum("Mixed", built.Interner.GetOrCreateUnionType([integer, text])),
+            ["Day"] = day,
+            ["Days"] = days,
+            ["MoreDays"] = Enum("MoreDays", days),
             ["IHas"] = contract,
             ["IHas?"] = built.Interner.GetOrCreateUnionType([contract, built.Type("Void")]),
             ["Pt"] = point,
@@ -69,6 +75,15 @@ public sealed class OperatorChainTests
     [InlineData("Points", "IHas?", "Pt")]
     [InlineData("Points", "Pt", "")]
     [InlineData("Pt", "IHas", "")]
+    [InlineData("Days", "int", "Day,Int32")]
+    [InlineData("Days", "int?", "Day,Int32")]
+    [InlineData("Days", "long", "Day,Int32")]
+    [InlineData("Days", "int|string", "Day,Int32")]
+    [InlineData("Days", "Day", "")]
+    [InlineData("MoreDays", "int", "Days,Day,Int32")]
+    [InlineData("MoreDays", "Day", "Days")]
+    [InlineData("Day", "int", "")]
+    [InlineData("Day", "int|string", "Int32")]
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
@@ -80,6 +95,7 @@ public sealed class OperatorChainTests
     [InlineData("Nested", "int", "((int)((Probe.Plain)(value)))")]
     [InlineData("Plain", "int", "((int)(value))")]
     [InlineData("Points", "IHas", "((Probe.IHas)((Probe.Pt)(value)))")]
+    [InlineData("Days", "int", "((int)((int)((Probe.Day)(value))))")]
     public void ACastWritesEachStep(string from, string to, string expected)
     {
         Assert.Equal(expected, Render(new CastExpression(HandBuiltModel.Node(), Value(from), types[to], [], types[to])));
@@ -90,6 +106,8 @@ public sealed class OperatorChainTests
     [InlineData("Words", "string", "string slot = ((Probe.Word)value);")]
     [InlineData("Points", "IHas", "Probe.IHas slot = ((Probe.Pt)value);")]
     [InlineData("Points", "Pt", "Probe.Pt slot = value;")]
+    [InlineData("Days", "long", "long slot = ((int)(Probe.Day)value);")]
+    [InlineData("Days", "Day", "Probe.Day slot = value;")]
     public void ASlotTakesAValueThroughEachStep(string from, string slot, string expected)
     {
         Assert.Contains(expected, Emit(new LocalDeclarationStatement(new LocalVariable("slot", types[slot]), Value(from))), StringComparison.Ordinal);
@@ -102,6 +120,8 @@ public sealed class OperatorChainTests
     [InlineData("Nested", "long", "((long)((Probe.Plain)value))")]
     [InlineData("Plain", "int", "value")]
     [InlineData("Words", "Word", "value")]
+    [InlineData("Days", "int", "((int)((int)(Probe.Day)value))")]
+    [InlineData("Day", "int", "value")]
     public void AnOperandReachesTheOperatorsParameterThroughEachStep(string from, string parameter, string expected)
     {
         var binary = new BinaryExpression(HandBuiltModel.Node(), Value(from), BinaryOperatorKind.LessThan, Value(from), built.Type("Boolean"))
@@ -117,6 +137,7 @@ public sealed class OperatorChainTests
     [InlineData("string?", "Words", "string", "held ?? ((Probe.Word)value)")]
     [InlineData("int?", "Nested", "int", "held ?? ((Probe.Plain)value)")]
     [InlineData("int?", "Plain", "int", "held ?? value")]
+    [InlineData("int?", "Days", "int", "held ?? ((int)(Probe.Day)value)")]
     public void AFallbackReachesTheOptionalsValueThroughEachStep(string left, string right, string type, string expected)
     {
         var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", types[left]));

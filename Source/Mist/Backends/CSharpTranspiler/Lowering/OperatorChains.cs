@@ -10,8 +10,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The types an enum's value is cast to, in order, before C# converts it to a target by itself. An enum reaches its
 /// underlying type, a newtype its source and a constituent its union each by an operator of its own, and C# applies
 /// one operator in a conversion. Mist counts none of them as a user-declared conversion, so the chain is lowered here
-/// and not refused (cast-operators spec Requirement 8.13). The last operator is left to C#, except into an abstract:
-/// C# applies no operator on the way to an interface.
+/// and not refused (cast-operators spec Requirement 8.13). The last operator is left to C#, except into an abstract and
+/// out of a .NET enum: C# applies no operator on the way to an interface, and takes its own enum for a number only when told to.
 /// </summary>
 internal static class OperatorChains
 {
@@ -19,7 +19,7 @@ internal static class OperatorChains
     {
         var declared = Plain(from);
 
-        if(to is null || declared is not EnumType)
+        if(to is null || declared is not EnumType { Assembly.HasMistSource: var chained })
         {
             return [];
         }
@@ -28,7 +28,7 @@ internal static class OperatorChains
         var held = declared;
         var steps = new List<IMistType>();
 
-        while(!ConversionRelation.IsWithinAsItself(held, target) && Next(held) is { } next)
+        while(!ConversionRelation.IsWithinAsItself(held, target) && chained && Next(held) is { } next)
         {
             steps.Add(next);
             held = Plain(next);
@@ -41,7 +41,7 @@ internal static class OperatorChains
             return entered is null ? [] : [entered];
         }
 
-        return entered is null && !EntersAbstract(to) ? [.. steps.SkipLast(1)] : steps;
+        return entered is null && !EntersAbstract(to) && !LeavesClrEnum(steps) ? [.. steps.SkipLast(1)] : steps;
     }
 
     public static bool EntersAbstract(IMistType? to)
@@ -56,7 +56,12 @@ internal static class OperatorChains
 
     private static IMistType? Next(IMistType type)
     {
-        return type is EnumType { Assembly.HasMistSource: true } declared ? declared.UnderlyingType : ConversionRelation.CloneSourceOf(type);
+        return type is EnumType declared ? declared.UnderlyingType : ConversionRelation.CloneSourceOf(type);
+    }
+
+    private static bool LeavesClrEnum(List<IMistType> steps)
+    {
+        return steps.Count > 1 && ClrEnumNumber.Has(steps[^2]);
     }
 
     private static IMistType Plain(IMistType type)

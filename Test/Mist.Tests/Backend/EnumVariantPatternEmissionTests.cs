@@ -208,6 +208,22 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal("(o is var __e1 && (__e1?.Value?.Value > 5))", Emit(Is(Reference("o", outer), above)));
     }
 
+    [Theory]
+    [InlineData(false, false, "(d is var __e1 && ((int?)__e1?.Value == 5))")]
+    [InlineData(true, false, "(d is var __e1 && ((int?)__e1?.Value < 5))")]
+    [InlineData(true, true, "(d is var __e1 && (__e1?.Value < Probe.Day.North))")]
+    public void AnEnumOverAClrEnum_IsComparedWithANumberAsItsNumber(bool orders, bool named, string expected)
+    {
+        var day = new EnumType("Day", "Probe", null, null, null) { UnderlyingType = built.Type("Int32"), Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient) };
+        var days = new EnumType("Days", "Probe", null, null, null) { UnderlyingType = day, Assembly = direction.Assembly };
+        var member = new EnumMember("North", true, Number(0));
+        Expression bound = named
+            ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), day), "North", day, member: new EnumMemberResult(member, day))
+            : Number(5);
+
+        Assert.Equal(expected, Emit(Is(Reference("d", days), new ComparisonPattern(HandBuiltModel.Node(), days, orders ? ComparisonKind.LessThan : ComparisonKind.Equal, bound))));
+    }
+
     [Fact]
     public void AConstantOverAnEnumOfAUnion_IsRefusedNamingTheUnion()
     {

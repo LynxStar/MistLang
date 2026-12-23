@@ -85,7 +85,7 @@ internal static class ConstructorConstraintSelection
 
     public static bool IsSameInput(IMistType left, IMistType right)
     {
-        return ConversionRelation.IsIdentity(left, right) || (left is TypeParameter && ReferenceEquals(left, right));
+        return ConversionRelation.IsIdentity(left, right) || (left is TypeParameter parameter && parameter.IsSameParameter(right));
     }
 
     /// <summary>

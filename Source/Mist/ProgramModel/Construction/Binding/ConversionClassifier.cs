@@ -139,7 +139,7 @@ internal static partial class ConversionClassifier
 
     private static bool Same(IMistType left, IMistType right)
     {
-        return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
+        return ReferenceEquals(left, right) || (left is TypeParameter parameter && parameter.IsSameParameter(right)) || ConversionRelation.IsIdentity(left, right);
     }
 
     private static bool Within(IMistType from, IMistType to, HashSet<string> visited)

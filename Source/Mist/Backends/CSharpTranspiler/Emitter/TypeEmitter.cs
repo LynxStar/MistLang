@@ -390,6 +390,13 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
+                if(inherited.Forwarded)
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    continue;
+                }
+
                 foreach(var arguments in UnionSpecialization.RestatedCopies(inherited.Method, inherited.Explicit ? inherited.Method.DeclaringType! : type))
                 {
                     using var copy = Copying(inherited.Method, answer: null, arguments);

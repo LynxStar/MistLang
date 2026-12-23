@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -25,7 +26,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A public restatement exposes one default on the concrete type. When the type reaches competing
 /// defaults, interface dispatch ordinarily uses each interface body directly. A public restatement
 /// inherited from a base class would implicitly implement a newly listed C# interface, so that
-/// closing needs an explicit body to protect its own default.
+/// closing needs an explicit body to protect its own default. C# also puts the member every type inherits from
+/// <c>object</c> ahead of a default with its signature, so a closing of a class that no public restatement answers forwards
+/// such a default explicitly to the body its interface keeps (<see cref="KeepsBody"/>).
 /// </para>
 /// <para>
 /// A default a struct reaches only through its base has a generated name, which a call on the struct uses. The struct may
@@ -144,6 +147,11 @@ internal static class DefaultMemberDuplication
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }
+                        else if(type is ClassType && YieldsToObject(method, substitution)
+                            && !AnswersInterface(type, closing, method, substitution, declared, restated))
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Forwarded: true));
+                        }
                     }
 
                     continue;
@@ -193,6 +201,25 @@ internal static class DefaultMemberDuplication
             .Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == entry.Method.Name));
     }
 
+    public static bool KeepsBody(Method method)
+    {
+        return method is { Body: not null, Modifiers: { IsStatic: false, IsAsync: false }, DeclaringType: AbstractType }
+            && (YieldsToObject(method, TypeSubstitution.Empty)
+                || method is { Name: "Equals", ParametersList: [{ Type: TypeParameter }], TypeParametersList.Count: 0 });
+    }
+
+    private static bool YieldsToObject(Method method, TypeSubstitution substitution)
+    {
+        return HidesObjectMember(method, substitution) && !method.Modifiers.IsAsync
+            && TypeNameEmitter.EmitUnannotated(substitution.Apply(method.ReturnType, interner: null)) == method.Name switch
+            {
+                "ToString" => "string",
+                "GetHashCode" => "int",
+                "Equals" => "bool",
+                _ => TypeNames.Of("System.Type"),
+            };
+    }
+
     private static bool HidesObjectMember(Method method, TypeSubstitution substitution)
     {
         return method.TypeParametersList.Count == 0 && ((method.Name, method.ParametersList.Count) is ("ToString" or "GetHashCode" or "GetType", 0)
@@ -209,7 +236,7 @@ internal static class DefaultMemberDuplication
         using var unannotated = TypeNameEmitter.Oblivious();
         var spelled = spell(closing);
 
-        return restated.Exists(entry => entry.AnswersClosing && ReferenceEquals(entry.Method, method) && spell(entry.Closing) == spelled)
+        return restated.Exists(entry => (entry.AnswersClosing || entry.Explicit) && ReferenceEquals(entry.Method, method) && spell(entry.Closing) == spelled)
             || declared.Any(member => member.ImplementedClosing is { } named && spell(named) == spelled
                 && InterfaceHiding.SameMethodSignature(method, substitution, member, TypeSubstitution.Empty));
 
@@ -391,4 +418,4 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false);
+    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false, bool Forwarded = false);

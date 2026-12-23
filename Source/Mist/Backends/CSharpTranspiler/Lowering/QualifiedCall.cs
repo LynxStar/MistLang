@@ -90,7 +90,7 @@ internal static class QualifiedCall
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Yields) is [var only]
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Yields && !entry.Explicit) is [var only]
             && (ReferenceEquals(restating?.Type, derived) || !only.Overloaded)
             ? only.GeneratedName : null;
     }
@@ -182,7 +182,7 @@ internal static class QualifiedCall
 
         var substitution = TypeSubstitution.ForReceiver(construction);
         return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
-            ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+            !entry.Explicit && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)

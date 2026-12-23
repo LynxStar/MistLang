@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -11,9 +12,9 @@ internal static partial class TypeEmitter
     /// <summary>
     /// No accessibility modifier: C# interface members are implicitly public. A C# default interface method is
     /// reachable on exactly the abstract-typed references Mist expects a default on, and a concrete-typed one
-    /// reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs by value
-    /// keeps its body in a non-virtual copy the virtual member forwards to, so an implementing type's
-    /// dispatcher can reach it for the closings the default answers.
+    /// reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs by value, or
+    /// one C# would let a member of <c>object</c> answer, keeps its body in a non-virtual copy the virtual member
+    /// forwards to, so an implementing type can reach it for the closings the default answers.
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
@@ -39,7 +40,7 @@ internal static partial class TypeEmitter
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        if(method.Body is not null && AbstractDispatch.Dispatched(method))
+        if(method.Body is not null && (AbstractDispatch.Dispatched(method) || DefaultMemberDuplication.KeepsBody(method)))
         {
             var signature = MethodEmitter.EmitSignature(method, diagnostics);
             WriteHeader(prefix + signature, MethodEmitter.ConstraintLines(method), writer);
@@ -87,6 +88,24 @@ internal static partial class TypeEmitter
         using(BodyEmitter.Releasing(released))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
+        }
+    }
+
+    /// <summary>
+    /// The default's body runs in the interface, where its names mean what the abstract gave them.
+    /// </summary>
+    private static void EmitForwardedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        var call = $"{AbstractDispatch.DefaultName(method)}({AbstractDispatch.DefaultArguments(method)});";
+        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
+        {
+            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}"));
+        }
+
+        using(writer.Block())
+        {
+            writer.WriteLine($"return (({spelled})this).{call}");
         }
     }
 

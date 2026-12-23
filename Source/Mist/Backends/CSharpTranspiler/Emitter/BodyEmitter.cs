@@ -725,8 +725,8 @@ internal static partial class BodyEmitter
         }
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var slots = CallSlotArguments(invocation, diagnostics);
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -3088,6 +3088,9 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
+        var slots = constructionFactory is null && product is not TypeParameter
+            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
+            : [];
         var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product, newExpression.Arguments.Any(DynamicOperands.Is));
         if(selected is not null && witnesses is not null)
         {
@@ -3100,9 +3103,7 @@ internal static partial class BodyEmitter
         // A creation with no semantic default witness calls the compatibility constructor, which still takes the
         // hidden slot values first.
         witnesses ??= [];
-        witnesses.InsertRange(0, constructionFactory is null && product is not TypeParameter
-            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
-            : []);
+        witnesses.InsertRange(0, slots);
 
         if(constructionFactory is null && OverloadNames.Marker(selected) is { } marker)
         {

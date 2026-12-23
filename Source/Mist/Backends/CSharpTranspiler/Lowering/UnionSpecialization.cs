@@ -87,7 +87,10 @@ internal sealed partial class UnionSpecialization
         this.types = types;
         this.methods = methods;
         this.interner = interner;
-        methodsByLastParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[^1]);
+        methodsByLastParameter = methods.Keys.Where(method => method is not ExtensionGetter).ToDictionary(method => method.TypeParametersList[^1]);
+        copiedGetters = methods.Keys.OfType<ExtensionGetter>().ToDictionary(getter => getter.Property, Method (getter) => getter);
+        gettersByParameters = copiedGetters.Values.ToDictionary(
+            IReadOnlyList<TypeParameter> (getter) => getter.TypeParametersList, ReferenceEqualityComparer.Instance);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -249,7 +252,9 @@ internal sealed partial class UnionSpecialization
     public static Method? MethodDeclaring(IReadOnlyList<TypeParameter>? parameters)
     {
         // Extension carriers prepend the block parameters, which several methods can share.
-        return parameters is [.., var last] ? active?.methodsByLastParameter.GetValueOrDefault(last) : null;
+        return parameters is [.., var last]
+            ? active?.gettersByParameters.GetValueOrDefault(parameters) ?? active?.methodsByLastParameter.GetValueOrDefault(last)
+            : null;
     }
 
     public static IDisposable For(ConstructedType instance)
@@ -512,7 +517,8 @@ internal sealed partial class UnionSpecialization
 
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
-        var calls = Calls(model, requiredMethods);
+        var getters = new BlockGetters(model, carried);
+        List<MethodUse> calls = [.. Calls(model, requiredMethods), .. getters.Reads];
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>();
         foreach(var op in read.SelectMany(type => type.OperatorsList)
@@ -614,7 +620,7 @@ internal sealed partial class UnionSpecialization
                 }
             }
         }
-        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes));
+        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes) || getters.Require(requiredTypes, requiredMethods));
 
         calls = Dispatched(calls, dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
@@ -718,11 +724,11 @@ internal sealed partial class UnionSpecialization
         while(units.Count > 0 && !growth.Unbounded)
         {
             var (substitution, owner, methodOwner) = units.Dequeue();
-            var ownerWidths = SpecializationGrowth.Widths(owner.TypeParametersList, substitution);
+            var ownerWidths = SpecializationGrowth.Widths(owner, substitution);
             var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => ownerWidths);
             if(methodOwner is not null)
             {
-                var methodWidths = SpecializationGrowth.Widths(methodOwner.TypeParametersList, substitution);
+                var methodWidths = SpecializationGrowth.Widths(methodOwner, substitution);
                 foreach(var parameter in methodOwner.TypeParametersList)
                 {
                     sourceWidths.Add(parameter, methodWidths);
@@ -734,7 +740,7 @@ internal sealed partial class UnionSpecialization
                 _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in constructions.Of(sourceWidths.Keys))
+            foreach(var constructed in constructions.Of(sourceWidths.Keys).Where(constructed => !getters.IsOnlyInAnother(owner, constructed)))
             {
                 var mentions = mentionsAny(constructed, sourceWidths);
                 var gainsEnclosing = constructed.Enclosing is null
@@ -761,7 +767,7 @@ internal sealed partial class UnionSpecialization
             foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(parameters.Overlaps(sourceWidths.Keys))
+                if(parameters.Overlaps(sourceWidths.Keys) && !getters.IsOnlyInAnother(owner, call))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 

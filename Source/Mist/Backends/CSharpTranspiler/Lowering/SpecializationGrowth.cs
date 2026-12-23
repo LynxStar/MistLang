@@ -18,7 +18,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
         TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths)
     {
-        var targetWidths = Widths(declaration.TypeParametersList, TypeSubstitution.ForParameters(declaration.TypeParametersList, closed));
+        var targetWidths = Widths(declaration, TypeSubstitution.ForParameters(declaration.TypeParametersList, closed));
 
         foreach(var (parameter, argument) in declaration.TypeParametersList.Zip(arguments))
         {
@@ -44,6 +44,13 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         }
 
         return Unbounded;
+    }
+
+    // The getters of one extension block share its parameters, and a read of one is no step towards another.
+    public static string Widths(IHasTypeParameters declaration, TypeSubstitution substitution)
+    {
+        var widths = Widths(declaration.TypeParametersList, substitution);
+        return declaration is ExtensionGetter getter ? $"{getter.Name}:{widths}" : widths;
     }
 
     public static string Widths(IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)

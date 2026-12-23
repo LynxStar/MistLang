@@ -46,7 +46,7 @@ internal sealed partial class NestedUnionDependencies
 
         foreach(var method in methods.Where(method => method.DeclaringType is null))
         {
-            var types = bodies.Value[null].Where(root => ReferenceEquals(root.Member, method))
+            var types = bodies.Value[null].Where(root => ReferenceEquals(root.Member, UnionSpecialization.SourceMember(method)))
                 .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).SelectMany(NamedTypes).Concat(Written(method)).ToList();
             foreach(var use in Closed(types, method, TypeSubstitution.Empty).SelectMany(Named).Select(Key).Where(confined.ContainsKey))
             {

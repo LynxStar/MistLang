@@ -180,7 +180,7 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 [cast, cast.Operand],
                 DiagnosticSnapshot.Type(cast.Operand.Type),
                 DiagnosticSnapshot.Type(cast.TargetType),
-                new SequenceValue(SlotKind.Symbol, [.. cast.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, Signature(candidate)))]));
+                Signatures(cast.AmbiguousOperators));
         }
         else if(cast.ParameterType is { } parameter)
         {
@@ -283,6 +283,11 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
             && ConversionRelation.IsIdentity(other, sourceType)
             ? sourceType
             : null;
+    }
+
+    internal static SequenceValue Signatures(IEnumerable<CastOperator> candidates)
+    {
+        return new SequenceValue(SlotKind.Symbol, [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, Signature(candidate)))]);
     }
 
     internal static string Signature(CastOperator castOperator)

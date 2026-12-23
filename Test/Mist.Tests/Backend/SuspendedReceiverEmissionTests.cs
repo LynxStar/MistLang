@@ -124,7 +124,7 @@ public sealed class SuspendedReceiverEmissionTests
     [InlineData("assigned from an arm", true)]
     [InlineData("assigned from an entry", true)]
     [InlineData("called on", true)]
-    [InlineData("assigned after an await ahead", false)]
+    [InlineData("assigned after an await ahead", true)]
     [InlineData("assigned without an await", false)]
     public void AReturnedReferenceIsNotReachedAfterAHeldReceiverAwaits(string form, bool refused)
     {
@@ -167,6 +167,39 @@ public sealed class SuspendedReceiverEmissionTests
             [Add(receiver, awaits: true)], f.Int32, show, [f.Int32]));
 
         Assert.Matches(@"(?s)^Pair (\w+) = box\.Slot\(\);.*held = new Ticket\(\).*await pending;.*return PairExtensions\.Show\(\1, held\.Add\(\w+\)\);$", emitted);
+    }
+
+    [Theory]
+    [InlineData("read", false, "return MistOwnership.Lent(ref held, new Ticket(), ref owed).Inner[1];")]
+    [InlineData("read", true, "_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e1 = await pending;\nreturn held.Inner[__e1];")]
+    [InlineData("copyable", false, "return MistOwnership.Lent(ref held, new Ticket(), ref owed).Inner[1];")]
+    [InlineData("copyable", true, "_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e1 = await pending;\nreturn held.Inner[__e1];")]
+    [InlineData("nested", true, "int __e1 = Sink.Risky();\n_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e2 = await pending;\nreturn __e1 + held.Inner[__e2];")]
+    [InlineData("selected", true, @"(?s)^int (\w+) = 0;.*held = new Ticket\(\).*\1 = 1;.*int (\w+) = await pending;\s*return \(\(\1 == 0 \? ref held : ref other\)\.Inner\)\[\2\];$")]
+    [InlineData("entry", true, @"(?s)^Box (\w+) = new Box\(\);.*held = new Ticket\(\).*await pending;.*\1\.Count = held\.Inner\[\w+\];.*return \1;$")]
+    public void AnElementOfAFieldIsReadFromTheHeldOwnerAfterItsIndexAwaits(string form, bool awaits, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var emitted = EmitHeld(owner => form switch
+        {
+            "nested" => new BinaryExpression(node, f.Call(f.Risky), BinaryOperatorKind.Add, ElementOfField(owner, awaits), f.Int32),
+            "selected" => ElementOfField(new SwitchExpression(node, f.Condition(),
+            [
+                new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, owner),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("other", ticket))),
+            ], ticket), awaits),
+            "entry" => new NewExpression(node, f.Box, [], null, [new ObjectInitializerAssignment(node, "Count", ElementOfField(owner, awaits), f.Int32)], []),
+            "copyable" => ElementOfField(owner, awaits, HandBuiltModel.Struct("Pair")),
+            _ => ElementOfField(owner, awaits),
+        });
+
+        if(expected.StartsWith("(?s)", StringComparison.Ordinal))
+        {
+            Assert.Matches(expected, emitted);
+            return;
+        }
+
+        Assert.Equal(expected, emitted);
     }
 
     [Fact]
@@ -267,6 +300,16 @@ public sealed class SuspendedReceiverEmissionTests
     private InvocationExpression Pending()
     {
         return Drop(f.Local("pending", f.ValueTaskOf(f.Int32)));
+    }
+
+    private IndexExpression ElementOfField(Expression owner, bool awaits, IMistType? type = null)
+    {
+        var node = HandBuiltModel.Node();
+        type ??= ticket;
+        var inner = new Field("Inner", type, OwnershipKind.Owned, default) { DeclaringType = (MemberType)ticket };
+        var read = new MemberAccessExpression(node, owner, inner.Name, type, member: new FieldResult(inner, ticket, []));
+        var indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], default) { DeclaringType = (MemberType)type };
+        return new IndexExpression(node, read, awaits ? Pending() : HandBuiltModel.Literal(f.Int32, 1L), f.Int32) { Indexer = indexer };
     }
 
     private InvocationExpression Add(Expression receiver, params Expression[] arguments)

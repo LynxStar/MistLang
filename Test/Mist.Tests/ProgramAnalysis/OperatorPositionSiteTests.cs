@@ -68,6 +68,25 @@ public sealed class OperatorPositionSiteTests
     }
 
     [Theory]
+    [InlineData(false, "MIST0691")]
+    [InlineData(true, null)]
+    public void ACoalescingAssignmentThroughAConditionalAccessIsJudgedByTheMembersOwnType(bool declaredOptional, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var number = HandBuiltModel.Struct("Int32");
+        var optional = model.Interner.GetOrCreateUnionType([number, model.Type("Void")]);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(3), HandBuiltModel.Literal(HandBuiltModel.Class("Box")), "Value", optional, isConditional: true)
+        {
+            PresentType = declaredOptional ? optional : number,
+        };
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(37), target, HandBuiltModel.Literal(number), optional, isCoalescing: true);
+
+        var refusals = model.Analyze(new OperatorAnalyzer(), assignment).Where(reported => reported.Descriptor.Number.Value == "MIST0691");
+
+        Assert.Equal(expected, refusals.SingleOrDefault()?.Descriptor.Number.Value);
+    }
+
+    [Theory]
     [InlineData("coalescing", "MIST0206")]
     [InlineData("readonly", "MIST0207")]
     [InlineData("optional", "MIST0213")]

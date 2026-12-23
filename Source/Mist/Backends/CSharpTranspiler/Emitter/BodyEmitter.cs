@@ -1325,6 +1325,11 @@ internal static partial class BodyEmitter
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
+            case CastExpression { ParameterType: null, Operator: null, IsConditional: false } cast when EntersPresent(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
                 when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");

@@ -62,6 +62,15 @@ internal static class PlainConstituent
             : null;
     }
 
+    public static (Expression Optional, IMistType Payload)? Present(Expression value, IMistType target)
+    {
+        var optional = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;
+        return target is UnionType union && OptionalUnion.ContainsVoid(union) && !OptionalUnion.IsOptional(union)
+            && OptionalUnion.InnerType(ConversionClassifier.Normalized(optional.Type, interner: null)) is { } payload
+                ? (optional, payload)
+                : null;
+    }
+
     public static IMistType? Preferred(IMistType from, List<IMistType> constituents)
     {
         return constituents.Find(constituent => Same(from, constituent)) ?? MostSpecific(constituents);

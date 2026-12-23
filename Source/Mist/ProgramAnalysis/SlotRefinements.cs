@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -22,6 +23,8 @@ internal sealed class SlotRefinements
 
     private readonly Dictionary<object, (IMistType Constituent, IMistType Slot)> entered = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<Expression, (IMistType Constituent, IMistType Slot)> present = new(ReferenceEqualityComparer.Instance);
+
     public void Enter(object position, IMistType constituent, IMistType slot)
     {
         entered[position] = (constituent, slot);
@@ -30,6 +33,16 @@ internal sealed class SlotRefinements
     public (IMistType Constituent, IMistType Slot)? EnteredAs(object position)
     {
         return entered.TryGetValue(position, out var entry) ? entry : null;
+    }
+
+    public void EnterPresent(Expression optional, IMistType constituent, IMistType slot)
+    {
+        present[optional] = (constituent, slot);
+    }
+
+    public (IMistType Constituent, IMistType Slot)? PresentEnteredAs(Expression optional)
+    {
+        return present.TryGetValue(optional, out var entry) ? entry : null;
     }
 
     public void Keep(SlotCapture capture, IntegralSet values)

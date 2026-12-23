@@ -1,8 +1,10 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -60,6 +62,13 @@ internal static class TupleRefinementSites
 
     private static IEnumerable<(Expression Element, IMistType Target)> Slot(Expression element, IMistType slot, TypeInterner interner)
     {
+        var target = ConversionClassifier.Normalized(slot, interner);
+        if(target is UnionType union && union.Constituents.Any(constituent => Requirement.Refined(constituent) is not null)
+            && PlainConstituent.Present(element, target) is not null)
+        {
+            return [(element, target)];
+        }
+
         return TupleLiteralConversion.RefinementTarget(element, slot, interner) is { } refined ? [(element, refined)] : [];
     }
 }

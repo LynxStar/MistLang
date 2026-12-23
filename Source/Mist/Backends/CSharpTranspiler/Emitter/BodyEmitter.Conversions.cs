@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -187,6 +188,12 @@ internal static partial class BodyEmitter
     {
         return Unaliased(TypeNameEmitter.Closed(target)) is UnionType union && !OptionalUnion.IsOptional(union)
             && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
+    }
+
+    private static bool EntersPresent(Expression value, IMistType target)
+    {
+        return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
+            && SlotPredicates.EnteringPresent(optional, payload, "") is not null;
     }
 
     private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
@@ -495,7 +502,7 @@ internal static partial class BodyEmitter
         if(target is null || UnknownUnions.Carrier(target) is not { } carrier
             || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
             || OptionalUnion.InnerType(TypeNameEmitter.Closed(operand.Type)) is not { } payload
-            || UnionEntry.Arm(payload, carrier) is not { Entry: var entry })
+            || (UnionEntry.Arm(payload, carrier)?.Entry is var entry && entry is null && SlotPredicates.EnteringPresent(operand, payload, "") is null))
         {
             return false;
         }
@@ -503,7 +510,7 @@ internal static partial class BodyEmitter
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
-        writer.Append($" is {{ }} {present} ? {entry}({present}) : ");
+        writer.Append($" is {{ }} {present} ? {SlotPredicates.EnteringPresent(operand, payload, present) ?? $"{entry}({present})"} : ");
         EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
         writer.Append(")");
         return true;

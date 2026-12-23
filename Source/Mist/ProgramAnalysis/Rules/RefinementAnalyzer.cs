@@ -324,6 +324,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             if(considered.Count == 0)
             {
+                if(plain != PlainEntry.None && PlainConstituent.Present(value, target) is var (optional, payload))
+                {
+                    NeedRefinement(state, new ElementReadExpression(value.Node, payload), target, at, onConstraint, measured, reading, PlainEntry.Factory, optional);
+                }
+
                 return;
             }
 
@@ -363,7 +368,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 : AnySatisfied(known, considered, value.Type, reading, measured, Length(state, measured), literal, value)
                     || PlainConstituent.Admits(target, value, plain, out spelled))
             {
-                if(spelled is not null)
+                if(spelled is not null && value is ElementReadExpression && position is Expression optional)
+                {
+                    context.Refinements.EnterPresent(optional, spelled, target);
+                }
+                else if(spelled is not null)
                 {
                     context.Refinements.Enter(position ?? value, spelled, target);
                 }

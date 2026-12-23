@@ -8,7 +8,7 @@ namespace Mist.Tests.Semantics;
 /// <summary>
 /// Constructions and tuples are keyed on the identity of each type they are built from, in order, so a
 /// second instance that merely shares a name is a different argument; <c>NamesakeInteger</c> is that
-/// instance. Every distinctness case is checked against an identical request that does reuse.
+/// instance.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ConstructedTupleAndAnonymousInterningTests

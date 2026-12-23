@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -88,6 +89,57 @@ public sealed class QualifiedBoundedReceiverTests
     }
 
     [Theory]
+    [InlineData(false, "((Refusal.IG<int>)__e1).Count is 2", "((Refusal.IG<int>)__e1).Count is var")]
+    [InlineData(true, "{ __Count_Value0: 2 }", "__e1.__Count_Value0 is var")]
+    public void ACopysPatternReadsTheMemberOfTheClosingItsConstraintNames(bool structure, string read, string counted)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        if(structure)
+        {
+            argument.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        }
+
+        _ = QualifiedFixture.QualifiedProperty(argument, shape.OfInt, "Count", shape.Integer);
+        var item = Bounded("W", shape.OfInt);
+        var node = HandBuiltModel.Node();
+        var member = new PropertyResult(slot, shape.OfInt, []);
+        var two = new ComparisonPattern(node, shape.Integer, ComparisonKind.Equal, HandBuiltModel.Literal(shape.Integer, 2L));
+        var clause = new PropertyPattern(node, item, [new PropertySubpattern(node, "Count", two, shape.Integer, member)]);
+        var list = new ListPattern(node, [new ListPatternElement(two, false, shape.Integer)], item) { CountMember = member };
+
+        Assert.DoesNotContain("(Refusal.IG<int>)", Matched(item, clause) + Matched(item, list), StringComparison.Ordinal);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+        Assert.Contains(read, Matched(item, clause), StringComparison.Ordinal);
+        Assert.Contains(counted, Matched(item, list), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopysSwitchReadsTheMemberOfOneClosingOnce()
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Count", shape.Integer);
+        var (node, copied) = (HandBuiltModel.Node(), DeclarationFragments.Method(HandBuiltModel.Class("Program"), "Run", shape.Integer));
+        var item = Bounded("W", shape.OfInt);
+        copied.TypeParametersList.Add(item);
+        var arms = new[] { 2L, 3L }.Select(count => new SwitchArm(node, new PropertyPattern(node, item, [new PropertySubpattern(node, "Count",
+            new ComparisonPattern(node, shape.Integer, ComparisonKind.Equal, HandBuiltModel.Literal(shape.Integer, count)), shape.Integer, new PropertyResult(slot, shape.OfInt, []))]),
+            null, HandBuiltModel.Literal(shape.Integer, count))).ToList();
+        using var copy = TypeEmitter.Specializing(copied, [shape.Concrete]);
+
+        var emitted = PropertyPatternEmissionTests.Emit(new SwitchExpression(node, Local(item), arms, shape.Integer));
+
+        Assert.Equal(2, emitted.Split("(__e1 = true) ? __e2 = ((Refusal.IG<int>)").Length - 1);
+    }
+
+    private static string Matched(IMistType tested, Pattern pattern)
+    {
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), Local(tested), pattern, HandBuiltModel.Class("Boolean")));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACopyReachesThePlainMemberAnsweringTheClosingBesideAQualifiedOne(bool structure)
@@ -108,6 +160,54 @@ public sealed class QualifiedBoundedReceiverTests
 
         Assert.NotNull(OverloadNames.Of(plain));
         Assert.Equal(structure ? $"sink.{OverloadNames.Of(plain)}()" : "((Refusal.IG<int>)sink).Pick()", Render(call));
+    }
+
+    [Theory]
+    [InlineData("two closings", true)]
+    [InlineData("a hiding member", true)]
+    [InlineData("one closing", false)]
+    [InlineData("the closing itself", false)]
+    public void ACopyClosingTheParameterToAnAbstractNamesTheClosingOnlyBesideARival(string reached, bool cast)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        var wider = shape.Fragment.Abstract("IWider");
+        wider.BaseAbstractTypes.Add(shape.OfInt);
+        if(reached == "two closings")
+        {
+            wider.BaseAbstractTypes.Add(shape.OfText);
+        }
+        else if(reached == "a hiding member")
+        {
+            _ = DeclarationFragments.Method(wider, "Pick", shape.Text);
+            wider.PropertiesList.Add(new Property("Count", shape.Text, DeclarationFragments.Public) { DeclaringType = wider, Getter = new PropertyAccessor() });
+        }
+
+        var item = Bounded("W", shape.OfInt);
+        var (call, count, last) = Reads(shape, slot, item);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [reached == "the closing itself" ? shape.OfInt : wider]));
+
+        Assert.Equal(
+            cast ? ("((Refusal.IG<int>)sink).Pick()", "((Refusal.IG<int>)sink).Count", "sink[((Refusal.IG<int>)sink).Count - 1]")
+                : ("sink.Pick()", "sink.Count", "sink[^1]"),
+            (Render(call), Render(count), Render(last)));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ACopyReachesADefaultThroughTheConstrainedClosingWhereClosingsCompete(bool structure, bool competing)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        argument.BaseAbstractTypes.Clear();
+        argument.BaseAbstractTypes.AddRange(competing ? [shape.OfInt, shape.OfText] : [shape.OfInt]);
+        var item = Bounded("W", shape.OfInt);
+        var (call, _, _) = Reads(shape, Count(shape), item);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        Assert.Equal(competing ? "((Refusal.IG<int>)sink).Pick()" : "sink.Pick()", Render(call));
     }
 
     [Fact]

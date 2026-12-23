@@ -41,7 +41,7 @@ internal static class MethodEmitter
         var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
         var closing = method.ImplementedClosing;
         var copy = UnionSpecialization.CopyOf(method);
-        var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
+        var hidden = closing is null ? null : TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy));
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
             && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
@@ -151,6 +151,8 @@ internal static class MethodEmitter
                 if(!AsyncLentLocations.RefusesSlot(completed, method, diagnostics))
                 {
                     using var completing = TypeEmitter.Copying(completed, method, copy);
+                    using var widened = Monomorph.InScope() is { } width && width.Owns(method.TypeParametersList)
+                        ? Monomorph.For(completed.TypeParametersList, width.Widths)?.Enter() : null;
                     var separated = true;
                     SlotBridgeBody.EmitForwarder(promoting, completed, method, ClosingName(closing, method.DeclaringType), closedBy, [], writer, diagnostics, ref separated);
                 }
@@ -160,7 +162,7 @@ internal static class MethodEmitter
 
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy)}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy))}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
@@ -187,7 +189,7 @@ internal static class MethodEmitter
         CSharpWriter writer, DiagnosticBag diagnostics)
     {
         _ = EmitSignature(method, diagnostics, out var callName, hidden);
-        var signature = EmitSignature(method, diagnostics, out _, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy), completes: slot);
+        var signature = EmitSignature(method, diagnostics, out _, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy)), completes: slot);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(slot, parameter, method, index)));
         writer.WriteBlankLine();
@@ -402,7 +404,17 @@ internal static class MethodEmitter
 
     internal static bool HidesParameters(Method method)
     {
-        return HiddenParameters(method, Kept(method)).Count > 0;
+        return HiddenParameters(method).Count > 0;
+    }
+
+    internal static bool TakesOnlyDeclared(Method method)
+    {
+        return !HidesParameters(method);
+    }
+
+    internal static List<string> HiddenParameters(Method method)
+    {
+        return HiddenParameters(method, Kept(method));
     }
 
     private static List<string> HiddenParameters(Method method, IReadOnlyList<TypeParameter> declared, StructType? absorbing = null)

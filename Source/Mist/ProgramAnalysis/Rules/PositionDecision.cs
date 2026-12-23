@@ -71,6 +71,25 @@ internal static class PositionDecision
         };
     }
 
+    /// <summary>
+    /// The struct a property or indexer write changes, which C# therefore requires to be a variable. A setter that is
+    /// readonly, or belongs to a readonly struct, is called on any value.
+    /// </summary>
+    public static Expression? ReceiverSet(Expression target)
+    {
+        var (receiver, setter, modifiers) = target switch
+        {
+            MemberAccessExpression { Member: PropertyResult { Property: var property }, Receiver: var holder } => (holder, property.Setter, property.Modifiers),
+            IndexExpression { Indexer: { } indexer, Receiver: var holder } => (holder, indexer.Setter, indexer.Modifiers),
+            _ => default,
+        };
+
+        return setter is { IsInit: false, IsClrReadonly: false } && !modifiers.IsStatic && !ReadonlyInference.Declared(setter, modifiers).IsReadonly
+            && PurityJudge.DefinitionOf(receiver.Type) is not StructType { IsReadonly: true } && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type))
+            ? receiver
+            : null;
+    }
+
     public static bool IsReadonlySpanElement(Expression expression)
     {
         return expression is IndexExpression index && !Indexability.IsRange(index.Index.Type)

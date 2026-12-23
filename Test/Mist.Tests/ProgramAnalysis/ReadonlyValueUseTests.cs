@@ -283,8 +283,9 @@ public sealed class ReadonlyValueUseTests
         };
 
         _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. before, Do(OnThis(called))], isReadonly: true);
+        string[] stored = shape == "changes a field linked to it where the store is not followed" ? ["MIST0712"] : [];
 
-        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze().Select(refusal => refusal.Number.Value));
+        Assert.Equal(refused ? ["MIST0710", .. stored] : [], f.Analyze().Select(refusal => refusal.Number.Value).Order());
     }
 
     [Theory]
@@ -339,6 +340,60 @@ public sealed class ReadonlyValueUseTests
         _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), runs, Do(OnThis(visit))], isReadonly: true);
 
         Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("method group", true)]
+    [InlineData("method group", false)]
+    [InlineData("method group with no receiver written", true)]
+    [InlineData("method group taken by another method", true)]
+    [InlineData("method group taken by another method", false)]
+    [InlineData("property pattern", true)]
+    [InlineData("property pattern", false)]
+    [InlineData("property pattern in a switch", true)]
+    [InlineData("list pattern", true)]
+    [InlineData("list pattern", false)]
+    [InlineData("index from the end", true)]
+    [InlineData("index from the end", false)]
+    [InlineData("foreach", true)]
+    [InlineData("foreach", false)]
+    public void ConstructorMayNotChangeWhatItStoredWhereNoCallIsWritten(string shape, bool refused)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var steps = OwnedSlotFragments.Class("Steps", default);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var me = new ThisExpression(Node(), f.Holder);
+        var changes = Block(Do(f.Clearing(Static(refused ? f.Kept : other))), Give(f.Number(1)));
+        var visit = f.Define(f.Holder, "Visit", f.Int32, isStatic: false, [], _ => [.. changes.Statements]);
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = changes } };
+        var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32, default)], DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(f.Number(1))) } };
+        var one = new ComparisonPattern(Node(), f.Int32, ComparisonKind.Equal, f.Number(1));
+        var reading = new PropertyPattern(Node(), f.Holder, [new PropertySubpattern(Node(), size.Name, one, f.Int32, new PropertyResult(size, f.Holder, []))]);
+
+        Statement taken(Expression? receiver)
+        {
+            return Do(new FunctionReferenceExpression(Node(), receiver, visit, new FunctionType([], f.Int32)));
+        }
+
+        var runs = shape switch
+        {
+            "method group" => taken(me),
+            "method group with no receiver written" => taken(null),
+            "method group taken by another method" => Do(OnThis(f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [taken(me)]))),
+            "property pattern" => Do(new IsPatternExpression(Node(), me, reading, truth)),
+            "property pattern in a switch" => Do(new SwitchExpression(Node(), me, [new SwitchArm(Node(), reading, null, f.Number(1))], f.Int32)),
+            "list pattern" => Do(new IsPatternExpression(Node(), me, new ListPattern(Node(), [new ListPatternElement(one, IsSlice: false, f.Int32)], f.Holder) { Reads = new CountedIndexer(indexer, f.Int32, size) }, truth)),
+            "index from the end" => Do(new IndexExpression(Node(), me, f.Number(1), f.Int32) { FromEnd = new CountedIndexer(indexer, f.Int32, size) }),
+            _ => new ForEachStatement(Named("item", f.Int32), me, Block())
+            {
+                GetEnumerator = f.Define(f.Holder, "GetEnumerator", steps, isStatic: false, [], _ => [changes.Statements[0], Give(New(steps))]),
+                MoveNext = f.Define(steps, "MoveNext", truth, isStatic: false, [], _ => [Give(New(truth))]),
+            },
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), runs], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
     }
 
     [Theory]
@@ -443,6 +498,74 @@ public sealed class ReadonlyValueUseTests
         _ = f.Building(f.Holder, [f.Box], p => [Do(OnThis(link)), Set(Static(f.Kept), p[0]), Do(f.Clearing(Static(other)))], isReadonly: true);
 
         Assert.Empty(f.Analyze());
+    }
+
+    [Theory]
+    [InlineData("linked by a method", true)]
+    [InlineData("linked through another method", true)]
+    [InlineData("linked by two methods", true)]
+    [InlineData("linked twice by one method", true)]
+    [InlineData("linked through a local", true)]
+    [InlineData("linked in an earlier turn of a loop", true)]
+    [InlineData("linked by a method that calls itself", true)]
+    [InlineData("linked by a getter in a pattern", true)]
+    [InlineData("linked after the change", false)]
+    [InlineData("linked to a field that holds something else", false)]
+    [InlineData("linked before the source was linked", false)]
+    [InlineData("given another object since", false)]
+    [InlineData("given another object by a method since", false)]
+    [InlineData("linked once the source holds another object", false)]
+    public void ConstructorMayNotChangeAFieldItsOwnMethodLinkedToTheParameter(string shape, bool refused)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var local = Named("local", f.Box);
+        var condition = Named("condition", f.Int32);
+        var link = method("Link", Set(Static(other), Static(f.Kept)));
+        var forward = method("Forward", Set(Static(third), Static(other)));
+        var clear = Do(f.Clearing(Static(other)));
+        var clearThird = Do(f.Clearing(Static(third)));
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public)
+        {
+            DeclaringType = f.Holder,
+            Getter = new PropertyAccessor { Body = Block(Set(Static(other), Static(f.Kept)), Give(f.Number(1))) },
+        };
+        var again = method("Again", new IfStatement(Use(condition), Block(), Block(Set(Static(other), Static(f.Kept)))));
+        again.Body!.Statements = [Let(condition, f.Number(1)), new IfStatement(Use(condition), Block(Do(OnThis(again))), Block(Set(Static(other), Static(f.Kept))))];
+
+        Method method(string name, params Statement[] body)
+        {
+            return f.Define(f.Holder, name, f.Void, isStatic: false, [], _ => body);
+        }
+
+        Statement[] body = shape switch
+        {
+            "linked by a method" => [Do(OnThis(link)), clear],
+            "linked through another method" => [Do(OnThis(method("Outer", Do(OnThis(link))))), clear],
+            "linked by two methods" => [Do(OnThis(link)), Do(OnThis(forward)), clearThird],
+            "linked twice by one method" => [Do(OnThis(method("Both", Set(Static(other), Static(f.Kept)), Set(Static(third), Static(other))))), clearThird],
+            "linked through a local" => [Do(OnThis(method("Swap", Let(local, Static(f.Kept)), Set(Static(f.Kept), Static(other)), Set(Static(other), Use(local))))), clear],
+            "linked in an earlier turn of a loop" => [Let(condition, f.Number(1)), new WhileStatement(Use(condition), Block(clear, Do(OnThis(link))))],
+            "linked by a method that calls itself" => [Do(OnThis(again)), clear],
+            "linked by a getter in a pattern" =>
+            [
+                Do(new IsPatternExpression(Node(), new ThisExpression(Node(), f.Holder), new PropertyPattern(Node(), f.Holder,
+                    [new PropertySubpattern(Node(), size.Name, new ComparisonPattern(Node(), f.Int32, ComparisonKind.Equal, f.Number(1)), f.Int32, new PropertyResult(size, f.Holder, []))]), truth)),
+                clear,
+            ],
+            "linked after the change" => [clear, Do(OnThis(link))],
+            "linked to a field that holds something else" => [Do(OnThis(method("Swerve", Set(Static(other), Static(third))))), clear],
+            "linked before the source was linked" => [Do(OnThis(method("Both", Set(Static(third), Static(other)), Set(Static(other), Static(f.Kept))))), clearThird],
+            "given another object since" => [Do(OnThis(link)), Set(Static(other), New(f.Box)), clear],
+            "given another object by a method since" => [Do(OnThis(link)), Do(OnThis(method("Reset", Set(Static(other), New(f.Box))))), clear],
+            "linked once the source holds another object" => [Set(Static(f.Kept), New(f.Box)), Do(OnThis(link)), clear],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. body], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze(truth).Select(refusal => refusal.Number.Value));
     }
 
     [Theory]

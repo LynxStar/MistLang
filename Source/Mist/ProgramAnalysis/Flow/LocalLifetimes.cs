@@ -432,12 +432,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         if(MayThrow(step))
         {
             var after = Transfer(state, step);
+            var leaves = step.Node is not Expression evaluated || !StatementExits.OnlyCombines(evaluated);
 
             foreach(var (owner, holding) in after)
             {
                 if(holding.HasFlag(Holding.Owned) && !owners.IsAliasable(owner))
                 {
-                    plan.Owe(owner);
+                    plan.Owe(owner, leaves);
                 }
             }
 

@@ -12,13 +12,16 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class AsyncSlotBridgeEmitter
 {
-    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, VariadicUseRegistry? uses = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>()
-            .Select(mapping => MethodEmitter.Forwarder(mapping,
-                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{OverloadNames.Spelled(mapping.Target)}", diagnostics))
-            .Select(form => form.Signature)
+            .SelectMany(mapping => TypeEmitter.RestatedWidths(mapping.Target, uses, type).Select(width =>
+            {
+                using var specialized = width?.Enter();
+                var name = TypeEmitter.AtWidths(mapping.Target, OverloadNames.Spelled(mapping.Target));
+                return MethodEmitter.Forwarder(mapping, $"{TypeNameEmitter.Emit(mapping.Declarer)}.{name}", diagnostics).Signature;
+            }))
             .ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
@@ -51,12 +54,17 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source) || IsWithheld(slot, reached))
+                if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source) || IsWithheld(slot, reached)
+                    || AbsorbedAbstracts.AnswersExplicitly(type, reached, slot, substitution, source))
                 {
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+                {
+                    using var copy = TypeEmitter.Copying(slot, source, arguments);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
+                }
             }
         }
     }

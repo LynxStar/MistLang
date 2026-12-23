@@ -229,7 +229,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType),
-                () => ConformsNatively(answer.DeclaringType, abstractType)))
+                () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, [],

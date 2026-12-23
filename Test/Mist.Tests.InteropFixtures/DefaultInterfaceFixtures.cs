@@ -116,6 +116,41 @@ public interface IBoard<T> : IGauge, IGauge<T>, IGauge<T[]>, Panel<int>.IUpper, 
     abstract int Panel<int>.ILower.Mark { get; set; }
 }
 
+public interface IShelf<K>
+{
+    int this[K slot] { get; set; }
+
+    int this[K slot, int depth] { get; set; }
+
+    int this[string label] { get; set; }
+}
+
+public interface ILabelledShelf : IShelf<int>
+{
+    int IShelf<int>.this[string label]
+    {
+        get => 1;
+        set { }
+    }
+
+    abstract int IShelf<int>.this[int slot] { get; set; }
+}
+
+public class InitShelf
+{
+    public int this[int slot]
+    {
+        get => slot;
+        init { }
+    }
+
+    public int this[string label]
+    {
+        get => label.Length;
+        set { }
+    }
+}
+
 public static class Greeters
 {
     public static string Through(IGreeter greeter)

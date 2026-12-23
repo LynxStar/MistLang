@@ -273,7 +273,9 @@ internal sealed class OverloadNames : IDisposable
 
     private static IEnumerable<Method> Rechosen(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)
     {
-        return overloads.GroupBy(closedKey, StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike).Select(entry => entry.Method);
+        return overloads.Where(entry => ErasedSlots.Rechosen(entry.Method))
+            .Concat(overloads.GroupBy(closedKey, StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike))
+            .Select(entry => entry.Method);
 
         static string closedKey((Method Method, TypeSubstitution Closing) entry)
         {

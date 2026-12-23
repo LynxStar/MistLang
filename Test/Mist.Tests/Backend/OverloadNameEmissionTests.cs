@@ -391,6 +391,26 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void AnInheritedOverloadThatLeavesASlotOutTakesItsOwnNameBesideTheDerivedStructsOwn()
+    {
+        var (integer, text) = (slots.Refinements.Built.Type("Int32"), slots.Refinements.Built.Type("String"));
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf<>");
+        leaf.BaseType = root;
+        var element = new TypeParameter("U", 0, leaf.Scope, leaf);
+        leaf.TypeParametersList.Add(element);
+        var (inherited, own) = (DeclareOn(root, "Tick", slots.ArrayOf(slots.Literal(2)), text), DeclareOn(leaf, "Tick", slots.ArrayOf(slots.Literal(3)), element));
+        var alone = DeclareOn(root, "Alone", slots.ArrayOf(slots.Literal(2)), text);
+        var (narrow, wide) = (DeclareOn(root, "Kept", text), DeclareOn(leaf, "Kept", integer));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, leaf], []), [root, leaf]);
+
+        Assert.Equal($"Tick{Mark}int_a2_z{Mark}string", OverloadNames.Of(inherited));
+        Assert.Equal($"Tick{Mark}int_a3_z{Mark}U", OverloadNames.Of(own));
+        Assert.All([alone, narrow, wide], method => Assert.Null(OverloadNames.Of(method)));
+    }
+
+    [Fact]
     public void OverloadsABaseAndADerivedStructSpellAlikeTakeTheNameOfTheTypeThatDeclaresThem()
     {
         var root = HandBuiltSlots.Generic(HandBuiltModel.Struct("Root<>"), "N", slots.Int);

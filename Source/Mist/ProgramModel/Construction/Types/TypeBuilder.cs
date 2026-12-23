@@ -404,8 +404,6 @@ internal sealed class TypeBuilder
         // Ensure the namespace exists (for extensions/conformances that reference it).
         _ = context.ProgramModel.GetOrAddNamespace(typeDef.NamespaceName);
 
-        // This is also what makes a nested type visible by simple name inside its declaring type,
-        // whose scope reads NestedTypes rather than keeping a table of its own.
         if(declaringType is not null)
         {
             if(declared is not null && TypeParameterPopulator.NamedLike(typeDef, declaringType) is { } parameter)
@@ -415,6 +413,8 @@ internal sealed class TypeBuilder
                     new NameValue(parameter.Name), DiagnosticSnapshot.Type(declaringType));
             }
 
+            // This is also what makes a nested type visible by simple name inside its declaring type,
+            // whose scope reads NestedTypes rather than keeping a table of its own.
             declaringType.NestedTypes.Add(typeDef);
         }
         else

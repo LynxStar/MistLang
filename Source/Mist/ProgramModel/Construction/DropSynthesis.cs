@@ -9,13 +9,13 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction;
 
 /// <summary>
-/// The one home of drop-semantics Requirement 10.1: which types get a <c>Drop</c> they never declared, read by every
-/// backend that emits one. Only a type with a single holder to release what it holds has one: a linear or relevant type,
-/// or an Owned_Type. The top of a class hierarchy where only a subclass releases something has an empty one
-/// (<see cref="ConcreteType.DropsInSubclass"/>), so a slot typed as the base still releases what it holds. No member is
-/// bound for it: ownership-v3 design point 23 has the ownership check answer a synthesized <c>Drop</c> field by field.
-/// A struct is emitted flattened and inherits only a declared <c>Drop</c>, which is copied into it, so it releases
-/// itself the slots of its base structs, up to the nearest one that declares one.
+/// Which types get a <c>Drop</c> they never declared (drop-semantics Requirement 10.1). Only a type with a single
+/// holder to release what it holds has one: a linear or relevant type, or an Owned_Type. The top of a class hierarchy
+/// where only a subclass releases something has an empty one (<see cref="ConcreteType.DropsInSubclass"/>), so a slot
+/// typed as the base still releases what it holds. No member is bound for it: ownership-v3 design point 23 has the
+/// ownership check answer a synthesized <c>Drop</c> field by field. A struct is emitted flattened and inherits only a
+/// declared <c>Drop</c>, which is copied into it, so it releases itself the slots of its base structs, up to the
+/// nearest one that declares one.
 /// </summary>
 internal static class DropSynthesis
 {

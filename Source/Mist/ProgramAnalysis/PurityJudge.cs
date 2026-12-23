@@ -444,8 +444,8 @@ internal static partial class PurityJudge
             return new Slot(HolderOf(property, receiver), Owned: false, receiver is null or ThisExpression);
         }
 
-        // An owned field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but nothing
-        // refuses one yet, so a field either answer calls owning is judged as one.
+        // An 'owned' field of an ordinary type is not an Owning_Slot (ownership-v3 Requirements 1.5 and 4), but no rule
+        // refuses one whose type takes a tier without being an Owned_Value, so a field either answer calls owning is one.
         private static bool IsOwningSlot(Field field, IMistType? holder)
         {
             return OwnedSlots.IsOwned(field, holder ?? field.DeclaringType, OwnedSlots.Clones) || OwnedProvenance.IsOwned(field);

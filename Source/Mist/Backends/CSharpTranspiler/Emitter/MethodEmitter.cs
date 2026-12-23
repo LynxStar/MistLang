@@ -292,9 +292,6 @@ internal static class MethodEmitter
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method);
-        // A specialization declares the pack's expansion in the pack's place and carries the width
-        // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
-        // differ in what they declare, so they cannot be one C# method.
         var declared = Kept(method);
         var name = IdentifierSpelling.Of(method.Name);
 
@@ -585,10 +582,6 @@ internal static class MethodEmitter
         return string.Join(",", signature.Select(type => TypeNameEmitter.Emit(substitution.Apply(type, interner: null))));
     }
 
-    /// <summary>
-    /// Void takes the native C# form rather than Standard.Void, and a promoted method's emitted
-    /// return type is a task the model never mentions: see <see cref="AsyncPromotion"/>.
-    /// </summary>
     internal static string EmitReturnType(Method method)
     {
         var emitted = AsyncPromotion.IsPromoted(method)

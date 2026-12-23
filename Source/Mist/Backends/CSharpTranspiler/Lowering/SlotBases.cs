@@ -278,7 +278,7 @@ internal sealed partial class SlotBases : IDisposable
     /// <summary>
     /// A derived struct entering a value-routed ancestor at a closing other than the one its own operator yields, such
     /// as a refinement, a literal or a method's dependent parameter: its operator yields the ancestor at the closing it
-    /// inherits, which <see cref="SlotAnchors.Reencode"/> then re-closes, since C# chains no two user-defined conversions.
+    /// inherits, which <see cref="SlotAnchors.Reencode"/> then re-closes.
     /// The ancestor's anchor closing needs no re-closing, the ancestor's own operator reaching it.
     /// </summary>
     private static Converted? Reclosed(IMistType? from, IMistType? to)

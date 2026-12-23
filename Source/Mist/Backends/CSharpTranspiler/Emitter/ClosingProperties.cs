@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// property's place, whose one parameter, a key type of the property's own, holds the predicate of the closing the access
 /// goes through, as <see cref="AbstractClosingEmitter"/>'s hidden reads take it. An indexer rather than a pair of methods,
 /// because it stays a C# location: an assignment, a compound assignment and a reference are written on it as on the
-/// property. Each type that implements the abstract answers it for all of its closings.
+/// property.
 /// </summary>
 internal sealed class ClosingProperties : IDisposable
 {

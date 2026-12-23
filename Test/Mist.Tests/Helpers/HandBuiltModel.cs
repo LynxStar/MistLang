@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -53,6 +54,20 @@ internal sealed class HandBuiltModel
     public static StructType Struct(string name)
     {
         return new StructType(name, "Probe", new Scope(null), null, null);
+    }
+
+    public StructType NewtypeComparedWith(IMistType other)
+    {
+        var newtype = Struct("Wrapped");
+        newtype.CloneSource = Struct("Point");
+        newtype.CloneSourceType = newtype.CloneSource;
+        newtype.OperatorsList.Add(new Operator(
+            OperatorKind.EqualEqual, Type("Boolean"), [new Parameter("left", newtype), new Parameter("right", other)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = newtype,
+        });
+
+        return newtype;
     }
 
     public static EnumType Enum(string name, IMistType underlying)

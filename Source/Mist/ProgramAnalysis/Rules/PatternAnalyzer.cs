@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -217,7 +218,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
-        var tested = test.Constituent ?? test.NarrowedType;
+        var tested = test.Constituent is null or ITupleType ? test.NarrowedType : test.Constituent;
         var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
@@ -255,7 +256,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
-            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
@@ -286,9 +288,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
-        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent,
-        // so an optional is refused only where C# is certain to refuse the pattern.
+        // C# compares more with an optional than Comparability lists, such as a constant with System.IComparable?.
+        // Those stay silent, so an optional is refused only where C# is certain to refuse the pattern.
         if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
@@ -307,7 +308,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(comparison.Kind == ComparisonKind.Equal)
         {
             var holds = isNewtype
-                ? comparison.Bound.Type is EnumType constant && NewtypeMeets(constant, comparison.Bound, input, held, interner)
+                ? comparison.Bound.Type is EnumType constant
+                    && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
                 : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
             return holds
@@ -351,18 +353,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return held is UnionType || Requirement.Unrefined(held) is EnumType { Assembly.HasMistSource: true };
     }
 
-    private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)
-    {
-        return (constant.Assembly.HasMistSource || !ClonesAnIntrinsic(held))
-            && (input is UnionType || Comparability.HoldsConstant(held, bound, interner));
-    }
-
-    private static bool ClonesAnIntrinsic(IMistType type)
-    {
-        return ConversionRelation.CloneSourceOf(Requirement.Unrefined(type)) is { } source
-            && (source is ConcreteType { IsIntrinsic: true } || ClonesAnIntrinsic(source));
-    }
-
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)
     {
         var covering = new List<Pattern>();
@@ -384,6 +374,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
         return earlier.Any(pattern => Covers(pattern, later, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
+                || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }
@@ -406,7 +397,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)
     {
-        return input is UnknownType or TypeParameter
+        return input is TypeParameter
             && earlier is TypeTestPattern
             && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal }
             && MatchedValues.Covered([earlier], later, literal.Type);

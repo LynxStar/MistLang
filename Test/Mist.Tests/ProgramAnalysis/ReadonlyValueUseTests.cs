@@ -234,6 +234,234 @@ public sealed class ReadonlyValueUseTests
         Assert.Equal("MIST0711", refusal.Number.Value);
     }
 
+    [Theory]
+    [InlineData("changes another field", false)]
+    [InlineData("changes another field through another method", false)]
+    [InlineData("changes another field a method links to a third", false)]
+    [InlineData("changes the field", true)]
+    [InlineData("changes the field through another method", true)]
+    [InlineData("changes the field through a property", true)]
+    [InlineData("changes the field through a local", true)]
+    [InlineData("changes a field the constructor links to it", true)]
+    [InlineData("changes a field a method links to it", true)]
+    [InlineData("changes a field a method links to it through a reference", true)]
+    [InlineData("changes a field a method links to the whole object", true)]
+    [InlineData("changes a field linked to it where the store is not followed", true)]
+    public void ConstructorMayCallAMethodThatChangesOnlyWhatOtherFieldsHold(string shape, bool refused)
+    {
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var local = Named("local", f.Box);
+        var alias = Named("alias", f.Box, isRef: true);
+        var kept = new Property("Via", f.Box, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(Static(f.Kept))) } };
+        var whole = f.Define(f.Host, "Within", f.Box, isStatic: true, [f.Holder], p => [Give(Field(p[0], f.Kept))]);
+
+        Statement[] visit = shape switch
+        {
+            "changes another field" or "changes another field through another method" or "changes a field the constructor links to it"
+                or "changes a field linked to it where the store is not followed" => [Do(f.Clearing(Static(other)))],
+            "changes another field a method links to a third" => [Set(Static(other), Static(third)), Do(f.Clearing(Static(other)))],
+            "changes the field" or "changes the field through another method" => [Do(f.Clearing(Static(f.Kept)))],
+            "changes the field through a property" => [Do(f.Clearing(new PropertyReferenceExpression(Node(), kept)))],
+            "changes the field through a local" => [Let(local, Static(f.Kept)), Do(f.Clearing(Use(local)))],
+            "changes a field a method links to it" => [Set(Static(other), Static(f.Kept)), Do(f.Clearing(Static(other)))],
+            "changes a field a method links to it through a reference" => [Let(alias, Static(other)), Set(Use(alias), Static(f.Kept)), Do(f.Clearing(Static(other)))],
+            "changes a field a method links to the whole object" => [Set(Static(other), Calling(whole, new ThisExpression(Node(), f.Holder))), Do(f.Clearing(Static(other)))],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var changes = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => visit);
+        var called = shape.EndsWith("another method", StringComparison.Ordinal) ? f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [Do(OnThis(changes))]) : changes;
+
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(third), Static(f.Kept))]);
+        var me = Named("me", f.Holder);
+        Statement[] before = shape switch
+        {
+            "changes a field the constructor links to it" => [Set(Static(other), Static(f.Kept))],
+            "changes a field linked to it where the store is not followed" => [Do(OnThis(link)), Let(me, New(f.Holder)), Set(Field(Use(me), other), Static(third))],
+            _ => [],
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. before, Do(OnThis(called))], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze().Select(refusal => refusal.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("method group", false)]
+    [InlineData("method group", true)]
+    [InlineData("method group taken by another method", false)]
+    [InlineData("method group taken by another method", true)]
+    [InlineData("property pattern", false)]
+    [InlineData("property pattern", true)]
+    [InlineData("list pattern", false)]
+    [InlineData("list pattern", true)]
+    [InlineData("index from the end", false)]
+    [InlineData("index from the end", true)]
+    [InlineData("foreach", false)]
+    [InlineData("foreach", true)]
+    [InlineData("foreach with an enumerator that keeps the object", true)]
+    public void ConstructorKnowsWhatAMethodLinksWhereNoCallIsWritten(string shape, bool links)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var steps = OwnedSlotFragments.Class("Steps", default);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var owner = OwnedSlotFragments.Hold(steps, "Owner", f.Holder);
+        var me = new ThisExpression(Node(), f.Holder);
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(links ? f.Kept : third))]);
+        var visit = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(Static(other)))]);
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Do(OnThis(link)), Give(f.Number(1))) } };
+        var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32, default)], DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(f.Number(1))) } };
+        var group = Do(new FunctionReferenceExpression(Node(), me, link, new FunctionType([], f.Void)));
+        var one = new ComparisonPattern(Node(), f.Int32, ComparisonKind.Equal, f.Number(1));
+        var start = f.Building(steps, [f.Holder], p => [Set(Static(owner), p[0])]);
+
+        Statement loop(bool keeps)
+        {
+            return new ForEachStatement(Named("item", f.Int32), me, Block())
+            {
+                GetEnumerator = f.Define(f.Holder, "GetEnumerator", steps, isStatic: false, [], _ => keeps ? [Give(New(start, me))] : [Do(OnThis(link)), Give(New(steps))]),
+                MoveNext = f.Define(steps, "MoveNext", truth, isStatic: false, [], _ => keeps ? [Do(On(Static(owner), link)), Give(New(truth))] : [Give(New(truth))]),
+            };
+        }
+
+        var runs = shape switch
+        {
+            "method group" => group,
+            "method group taken by another method" => Do(OnThis(f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [group]))),
+            "property pattern" => Do(new IsPatternExpression(Node(), me, new PropertyPattern(Node(), f.Holder, [new PropertySubpattern(Node(), "Size", one, f.Int32, new PropertyResult(size, f.Holder, []))]), truth)),
+            "list pattern" => Do(new IsPatternExpression(Node(), me, new ListPattern(Node(), [new ListPatternElement(one, IsSlice: false, f.Int32)], f.Holder) { Reads = new CountedIndexer(indexer, f.Int32, size) }, truth)),
+            "index from the end" => Do(new IndexExpression(Node(), me, f.Number(1), f.Int32) { FromEnd = new CountedIndexer(indexer, f.Int32, size) }),
+            _ => loop(keeps: shape != "foreach"),
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), runs, Do(OnThis(visit))], isReadonly: true);
+
+        Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("context a method stores", true)]
+    [InlineData("context a method stores, set by another method", true)]
+    [InlineData("context a method returns", true)]
+    [InlineData("context a constructor stores", true)]
+    [InlineData("context from outside the constructor", true)]
+    [InlineData("context nothing can change", false)]
+    [InlineData("context of another value", false)]
+    [InlineData("drop at the end of a with block", true)]
+    [InlineData("drop of a local", true)]
+    [InlineData("drop of a local that holds nothing of it", false)]
+    [InlineData("comparison in a list", true)]
+    [InlineData("comparison in a list by another method", true)]
+    [InlineData("comparison in a list that runs no code", false)]
+    [InlineData("comparison of anonymous objects", true)]
+    [InlineData("comparison of anonymous objects that hold nothing of it", false)]
+    [InlineData("kind of node no rule names", true)]
+    public void ConstructorKnowsWhatCodeItCannotFollowMayLink(string shape, bool refused)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var pod = OwnedSlotFragments.Class("Pod", default);
+        var guard = OwnedSlotFragments.Class("Guard", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var list = new ClassType("List<>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsIntrinsic = true } };
+        var element = new TypeParameter("T", 0, list.Scope, list);
+        list.TypeParametersList.Add(element);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var count = OwnedSlotFragments.Hold(f.Holder, "Count", f.Int32);
+        var inside = OwnedSlotFragments.Hold(pod, "Inside", f.Box);
+        var owner = OwnedSlotFragments.Hold(guard, "Owner", f.Holder);
+        var given = new LocalVariable("given", f.Box) { IsContextBound = true, IsClauseBound = true };
+        var number = new LocalVariable("number", f.Int32) { IsContextBound = true, IsClauseBound = true };
+        var me = new ThisExpression(Node(), f.Holder);
+
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(f.Kept))]);
+        var visit = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(Static(other)))]);
+        var store = Taking(given, f.Define(f.Holder, "Store", f.Void, isStatic: false, [], _ => [Set(Static(other), Use(given))]));
+        var tally = Taking(number, f.Define(f.Holder, "Tally", f.Void, isStatic: false, [], _ => [Set(Static(count), Use(number))]));
+        var fetch = Taking(given, f.Define(f.Host, "Fetch", f.Box, isStatic: true, [], _ => [Give(Use(given))]));
+        var fill = Taking(given, f.Building(pod, [], _ => [Set(Static(inside), Use(given))]));
+        var within = f.Define(f.Holder, "Within", f.Void, isStatic: false, [], _ => [new WithBlockStatement(Static(f.Kept), Block(Do(OnThis(store))))]);
+        var show = f.Define(f.Host, "Look", f.Int32, isStatic: true, [], _ => [Give(f.Number(1))]);
+        var contains = new Method("Contains", truth, [new Parameter("item", element, new ParameterModifier(IsReadonly: true, IsRef: false, OwnershipKind.Unrestricted))],
+            DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true })
+        { DeclaringType = list };
+        list.MethodsList.Add(contains);
+        var seen = Named("seen", new ConstructedType(list, [f.Holder]));
+
+        if(shape.StartsWith("comparison", StringComparison.Ordinal) && !shape.EndsWith("no code", StringComparison.Ordinal))
+        {
+            f.Holder.BaseAbstractTypes.Add(new AbstractType("IEquatable<>", "System", new Scope(null), null, null));
+            _ = f.Define(f.Holder, "Equals", truth, isStatic: false, [f.Holder], _ => [Do(OnThis(link)), Give(New(truth))]);
+        }
+
+        if(shape == "drop at the end of a with block")
+        {
+            _ = f.Define(f.Holder, "Drop", f.Void, isStatic: false, [], _ => [Do(OnThis(link))]);
+        }
+
+        var hold = f.Building(guard, [f.Holder], p => [Set(Static(owner), p[0])]);
+        _ = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(On(Static(owner), link))]);
+        var has = f.Define(f.Host, "Has", truth, isStatic: true, [f.Holder], p => [Let(seen, new DefaultExpression(Node(), seen.Type)), Give(On(Use(seen), contains, p[0]))]);
+
+        Expression wrapped(Expression value)
+        {
+            return new AnonymousObjectExpression(Node(), [value], new AnonymousType(["Value"], [f.Holder]));
+        }
+
+        Statement[] runs = shape switch
+        {
+            "context a method stores" => [new WithBlockStatement(Static(f.Kept), Block(Do(OnThis(store))))],
+            "context a method stores, set by another method" => [Do(OnThis(within))],
+            "context a method returns" => [new WithBlockStatement(Static(f.Kept), Block(Set(Static(other), Calling(fetch))))],
+            "context a constructor stores" => [new WithBlockStatement(Static(f.Kept), Block(Set(Static(other), Field(New(fill), inside))))],
+            "context from outside the constructor" => [Do(OnThis(store))],
+            "context nothing can change" => [new WithBlockStatement(f.Number(5), Block(Do(OnThis(tally))))],
+            "context of another value" => [new WithBlockStatement(Static(third), Block(Do(Calling(show))))],
+            "drop at the end of a with block" => [new WithBlockStatement(me, Block())],
+            "drop of a local" => [Let(Named("held", guard), New(hold, me))],
+            "drop of a local that holds nothing of it" => [Let(Named("held", guard), New(hold, New(f.Holder)))],
+            "comparison in a list" or "comparison in a list that runs no code" => [Let(seen, new DefaultExpression(Node(), seen.Type)), Do(On(Use(seen), contains, me))],
+            "comparison in a list by another method" => [Do(Calling(has, me))],
+            "comparison of anonymous objects" => [Do(new BinaryExpression(Node(), wrapped(me), BinaryOperatorKind.Equal, wrapped(New(f.Holder)), truth))],
+            "comparison of anonymous objects that hold nothing of it" => [Do(new BinaryExpression(Node(), wrapped(New(f.Holder)), BinaryOperatorKind.Equal, wrapped(New(f.Holder)), truth))],
+            "kind of node no rule names" => [Do(new AsyncExpression(Node(), me, f.Holder, isLift: true))],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. runs, Do(OnThis(visit))], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze(truth, pod, guard, list).Select(refusal => refusal.Number.Value));
+    }
+
+    [Fact]
+    public void ConstructorMayChangeAFieldThatHeldTheSameBeforeTheParameterWasStored()
+    {
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(f.Kept))]);
+
+        _ = f.Building(f.Holder, [f.Box], p => [Do(OnThis(link)), Set(Static(f.Kept), p[0]), Do(f.Clearing(Static(other)))], isReadonly: true);
+
+        Assert.Empty(f.Analyze());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConstructorKnowsWhichFieldsItsBaseLinked(bool links)
+    {
+        var get = new FunctionType([], f.Box);
+        var fetch = OwnedSlotFragments.Hold(f.Holder, "Fetch", get);
+        var start = f.Building(f.Holder, [], _ => [Set(Static(fetch), new LambdaExpression(Node(), [], links ? Static(f.Kept) : New(f.Box), null, isStatic: false, get))]);
+        var derived = OwnedSlotFragments.Class("Derived", default);
+        derived.BaseType = f.Holder;
+        var visit = f.Define(derived, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(new InvocationExpression(Node(), Static(fetch), [], f.Box, null, [])))]);
+
+        f.Building(derived, [f.Box], p => [Set(Static(f.Kept), p[0]), Do(OnThis(visit))], isReadonly: true).ChainedConstructor = start;
+
+        Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(derived).Select(refusal => refusal.Number.Value));
+    }
+
     [Fact]
     public void ValueALocalFunctionPutsInAnOuterLocalLeavesWithTheResult()
     {
@@ -302,6 +530,19 @@ public sealed class ReadonlyValueUseTests
         var refusal = Assert.Single(f.Refusals(f.Box, box => [Do(f.Clearing(box))]));
 
         Assert.Equal("MIST0253", refusal.Number.Value);
+    }
+
+    private static T Taking<T>(LocalVariable context, T method)
+        where T : Method
+    {
+        method.ContextBindingsList.Add(new ContextBinding(context.Type, context.Name));
+
+        return method;
+    }
+
+    private static Expression OnThis(Method method)
+    {
+        return On(new ThisExpression(Node(), method.DeclaringType!), method);
     }
 
     private Statement[] Body(string shape, Expression box)

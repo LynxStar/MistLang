@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -19,8 +21,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>MistUnion.Held</c>, which answers that object and leaves any other value as it is. A test of the subject's own
 /// type holds for the value as it stands, and a bare constant is not a type test, so neither is redirected. Closings
 /// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
-/// the C# it would without this. An <c>unknown</c> so holds the object and never the carrier, so a test that binds it
-/// as the parameter, or heads a property pattern with it, asks the closing's witness to enter the union again.
+/// the C# it would without this, except where one copy's optional closing makes a test C# refuses. An <c>unknown</c>
+/// so holds the object and never the carrier, so a test that binds it as the parameter, or heads a property pattern
+/// with it, asks the closing's witness to enter the union again.
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
@@ -111,6 +114,11 @@ internal sealed class HeldUnions : IDisposable
         return filled;
     }
 
+    public static bool IsTested(IMistType? subject)
+    {
+        return Parameter(subject) is { } parameter && opened?.Contains(parameter) == true;
+    }
+
     public static bool Boxes(IMistType from)
     {
         return Stored(from) is { } parameter && opened?.Contains(parameter) == true;
@@ -137,12 +145,12 @@ internal sealed class HeldUnions : IDisposable
 
     public static bool Tests(Pattern pattern, IMistType? subject)
     {
-        return Parameter(subject) is { } parameter && opened?.Contains(parameter) == true && AsksType(pattern, subject!);
+        return Parameter(subject) is not null && AsksType(pattern, subject!);
     }
 
     public static bool Decides(Pattern pattern, IMistType subject)
     {
-        return Parameter(subject) is { } parameter && opened?.Contains(parameter) == true && Decidable(pattern, subject);
+        return IsTested(subject) && Decidable(pattern, subject);
     }
 
     public static bool IsTest(Pattern pattern, IMistType? subject)
@@ -150,8 +158,13 @@ internal sealed class HeldUnions : IDisposable
         return pattern is TypeTestPattern or PropertyPattern or TuplePattern && Tests(pattern, subject);
     }
 
-    public static string Held(Pattern test, string value)
+    public static string Held(Pattern test, IMistType? subject, string value)
     {
+        if(!IsTested(subject))
+        {
+            return $"(object){value}";
+        }
+
         var asked = Asked(test);
         var closed = asked is null ? null : BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked));
         var itself = closed is TypeParameter || (closed is not null && UnknownUnions.Carrier(closed) is not null);
@@ -263,8 +276,31 @@ internal sealed class HeldUnions : IDisposable
             NegatedPattern negated => AsksType(negated.Operand, subject),
             ConjunctionPattern conjunction => conjunction.Operands.Any(operand => AsksType(operand, subject)),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => AsksType(operand, subject)),
-            _ => Asked(pattern) is { } asked && !ReferenceEquals(asked, subject),
+            _ => Asked(pattern) is { } asked && !ReferenceEquals(asked, subject) && (IsTested(subject) || IsForeign(asked, subject)),
         };
+    }
+
+    // C# refuses to test an optional for a type it can never hold, so the copy a closing gives one asks its boxed value.
+    private static bool IsForeign(IMistType asked, IMistType subject)
+    {
+        if(OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject))) is not { } inner)
+        {
+            return false;
+        }
+
+        var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(inner)));
+        var tested = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)));
+        return IsConcrete(present) && (IsConcrete(tested) || tested is AbstractType { DeclarationNode: not null })
+            && !(present is ITupleType && tested is ITupleType)
+            && tested.FullyQualifiedName is not ("System.ValueType" or "System.Enum")
+            && !PatternAnalyzer.HeldValueMightMatch(present, tested)
+            && TypeNameEmitter.EmitAsPatternType(present) != TypeNameEmitter.EmitAsPatternType(tested);
+    }
+
+    private static bool IsConcrete(IMistType type)
+    {
+        return type is not TypeParameter
+            && (TypeNameEmitter.IsValueKind(type) || type is ClassType or ConstructedType { Definition: ClassType });
     }
 
     private static bool Decidable(Pattern pattern, IMistType subject)

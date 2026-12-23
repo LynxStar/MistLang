@@ -83,7 +83,8 @@ internal static class TypeParameterConstruction
                 ? null
                 : OverloadResolution.Select(
                     ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
-                    context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask);
+                    context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask,
+                    erasesLengths: false);
     }
 
     private static IReadOnlyList<Expression>? Retargeted(

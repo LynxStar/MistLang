@@ -14,7 +14,7 @@ namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
 /// One bound body a member's classification reads; the owner is the type the body was written inside.
 /// </summary>
 internal readonly record struct StorageWriteRoot(
-    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, object? Chained = null);
+    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, object? Chained = null, IMistType? Defaulted = null);
 
 /// <summary>
 /// Every body a type parameter is in scope of, across the compilation's Mist source, as trees. A
@@ -131,31 +131,37 @@ internal static class StorageWriteRoots
             return;
         }
 
+        List<object> constructions = [.. concrete.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic)];
+        var injected = InstanceStorage.Of(concrete).Where(slot => slot.Initializer is null).Select(slot => slot.Type).ToList();
+        roots.AddRange(constructions.SelectMany(constructor => injected.Select(type => DefaultRoot(constructor, type, concrete, typeScope))));
+
         if(Defaultability.StatesAZero(concrete))
         {
+            constructions.Add(concrete);
             roots.Add(new StorageWriteRoot(concrete, StorageAccess.Read, Root: null, concrete, typeScope, PurityJudge.ChainedOf(concrete)));
+            roots.AddRange(Defaultability.ZeroSources(concrete).Select(type => DefaultRoot(concrete, type, concrete, typeScope)));
         }
 
         foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
-            GatherInitializer(field, field.Initializer, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
+            GatherInitializer(field, field.Initializer, new(field.Type, field.TypeIsFailed), constructions, concrete, typeScope, context, complete, roots);
         }
 
         foreach(var property in type.PropertiesList.Where(property => !property.Modifiers.IsStatic))
         {
-            GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), concrete, typeScope, context, complete, roots);
+            GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), constructions, concrete, typeScope, context, complete, roots);
         }
 
-        // A declared constructor never runs the default block; only the implicit one returns the default.
-        if(Defaultability.NeedsSentinel(concrete))
-        {
-            return;
-        }
-
+        // A declared constructor never runs the default block, so its entries are roots of the default alone.
         foreach(var (entry, field) in MemberBinder.DefaultValues(concrete))
         {
-            GatherInitializer(entry, entry.Value, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
+            GatherInitializer(entry, entry.Value, new(field.Type, field.TypeIsFailed), [concrete], concrete, typeScope, context, complete, roots);
         }
+    }
+
+    private static StorageWriteRoot DefaultRoot(object construction, IMistType defaulted, ConcreteType owner, HashSet<TypeParameter> scope)
+    {
+        return new StorageWriteRoot(construction, StorageAccess.Read, Root: null, owner, scope, Defaulted: defaulted);
     }
 
     private static void GatherBlock(ExtensionBlock block, BuilderContext context, ISet<object> complete, List<StorageWriteRoot> roots)
@@ -250,14 +256,15 @@ internal static class StorageWriteRoots
 
     /// <summary>
     /// An instance initializer runs in every instance constructor, so its tree is a root of each. It also runs in
-    /// the implicit constructor of a type declaring none and in the default a derived one starts from,
-    /// which have no member to key, so the root is keyed by the type itself -- the callee
-    /// <see cref="StorageEffects"/> gives a construction that selected no constructor.
+    /// the type's default, which is what the implicit constructor returns and has no member to key, so the
+    /// root is keyed by the type itself -- the callee <see cref="StorageEffects"/> gives a default and a
+    /// construction that selected no constructor.
     /// </summary>
     private static void GatherInitializer(
         object member,
         Expression? parked,
         TypeResolution memberType,
+        IReadOnlyList<object> constructions,
         ConcreteType owner,
         HashSet<TypeParameter> scope,
         BuilderContext context,
@@ -276,14 +283,7 @@ internal static class StorageWriteRoots
             return;
         }
 
-        var constructors = owner.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic).ToList<object>();
-
-        if(Defaultability.StatesAZero(owner))
-        {
-            constructors.Add(owner);
-        }
-
-        roots.AddRange(constructors.Select(constructor => new StorageWriteRoot(constructor, StorageAccess.Read, bound, owner, scope)));
+        roots.AddRange(constructions.Select(construction => new StorageWriteRoot(construction, StorageAccess.Read, bound, owner, scope)));
     }
 
     private static void GatherAccessors(

@@ -87,6 +87,10 @@ internal sealed class StorageEffects(ProgramModelClass model)
                     Construction(creation, into);
                     break;
 
+                case DefaultExpression fallback:
+                    DefaultOf(fallback.Type, into);
+                    break;
+
                 case BinaryExpression { Operator: { } declared } binary:
                     Operator(declared, [binary.Left.Type, binary.Right.Type], into);
                     break;
@@ -302,10 +306,9 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 Foreign(creation.Arguments.Select(argument => argument.Type).ToList(), into);
             }
         }
-        else if(ImplicitlyConstructed(creation.Type) is { } implicitlyConstructed
-            && Ancestry.SubstitutionTo(creation.Type, implicitlyConstructed, interner) is { } substitution)
+        else if(ImplicitlyConstructed(creation.Type) is { } implicitlyConstructed)
         {
-            into.Edges.Add(new StorageEdge(implicitlyConstructed, StorageAccess.Read, substitution));
+            Implicit(creation.Type, implicitlyConstructed, into);
         }
 
         foreach(var entry in creation.Initializer)
@@ -332,6 +335,22 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
                     break;
             }
+        }
+    }
+
+    public void DefaultOf(IMistType defaulted, StorageEffect into)
+    {
+        if(ImplicitlyConstructed(defaulted) is { } built && Defaultability.IsDefaultable(built))
+        {
+            Implicit(defaulted, built, into);
+        }
+    }
+
+    private void Implicit(IMistType created, ConcreteType built, StorageEffect into)
+    {
+        if(Ancestry.SubstitutionTo(created, built, interner) is { } substitution)
+        {
+            into.Edges.Add(new StorageEdge(built, StorageAccess.Read, substitution));
         }
     }
 

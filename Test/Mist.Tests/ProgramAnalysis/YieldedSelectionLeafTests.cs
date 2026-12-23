@@ -94,6 +94,29 @@ public sealed class YieldedSelectionLeafTests
         Assert.True(held >= 0 && held < unyielded && unyielded < called && called < released, emitted);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("none", "__e3 = ref (__e5 == 0 ? ref __e1 : ref source);", "(__e3).Add(1)")]
+    [InlineData("selection", "__e3 = ref (__e5 == 0 ? ref __e1 : ref source);", "(__e3).Add(1)")]
+    [InlineData("argument", "__e5 = await pending;", "((__e4 == 0 ? ref __e1 : ref source)).Add(__e5)")]
+    public void TheLoweringRunsAMemberOnTheStructAnArmYieldsAndNotOnACopy(string awaited, string prepared, string called)
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var pending = Drop(f.Local("pending", f.Task));
+        var make = new Method("Make", type, [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        var choice = Onward(f.Selected("switch", f.Call(make, awaited == "selection" ? pending : f.Call(Count())), Ref(source)));
+        Expression[] arguments = [awaited == "argument" ? pending : HandBuiltModel.Literal(f.Int32, 1)];
+        var add = new Method("Add", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = (StructType)type };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), choice, add.Name, f.Int32), arguments, f.Int32, add, [f.Int32]);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(make, f.Call(Count()))), Run(call)));
+
+        var at = emitted.IndexOf(prepared, StringComparison.Ordinal);
+        Assert.True(at >= 0 && at < emitted.IndexOf(called, StringComparison.Ordinal), emitted);
+        _ = Assert.Single(Regex.Matches(emitted, @"__e1\.Drop\(\);"));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ANestedStructSelectionDeclaresEveryTagAheadOfTheSwitchesThatSetIt()

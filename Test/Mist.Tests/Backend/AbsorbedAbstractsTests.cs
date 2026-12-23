@@ -427,6 +427,47 @@ public sealed class AbsorbedAbstractsTests
         Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DefaultsOfTwoAbstractsWithTheSignatureOfAnObjectMember_EachAnswerTheirOwn(bool inherited)
+    {
+        var (say, tag) = (Abstract("ISay"), Abstract("ITag"));
+        var defaults = new[] { Default(say, "GetHashCode"), Default(tag, "GetHashCode") };
+        var type = inherited ? Struct("Leaf", Struct("Root", null, say), tag) : Struct("Leaf", null, say, tag);
+
+        var names = defaults.Select(method => QualifiedCall.Name(type, method, method.DeclaringType)).ToList();
+
+        Assert.Equal(2, names.Distinct().Count());
+        var text = Emit(type);
+        Assert.Contains($"int ISay.GetHashCode() => this.{names[0]}();", text, StringComparison.Ordinal);
+        Assert.Contains($"int ITag.GetHashCode() => this.{names[1]}();", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, "Int32", "Probe.IVal<int>,Probe.IVal<string>")]
+    [InlineData("Int32", "Int32", "Probe.IVal<string>")]
+    [InlineData(null, "String", "Probe.IVal<string>")]
+    [InlineData("String", "String", "")]
+    public void ADefaultWithTheSignatureOfAnObjectMember_AnswersEachCSharpInterfaceNoMemberAnswers(string? qualified, string other, string answered)
+    {
+        var contract = Abstract("IVal<>");
+        contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        _ = Default(contract, "GetHashCode");
+        var text = model.Type("String");
+        var first = new ConstructedType(contract, [model.Type(other)]);
+        var second = new ConstructedType(contract, [other == "String" ? new UnionType([text, model.Type("Void")]) : text]);
+        var type = Struct("Leaf", null, first, second);
+        if(qualified is not null)
+        {
+            _ = QualifiedFixture.Qualified(type, first, "GetHashCode", model.Type("Int32"));
+        }
+
+        Assert.Equal(answered, string.Join(",", DefaultMemberDuplication.For(type, type.MethodsList)
+            .Where(entry => entry.AnswersClosing).Select(entry => TypeNameEmitter.Emit(entry.Closing))));
+    }
+
     [Fact]
     public void ADefaultWithTheSignatureOfAnObjectMember_IsNotRestatedWhereAWithBlockAnswersItsClosing()
     {

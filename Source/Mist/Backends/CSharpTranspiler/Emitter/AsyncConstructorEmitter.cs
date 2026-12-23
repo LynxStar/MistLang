@@ -47,12 +47,13 @@ internal static class AsyncConstructorEmitter
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
         var accessibility = MemberModifierEmitter.Spell(StructAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
+        var owed = owner.BaseType is not null || ChainGuards.InitializersMayThrow(owner) ? ChainOperands.OwedAtEntry(constructor).ToList() : [];
         if(AsyncStructReceiver.NeedsCell(constructor))
         {
             writer.WriteLine($"{accessibility}static async {task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
             using(writer.Block())
             {
-                writer.WriteLine($"var @this = new {AsyncLentLocations.CellType(type)}(new {type}(default({marker})));");
+                EmitAllocation(owed, AsyncLentLocations.CellType(type), $"new {AsyncLentLocations.CellType(type)}(new {type}(default({marker})))", writer);
                 using var carried = ReceiverSpelling.Enter(RespelledGroups.OpenOwner(owner), qualifiesEveryMember: true, hasCell: true);
                 BodyEmitter.EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner);
                 writer.WriteLine($"return {ReceiverSpelling.This};");
@@ -65,13 +66,18 @@ internal static class AsyncConstructorEmitter
         writer.WriteLine($"{accessibility}static {(returnsValue ? "" : "async ")}{task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
         using(writer.Block())
         {
-            if(returnsValue)
+            if(returnsValue && owed.Count == 0)
             {
                 writer.WriteLine($"return new {type}(default({marker})).{initialize}({arguments});");
             }
+            else if(returnsValue)
+            {
+                EmitAllocation(owed, type, $"new {type}(default({marker}))", writer);
+                writer.WriteLine($"return @this.{initialize}({arguments});");
+            }
             else
             {
-                writer.WriteLine($"var @this = new {type}(default({marker}));");
+                EmitAllocation(owed, type, $"new {type}(default({marker}))", writer);
                 writer.WriteLine($"await @this.{initialize}({arguments});");
                 writer.WriteLine("return @this;");
             }
@@ -106,6 +112,18 @@ internal static class AsyncConstructorEmitter
                 writer.WriteLine("return this;");
             }
         }
+    }
+
+    private static void EmitAllocation(List<ChainOperands.Owed> owed, string type, string value, CSharpWriter writer)
+    {
+        if(owed.Count == 0)
+        {
+            writer.WriteLine($"var @this = {value};");
+            return;
+        }
+
+        writer.WriteLine($"{type} @this;");
+        ChainOperands.EmitAbandoned([], owed, writer, () => writer.WriteLine($"@this = {value};"));
     }
 
     private static string? Unsupported(Constructor constructor, ConcreteType owner, bool asyncChain, ReadonlyConstruction? readonlyConstruction)

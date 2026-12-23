@@ -50,8 +50,7 @@ internal sealed class RefLocalScopes
                     scopes.allocations[allocation] = stackallocDepth;
                     break;
 
-                case InvocationExpression { Signature.ClrReceiver.Direction: ByRefDirection.In } call
-                    when Operands.ReceiverOf(call) is { } receiver && StorageLocations.NotALocation(receiver) is not null:
+                case InvocationExpression call when ReferenceReceivers.Temporary(call) is not null:
                     scopes.temporaries[call] = depth;
                     break;
 

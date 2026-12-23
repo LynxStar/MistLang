@@ -10,13 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// The result of a call to a method whose returned array's length names a readonly parameter
-/// (runtime-dependent-values Requirement 8.10), closed through <see cref="ReturnLengths.Close"/> over hand-built
-/// arguments: the length is a capture whose initializer is the argument bound to that parameter, made once
-/// however often the return type names it, and an argument that is not there, or that already failed, leaves
-/// the length unknown and owns no capture.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ReturnLengthsDecisionTests
 {

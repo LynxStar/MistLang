@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// A name declared twice in one type parameter list, refused where the list is populated: dependent or
-/// not, two parameters of one name are one C# identifier declared twice, and every use of the name is
-/// ambiguous between them.
+/// Dependent or not, two parameters of one name are one C# identifier declared twice, and every use of the
+/// name is ambiguous between them.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class TypeParameterNameTests

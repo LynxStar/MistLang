@@ -9,10 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// drop-semantics Requirement 10: a type with a droppable field and no declared <c>Drop</c> has one synthesized, but only
-/// where the type has a single holder to release what it holds.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class DropSynthesisTests
 {

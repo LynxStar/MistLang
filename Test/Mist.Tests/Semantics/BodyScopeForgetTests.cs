@@ -6,11 +6,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// A local lent by <c>ref</c> forgets what a <c>??=</c> narrowed it to (ownership-v3 Requirement 7.3): at once in the scope the
-/// lend binds in, and in an enclosing scope only once the statement there that holds it is bound, so a sibling branch bound
-/// before then keeps the narrowing its own path has. A <c>ref</c> local is another name of the storage it names, so ending
-/// a narrowing of either name ends both; one naming a field inside a local's storage ends with a lend of that field or of the
-/// whole, never the other way round.
+/// Ownership-v3 Requirement 7.3, timed as <see cref="BodyScope.Forget(Scope, LocalVariable)"/> states. A <c>ref</c> local is
+/// another name of the storage it names, so ending a narrowing of either name ends both; one naming a field inside a local's
+/// storage ends with a lend of that field or of the whole, never the other way round.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class BodyScopeForgetTests

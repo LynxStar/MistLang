@@ -47,6 +47,12 @@ internal static partial class ConstructorWitnesses
         return DefaultInputs(ClosedProduct(type), [], nested: false);
     }
 
+    internal static IEnumerable<ConstructorInput> WitnessInputs(IMistType type)
+    {
+        var product = ClosedProduct(type);
+        return DefaultInputs(product, [], nested: product is not TypeParameter);
+    }
+
     internal static IEnumerable<ConstructorInput> ArgumentInputs(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
     {
         return Inputs(Of(parameters), TypeSubstitution.ForParameters(parameters, arguments), []);

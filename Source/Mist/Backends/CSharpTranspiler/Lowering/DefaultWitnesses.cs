@@ -93,7 +93,7 @@ internal static partial class DefaultWitnesses
             : [];
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
             .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
-            .SelectMany(ConstructorWitnesses.DefaultInputs);
+            .SelectMany(ConstructorWitnesses.WitnessInputs);
     }
 
     public static List<string?> MethodArguments(

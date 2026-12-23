@@ -290,13 +290,35 @@ internal static class ExtensionLookup
         // interface it reaches -- which is also where TSource is found.
         foreach(var candidate in Reachable(receiver, interner))
         {
-            if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed)
+            if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed
+                && !HoldsStructsAsAbstract(candidate, TypeSubstitution.ForParameters(block.TypeParametersList, closed).Apply(blockReceiver, interner)))
             {
                 return closed;
             }
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Inference reads a type argument through its bases, but the elements of a <c>B[]</c> are no <c>IShape[]</c>'s when
+    /// <c>B</c> is a struct: covariance covers reference types only.
+    /// </summary>
+    private static bool HoldsStructsAsAbstract(IMistType receiver, IMistType closed)
+    {
+        return closed is ConstructedType taken && TypeArgumentInference.Construction(receiver, taken.Definition) is { } given
+            && given.TypeArguments.Zip(taken.TypeArguments).Any(pair =>
+                (IsStruct(pair.First) && IsAbstract(pair.Second)) || HoldsStructsAsAbstract(pair.First, pair.Second));
+    }
+
+    private static bool IsStruct(IMistType type)
+    {
+        return ConversionRelation.Unrefined(type) is StructType or ConstructedType { Definition: StructType };
+    }
+
+    private static bool IsAbstract(IMistType type)
+    {
+        return ConversionRelation.Unrefined(type) is AbstractType or ConstructedType { Definition: AbstractType };
     }
 
     /// <summary>

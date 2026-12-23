@@ -113,8 +113,24 @@ public sealed class SharedBodiesTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AnOperatorIsCopied_WhereItDeclaresATypeParameter(bool isGeneric, bool isCopied)
+    {
+        var plus = new Operator(OperatorKind.Plus, h.Int, [], new MemberModifiers { IsStatic = true });
+
+        if(isGeneric)
+        {
+            _ = DeclarationFragments.Parameter(plus, new Scope(null), "T");
+        }
+
+        Assert.Equal(isCopied, SharedBodies.IsCopied(plus));
+    }
+
+    [Theory]
     [InlineData("closed-over-it", false)]
     [InlineData("closed-over-its-associated-type", false)]
+    [InlineData("closed-over-its-method's-associated-type", false)]
     [InlineData("closed-over-a-type-nested-in-its-type", false)]
     [InlineData("nested-in-a-closing-over-it", false)]
     [InlineData("declared-around-it", false)]
@@ -130,13 +146,19 @@ public sealed class SharedBodiesTests
         var block = new ExtensionBlock("self", "Probe", new ExtensionScope(null), declarationNode: null);
         var parameter = naming == "closed-over-its-extension-block" ? new TypeParameter("T", 0, block.Scope, null) : new TypeParameter("T", 0, owner.Scope, owner);
         owner.TypeParametersList.Add(parameter);
+
+        if(naming == "closed-over-its-method's-associated-type")
+        {
+            parameter = Parameter("T");
+        }
+
         var nested = new ClassType("Nested<>", "Probe", new Scope(null), owner, null);
         var contract = Contract(hasSlot: true, isInherited: false);
 
         var uses = naming switch
         {
             "closed-over-it" or "closed-over-its-extension-block" => Fills((item, parameter)),
-            "closed-over-its-associated-type" => Fills((item, new AssociatedType(parameter, contract.TypeSlotsList[0], contract, []))),
+            "closed-over-its-associated-type" or "closed-over-its-method's-associated-type" => Fills((item, new AssociatedType(parameter, contract.TypeSlotsList[0], contract, []))),
             "closed-over-a-type-nested-in-its-type" => Fills((item, new ConstructedType(nested, [h.Int]))),
             "nested-in-a-closing-over-it" => Fills() with { Names = [(copied, new ConstructedType(copied, [h.Int], new ConstructedType(owner, [parameter])))] },
             _ => Fills((item, h.Int)),

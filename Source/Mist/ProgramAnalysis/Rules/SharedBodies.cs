@@ -1,6 +1,5 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;

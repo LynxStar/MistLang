@@ -651,6 +651,35 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("IHold", false, "MIST0193")]
+    [InlineData("IHold", true, null)]
+    [InlineData("IDisposable", false, "MIST0193")]
+    [InlineData("IEnumerable<char>", false, null)]
+    [InlineData("IEnumerable<T>", false, null)]
+    [InlineData("IEnumerable<int>", false, "MIST0193")]
+    [InlineData("IShape<T>", false, "MIST0193")]
+    [InlineData("IShape<T>", true, null)]
+    public void TextIsNeverAnAbstractTypeThatNETDoesNotGiveIt(string tested, bool asksOnly, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var sequence = new AbstractType("IEnumerable<>", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        IMistType type = tested switch
+        {
+            "IHold" => new AbstractType("IHold", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            "IDisposable" => new AbstractType("IDisposable", "System", new Scope(null), null, null),
+            "IEnumerable<char>" => new ConstructedType(sequence, [model.Type("Char")]),
+            "IEnumerable<int>" => new ConstructedType(sequence, [model.Type("Int32")]),
+            "IShape<T>" => new ConstructedType(new AbstractType("IShape<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), [new TypeParameter("T", 0, new Scope(null), null)]),
+            _ => new ConstructedType(sequence, [new TypeParameter("T", 0, new Scope(null), null)]),
+        };
+        var test = new TypeTestPattern(HandBuiltModel.Node(), type, null);
+
+        Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, model.Type("String"), model.Interner, asksOnly)?.Number.Value);
+        Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, new UnionType([model.Type("String"), model.Type("Void")]), model.Interner, asksOnly)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("an abstract type declared in Mist", "MIST0193")]
     [InlineData("an abstract type .NET supplies", null)]
     [InlineData("an abstract type the array's declaration lists", null)]

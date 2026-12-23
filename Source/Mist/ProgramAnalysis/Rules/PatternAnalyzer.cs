@@ -415,9 +415,14 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                     ConversionClassifier.Normalized(wide.NarrowedType, interner)),
             ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } wide }
                 when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } narrow }
-                => SameConstant(first, second) && (Requirement.Unrefined(input) is not UnknownType || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
+                => SameConstant(first, second) && (!HoldsSeveralTypes(input, interner) || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
             _ => false,
         };
+    }
+
+    private static bool HoldsSeveralTypes(IMistType input, TypeInterner interner)
+    {
+        return Requirement.Unrefined(OptionalLifting.NonVoidPortion(input, interner)) is UnknownType or TypeParameter or UnionType;
     }
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)

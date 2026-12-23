@@ -8,9 +8,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Whether the .NET type a primitive stands for lacks an abstract type. Its Mist declaration cannot answer: it lists
 /// <c>IClonable</c>, which the .NET type does not implement, and leaves out every interface that type does implement.
-/// The string is a sealed class, so the interfaces listed here are all it will ever have. A closing that names a type
-/// parameter is left alone, because C# decides that test when the program runs. An optional string closes an interface
-/// as the string does, since C# erases the annotation.
+/// The string is a sealed class, so the interfaces listed here are all it will ever have. A closing of a .NET interface
+/// that names a type parameter is left alone, because C# decides that test when the program runs. An optional string
+/// closes an interface as the string does, since C# erases the annotation.
 /// </summary>
 internal static class SuppliedInterfaces
 {
@@ -33,14 +33,17 @@ internal static class SuppliedInterfaces
         held = ConversionRelation.Unrefined(held);
         tested = ConversionRelation.Unrefined(tested);
 
-        if(Definition(tested) is not AbstractType contract || CastAnalyzer.TypeParameters(tested).Any())
+        if(Definition(tested) is not AbstractType contract)
         {
             return false;
         }
 
-        return contract.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName
-            ? IsPrimitive(held)
-            : held.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && !IsOfText(contract, tested);
+        var isText = held.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
+        var isClone = contract.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName;
+
+        return CastAnalyzer.TypeParameters(tested).Any() ? isText && !isClone && contract.DeclarationNode is not null && !OfText.ContainsKey(contract.FullyQualifiedName)
+            : isClone ? IsPrimitive(held)
+            : isText && !IsOfText(contract, tested);
     }
 
     private static bool IsPrimitive(IMistType held)

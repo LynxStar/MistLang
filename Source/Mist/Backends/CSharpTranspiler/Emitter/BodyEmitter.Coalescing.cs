@@ -47,13 +47,14 @@ internal static partial class BodyEmitter
     private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var fallback = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type))) ?? coalesce.Type;
+        using var viewed = ThroughAncestor(coalesce.Right, fallback);
 
         if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
         {
             return;
         }
 
-        if((EnteringBase(coalesce.Right.Type, fallback) ?? UnknownUnions.Reading(coalesce.Right, fallback)) is var (opening, closing))
+        if((EnteringChain(coalesce.Right.Type, fallback) ?? EnteringBase(coalesce.Right.Type, fallback) ?? UnknownUnions.Reading(coalesce.Right, fallback)) is var (opening, closing))
         {
             writer.Append(opening);
             EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);

@@ -92,7 +92,20 @@ internal static class DependentCarrierNames
         }
 
         // A nested declaration must still be able to spell its enclosing construction after shadowing a parameter.
-        return shadowed ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+        return shadowed || NamesAbsorbedMember(parameter) ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+    }
+
+    /// <summary>
+    /// C# lets no type declare a member named like its own type parameter, and flattening makes a base struct's members
+    /// the derived struct's own, where Mist keeps them the base's.
+    /// </summary>
+    internal static bool NamesAbsorbedMember(TypeParameter parameter)
+    {
+        return parameter is { DeclaringMethod: null, IsDependent: false, DeclaringType: StructType { BaseType: not null } derived }
+            && DefaultSynthesis.FlattenedAncestors(derived).Exists(link =>
+                link.Ancestor.MethodsList.Exists(method => method.Name == parameter.Name)
+                || link.Ancestor.PropertiesList.Exists(property => property.Name == parameter.Name)
+                || link.Ancestor.FieldsList.Exists(field => field.Name == parameter.Name));
     }
 
     private static string DeclaredParameter(TypeParameter parameter)

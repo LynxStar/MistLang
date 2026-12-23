@@ -298,7 +298,7 @@ internal sealed class LifetimeOwners
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type),
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
-            Expression expression => LocalLifetimes.IsTracked(expression.Type),
+            Expression expression => LocalLifetimes.EndsTracked(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }
@@ -468,7 +468,7 @@ internal sealed class LifetimeOwners
             return;
         }
 
-        if(!LocalLifetimes.IsTracked(binding.Type))
+        if(!LocalLifetimes.IsTracked(binding.Type) && !(site.Test is SwitchArm && PatternBindings.OwnsInherited(binding, site.Scrutinee)))
         {
             if(site.Test is SwitchArm arm && OwnedTypes.IsOwnedValue(binding.Type, FlowGraphs.Shared.Clones))
             {

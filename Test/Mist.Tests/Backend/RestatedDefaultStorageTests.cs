@@ -290,16 +290,16 @@ public sealed class RestatedDefaultStorageTests
             "sum" => new AssignmentExpression(HandBuiltModel.Node(), counter, new BinaryExpression(HandBuiltModel.Node(), counter, BinaryOperatorKind.Add, awaited, integer), integer),
             "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), counter, BinaryOperatorKind.Add, awaited, integer, null, IncrementForm.None),
             "absent" => new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), spare), awaited, spare.Type, isCoalescing: true),
-            "indexer" => new AssignmentExpression(HandBuiltModel.Node(), At(counter), awaited, integer),
-            "indexer compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), At(counter), BinaryOperatorKind.Add, awaited, integer, null, IncrementForm.None),
-            "awaited index" => new AssignmentExpression(HandBuiltModel.Node(), counter, At(awaited), integer),
+            "indexer" => new AssignmentExpression(HandBuiltModel.Node(), at(counter), awaited, integer),
+            "indexer compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), at(counter), BinaryOperatorKind.Add, awaited, integer, null, IncrementForm.None),
+            "awaited index" => new AssignmentExpression(HandBuiltModel.Node(), counter, at(awaited), integer),
             "whole" => new AssignmentExpression(HandBuiltModel.Node(), receiver, CloneFragments.Call(next, receiver: null, 44, awaited), owner),
             _ => CloneFragments.Call(move, new ThisExpression(HandBuiltModel.Node(), owner), 42, counter, awaited),
         };
         return HandBuiltModel.Block(new ExpressionStatement(held),
             new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), counter, literal, integer)), CloneFragments.Return(counter));
 
-        IndexExpression At(Expression index)
+        IndexExpression at(Expression index)
         {
             return new IndexExpression(HandBuiltModel.Node(), receiver, index, integer) { Indexer = indexer, ParameterType = integer };
         }

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -247,7 +248,7 @@ internal static partial class PurityJudge
                     continue;
                 }
 
-                foreach(var (drop, _) in FieldDrops(field, owner, closing: null, []))
+                foreach(var (drop, _) in FieldDrops(field.Type, owner, closing: null, [], opensUnions: true))
                 {
                     yield return new ExitDrop(field.Name, drop, declared, IsAwait: false);
                 }
@@ -371,7 +372,7 @@ internal static partial class PurityJudge
     {
         return LocalLifetimes.Members(type) is { } members
             ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable, results))
-            : Drops(type, awaitable, [], results);
+            : Drops(type, awaitable, [], results, opensUnions: true);
     }
 
     public static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable)
@@ -380,13 +381,13 @@ internal static partial class PurityJudge
     }
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Drops(
-        IMistType type, bool awaitable, HashSet<ConcreteType> visited, bool results = false, bool inherited = false)
+        IMistType type, bool awaitable, HashSet<ConcreteType> visited, bool results = false, bool inherited = false, bool opensUnions = false)
     {
         if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
         {
             foreach(var member in UnionMembers.Of(element) ?? [element])
             {
-                foreach(var drop in Drops(member, awaitable: true, visited))
+                foreach(var drop in Drops(member, awaitable: true, visited, opensUnions: opensUnions))
                 {
                     yield return drop;
                 }
@@ -446,7 +447,7 @@ internal static partial class PurityJudge
                 returned = result;
             }
 
-            foreach(var drop in Drops(Closed(returned, concrete, type as ConstructedType), awaitable: false, visited))
+            foreach(var drop in Drops(Closed(returned, concrete, type as ConstructedType), awaitable: false, visited, opensUnions: opensUnions))
             {
                 yield return drop;
             }
@@ -461,7 +462,7 @@ internal static partial class PurityJudge
 
         foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
-            foreach(var drop in FieldDrops(field, concrete, type as ConstructedType, visited))
+            foreach(var drop in FieldDrops(field.Type, concrete, type as ConstructedType, visited, opensUnions))
             {
                 yield return drop;
             }
@@ -469,27 +470,28 @@ internal static partial class PurityJudge
 
         if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant) && concrete.BaseType is { } parent)
         {
-            foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true))
+            foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true, opensUnions: opensUnions))
             {
                 yield return drop;
             }
         }
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(Field field, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited)
+    private static IEnumerable<(Method Drop, bool IsAwait)> FieldDrops(
+        IMistType written, ConcreteType holder, ConstructedType? closing, HashSet<ConcreteType> visited, bool opensUnions)
     {
-        var held = field.Type is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : field.Type;
-
-        if(held is TypeParameter && field.Type is TypeParameter declared && IsDroppable(declared))
+        if(opensUnions && LocalLifetimes.Members(written) is { } members)
         {
-            yield return (UnknownDrop, false);
-            yield break;
+            return DropSynthesis.Droppable(written)
+                ? members.Where(DropSynthesis.Droppable).SelectMany(member => FieldDrops(member, holder, closing, visited, opensUnions))
+                : [];
         }
 
-        foreach(var drop in Drops(held, awaitable: false, visited))
-        {
-            yield return drop;
-        }
+        var held = written is TypeParameter parameter && IsDroppable(parameter) ? Closed(parameter, holder, closing) : written;
+
+        return held is TypeParameter && written is TypeParameter declared && IsDroppable(declared)
+            ? [(UnknownDrop, false)]
+            : Drops(held, awaitable: false, visited, opensUnions: opensUnions);
     }
 
     private static readonly Method UnknownDrop = new("Drop", UnknownType.Instance, [], default);

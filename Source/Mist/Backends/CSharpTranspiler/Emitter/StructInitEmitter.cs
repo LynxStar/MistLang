@@ -171,7 +171,7 @@ internal static class StructInitEmitter
         }
         else
         {
-            EmitHolding(constructor, arguments, writer, emitCall);
+            EmitHolding(constructor, arguments, writer, diagnostics, emitCall);
         }
 
         void emitCall()
@@ -195,13 +195,13 @@ internal static class StructInitEmitter
         }
     }
 
-    private static void EmitHolding(Constructor constructor, NewExpression call, CSharpWriter writer, Action emitCall)
+    private static void EmitHolding(Constructor constructor, NewExpression call, CSharpWriter writer, DiagnosticBag diagnostics, Action emitCall)
     {
         var plan = ChainLifetimes.Of(constructor)?.OfCall(call);
         var released = ChainOperands.Released(constructor, plan, mayThrow: true).ToList();
         if(released.Count == 0 || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty))
         {
-            StatementHost.EmitInPlace(call, writer, emitCall);
+            StatementHost.EmitInPlace(call, writer, diagnostics, emitCall);
             return;
         }
 
@@ -218,7 +218,7 @@ internal static class StructInitEmitter
             owed.Add(ChainOperands.Owe(constructor, parameter, flag));
         }
 
-        ChainOperands.EmitAbandoned([], owed, writer, () => BodyEmitter.EmitOwning(call, writer, emitCall));
+        ChainOperands.EmitAbandoned([], owed, writer, () => BodyEmitter.EmitOwning(call, writer, diagnostics, emitCall));
     }
 
     private static StructType? UnwrapBaseStruct(MistType? baseType)

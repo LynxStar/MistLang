@@ -91,7 +91,7 @@ internal static partial class UnitHoisting
 
         private bool SuspendsHeldReceiver(Expression expression)
         {
-            if(expression is not InvocationExpression)
+            if(expression is not (InvocationExpression or IndexExpression))
             {
                 return false;
             }

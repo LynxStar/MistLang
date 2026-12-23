@@ -406,13 +406,21 @@ internal static partial class TypeEmitter
 
                 using var through = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(concrete!, inherited));
                 using var written = DependentCarrierNames.WritingInto(type);
-                using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var qualified = inherited.Explicit || inherited.SelfName is not null ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
-                using var restating = DefaultMemberDuplication.Writing(inherited);
+                using var restating = DefaultMemberDuplication.Writing(concrete!, inherited);
                 if(inherited.Forwarded)
                 {
                     SeparateMember(writer, ref anyEmitted);
                     EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    continue;
+                }
+
+                if(inherited.SelfName is not null)
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitSelfRunDefault(inherited, concrete!, explicitDispatchers, writer, diagnostics);
+                    ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     continue;
                 }
 
@@ -581,8 +589,7 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
-        if(generatedName is not null && UnionSpecialization.CopyOf(method) is null
-            && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access)
+        if(generatedName is not null && GeneratedAccessibility(method) is { } access)
         {
             accessibility = MemberModifierEmitter.Spell(access);
         }
@@ -595,6 +602,12 @@ internal static partial class TypeEmitter
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
         EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
             abstractSignature: explicitClosing is not null || routedName is not null);
+    }
+
+    private static Accessibility? GeneratedAccessibility(Method method)
+    {
+        return UnionSpecialization.CopyOf(method) is null
+            && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access ? access : null;
     }
 
     private static Accessibility RestatedAccessibility(Method method, MemberType owner)

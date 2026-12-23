@@ -247,7 +247,7 @@ internal static class DefaultEmitter
     private static void EmitValue(
         Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null, string? construction = null)
     {
-        StatementHost.EmitInPlace(value, writer,
+        StatementHost.EmitInPlace(value, writer, diagnostics,
             () => BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction));
     }
 

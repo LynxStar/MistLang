@@ -235,7 +235,8 @@ internal static class LifetimeLowering
         }
 
         var operands = BodyEmitter.MaySuspendHolding(declaration) ? BodyEmitter.StackOnlyOperands(initializer) : [];
-        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Concat(BodyEmitter.StackOnlyArguments(declaration))
+            .Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
         return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
             || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
             ? []

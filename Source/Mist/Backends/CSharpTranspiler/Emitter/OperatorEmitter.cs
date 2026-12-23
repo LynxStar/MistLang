@@ -26,7 +26,7 @@ internal static class OperatorEmitter
         if(OperatorMethods.Applies(op))
         {
             AttributeEmitter.EmitLines(op.DeclaredAttributesList, writer, diagnostics);
-            writer.WriteLine($"{MemberModifierEmitter.Emit(OperatorMethods.Modifiers(op), emitReadonly: false)}{MethodEmitter.EmitSignature(op, diagnostics, OperatorMethods.Name(op))}");
+            writer.WriteLine($"{MemberModifierEmitter.Emit(OperatorMethods.Modifiers(op), emitReadonly: false)}{MethodEmitter.EmitSignature(op, diagnostics, OperatorMethods.Name(op, UnionSpecialization.Current()))}");
             using(writer.Block())
             {
                 if(op.Body is not null)

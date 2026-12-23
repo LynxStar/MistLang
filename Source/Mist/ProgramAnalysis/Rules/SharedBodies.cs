@@ -57,7 +57,8 @@ internal sealed class SharedBodies
         var constructed = model.TypeInterner.ConstructedTypes.ToList();
         var filled = constructed.SelectMany(type => type.Definition is IHasTypeParameters generic ? generic.TypeParametersList.Zip(type.TypeArguments) : []);
         var called = model.GenericCalls.All().SelectMany(call => Closed(call.Method, call.TypeArguments))
-            .Concat(model.GenericCalls.OfBlocks().SelectMany(method => Closed(method, [])));
+            .Concat(model.GenericCalls.OfBlocks().SelectMany(method => Closed(method, [])))
+            .Concat(model.GenericCalls.Reads().SelectMany(read => Closed(read.Block, read.BlockClosing)));
         var bound = model.ConstructorConstraintClosures.MemberClosings.SelectMany(closing => closing.Substitution.Bindings.Select(binding => (binding.Key, binding.Value)));
         var answered = SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(type => SlotFillers.Answers(type, SlotFillers.IsDispatched)
                 .Concat(ContextCalls.Answers(type, model.TypeInterner).Select(answer => (answer.Slot, Filler: answer.Answer.Member))))
@@ -105,9 +106,13 @@ internal sealed class SharedBodies
         var declared = called.SourceDeclaration ?? called;
         var own = called.TypeParametersList.Concat(declared.TypeParametersList).Distinct().Where(parameter => parameter.Ordinal < arguments.Count)
             .Select(parameter => (parameter, arguments[parameter.Ordinal]));
-        var around = called.DeclaringBlock?.TypeParametersList.Select(parameter => (parameter, called.BlockClosing.Apply(parameter, interner: null)));
 
-        return own.Concat(around ?? []);
+        return own.Concat(Closed(called.DeclaringBlock, called.BlockClosing));
+    }
+
+    private static IEnumerable<(TypeParameter, IMistType)> Closed(ExtensionBlock? block, TypeSubstitution? closing)
+    {
+        return closing is null || block is null ? [] : block.TypeParametersList.Select(parameter => (parameter, closing.Apply(parameter, interner: null)));
     }
 
     private static HashSet<TypeParameter> Mentioned(IMistType type)

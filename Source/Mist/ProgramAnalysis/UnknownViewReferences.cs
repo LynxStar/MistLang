@@ -39,15 +39,20 @@ internal static class UnknownViewReferences
 
     public static (string Copy, string Member)? LostWrite(Expression expression)
     {
-        var (receiver, member, name) = expression switch
+        return Reached(expression) is var (receiver, member, name) && OwnedTypes.IsValueHolder(receiver.Type)
+            && (HeldCopy(receiver) ?? UnknownViewPlaces.CopyWritten(receiver)) is { } copy && ValueWrites.By(member) ? (copy, name) : null;
+    }
+
+    /// <summary>The instance member an expression runs, and what it runs it on.</summary>
+    public static (Expression Receiver, object Member, string Name)? Reached(Expression expression)
+    {
+        return expression switch
         {
-            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call => (Operands.ReceiverOf(call), method, method.Name),
+            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when Operands.ReceiverOf(call) is { } receiver => (receiver, method, method.Name),
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access => (access.Receiver, property, property.Name),
             IndexExpression { Indexer: { } indexer } index => (index.Receiver, indexer, "this[]"),
-            _ => default((Expression?, object, string)),
+            _ => null,
         };
-
-        return receiver is not null && OwnedTypes.IsValueHolder(receiver.Type) && HeldCopy(receiver) is { } copy && ValueWrites.By(member) ? (copy, name) : null;
     }
 
     private static string? HeldCopy(Expression source)
@@ -71,7 +76,7 @@ internal static class UnknownViewReferences
         return LendingConvention.PassesLocation(parameter) || LendingConvention.BorrowsGenericUnion(parameter) || RefStructs.Is(parameter.Type);
     }
 
-    private static string Describe(string member, Expression receiver)
+    public static string Describe(string member, Expression receiver)
     {
         return $"the copy that {member} gives on '{TypeDisplay.Mist(receiver.Type)}', whose storage is reached only by narrowing the receiver to a concrete type";
     }

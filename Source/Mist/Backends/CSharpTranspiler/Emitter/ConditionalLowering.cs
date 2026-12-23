@@ -55,6 +55,7 @@ internal static class ConditionalLowering
         }
 
         BodyEmitter.RefuseSuspendedWrite(expression, diagnostics, lowered: true);
+        BodyEmitter.RefuseSuspendedReceiver(expression, diagnostics);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {
@@ -273,7 +274,7 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            if(UnitHoisting.DefersOnItsPath(assignment))
+            if(UnitHoisting.DefersOnItsPath(assignment) || BodyEmitter.ReplaysLentReceiver(assignment))
             {
                 var value = BodyEmitter.TemporaryName();
                 BodyEmitter.EmitSequenced(assignment.Value, $"{TypeNameEmitter.EmitInferable(assignment.Target.Type)} {value} = ", writer, diagnostics,

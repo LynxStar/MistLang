@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -46,7 +47,9 @@ internal sealed partial class UnionSpecialization
             this.carried = carried;
             foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block is { TypeParametersList.Count: > 0, DeclarationNode: not null }))
             {
-                candidates.AddRange(block.MethodsList.Select(method => new Candidate(method, block)));
+                candidates.AddRange(block.MethodsList.Select(method => new Candidate(method, method.Body, block)));
+                candidates.AddRange(block.PropertiesList.Where(property => property.Getter is not null).Select(property => new Candidate(
+                    ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null), (object?)property.Getter!.Body ?? property.Getter.ExpressionBody, block)));
             }
         }
 
@@ -67,6 +70,31 @@ internal sealed partial class UnionSpecialization
         public IReadOnlyList<IMistType> Arguments(MethodUse use)
         {
             return copied.ContainsKey(use.Method) ? [.. use.BlockArguments, .. use.Arguments] : use.Arguments;
+        }
+
+        /// <summary>
+        /// Where the method stands in its block when a copied overload takes the same C# parameters at this closing, as
+        /// <c>Get(T)</c> and <c>Get(bool)</c> do where <c>T</c> is <c>bool</c>.
+        /// </summary>
+        public int? IndexAmongAlike(Method method, IReadOnlyList<IMistType> arguments)
+        {
+            if(!copied.TryGetValue(method, out var parameters) || method is not { DeclaringBlock: { } block })
+            {
+                return null;
+            }
+
+            var taken = closedOver(method, parameters);
+            var isAlike = block.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name
+                && copied.TryGetValue(other, out var others) && others.Count == parameters.Count && other.ParametersList.Count == taken.Count
+                && closedOver(other, others).Zip(taken).All(pair => EmittedType.IsSame(pair.First, pair.Second, interner: null)));
+
+            return isAlike ? block.MethodsList.IndexOf(method) : null;
+
+            List<IMistType> closedOver(Method overload, IReadOnlyList<TypeParameter> closed)
+            {
+                var closing = TypeSubstitution.ForParameters(closed, arguments);
+                return overload.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null));
+            }
         }
 
         public void Require(HashSet<MemberType> requiredTypes, HashSet<Method> requiredMethods)
@@ -99,11 +127,11 @@ internal sealed partial class UnionSpecialization
 
         private sealed class Candidate
         {
-            public Candidate(Method method, ExtensionBlock block)
+            public Candidate(Method method, object? body, ExtensionBlock block)
             {
                 Method = method;
                 Block = block;
-                var nodes = method.Body is { } body ? BodyWalker.DescendantsAndSelf(body).ToList() : [];
+                var nodes = body is not null ? BodyWalker.DescendantsAndSelf(body).ToList() : [];
                 ProducesAbsence = ProducesAbsenceOf(nodes, block.TypeParametersList);
                 Calls = [.. nodes.Select(Use).OfType<MethodUse>()];
                 Written = [.. MethodEmitter.SignatureTypes(method).Concat(method.Modifiers.IsStatic || block.ResolvedReceiverType is null ? [] : [block.ResolvedReceiverType])
@@ -143,6 +171,7 @@ internal sealed partial class UnionSpecialization
                         MethodReferenceExpression reference => reference.TypeArguments,
                         _ => [],
                     }),
+                    ExtensionPropertyAccessExpression read when ExtensionPropertyCalls.Getter(read)?.Method is { } getter => MethodUse.Of(getter, []),
                     FunctionReferenceExpression reference => MethodUse.Of(reference.Method, reference.TypeArguments),
                     _ => null,
                 };

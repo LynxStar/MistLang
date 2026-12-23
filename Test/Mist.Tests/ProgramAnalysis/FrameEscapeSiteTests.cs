@@ -116,6 +116,64 @@ public sealed class FrameEscapeSiteTests
     }
 
     [Theory]
+    [InlineData("assigned", "inner local", "local 's'")]
+    [InlineData("assigned", "copy of the inner view", "local 's'")]
+    [InlineData("assigned", "outer local", null)]
+    [InlineData("assigned", "scoped inner local", null)]
+    [InlineData("assigned", "inner stack memory", null)]
+    [InlineData("swapped", "copy of the inner view", "local 's'")]
+    [InlineData("assigned to a field", "inner local", "field 'Data' of local 'h'")]
+    [InlineData("assigned to a field", "outer local", null)]
+    public void AViewOfAnInnerBlocksStorageIsNotStoredWhereItOutlivesTheBlock(string store, string viewed, string? destination)
+    {
+        var (outer, inner) = (Local("c", f.Point), Local("e", f.Point));
+        var (s, copy, h) = (Local("s", f.Span), Local("t", f.Span), Local("h", f.Holder));
+        var given = Ref(viewed.Contains("outer", StringComparison.Ordinal) ? outer : inner, 37);
+        Expression value = viewed switch
+        {
+            "copy of the inner view" => Ref(copy, 37),
+            "inner stack memory" => f.Stackalloc(37),
+            _ => View(given, viewed.StartsWith("scoped", StringComparison.Ordinal)),
+        };
+        Expression stored = store switch
+        {
+            "swapped" => new SwapExpression(HandBuiltModel.Node(), Ref(s), value, f.Span),
+            "assigned to a field" => Assign(Member(Ref(h), f.Data), value),
+            _ => Assign(Ref(s), value),
+        };
+        var body = HandBuiltModel.Block(
+            Declare(outer, HandBuiltModel.Literal(f.Point)), Declare(s, View(Ref(outer))), Declare(h, f.NewHolder(View(Ref(outer)))),
+            HandBuiltModel.Block(Declare(inner, HandBuiltModel.Literal(f.Point)), Declare(copy, View(Ref(inner))), Run(stored)));
+
+        var findings = f.Model.Analyze(new EscapeAnalyzer(), body);
+
+        if(destination is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            AssertSite(findings, "MIST0266", $"refers to local 'e', so it cannot be stored in {destination}:");
+        }
+    }
+
+    [Fact]
+    public void ALambdaStoresAViewOfWhatItCapturesFromAnInnerBlock()
+    {
+        var (captured, s) = (Local("c", f.Point), Local("s", f.Span));
+        var body = HandBuiltModel.Block(Declare(s, f.Stackalloc()), Run(Assign(Ref(s), View(Ref(captured)))));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, f.Model.Interner.GetOrCreateFunctionType([], f.Integer));
+
+        Assert.Empty(f.Model.Analyze(new EscapeAnalyzer(), HandBuiltModel.Block(HandBuiltModel.Block(Declare(captured, HandBuiltModel.Literal(f.Point)), Run(lambda)))));
+    }
+
+    private InvocationExpression View(Expression given, bool isScoped = false)
+    {
+        var parameter = new Parameter("c", f.Point, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref, isScoped));
+        return Call(new Method("View", f.Span, [parameter], new MemberModifiers { IsStatic = true }), null, 37, given);
+    }
+
+    [Theory]
     [InlineData(false, false, true, true)]
     [InlineData(true, false, true, true)]
     [InlineData(false, true, true, false)]

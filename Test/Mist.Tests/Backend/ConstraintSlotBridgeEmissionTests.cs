@@ -88,6 +88,26 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotAnsweredByItsOwnExplicitMember_IsNotBridgedToALooserPublicOne(bool mapped)
+    {
+        var (slot, picker) = Declare("IShow", "");
+        var contract = slot.DeclaringType!;
+        if(mapped)
+        {
+            var source = picker.MethodsList.Single();
+            picker.ConformancesList.Add(new ConformanceDeclaration(picker, contract, "Probe", [new MethodMapping(source, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            _ = Generic(picker, "V", "IShow", Accessibility.Private, closing: (AbstractType)contract);
+        }
+
+        Assert.Equal("", Bridge(picker));
+    }
+
+    [Theory]
     [InlineData("class", "string Probe.IPicker.Pick<T>(T value) => ((Picker)this).Pick<T>(value);")]
     [InlineData("IShow", "")]
     public void AnInheritedAnswerBehindAnOverloadApartInItsConstraint_IsReachedThroughTheClassThatDeclaresIt(string nearer, string expected)
@@ -159,19 +179,20 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData(false, false, "")]
-    [InlineData(false, true, "")]
-    [InlineData(true, false, "")]
-    [InlineData(true, true, "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
-    public void ASlotAMappingAnswers_IsBridgedOnlyOnAStructThatListsTheAbstractAgain(bool isStruct, bool listed, string expected)
+    [InlineData(false, false, false, "")]
+    [InlineData(false, true, false, "")]
+    [InlineData(true, false, false, "")]
+    [InlineData(true, true, false, "")]
+    [InlineData(true, true, true, "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
+    public void ASlotAMappingAnswers_IsBridgedOnlyOnAStructThatListsTheAbstractAgainAndFillsIt(bool isStruct, bool listed, bool fills, string expected)
     {
         var contract = new AbstractType("IPicker", "Probe", new Scope(null), null, null) { Assembly = Source };
         var slot = Generic(contract, "T", "class");
         ConcreteType mapping = isStruct ? HandBuiltModel.Struct("Picker") : HandBuiltModel.Class("Picker");
-        _ = Generic(mapping, "U", "");
+        ConcreteType deriving = isStruct ? HandBuiltModel.Struct("Deriving") : HandBuiltModel.Class("Deriving");
+        _ = Generic(fills ? deriving : mapping, "U", "");
         var other = DeclarationFragments.Method(mapping, "Other", built.Type("String"));
         mapping.ConformancesList.Add(new ConformanceDeclaration(mapping, contract, "Probe", [new MethodMapping(other, slot, contract)], [], HandBuiltModel.Node()));
-        ConcreteType deriving = isStruct ? HandBuiltModel.Struct("Deriving") : HandBuiltModel.Class("Deriving");
         deriving.BaseType = mapping;
         deriving.BaseAbstractTypes.Add(contract);
 

@@ -36,6 +36,7 @@ internal static class ExtensionBlockEmitter
         // NON-GENERIC, always. C# requires an extension method's containing class to be non-generic,
         // so a block's own type parameters cannot live here; they are hoisted onto each member below.
         writer.WriteLine($"public static class {block.CarrierName}");
+        using var relaying = HiddenSlotRelays.Enter();
         using(writer.Block())
         {
             var first = true;
@@ -69,8 +70,21 @@ internal static class ExtensionBlockEmitter
 
             foreach(var property in block.PropertiesList)
             {
-                EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                var getter = ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null);
+                if(!UnionSpecialization.Specializes(getter))
+                {
+                    EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                    continue;
+                }
+
+                foreach(var arguments in UnionSpecialization.InstancesOf(getter))
+                {
+                    using var specializing = TypeEmitter.Specializing(getter, arguments);
+                    EmitProperty(property, block, receiver, writer, diagnostics, ref first, UnionSpecialization.Name(getter, arguments));
+                }
             }
+
+            HiddenSlotRelays.Emit(writer);
         }
     }
 
@@ -140,7 +154,8 @@ internal static class ExtensionBlockEmitter
         IMistType receiver,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool first)
+        ref bool first,
+        string? copied = null)
     {
         AttributeEmitter.RefuseFlags(property.DeclaredAttributesList, diagnostics);
         if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
@@ -156,9 +171,9 @@ internal static class ExtensionBlockEmitter
 
         Separate(writer, ref first);
 
-        var typeParameters = CarrierTypeParameters(method: null, block);
+        var typeParameters = copied is null ? block.TypeParametersList : [.. SlotRoutes.ValueRouted(block.TypeParametersList)];
         writer.WriteLine(
-            $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
+            $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} {copied ?? $"get_{property.Name}"}"
             + $"{TypeParameters(typeParameters)}"
             + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property))})");
         ConstraintEmitter.Emit(typeParameters, writer);
@@ -208,9 +223,9 @@ internal static class ExtensionBlockEmitter
         return string.Join(", ", parts);
     }
 
-    internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
+    internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method method, ExtensionBlock block)
     {
-        return (method is null ? null : UnionSpecialization.BlockCopyParameters(method)) ?? [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
+        return UnionSpecialization.BlockCopyParameters(method) ?? [.. block.TypeParametersList, .. method.TypeParametersList];
     }
 
     private static string TypeParameters(IReadOnlyList<TypeParameter> parameters, bool liftSlots = false)

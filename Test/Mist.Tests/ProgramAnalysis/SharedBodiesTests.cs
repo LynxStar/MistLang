@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -189,6 +191,30 @@ public sealed class SharedBodiesTests
         var bases = closing.StartsWith("no-base", StringComparison.Ordinal) ? new HashSet<object>() : [holder];
 
         Assert.Equal(isShared, new SharedBodies(uses with { Bases = bases }).Holds(held));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AReadOfACopiedBlocksProperty_PassesOnThatTheReaderIsCopied(bool isRead, bool isShared)
+    {
+        var block = new ExtensionBlock("self", "Probe", new ExtensionScope(null), declarationNode: null);
+        var item = new TypeParameter("U", 0, block.Scope, null);
+        block.TypeParametersList.Add(item);
+        var property = new Property("Wide", h.Built.Interner.GetOrCreateUnionType([item, h.String]), new MemberModifiers()) { DeclaringBlock = block, Getter = new PropertyAccessor() };
+        var reader = Parameter("T");
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("rows", reader));
+
+        if(isRead)
+        {
+            h.Built.Model.GenericCalls.Record(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, property, "Extensions", property.Type)
+            {
+                Block = block,
+                BlockClosing = TypeSubstitution.ForParameters([item], [reader]),
+            });
+        }
+
+        Assert.Equal(isShared, SharedBodies.Of(h.Built.Model).Holds(reader));
     }
 
     private static SharedBodies.Uses Fills(params (TypeParameter, IMistType)[] fills)

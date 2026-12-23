@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// The C# that turns a value spelled through a receiver closed with <c>unknown</c> into the type the class itself spells.
-/// Where the closing sits inside a tuple or an array the two are unrelated C# types, so each part is entered on its own.
+/// Where the closing sits inside a tuple, an array or a delegate the two are unrelated C# types, so each part is entered on its own.
 /// A value that already has the class's type is passed as it is, which keeps an array's identity.
 /// </summary>
 internal static class UnknownEntries
@@ -24,6 +24,11 @@ internal static class UnknownEntries
     public static bool IsObject(IMistType type)
     {
         return TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.Emit(type) is "object" or "object?" or TypeNameEmitter.Dynamic;
+    }
+
+    public static bool IsClosed(IMistType written, IMistType closed)
+    {
+        return TypeParameterOccurrences.BearsUnknown(closed) && !TypeParameterOccurrences.BearsUnknown(written);
     }
 
     public static bool HasParts(IMistType viewed, IMistType written)
@@ -84,14 +89,32 @@ internal static class UnknownEntries
             return Part(each, element, stored, depth + 1) is { } entered ? $"{TypeNames.Of("System.Array")}.ConvertAll({held}, {each} => {entered})" : null;
         }
 
-        return null;
+        return DelegateShape.Of(from) is { } called && DelegateShape.Of(to) is { } answered && called.ParameterTypes.Count == answered.ParameterTypes.Count
+            && !DelegateShape.UsesReferences(from) && !DelegateShape.UsesReferences(to) ? Invoked(held, called, answered, depth) : null;
     }
 
-    private static string? Part(string value, IMistType viewed, IMistType written, int depth)
+    private static string? Invoked(string held, IFunctionType from, IFunctionType to, int depth)
     {
-        return IsObject(viewed) ? Cast(value, written)
-            : TypeNameEmitter.Emit(viewed) == TypeNameEmitter.Emit(written) ? value
-            : Parts(value, viewed, written, depth);
+        var parameters = from.ParameterTypes.Select((_, i) => $"__part{depth + i}").ToList();
+        var arguments = parameters.Select((name, i) => Part(name, to.ParameterTypes[i], from.ParameterTypes[i], depth + parameters.Count)).ToList();
+        if(arguments.Contains(null))
+        {
+            return null;
+        }
+
+        var call = $"{held}({string.Join(", ", arguments)})";
+        var awaits = TypeNameEmitter.Emit(from.ReturnType) != TypeNameEmitter.Emit(to.ReturnType) && TaskResult.IsTask(from.ReturnType) && TaskResult.IsTask(to.ReturnType);
+        var result = awaits ? Part($"(await {call})", TaskResult.Of(from.ReturnType)!, TaskResult.Of(to.ReturnType)!, depth + parameters.Count)
+            : Part(call, from.ReturnType, to.ReturnType, depth + parameters.Count);
+        return result is null ? null : $"{(awaits ? "async " : "")}({string.Join(", ", parameters)}) => {result}";
+    }
+
+    private static string? Part(string value, IMistType from, IMistType to, int depth)
+    {
+        return TypeNameEmitter.Emit(from) == TypeNameEmitter.Emit(to) ? value
+            : IsObject(from) ? Cast(value, to)
+            : IsObject(to) ? HeldUnions.IsFilled(from) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({value})" : value
+            : Parts(value, from, to, depth);
     }
 
     private static IMistType Present(IMistType type)

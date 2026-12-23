@@ -154,7 +154,7 @@ internal static class UnknownLocationRelays
     {
         return argument switch
         {
-            TupleLiteralExpression => true,
+            TupleLiteralExpression or LambdaExpression or FunctionReferenceExpression => true,
             ImplicitConversionExpression { Operator: null } conversion => IsTypedByCSharp(conversion.Operand),
             CloneExpression clone => IsTypedByCSharp(clone.Source),
             _ => !BindsAtRunTime(argument),

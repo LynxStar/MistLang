@@ -1442,6 +1442,13 @@ internal static partial class BodyEmitter
                 }
 
                 writer.Append(assignment.IsCoalescing ? " ??= " : " = ");
+                if(ReceiverOf(assignment.Target) is { } stored && RuntimeBinding.MayReach([stored])
+                    && OverloadPinning.CastForBinder(assignment.Value, assignment.Target.Type) is { } typed)
+                {
+                    EmitPinnedArgument(assignment.Value, assignment.Target.Type, typed, writer, diagnostics);
+                    break;
+                }
+
                 EmitEntering(assignment.Value, assignment.IsCoalescing ? OptionalUnion.InnerType(assignment.Target.Type) ?? assignment.Target.Type : assignment.Target.Type, writer, diagnostics);
                 break;
 
@@ -1980,7 +1987,8 @@ internal static partial class BodyEmitter
         }
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction, exact: exact);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
+            exact: exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append((capturesResult ? "))" : ")") + UnknownReturns.Closing(returned));
     }
 

@@ -123,6 +123,17 @@ internal static class OverloadPinning
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);
     }
 
+    public static string? CastForBinder(Expression argument, IMistType target)
+    {
+        var slot = argument is not TupleLiteralExpression && OptionalUnion.IsOptional(target) ? OptionalUnion.InnerType(target)! : target;
+        return LacksType(argument) ? CastForArgument(argument, slot, slot, overloaded: true) : null;
+    }
+
+    public static bool LacksType(Expression argument)
+    {
+        return argument is LambdaExpression or FunctionReferenceExpression || (argument is TupleLiteralExpression tuple && tuple.Elements.Any(LacksType));
+    }
+
     private static bool NeedsTupleTarget(TupleLiteralExpression tuple, IMistType target)
     {
         if(TypeNameEmitter.TupleSlots(target) is not { } slots || slots.Count != tuple.Elements.Count)
@@ -153,7 +164,8 @@ internal static class OverloadPinning
             ? OptionalUnion.IsOptional(TypeNameEmitter.Closed(absence.Type)) && OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } inner && !Mentions(inner)
                 ? TypeNameEmitter.Emit(target)
                 : null
-            : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer));
+            : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer))
+                ?? (LacksType(access.Index) && RuntimeBinding.MayReach([access.Receiver]) ? CastForBinder(access.Index, target) : null);
     }
 
     private static bool Overloaded(Indexer indexer)

@@ -164,6 +164,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         using var viewAccess = UnknownViewAccess.Enter(model);
+        using var binding = RuntimeBinding.Enter(model);
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {

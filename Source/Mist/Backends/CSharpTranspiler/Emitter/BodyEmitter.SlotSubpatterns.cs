@@ -46,10 +46,20 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        var clauses = PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType)).ToList();
-        return (clauses.Exists(clause => InstanceSlotReads.Of(clause).Any()) && clauses.Exists(clause => clause.Subpatterns.Any(RunsGetter)))
+        var clauses = StructClauses(pattern, scrutinee);
+        return RunsGetterBesideInstanceSlot(clauses)
             || clauses.Exists(clause => clause.Subpatterns.Any(subpattern => sharedReads?.Of(subpattern) is not null))
             || (ClosingProperties.Any && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
+    }
+
+    private static List<PropertyPattern> StructClauses(Pattern pattern, IMistType scrutinee)
+    {
+        return [.. PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType))];
+    }
+
+    private static bool RunsGetterBesideInstanceSlot(List<PropertyPattern> clauses)
+    {
+        return clauses.Exists(clause => InstanceSlotReads.Of(clause).Any()) && clauses.Exists(clause => clause.Subpatterns.Any(RunsGetter));
     }
 
     private static bool RunsGetter(PropertySubpattern subpattern)

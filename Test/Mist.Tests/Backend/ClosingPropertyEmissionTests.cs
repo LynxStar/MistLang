@@ -5,6 +5,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -254,6 +255,85 @@ public sealed class ClosingPropertyEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGuardThatReassignsTheStructLocalLeavesTheValueTheArmsTest(bool isRef)
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef);
+        var byRef = new Parameter("held", holder, new ParameterModifier(IsReadonly: false, IsRef: true, default, ByRefDirection.Ref));
+        var reset = ValueRouteProbes.Static("Reset", slots.Refinements.Bool, byRef);
+        var guard = ValueRouteProbes.Call(reset, [], [HandBuiltRefinements.Local(holder, "a")], [holder]);
+
+        var emitted = ValueRouteProbes.Emit(Guarded(holder, guard, tested(1), tested(2)));
+
+        var copy = CopyOf("a", emitted);
+        Assert.Contains("Reset(ref a)", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split($" = {copy}.Size : ").Length - 1);
+        Assert.Equal(2, emitted.Split($" = {copy}.Held : ").Length - 1);
+        Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGuardReadsTheStructLocalNoGetterOfThePatternRanOn(bool isRef)
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef);
+        var size = holder.PropertiesList.Find(property => property.Name == "Size")!;
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"), size.Name, slots.Int, member: new PropertyResult(size, holder, []));
+        var guard = new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.Equal, HandBuiltModel.Literal(slots.Int, 1L), slots.Refinements.Bool);
+
+        var emitted = ValueRouteProbes.Emit(Guarded(holder, guard, tested(1), tested(2)));
+
+        var copy = CopyOf("a", emitted);
+        Assert.Contains(" && a.Size == 1", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split($" = {copy}.Size : ").Length - 1);
+        _ = Assert.Single(Regex.Matches(emitted, @"\ba\."));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASwitchStatementLeavesTheStructLocalItTestsUnchanged(bool isRef)
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef);
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+
+        BodyEmitter.EmitSwitchArms(Guarded(holder, null, tested(1), tested(2)), _ => { }, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.StartsWith("switch (", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split($" = {CopyOf("a", emitted)}.Size : ").Length - 1);
+        Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASwitchThatChoosesALocationTestsOneCopyOfTheStructLocal()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef: false);
+        var arms = new[] { tested(1), tested(2), new CatchAllPattern(HandBuiltModel.Node(), holder, null) }
+            .Select((pattern, i) => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltRefinements.Local(slots.Int, $"n{i}")));
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+
+        BodyEmitter.EmitLocation(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"), [.. arms], slots.Int), writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("? ref n1 : ref", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split($" = {CopyOf("a", emitted)}.Size : ").Length - 1);
+        Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnArmAfterAGuardThatWaitsDoesNotReadARefStruct()
     {
@@ -269,8 +349,10 @@ public sealed class ClosingPropertyEmissionTests
 
         var waits = emitted.IndexOf("await ", StringComparison.Ordinal);
         Assert.True(waits > 0, emitted);
-        Assert.Contains(" = a.Held : ", emitted[..waits], StringComparison.Ordinal);
-        Assert.DoesNotContain("a.Held", emitted[waits..], StringComparison.Ordinal);
+        var copy = CopyOf("a", emitted);
+        Assert.Contains($" = {copy}.Held : ", emitted[..waits], StringComparison.Ordinal);
+        Assert.DoesNotContain($"{copy}.Held", emitted[waits..], StringComparison.Ordinal);
+        Assert.DoesNotContain("a.Held", emitted, StringComparison.Ordinal);
 
         SwitchArm arm(Pattern pattern, Expression? guard, long result)
         {
@@ -341,11 +423,12 @@ public sealed class ClosingPropertyEmissionTests
         var emitted = ValueRouteProbes.Emit(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"),
             [arm(holding(1), Waits(), 0), arm(holding(2), null, 1), arm(new CatchAllPattern(HandBuiltModel.Node(), holder, null), null, 2)], slots.Int));
 
-        var cell = Regex.Match(emitted, @"\(false \? a\.Inner : default\(View\)!\) is var (__e\d+)");
+        var copy = CopyOf("a", emitted);
+        var cell = Regex.Match(emitted, $@"\(false \? {copy}\.Inner : default\(View\)!\) is var (__e\d+)");
         Assert.True(cell.Success, emitted);
         var waits = emitted.IndexOf("await ", StringComparison.Ordinal);
         Assert.Contains($" = {cell.Groups[1].Value}.Held", emitted[..waits], StringComparison.Ordinal);
-        Assert.DoesNotContain("a.Inner", emitted[waits..], StringComparison.Ordinal);
+        Assert.DoesNotContain($"{copy}.Inner", emitted[waits..], StringComparison.Ordinal);
         Assert.DoesNotMatch($@"\b{cell.Groups[1].Value}\b", emitted[waits..]);
 
         SwitchArm arm(Pattern pattern, Expression? guard, long result)
@@ -418,6 +501,31 @@ public sealed class ClosingPropertyEmissionTests
         var type = HandBuiltModel.Struct(name);
         type.Modifiers = new MemberModifiers { IsRef = true };
         return (type, Computed(type, "Held", At(1)));
+    }
+
+    private (StructType Type, Func<long, Pattern> Sized) Counted(bool isRef)
+    {
+        var holder = HandBuiltModel.Struct("Holder");
+        holder.Modifiers = new MemberModifiers { IsRef = isRef };
+        var held = Computed(holder, "Held", At(1));
+        var size = Computed(holder, "Size", slots.Int);
+        return (holder, value => Of(holder, (held, Members((count, 1))), (size, Equal(value))));
+    }
+
+    private SwitchExpression Guarded(IMistType subject, Expression? guard, Pattern first, Pattern second)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "a"),
+            [arm(first, guard, 0), arm(second, null, 1), arm(new CatchAllPattern(HandBuiltModel.Node(), subject, null), null, 2)], slots.Int);
+
+        SwitchArm arm(Pattern pattern, Expression? when, long result)
+        {
+            return new SwitchArm(HandBuiltModel.Node(), pattern, when, HandBuiltModel.Literal(slots.Int, result));
+        }
+    }
+
+    private static string CopyOf(string local, string emitted)
+    {
+        return Assert.Single(Regex.Matches(emitted, $@"\({local} is var (__e\d+) && ")).Groups[1].Value;
     }
 
     private static PropertyPattern Of(ConcreteType type, params (Property Member, Pattern Tested)[] members)

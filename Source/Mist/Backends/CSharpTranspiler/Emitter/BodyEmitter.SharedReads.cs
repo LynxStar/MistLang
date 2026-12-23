@@ -59,11 +59,11 @@ internal static partial class BodyEmitter
 
         private IEnumerable<Cell> Shared => cells.Values.Where(IsShared).Concat(copies.Where(copy => displaced.Contains(copy.Key)).Select(copy => copy.Value));
 
-        public static SharedReads? Plan(SwitchExpression choice, bool forwards = false)
+        public static SharedReads? Plan(SwitchExpression choice, bool copied, bool forwards = false)
         {
             var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
             var suspends = arms.Exists(Suspends);
-            return Plan(arms.ConvertAll(arm => arm.Pattern), suspends, TestedInPlace(choice.Scrutinee), forwards && suspends && RefStructs.Is(choice.Scrutinee.Type) ? arms : null);
+            return Plan(arms.ConvertAll(arm => arm.Pattern), suspends, !copied && TestedInPlace(choice.Scrutinee), forwards && suspends && RefStructs.Is(choice.Scrutinee.Type) ? arms : null);
         }
 
         public static bool Suspends(SwitchArm arm)
@@ -481,8 +481,7 @@ internal static partial class BodyEmitter
 
     private static bool TestedInPlace(Expression scrutinee)
     {
-        return scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } }
-            && TypeNameEmitter.IsValueKind(scrutinee.Type) && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType && !IsBoxedStruct(scrutinee.Type);
+        return IsValueLocal(scrutinee) && TypeNameEmitter.IsValueKind(scrutinee.Type) && TypeNameEmitter.Closed(scrutinee.Type) is not UnionType && !IsBoxedStruct(scrutinee.Type);
     }
 
     private readonly record struct MemberRead(string Text, string? Hold = null, bool InPlace = false)

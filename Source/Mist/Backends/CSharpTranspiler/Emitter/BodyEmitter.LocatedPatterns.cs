@@ -24,18 +24,28 @@ internal static partial class BodyEmitter
             && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null);
     }
 
-    // C# tests a by-value local in place and any other struct scrutinee on one copy, so its getters write to that.
+    // C# tests a by-value local in place unless the switch copies it, and any other struct scrutinee on one copy, so its getters write to that.
     private static PatternStorage? LocateTestedSource(
-        IEnumerable<Pattern> patterns, Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
+        IEnumerable<Pattern> patterns, Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings, bool copied = false)
     {
-        if(bindings.Length > 0 || patterns.Any(WritesPatternReceiver)
-            || scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } })
+        if(bindings.Length > 0 || patterns.Any(WritesPatternReceiver) || (!copied && IsValueLocal(scrutinee)))
         {
             return LocatePatternSource(scrutinee, diagnostics, bindings);
         }
 
         var held = TemporaryName();
         return new PatternStorage(held, $"{RenderAt(scrutinee, RelationalPrecedence, diagnostics)} is var {held}");
+    }
+
+    private static bool IsValueLocal(Expression scrutinee)
+    {
+        return scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } };
+    }
+
+    private static bool CopiesScrutinee(SwitchExpression choice, bool native)
+    {
+        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        return (!native || arms.Exists(arm => arm.Guard is not null)) && !arms.Exists(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, choice.Scrutinee.Type)));
     }
 
     private static string RenderLocatedMember(Pattern pattern, string read, IMistType type, DiagnosticBag diagnostics)

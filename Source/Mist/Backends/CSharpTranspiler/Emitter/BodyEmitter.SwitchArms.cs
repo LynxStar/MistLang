@@ -97,7 +97,7 @@ internal static partial class BodyEmitter
 
         if(DeferredSwitchTail.Declare(arms, choice.Scrutinee.Type, plan, writer) is { } tail)
         {
-            var reads = SharedReads.Plan(choice);
+            var reads = SharedReads.Plan(choice, CopiesScrutinee(choice, native: false));
             using var sharing = reads?.Enter();
             reads?.Declare(choice.Scrutinee is LocalReferenceExpression ? Render(choice.Scrutinee, diagnostics) : null, writer);
             using(writer.Block())

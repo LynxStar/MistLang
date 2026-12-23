@@ -237,7 +237,7 @@ internal static partial class BodyEmitter
             || (LocalNames.CanReplayPattern(binding.Local) && StructLeases.ResumableLender(source, LifetimeLowering.Active.Tiers) is not null);
     }
 
-    private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
+    private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics, bool copied)
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
         var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
@@ -257,7 +257,7 @@ internal static partial class BodyEmitter
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
-            ? new PatternStorage(holder.Temp) : LocateTestedSource(choice.Arms.Select(arm => arm.Pattern), choice.Scrutinee, diagnostics, bindings);
+            ? new PatternStorage(holder.Temp) : LocateTestedSource(choice.Arms.Select(arm => arm.Pattern), choice.Scrutinee, diagnostics, bindings, copied);
     }
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -302,11 +302,12 @@ internal static partial class BodyEmitter
         return false;
     }
 
-    internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live)
+    internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live, bool native = false)
     {
-        var reads = SharedReads.Plan(choice, forwards: true);
+        var copied = CopiesScrutinee(choice, native);
+        var reads = SharedReads.Plan(choice, copied, forwards: true);
         using var sharing = reads?.Enter();
-        var storage = SwitchPatternStorage(choice, diagnostics);
+        var storage = SwitchPatternStorage(choice, diagnostics, copied);
         live = storage?.Selection is not null || RetestsLocation(choice, storage)
             || (storage is not null && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
         if(live)

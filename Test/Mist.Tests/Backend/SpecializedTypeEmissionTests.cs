@@ -258,6 +258,32 @@ public sealed class SpecializedTypeEmissionTests
         Assert.DoesNotContain("IPut__Standard_String.Put(", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("T", "T\u03bbown")]
+    [InlineData("V", "V")]
+    public void ARestatedDefaultsOwnTypeParameterDoesNotHideTheConformers(string own, string expected)
+    {
+        var contract = Abstract("IG<>");
+        var item = DeclarationFragments.Parameter(contract, contract.Scope, "U");
+        var scope = new MethodScope(contract.Scope);
+        var other = new TypeParameter(own, 0, scope, null);
+        var show = new Method("Show", item, [new Parameter("other", other)], Public)
+        {
+            DeclaringType = contract,
+            DeclarationNode = node,
+            Scope = scope,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(item)),
+        };
+        other.DeclaringMethod = show;
+        show.TypeParametersList.Add(other);
+        contract.MethodsList.Add(show);
+        var box = Type("Box<>");
+        var held = DeclarationFragments.Parameter(box, box.Scope, "T");
+        box.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(contract, [held]));
+
+        Assert.Contains($"T Show<{expected}>({expected} other)", Emit(box, instance: null), StringComparison.Ordinal);
+    }
+
     private static Field AddField(ConcreteType owner, string name, IMistType type, MemberModifiers modifiers)
     {
         var field = new Field(name, type, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner };

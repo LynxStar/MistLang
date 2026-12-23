@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -41,5 +42,69 @@ public sealed class ConformanceForwarderEmissionTests
         ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
 
         Assert.Equal(expected, writer.ToString().Trim());
+    }
+
+    [Theory]
+    [InlineData(false, true, "((Probe.ISink<string>)this).Observe(p0)")]
+    [InlineData(false, false, "this.Observe(p0)")]
+    [InlineData(true, true, "this.Observe(p0)")]
+    public void AMappedDefaultIsCalledThroughItsClosingOnlyWhereAClassHidesIt(bool structs, bool overloads, string call)
+    {
+        var integer = built.Type("Int32");
+        var text = built.Type("String");
+        var sink = new AbstractType("ISink", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        var item = DeclarationFragments.Parameter(sink, sink.Scope, "E");
+        var observe = new Method("Observe", integer, [new Parameter("p0", item)], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            DeclarationNode = HandBuiltModel.Node(20),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1L)),
+        };
+        sink.MethodsList.Add(observe);
+        var closing = built.Interner.GetOrCreateConstructedType(sink, [text]);
+        var contract = new AbstractType("INamed", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var slot = DeclarationFragments.Method(contract, "Handle", integer, text);
+        ConcreteType conformer = structs
+            ? new StructType("Two", "Probe", new Scope(null), null, null) { Assembly = Source }
+            : new ClassType("Two", "Probe", new Scope(null), null, null) { Assembly = Source };
+        conformer.BaseAbstractTypes.Add(closing);
+
+        if(overloads)
+        {
+            _ = DeclarationFragments.Method(conformer, "Observe", integer, integer);
+        }
+
+        conformer.ConformancesList.Add(new ConformanceDeclaration(
+            conformer, contract, "Probe", [new MethodMapping(observe.AtDefaultClosing(closing), slot, contract)], [], HandBuiltModel.Node()));
+
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
+
+        Assert.Equal($"int Probe.INamed.Handle(string p0) => {call};", writer.ToString().Trim());
+    }
+
+    [Fact]
+    public void AMappingOntoAnAbstractWithAnAssociatedTypeNamesTheInterfaceItsFillerCloses()
+    {
+        var integer = built.Type("Int32");
+        var contract = new AbstractType("IMade", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
+        contract.TypeSlotsList.Add(new TypeSlot("Made", 0, contract.Scope, contract));
+        var size = new Method("Size", integer, [], DeclarationFragments.Public) { DeclaringType = contract };
+        var count = new Property("Count", integer, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() };
+        var conformer = new ClassType("Half", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
+        conformer.NestedTypes.Add(new TypeAlias("Made", "Probe", conformer.Scope, conformer, null!) { AliasedType = built.Type("String") });
+        var whole = new Method("Whole", integer, [], DeclarationFragments.Public) { DeclaringType = conformer };
+        var total = new Property("Total", integer, DeclarationFragments.Public) { DeclaringType = conformer, Getter = new PropertyAccessor() };
+        conformer.ConformancesList.Add(new ConformanceDeclaration(
+            conformer, contract, "Probe", [new MethodMapping(whole, size, contract), new PropertyMapping(total, count, contract)], [], HandBuiltModel.Node()));
+
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
+
+        Assert.Equal(
+            ["int Probe.IMade<string>.Size() => this.Whole();", "int Probe.IMade<string>.Count { get => this.Total; }"],
+            writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
     }
 }

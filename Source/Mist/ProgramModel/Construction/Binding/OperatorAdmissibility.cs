@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,7 +12,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// it, so the two cannot disagree about what the language allows. An intrinsic or projected type takes
 /// equality against itself because its equality is the CLR's to define and Roslyn's to judge, where a
 /// Mist class has none unless it declares one. An indeterminate operand defers the decision, except
-/// that equality on a type parameter requires an applicable operator. Unknown admits NOTHING, which
+/// that equality on a type parameter requires an applicable operator, and any other operator beside one is a
+/// declared operator where one applies and a string where it joins one. Unknown admits NOTHING, which
 /// is the unknown-type spec's rule, and a union admits nothing either, its constituents being what an
 /// operator would have to agree on.
 /// </summary>
@@ -30,21 +30,29 @@ internal static class OperatorAdmissibility
         IReadOnlyList<Int128?>? constants = null, TypeInterner? interner = null)
     {
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
-        if(IsIndeterminate(left, allowTypeParameter: !equality) || IsIndeterminate(right, allowTypeParameter: !equality))
+        if(IsIndeterminate(left, allowTypeParameter: false) || IsIndeterminate(right, allowTypeParameter: false))
         {
             return OperatorChoice.Typed(left);
         }
 
+        var open = !equality && (left is TypeParameter || right is TypeParameter);
+
         if(left is UnknownType || right is UnknownType || left is UnionType || right is UnionType)
         {
-            return OperatorChoice.None;
+            return open ? OperatorChoice.Typed(left) : OperatorChoice.None;
         }
 
         if(DeclaredKind(op) is { } kind
             && OperatorSelection.Select(kind, [left, right], constants, interner) is var (selected, tied)
-            && (selected is not null || tied.Count > 0))
+            && (selected is not null || tied.Count > 0)
+            && !(open && tied.Append(selected).Any(candidate => candidate is { Declaration.Modifiers.IsIntrinsic: true })))
         {
             return new OperatorChoice(selected?.ReturnType, selected, tied);
+        }
+
+        if(open)
+        {
+            return OperatorChoice.Typed(op == BinaryOperatorKind.Add && Is(Underlying(right), WellKnownTypes.String) ? wellKnown(WellKnownTypes.String) : left);
         }
 
         return OperatorChoice.Typed(Builtin(op, left, right, wellKnown, interner));
@@ -77,33 +85,9 @@ internal static class OperatorAdmissibility
                     : null,
             BinaryOperatorKind.Concatenate => wellKnown(WellKnownTypes.String),
             BinaryOperatorKind.Add when Is(leftBase, WellKnownTypes.String) || Is(rightBase, WellKnownTypes.String)
-                => HasText(leftBase, interner) && HasText(rightBase, interner) ? wellKnown(WellKnownTypes.String) : null,
+                => RefStructText.Joins(leftBase, interner) && RefStructText.Joins(rightBase, interner) ? wellKnown(WellKnownTypes.String) : null,
             _ => Promoted(leftBase, rightBase) is { } promoted ? wellKnown(promoted) : null,
         };
-    }
-
-    /// <summary>
-    /// Any operand joined to a string has text but a ref struct, which cannot be boxed to be asked for it. C# reads
-    /// one only through an implicit conversion the ref struct declares itself, never an inherited one. It takes the
-    /// conversion to a string whatever else is declared, and otherwise the one whose target every other target
-    /// converts to; closing a generic ref struct can declare either twice, which leaves C# none to take.
-    /// </summary>
-    private static bool HasText(IMistType operand, TypeInterner? interner)
-    {
-        if(!RefStructs.Is(operand))
-        {
-            return true;
-        }
-
-        var targets = ConversionRelation.DeclaredOn(operand)
-            .Where(function => function.Operator.IsImplicit && ConversionRelation.IsIdentity(function.Parameter, operand) && !RefStructs.Is(function.Result))
-            .Select(function => EmittedType.Stored(function.Result, interner))
-            .ToList();
-        var strings = targets.Count(target => Is(target, WellKnownTypes.String));
-
-        return strings > 0
-            ? strings == 1
-            : targets.Count(target => targets.TrueForAll(other => ReferenceEquals(other, target) || StandardConversion.Exists(other, target, interner))) == 1;
     }
 
     public static IMistType? UnaryResultType(UnaryOperatorKind op, IMistType operand)
@@ -174,8 +158,7 @@ internal static class OperatorAdmissibility
 
     internal static bool Accepts(IMistType parameter, IMistType argument)
     {
-        return parameter is TypeParameter
-            || ConversionClassifier.Classify(argument, parameter) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified;
+        return ConversionClassifier.Classify(argument, parameter) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified;
     }
 
     internal static IMistType Underlying(IMistType type)

@@ -61,7 +61,7 @@ internal static partial class BodyEmitter
 
     private static bool CopiesScrutinee(SwitchExpression choice, bool native)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        var arms = PackTuplePatterns.Reached(choice).ToList();
         return (!native || arms.Exists(arm => arm.Guard is not null)) && !arms.Exists(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, choice.Scrutinee.Type)));
     }
 
@@ -82,7 +82,7 @@ internal static partial class BodyEmitter
 
     private static bool TestsCopyOfLocation(SwitchExpression choice, PatternStorage? storage, bool copied)
     {
-        return ClosingProperties.Any && storage is { Selection: null } && (copied || !IsValueLocal(choice.Scrutinee)) && !TestsEachArm(choice, copied);
+        return SplitsPatterns && storage is { Selection: null } && (copied || !IsValueLocal(choice.Scrutinee)) && !TestsEachArm(choice, copied);
     }
 
     private static string RenderLocatedMember(Pattern pattern, string read, IMistType type, DiagnosticBag diagnostics)
@@ -120,7 +120,7 @@ internal static partial class BodyEmitter
                 case ListPattern list when SameLocationType(type, list.NarrowedType) && (PatternCalls.CountOf(list) is not null || sharedReads?.Forwards(type) == true):
                     return RenderLocatedList(list, location, diagnostics);
                 case ConjunctionPattern conjunction:
-                    var bound = ClosingProperties.Any && !RunsGetterBesideInstanceSlot(StructClauses(conjunction, type)) ? StructBindings(conjunction, location, type).ToList() : [];
+                    var bound = SplitsPatterns && !RunsGetterBesideInstanceSlot(StructClauses(conjunction, type)) ? StructBindings(conjunction, location, type).ToList() : [];
                     return RenderBindingLast(bound, () => string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))));
                 case DisjunctionPattern disjunction:
                     return "(" + string.Join(" || ", disjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
@@ -210,7 +210,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
+            var name = BaseMembers.PatternName(property, part);
             tests.Add(RenderLocatedMember(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
         }
 
@@ -229,7 +229,7 @@ internal static partial class BodyEmitter
         var slice = SlicePosition(list);
         var tests = new List<string>
         {
-            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}").Text} is var {size}",
+            $"{shared(null, UnsafeReach.Count(list, location) ?? ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}").Text} is var {size}",
             $"{size} {(slice < 0 ? "==" : ">=")} {FixedSize(list)}",
         };
         for(var i = 0; i < list.Elements.Count; i++)
@@ -265,8 +265,13 @@ internal static partial class BodyEmitter
     {
         var slice = SlicePosition(list);
         var suffix = list.Elements.Count - index - 1;
-        return index == slice ? RenderLocatedSlice(list, location, size, index, suffix)
-            : $"{location}[{LocatedIndex(list, size, index, slice >= 0 && index > slice, suffix + 1)}]";
+        if(index == slice)
+        {
+            return RenderLocatedSlice(list, location, size, index, suffix);
+        }
+
+        var position = LocatedIndex(list, size, index, slice >= 0 && index > slice, suffix + 1);
+        return UnsafeReach.Element(list, list.Indexer, location, position) ?? $"{location}[{position}]";
     }
 
     private static void CheckListSlice(ListPattern list, DiagnosticBag diagnostics)
@@ -308,6 +313,6 @@ internal static partial class BodyEmitter
     {
         return list.Slice?.Method is { } method
             ? $"{location}.{IdentifierSpelling.Of(method.Name)}({start}, {size} - {start + suffix})"
-            : $"{location}[{start}..^{suffix}]";
+            : UnsafeReach.Element(list, list.Slice?.Indexer, location, $"{start}..^{suffix}") ?? $"{location}[{start}..^{suffix}]";
     }
 }

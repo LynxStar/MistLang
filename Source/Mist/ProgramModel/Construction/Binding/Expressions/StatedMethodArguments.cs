@@ -105,6 +105,7 @@ internal static class StatedMethodArguments
                 ? [.. group.LessSpecific.Where(method => PackBinding.AbsorbingSlot(method.TypeParametersList) is null && !ScopeResolver.HasSlot(method.TypeParametersList, written))]
                 : [],
             BoundReceiverType = group.BoundReceiverType,
+            EnclosingType = group.EnclosingType,
             StatedTypeArguments = arguments ?? shape,
             StatedShared = shared,
             StatedSharedCaptures = arguments is null ? [] : values.Captures,

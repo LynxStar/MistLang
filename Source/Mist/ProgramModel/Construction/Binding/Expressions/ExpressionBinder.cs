@@ -85,7 +85,7 @@ internal static class ExpressionBinder
                 {
                     valueTarget = BorrowedElements.AssignedTarget(target, value) ?? valueTarget;
 
-                    value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
+                    value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner, (ctx.Scope, context))!;
                 }
 
                 value = ImplicitConversions.At(value, valueTarget, context.ProgramModel.TypeInterner, (ctx.Scope, context));

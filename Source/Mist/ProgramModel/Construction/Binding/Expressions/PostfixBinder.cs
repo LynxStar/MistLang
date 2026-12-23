@@ -91,18 +91,15 @@ internal static partial class PostfixBinder
         GenericInvocationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
         var name = node.Name.Lexeme;
-        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
 
-        if(found is not MethodGroupResult { Methods.Count: > 0 } group)
+        if(IdentifierBinder.BindGroup(node, name, ctx, context) is not { } group)
         {
             ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedIdentifier, node,
                 ProjectedWithholding.Frames(ctx.Scope, name), new NameValue(name));
             return new ErrorExpression(node);
         }
 
-        var member = StatedMethodArguments.Bind(
-            new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
-            node.TypeArgs, name, node, ctx, context);
+        var member = StatedMethodArguments.Bind(group, node.TypeArgs, name, node, ctx, context);
         return BindInvocation(node, member, node.Arguments,
             (member as MethodGroupExpression)?.StatedTypeArguments, ctx, context);
     }
@@ -117,11 +114,9 @@ internal static partial class PostfixBinder
     {
         var name = node.Name.Lexeme;
 
-        if(ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node)) is MethodGroupResult { Methods.Count: > 0 } group)
+        if(IdentifierBinder.BindGroup(node, name, ctx, context) is { } group)
         {
-            return StatedMethodArguments.Bind(
-                new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
-                node.TypeArgs, name, node, ctx, context);
+            return StatedMethodArguments.Bind(group, node.TypeArgs, name, node, ctx, context);
         }
 
         var definition = context.Resolver.ResolveGenericDefinition(name, node.TypeArgs, ctx.Scope, node);
@@ -245,7 +240,7 @@ internal static partial class PostfixBinder
         }
 
         var statedFor = group.StatedPerCandidate is null ? null : (Func<IOverload, IReadOnlyList<IMistType>?>)(candidate => group.StatedArgumentsFor((Method)candidate));
-        var sourceReceiver = group.BoundReceiverType ?? group.Receiver?.Type;
+        var sourceReceiver = group.SourceReceiver;
         var (bound, writtenRef, emptySpreads) = ArgumentBinder.Bind(
             arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;

@@ -83,6 +83,19 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void ConversionsApartOnlyInAnOptionalReferenceTakeNamesCSharpCanDeclare()
+    {
+        var text = Text();
+        var required = HandBuiltModel.Conversion(show, show, text);
+        var optional = HandBuiltModel.Conversion(show, show, SizedSequenceTypes.OptionalOf(text));
+        using var names = OverloadNames.Enter([show.CastOperatorsList]);
+        string[] spelled = [OperatorMethods.Name(required), OperatorMethods.Name(optional)];
+
+        Assert.NotEqual(spelled[0], spelled[1]);
+        Assert.All(spelled, name => Assert.All(name, character => Assert.True(char.IsLetterOrDigit(character) || character == '_', name)));
+    }
+
+    [Fact]
     public void ANameDoesNotChangeWhenAnotherOverloadIsAdded()
     {
         var three = Declare("Name", Ring(3));
@@ -361,6 +374,38 @@ public sealed class OverloadNameEmissionTests
         Method declare(StructType owner, string name, long value)
         {
             var method = new Method(name, model.Type("Int32"), [new Parameter("r", Ring(value))], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner, Scope = owner.Scope };
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
+    [Fact]
+    public void OverloadsADerivedStructAbsorbsFromAGenericBaseTakeTheirOwnNamesWhereTheBaseClauseClosesThemAlike()
+    {
+        var model = slots.Refinements.Built;
+        var (integer, text) = (model.Type("Int32"), model.Type("String"));
+        var root = HandBuiltModel.Struct("Root<>");
+        var element = new TypeParameter("T", 0, root.Scope, root);
+        root.TypeParametersList.Add(element);
+        var middle = HandBuiltModel.Struct("Middle<>");
+        var passed = new TypeParameter("U", 0, middle.Scope, middle);
+        middle.TypeParametersList.Add(passed);
+        middle.BaseType = new ConstructedType(root, [passed]);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = new ConstructedType(middle, [integer]);
+        var (inherited, own) = (declare(root, "Name", 3, element), declare(leaf, "Name", 4, integer));
+        var (apart, other) = (declare(root, "Apart", 3, element), declare(leaf, "Apart", 4, text));
+        var (repeated, again) = (declare(root, "Same", 3, element), declare(leaf, "Same", 3, integer));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, middle, leaf], []), [root, middle, leaf]);
+
+        Assert.Equal($"Name{Mark}Ring_l3_g{Mark}T", OverloadNames.Of(inherited));
+        Assert.Equal($"Name{Mark}Ring_l4_g{Mark}int", OverloadNames.Of(own));
+        Assert.All([apart, other, repeated, again], method => Assert.Null(OverloadNames.Of(method)));
+
+        Method declare(StructType owner, string name, long value, IMistType second)
+        {
+            var method = new Method(name, integer, [new Parameter("r", Ring(value)), new Parameter("t", second)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner, Scope = owner.Scope };
             owner.MethodsList.Add(method);
             return method;
         }

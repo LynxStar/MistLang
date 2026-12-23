@@ -28,7 +28,7 @@ internal sealed class ConstraintClosureMap
     {
         var map = new ConstraintClosureMap();
 
-        foreach(var closure in model.ConstructorConstraintClosures.Closures)
+        foreach(var closure in model.ConstructorConstraintClosures.Closures.Concat(SlotConstructorClosures.Of(model)))
         {
             var definition = Definition(closure.TypeArgument);
 
@@ -75,7 +75,7 @@ internal sealed class ConstraintClosureMap
             byDefinition[definition] = witnesses;
         }
 
-        if(!witnesses.Any(existing => Same(existing.Factory, witness.Factory)
+        if(!witnesses.Any(existing => SameFactory(existing, witness)
             && ConstructorConstraintInterfaces.InterfaceName(existing.Signature) == ConstructorConstraintInterfaces.InterfaceName(witness.Signature)))
         {
             witnesses.Add(witness);
@@ -86,6 +86,13 @@ internal sealed class ConstraintClosureMap
     {
         return left.Count == right.Count
             && !left.Where((type, i) => type.FullyQualifiedName != right[i].FullyQualifiedName).Any();
+    }
+
+    public static bool SameFactory(ConstructorWitness left, ConstructorWitness right)
+    {
+        return left.Factory.Count == right.Factory.Count
+            && left.Factory.Zip(right.Factory).All(pair => pair.First.FullyQualifiedName == pair.Second.FullyQualifiedName
+                || TypeIdentity.DiffersAtMostInTupleNames(pair.First, pair.Second));
     }
 
     /// <summary>

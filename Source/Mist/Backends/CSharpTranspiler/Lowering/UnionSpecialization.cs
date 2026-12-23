@@ -112,6 +112,11 @@ internal sealed partial class UnionSpecialization
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
     }
 
+    public static bool Closes(AssociatedType slot)
+    {
+        return slot.Receiver is { DeclaringMethod: null, DeclaringType: { } owner } && Specializes(owner);
+    }
+
     public static bool Specializes(Method method)
     {
         return active?.methods.ContainsKey(method) == true;
@@ -155,13 +160,19 @@ internal sealed partial class UnionSpecialization
         List<ConstructedType> instances = [.. types.Values.SelectMany(instances => instances)];
         dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving: []);
         var moving = dependencies.NeededMoves(model, instances);
-        if(moving.Count == 0)
+        if(moving.Count > 0)
         {
-            return dependencies;
+            dependencies = null;
+            dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving);
         }
 
-        dependencies = null;
-        return new NestedUnionDependencies(model, instances, methods.Keys, moving);
+        dependencies.CoverExposures(instances);
+        return dependencies;
+    }
+
+    internal static bool IsAssemblyOnly(IMistType type)
+    {
+        return active?.dependencies?.IsAssemblyOnly(type) == true;
     }
 
     internal static bool GrantsAssemblyAccess(IMistType type)
@@ -179,6 +190,11 @@ internal sealed partial class UnionSpecialization
     {
         var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance : (IMistType)owner;
         return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
+    }
+
+    public static (Accessibility Access, bool IsAssemblyOnly) InheritedAccess(IMistType signature, IMistType owner)
+    {
+        return active?.dependencies?.InheritedAccess(signature, owner) ?? (Accessibility.Protected, false);
     }
 
     public static bool CanName(IMistType type, MistType owner)
@@ -505,7 +521,7 @@ internal sealed partial class UnionSpecialization
             foreach(var parameter in carried.Of(type))
             {
                 var declared = TypeParameterReach.Declared(parameter);
-                if(typeOwners.TryGetValue(declared, out var owner))
+                if(typeOwners.TryGetValue(declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }
@@ -550,6 +566,7 @@ internal sealed partial class UnionSpecialization
             _ = requiredTypes.Add(type);
         }
 
+        var fillers = new CyclicSlotFillers(interner, calls.Select(call => (call.Method, call.Arguments)));
         do
         {
             var before = -1;
@@ -581,7 +598,7 @@ internal sealed partial class UnionSpecialization
                 }
             }
         }
-        while(dispatched.Require(requiredMethods, uses));
+        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes));
 
         calls = Dispatched(calls, dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());

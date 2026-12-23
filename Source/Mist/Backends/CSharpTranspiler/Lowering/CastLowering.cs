@@ -61,14 +61,14 @@ internal static class CastLowering
         return OperatorMethods.Applies(operation) && SlotRoutes.ValueRouted(operation.DeclaringType!).Count > 0;
     }
 
-    public static string Argument(CastExpression cast, string operand)
+    public static string Argument(CastExpression cast, string operand, bool entered = false)
     {
         if(cast.ParameterType is not { } parameter)
         {
             return UnknownUnions.Widening(cast.Operand.Type, cast.Type, operand) ?? OperatorChains.Unwound(cast.Operand.Type, cast.Type, operand);
         }
 
-        return Argument(cast.Operand, parameter, cast.Operator, operand);
+        return entered ? Entered(parameter, operand) : Argument(cast.Operand, parameter, cast.Operator, operand);
     }
 
     /// <summary>
@@ -83,17 +83,18 @@ internal static class CastLowering
         return $"((({target})({Argument(cast, operand)})) switch {{ var {held} when {TypeNames.Of("System.Enum")}.IsDefined({held}) => {held}, _ => ({target}?)null }})";
     }
 
-    public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null)
+    public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null, bool entered = false)
     {
         if(conversion is not { Operator: { } called, ParameterType: { } parameter })
         {
             return UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
         }
 
-        var argument = Argument(conversion.Operand, parameter, called, operand);
+        var argument = entered ? Entered(parameter, operand) : Argument(conversion.Operand, parameter, called, operand);
         var result = ReadsPattern(called, parameter) ? Pattern(argument)
             : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
-            : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
+            : CoincidingConversions.Call(called, conversion.Type, conversion.OperatorClosing, argument)
+                ?? $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
         return Widen(conversion, result);
     }
@@ -125,6 +126,11 @@ internal static class CastLowering
         return RegexLowering.PatternOf($"({regex})");
     }
 
+    private static string Entered(IMistType parameter, string operand)
+    {
+        return $"({TypeNameEmitter.Emit(parameter)})({operand})";
+    }
+
     private static string Argument(Expression value, IMistType parameter, CastOperator? called, string operand)
     {
         if(called is not null && OperatorMethods.HasUnknownSource(called) && OperatorMethods.Applies(called))
@@ -132,7 +138,8 @@ internal static class CastLowering
             return UnknownUnions.Widening(value.Type, parameter, operand) ?? $"({TypeNameEmitter.EmitOptional(parameter)})({operand})";
         }
 
-        return called is { Modifiers.IsIntrinsic: false } && OverloadPinning.CastFor(value, parameter, overloaded: true) is { } pinned
+        return called is { Modifiers.IsIntrinsic: false } && (OverloadPinning.CastFor(value, parameter, overloaded: true)
+                ?? (value is ThisExpression ? InheritedStructOperands.Conversion(value, parameter) : null)) is { } pinned
             ? $"({pinned})({operand})"
             : Step(value.Type, parameter, operand);
     }

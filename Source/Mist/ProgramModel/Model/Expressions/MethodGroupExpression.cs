@@ -76,6 +76,10 @@ internal sealed class MethodGroupExpression : Expression
 
     public IMistType? BoundReceiverType { get; init; }
 
+    public MistType? EnclosingType { get; init; }
+
+    public IMistType? SourceReceiver => BoundReceiverType ?? Receiver?.Type ?? EnclosingType;
+
     public IReadOnlyList<IMistType>? StatedTypeArguments { get; init; }
 
     /// <summary>
@@ -110,6 +114,7 @@ internal sealed class MethodGroupExpression : Expression
             LessSpecific = lessSpecific,
             Paths = Paths,
             BoundReceiverType = BoundReceiverType,
+            EnclosingType = EnclosingType,
             StatedTypeArguments = StatedTypeArguments,
             StatedPerCandidate = StatedPerCandidate,
             StatedShared = StatedShared,

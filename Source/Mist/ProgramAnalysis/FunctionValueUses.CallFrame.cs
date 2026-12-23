@@ -10,6 +10,13 @@ internal sealed partial class FunctionValueUses
 {
     internal sealed record Activation(Body Body, object Site, Activation? Parent, TypeSubstitution Closing)
     {
+        private readonly int hash = HashCode.Combine(Body, Site, Parent, Closing);
+
+        public override int GetHashCode()
+        {
+            return hash;
+        }
+
         public Activation? Find(Body? body)
         {
             for(var frame = this; frame is not null && body is not null; frame = frame.Parent)

@@ -122,6 +122,7 @@ internal sealed class SlotReach : IDisposable
             .OfType<IMistType>()
             .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
             .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
+            .Concat(grouped.Select(node => OwnClosing(node, owner)).OfType<IMistType>())
             .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
@@ -153,6 +154,19 @@ internal sealed class SlotReach : IDisposable
         };
 
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
+    }
+
+    private static IMistType? OwnClosing(object node, StructType owner)
+    {
+        var (method, receiver, selected) = node switch
+        {
+            InvocationExpression call => (call.Method, Operands.ReceiverOf(call), call.DefaultClosing),
+            FunctionReferenceExpression group => (group.Method, group.Receiver, group.DefaultClosing),
+            _ => (null, null, null),
+        };
+
+        return method is not null && QualifiedCall.OnSelf(receiver) && AbstractDispatch.Dispatched(method)
+            && AbstractDispatch.Answer(method, owner, receiver) is null ? AbstractDispatch.Closing(method, receiver: null, owner, selected) : null;
     }
 
     private static bool IsSupplied(TypeParameter slot)
@@ -429,9 +443,9 @@ internal sealed class SlotReach : IDisposable
         var name = MistType.StripArity(method.Name);
 
         return OfSpecialized(
-            arguments, method.TypeParametersList,
-            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
-            TypeSubstitution.ForMethod(method, arguments),
+            arguments, UnionSpecialization.ParametersOf(method),
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(UnionSpecialization.ParametersOf(method))],
+            UnionSpecialization.Closing(method, arguments),
             $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
     }
 

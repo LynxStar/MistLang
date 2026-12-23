@@ -2022,6 +2022,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var elements = CopyChangedElements(isPattern.Scrutinee, diagnostics);
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
         var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
 
@@ -2131,7 +2132,7 @@ internal static partial class BodyEmitter
     /// A condition written beside a pattern because no C# pattern can express it: an enum variant, for one, lowers to a
     /// static readonly field, where a C# pattern admits only a compile-time constant.
     /// </summary>
-    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
+    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false, bool Binds = false);
 
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
@@ -2330,6 +2331,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var kept = KeepReads(pattern is ConjunctionPattern or PropertyPattern && WritesTestedCopy(pattern));
         var parenthesize = PatternPrecedence(pattern) < combinatorPrecedence;
 
         if(parenthesize)
@@ -2469,7 +2471,8 @@ internal static partial class BodyEmitter
         // nothing binds a temporary for the comparison's sake.
         var compared = Compared(typeTest.NarrowedType);
         var deferred = DeferPatternCopy(typeTest.Binding, hoisted, Declaring(typeTest));
-        var designation = typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null;
+        var designation = BindPresentOnly(typeTest.Binding, typeTest.NarrowedType, hoisted)
+            ?? (typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null);
         var bound = deferred ?? (compared && designation is null or "_" ? TemporaryName() : designation);
         var copied = deferred is null ? CopiedBinding(typeTest) : $"var {deferred}";
 
@@ -2711,6 +2714,7 @@ internal static partial class BodyEmitter
         PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var bound = DeferPatternCopy(property.Binding, hoisted)
+            ?? (property.TypeTest is { } heading ? BindPresentOnly(property.Binding, heading.NarrowedType, hoisted) : null)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)
         {

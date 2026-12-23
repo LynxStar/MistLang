@@ -30,7 +30,8 @@ internal static class IntrinsicCloneArithmetic
         };
         var suffix = original.Success.Name == "Int32" ? "" : original.Success.Name;
         var result = TypeNameEmitter.Emit(target.Type);
-        writer.WriteLine($"public static {result} operator {op.Symbol}({ParameterEmitter.Emit(op.ParametersList, diagnostics)})");
+        var name = OperatorMethods.Applies(op) ? OperatorMethods.Name(op) : $"operator {op.Symbol}";
+        writer.WriteLine($"{MemberModifierEmitter.Emit(OperatorMethods.Modifiers(op), emitReadonly: false)}{result} {name}({ParameterEmitter.Emit(op.ParametersList, diagnostics)})");
         using(writer.Block())
         {
             writer.WriteLine($"var checkedResult = {TypeNames.Of("Standard.ResultArithmetic")}.{verb}{suffix}({string.Join(", ", operands)});");

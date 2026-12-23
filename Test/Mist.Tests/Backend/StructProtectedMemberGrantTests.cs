@@ -71,6 +71,25 @@ public sealed class StructProtectedMemberGrantTests
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(note));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Public, false, true)]
+    [InlineData(Accessibility.Protected, false, false)]
+    [InlineData(Accessibility.Private, false, false)]
+    [InlineData(Accessibility.Public, true, false)]
+    public void ATypeHeldInPrivateStateIsGrantedWhereTheAncestorFactoryReachesFurther(Accessibility account, bool isStatic, bool granted)
+    {
+        var holder = Account(account);
+        holder.FieldsList.Add(new Field("held", note, OwnershipKind.Unrestricted, Modifiers(Accessibility.Private) with { IsStatic = isStatic })
+        {
+            DeclaringType = holder,
+        });
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(note));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void AClassesProtectedMemberGrantsNothing()
@@ -126,6 +145,37 @@ public sealed class StructProtectedMemberGrantTests
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(note));
         Assert.Equal(Accessibility.Internal, StructAccessibility.Of(Accessibility.Protected, account, reachable));
         Assert.True(UnionSpecialization.GrantsAssemblyAccess(other));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void TheAncestorFactoryTakesStateOfATypeThatCannotBeWidenedAsAnObject()
+    {
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        bank.BaseType = converter;
+        var account = Account(Accessibility.Public);
+        foreach(var held in new[] { descriptor, note })
+        {
+            account.FieldsList.Add(new Field($"held{held.Name}", held, OwnershipKind.Unrestricted, Modifiers(Accessibility.Private)) { DeclaringType = account });
+        }
+
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.Emit(bank, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
+
+        var code = writer.ToString();
+        Assert.Contains("internal static Account __FromParts(object? p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
+        Assert.Contains("private Account(Clr.Converter.Descriptor p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
+        Assert.Contains("return new Account((Clr.Converter.Descriptor)p0!, p1, ", code, StringComparison.Ordinal);
     }
 
     [Fact]

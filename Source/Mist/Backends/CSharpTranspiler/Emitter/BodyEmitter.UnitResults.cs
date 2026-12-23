@@ -71,14 +71,16 @@ internal static partial class BodyEmitter
     private static bool EmitUnitResult(
         Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(parameter is null || !UnitResultSlots.Yields(argument, parameter.Type, closedTarget ?? argument.Type))
+        if(parameter is null || !UnitResultSlots.Yields(parameter.Type, closedTarget ?? argument.Type)
+            || UnitResultSlots.Callable(argument.Type) is not { } supplied)
         {
             return false;
         }
 
+        var completes = TaskResult.Of(supplied.ReturnType) is not null;
         switch(argument)
         {
-            case LambdaExpression lambda:
+            case LambdaExpression lambda when lambda.IsAsync || !completes:
                 var enclosing = unitResult;
                 unitResult = lambda;
 
@@ -93,7 +95,7 @@ internal static partial class BodyEmitter
 
                 return true;
 
-            case FunctionReferenceExpression group when group.Type is IFunctionType function:
+            case FunctionReferenceExpression group when !completes && group.Type is IFunctionType function:
                 if((boundParts?.GetValueOrDefault(group) ?? UnitHoisting.Substitution(group)) is { } bound)
                 {
                     var parameters = TypeNameEmitter.Expand(function.ParameterTypes);
@@ -116,23 +118,24 @@ internal static partial class BodyEmitter
                 return true;
 
             default:
-                if(UnitResultSlots.Callable(argument.Type) is not { } supplied || TaskResult.Of(supplied.ReturnType) is not null || !UnitResultSlots.HoldsItsSpelledType(argument))
+                if(!UnitResultSlots.HoldsItsSpelledType(argument))
                 {
                     return false;
                 }
 
-                EmitUnitAdapter(argument, supplied, writer, diagnostics);
+                EmitUnitAdapter(argument, supplied, completes, writer, diagnostics);
                 return true;
         }
     }
 
     private static void EmitUnitAdapter(
-        Expression value, IFunctionType function, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression value, IFunctionType function, bool completes, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var held = TemporaryName();
         var absent = OptionalUnion.IsOptional(value.Type);
         var arguments = string.Join(", ", TypeNameEmitter.Expand(function.ParameterTypes).Select((_, i) => $"__arg{i}"));
-        var adapter = $"({arguments}) => {{ {held}({arguments}); {UnitReturn} }}";
+        var call = $"{(completes ? "await " : "")}{held}({arguments})";
+        var adapter = $"{(completes ? "async " : "")}({arguments}) => {{ {call}; {UnitReturn} }}";
 
         writer.Append($"(({TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(value.Type)}, {UnitResultSlots.Function(function)}{(absent ? "?" : "")}>)");
         writer.Append($"({held} => {(absent ? $"{held} is null ? null : " : "")}{adapter}))(");

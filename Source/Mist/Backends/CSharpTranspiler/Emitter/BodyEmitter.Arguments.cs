@@ -237,7 +237,7 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            if(UnitResultSlots.Slot(argument, parameter.Type, target) is { } unit)
+            if(UnitResultSlots.Slot(parameter.Type, target) is { } unit)
             {
                 return unit;
             }

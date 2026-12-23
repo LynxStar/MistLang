@@ -100,6 +100,28 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         Assert.Contains("return Standard.Void.Instance;", Emit(Call(Generic(isOptional: true), lambda, Optional(lambda.Type))), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("variable", "(g)")]
+    [InlineData("lambda", "(() => t)")]
+    [InlineData("group", "(Zero)")]
+    public void AFunctionOfABareTaskAtATaskOfAResultInferredVoid_IsAwaitedBeforeTheUnitIsReturned(string form, string supplied)
+    {
+        BodyEmitter.ResetTemporaries();
+        var task = model.Interner.GetOrCreateConstructedType(model.Type("Task<>"), [Void]);
+        var function = new FunctionType([], task);
+        var zero = new Method("Zero", task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        Expression value = form switch
+        {
+            "variable" => Variable(function),
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", task)), null, false, function),
+            _ => new FunctionReferenceExpression(HandBuiltModel.Node(), null, zero, function),
+        };
+
+        var emitted = Emit(Call(Generic(isTask: true), value, function));
+
+        Assert.Contains("(__e1 => async () => { await __e1(); return Standard.Void.Instance; }))" + supplied, emitted, StringComparison.Ordinal);
+    }
+
     private static LocalReferenceExpression Variable(IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("g", type));
@@ -110,10 +132,10 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         return model.Interner.GetOrCreateUnionType([type, Void]);
     }
 
-    private Method Generic(bool isOptional = false)
+    private Method Generic(bool isOptional = false, bool isTask = false)
     {
         var result = new TypeParameter("R", 0, new Scope(owner.Scope), declaringType: null);
-        var slot = new FunctionType([], result);
+        var slot = new FunctionType([], isTask ? model.Interner.GetOrCreateConstructedType(model.Type("Task<>"), [result]) : result);
         var call = new Method("Call", result, [new Parameter("f", isOptional ? Optional(slot) : slot)], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
         call.TypeParametersList.Add(result);
         return call;

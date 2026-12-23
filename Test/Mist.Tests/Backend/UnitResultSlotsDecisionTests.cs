@@ -20,26 +20,24 @@ public sealed class UnitResultSlotsDecisionTests
     private IMistType Void => model.Type("Void");
 
     [Theory]
-    [InlineData("T", "void", false, true)]
-    [InlineData("T", "void", true, true)]
-    [InlineData("T", "int", false, false)]
-    [InlineData("void", "void", false, false)]
-    [InlineData("Task<T>", "Task<void>", true, true)]
-    [InlineData("Task<T>", "Task<void>", false, false)]
-    [InlineData("Task<T>", "Task<int>", true, false)]
-    [InlineData("Task<void>", "Task<void>", true, false)]
-    [InlineData("T", "Task<void>", true, false)]
-    public void ALambdaYieldsTheUnitWhereItsBodySuppliesAnOpenResultClosedToVoid(string declared, string closed, bool isAsync, bool yields)
+    [InlineData("T", "void", true)]
+    [InlineData("T", "int", false)]
+    [InlineData("void", "void", false)]
+    [InlineData("Task<T>", "Task<void>", true)]
+    [InlineData("Task<T>", "Task<int>", false)]
+    [InlineData("Task<void>", "Task<void>", false)]
+    [InlineData("T", "Task<void>", false)]
+    public void ASlotWantsTheUnitWhereItsOpenResultClosesToVoid(string declared, string closed, bool yields)
     {
-        Assert.Equal(yields, UnitResultSlots.Yields(Lambda(closed, isAsync), Function(declared), Function(closed)));
-        Assert.Equal(yields, UnitResultSlots.Yields(Lambda(closed, isAsync), Optional(Function(declared)), Optional(Function(closed))));
+        Assert.Equal(yields, UnitResultSlots.Yields(Function(declared), Function(closed)));
+        Assert.Equal(yields, UnitResultSlots.Yields(Optional(Function(declared)), Optional(Function(closed))));
     }
 
     [Fact]
     public void AnOptionalSlotIsSpelledOptional()
     {
-        Assert.Equal("System.Func<Void>?", UnitResultSlots.Slot(Lambda("void", false), Optional(Function("T")), Optional(Function("void"))));
-        Assert.Null(UnitResultSlots.Slot(Lambda("void", false), Optional(Function("T")), Optional(Function("int"))));
+        Assert.Equal("System.Func<Void>?", UnitResultSlots.Slot(Optional(Function("T")), Optional(Function("void"))));
+        Assert.Null(UnitResultSlots.Slot(Optional(Function("T")), Optional(Function("int"))));
     }
 
     [Theory]
@@ -62,11 +60,6 @@ public sealed class UnitResultSlotsDecisionTests
     public void TheSlotIsSpelledWithTheUnitItWantsBack(string result, string spelled)
     {
         Assert.Equal(spelled, UnitResultSlots.Function(new FunctionType([model.Type("Int32")], Type(result))));
-    }
-
-    private LambdaExpression Lambda(string result, bool isAsync)
-    {
-        return new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(), false, Function(result)) { IsAsync = isAsync };
     }
 
     private UnionType Optional(IMistType type)

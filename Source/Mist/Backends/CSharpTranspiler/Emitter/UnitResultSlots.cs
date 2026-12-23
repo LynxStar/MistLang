@@ -9,29 +9,31 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A function slot, optional or not, whose declared result is a type parameter, filled where that parameter closes to void, as a void lambda or method group passed to a generic <c>Call</c> taking a function of
+/// A function slot, optional or not, whose declared result is a type parameter or a task of one, filled where that
+/// parameter closes to void, as a void lambda or method group passed to a generic <c>Call</c> taking a function of
 /// its <c>R</c> (type-argument-inference Requirement 11.3). Mist sees a function of void, which
 /// <see cref="TypeNameEmitter"/> spells Action, but the C# slot is the declaration closed over <c>Standard.Void</c>: a
 /// Func that wants a value back. So the function placed there returns the unit instance after its body runs
-/// (first-class-functions Requirement 5.5), and a value that already is a C# Action is wrapped in one that does. A
-/// value whose own C# type came from the same kind of declaration fits as it stands. A task of the parameter is the
-/// same slot to an async lambda, whose body supplies the task's result.
+/// (first-class-functions Requirement 5.5), and a value that already is a C# Action or a Func of a bare task is
+/// wrapped in one that does. A value whose own C# type came from the same kind of declaration fits as it stands.
 /// </summary>
 internal static class UnitResultSlots
 {
-    public static bool Yields(Expression argument, IMistType declared, IMistType closed)
+    public static bool Yields(IMistType declared, IMistType closed)
     {
         return Callable(declared) is { } open && Callable(closed) is { } shut
-            && (Opens(open.ReturnType, shut.ReturnType)
-                || (argument is LambdaExpression { IsAsync: true }
-                    && TaskResult.Of(open.ReturnType) is { } result
-                    && TaskResult.Of(shut.ReturnType) is { } yielded
-                    && Opens(result, yielded)));
+            && (YieldsDirectly(open, shut)
+                || (TaskResult.Of(open.ReturnType) is { } result && TaskResult.Of(shut.ReturnType) is { } yielded && Opens(result, yielded)));
     }
 
-    public static string? Slot(Expression argument, IMistType declared, IMistType closed)
+    public static bool YieldsDirectly(IFunctionType declared, IFunctionType closed)
     {
-        return Yields(argument, declared, closed) ? $"{Function(Callable(closed)!)}{(OptionalUnion.IsOptional(closed) ? "?" : "")}" : null;
+        return Opens(declared.ReturnType, closed.ReturnType);
+    }
+
+    public static string? Slot(IMistType declared, IMistType closed)
+    {
+        return Yields(declared, closed) ? $"{Function(Callable(closed)!)}{(OptionalUnion.IsOptional(closed) ? "?" : "")}" : null;
     }
 
     public static string Function(IFunctionType function)

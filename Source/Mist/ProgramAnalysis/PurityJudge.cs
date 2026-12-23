@@ -90,6 +90,13 @@ internal static partial class PurityJudge
         return walk.Findings;
     }
 
+    internal static bool IsValueStorage(Expression expression)
+    {
+        return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+            or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
+            && OwnedTypes.IsValueHolder(expression.Type);
+    }
+
     private sealed partial class Walk(
         ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
         Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation)
@@ -609,13 +616,6 @@ internal static partial class PurityJudge
                 ExtensionPropertyAccessExpression extension => extension.Receiver,
                 _ => null,
             };
-        }
-
-        private static bool IsValueStorage(Expression expression)
-        {
-            return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-                or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && OwnedTypes.IsValueHolder(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)

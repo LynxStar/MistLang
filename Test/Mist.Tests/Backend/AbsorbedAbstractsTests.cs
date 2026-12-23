@@ -771,7 +771,7 @@ public sealed class AbsorbedAbstractsTests
 
     private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
     {
-        var method = new Method(name, model.Type("Int32"), [], DeclarationFragments.Public)
+        var method = new Method(name, model.Type("Int32"), [], Declared(closing))
         {
             DeclaringType = owner,
             ImplementedClosing = closing,
@@ -783,7 +783,7 @@ public sealed class AbsorbedAbstractsTests
 
     private Property Size(StructType owner, IMistType? closing = null, string name = "Size")
     {
-        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        var property = new Property(name, model.Type("Int32"), Declared(closing))
         {
             DeclaringType = owner,
             ImplementedClosing = closing,
@@ -795,6 +795,11 @@ public sealed class AbsorbedAbstractsTests
         };
         owner.PropertiesList.Add(property);
         return property;
+    }
+
+    private static MemberModifiers Declared(IMistType? closing)
+    {
+        return closing is null ? DeclarationFragments.Public : new MemberModifiers { Accessibility = Accessibility.Private };
     }
 
     private void Calls(StructType owner, AbstractType contract)

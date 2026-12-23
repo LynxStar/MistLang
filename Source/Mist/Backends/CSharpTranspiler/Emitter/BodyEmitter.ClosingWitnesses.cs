@@ -258,7 +258,7 @@ internal static partial class BodyEmitter
     {
         var closed = Unaliased(TypeNameEmitter.Closed(type));
 
-        switch(closed)
+        switch(SlotRoutes.Closing(closed) ?? closed)
         {
             case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
                 cursor.Spread(parameter);
@@ -484,7 +484,8 @@ internal static partial class BodyEmitter
 
     private static string LambdaModifier(WitnessLayout layout, string body)
     {
-        return layout.Parts.Any(part => part.Spread is not null) || body.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
+        return layout.Parts.Any(part => part.Spread is not null) || body.Contains("__closing_", StringComparison.Ordinal)
+            || body.Contains("__default_", StringComparison.Ordinal) || body.Contains("__construct_", StringComparison.Ordinal) ? "" : "static ";
     }
 
     private static string? StoredValue(IMistType argument)
@@ -506,7 +507,7 @@ internal static partial class BodyEmitter
         {
             var closed = Unaliased(TypeNameEmitter.Closed(type));
 
-            switch(closed)
+            switch(SlotRoutes.Closing(closed) ?? closed)
             {
                 case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
                     Parts.Add(new WitnessPart(null, null, parameter));

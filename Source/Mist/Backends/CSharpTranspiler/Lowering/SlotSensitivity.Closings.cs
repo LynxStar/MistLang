@@ -45,14 +45,24 @@ internal sealed partial class SlotSensitivity
         return [.. Constructed(argument).Where(closing => SlotRoutes.ValueRouted(closing.Definition).Count > 0)];
     }
 
+    internal static bool MentionsRouted(IMistType type)
+    {
+        return Named(type).Any(named => SlotRoutes.Closing(named) is { } closing && SlotRoutes.ValueRouted(closing.Definition).Count > 0);
+    }
+
     internal static IEnumerable<ConstructedType> Constructed(IMistType type)
     {
-        var found = new List<ConstructedType>();
+        return Named(type).OfType<ConstructedType>();
+    }
+
+    private static List<IMistType> Named(IMistType type)
+    {
+        var found = new List<IMistType>();
         Collect(type, found, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
         return found;
     }
 
-    private static void Collect(IMistType type, List<ConstructedType> found, HashSet<IMistType> seen)
+    private static void Collect(IMistType type, List<IMistType> found, HashSet<IMistType> seen)
     {
         if(!seen.Add(type))
         {
@@ -74,6 +84,10 @@ internal sealed partial class SlotSensitivity
                     Collect(enclosing, found, seen);
                 }
 
+                break;
+
+            case MemberType:
+                found.Add(type);
                 break;
 
             case FunctionType function:

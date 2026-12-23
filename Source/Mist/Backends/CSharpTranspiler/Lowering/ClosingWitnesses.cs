@@ -357,7 +357,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool Carries(IMistType type, IReadOnlySet<TypeParameter> witnessedParameters)
     {
-        return UnknownUnions.Carrier(type) is not null || SlotSensitivity.RoutedClosings(type).Count > 0
+        return UnknownUnions.Carrier(type) is not null || SlotSensitivity.MentionsRouted(type)
             || SlotSensitivity.Parameters(type).Any(witnessedParameters.Contains);
     }
 

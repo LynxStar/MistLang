@@ -214,7 +214,7 @@ internal static class StorageStamping
     {
         EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
             .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
-                .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0)));
+                .Where(type => !SlotSensitivity.MentionsRouted(type))));
 
         if(StampsStatics())
         {
@@ -258,7 +258,7 @@ internal static class StorageStamping
 
     private static bool HoldsRouted(IMistType type)
     {
-        return SlotRoutes.RoutesAny && SlotSensitivity.RoutedClosings(type).Count == 0
+        return SlotRoutes.RoutesAny && !SlotSensitivity.MentionsRouted(type)
             && StampRepresentation.Holds(type, held => SlotRoutes.ValueRouted(held).Count > 0, inherited: true);
     }
 

@@ -1,8 +1,7 @@
-// Tier 3 (Component): what `async` does to a signature, and what a call to a task-returning member
-// means in each kind of context. `await task` is sugar for `task.Drop()` (drop-semantics Req 7.5), so
-// the three spellings -- written await, written Drop, and the drop a sync context inserts -- bind to
-// ONE node, the call to Standard's Drop, and the backend alone decides that the call is spelled
-// `await`. Built over the REAL Standard sources because every type here is Standard's Task.
+// `await task` is sugar for `task.Drop()` (drop-semantics Req 7.5), so the three spellings -- written
+// await, written Drop, and the drop a sync context inserts -- bind to ONE node, the call to Standard's
+// Drop, and the backend alone decides that the call is spelled `await`. Built over the REAL Standard
+// sources because every type here is Standard's Task.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;

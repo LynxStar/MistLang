@@ -14,9 +14,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// Dropping a class value releases every droppable field of its runtime type exactly once whatever the static type of the
-/// slot holding it, so the drops of a class hierarchy dispatch on the receiver: the topmost is virtual, an empty one where only
-/// a subclass has something to release, each below it overrides and ends with its base's, a declared drop included, and a
-/// hierarchy whose drops cannot share one signature is refused once at the subclass. A struct is emitted flattened, so its
+/// slot holding it, so the drops of a class hierarchy dispatch on the receiver. A struct is emitted flattened, so its
 /// drop releases the fields its bases declare itself.
 /// </summary>
 public sealed class DropDispatchTests
@@ -203,8 +201,7 @@ public sealed class DropDispatchTests
     }
 
     /// <summary>
-    /// Only a declared drop is copied into a flattened struct, so a struct below one whose drop is synthesized has a drop
-    /// of its own when it holds drops, and none to call when it does not: a plain struct below a relevant one.
+    /// Only a declared drop is copied into a flattened struct.
     /// </summary>
     [Fact]
     [Trait("Tier", "1")]

@@ -6,15 +6,16 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// An absorbed body is a C# struct's own, where no lambda may read <c>this</c> or a parameter passed by reference, so a
-/// write keeps every operand of the program outside the one lambda it passes, which only names the accessor.
+/// An absorbed body is a C# struct's own, where no lambda may read <c>this</c> or a parameter passed by reference, and a body
+/// reaching a hidden member may await, so a write keeps every operand of the program outside the one lambda it passes, which
+/// only names the accessor.
 /// </summary>
 internal sealed partial class UnsafeReach
 {
     public static bool RefusesConditional(InvocationExpression call)
     {
-        return current is { absorbs: true } reach && call is { Method: { } method, Receiver: MemberAccessExpression { IsConditional: true } access }
-            && OptionalUnion.IsVoid(method.ReturnType) && reach.IsRefused(method, reach.Held(access.Receiver));
+        return call is { Method: { } method, Receiver: MemberAccessExpression { IsConditional: true } access } && OptionalUnion.IsVoid(method.ReturnType)
+            && (current ?? Reaching(call)) is { } reach && (reach.absorbs || reach.hides) && reach.IsRefused(method, reach.Held(access.Receiver));
     }
 
     public static string Entered(IMistType slot, string value)

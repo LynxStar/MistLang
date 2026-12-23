@@ -39,6 +39,24 @@ internal static class TypeParameterReach
         return Collect(type, Reach.GlobalUnion);
     }
 
+    /// <summary>
+    /// The parameters a copy emitted per instantiation still carries. The copy stands where its declaration
+    /// does, so a type nested in a generic that does not enclose the declaration is spelled there with its
+    /// enclosing arguments, and leaves the copy open while they are.
+    /// </summary>
+    public static IReadOnlyList<TypeParameter> Copied(MistType? declaring, IReadOnlyList<IMistType> arguments)
+    {
+        var around = Around(declaring);
+        return [.. arguments.SelectMany(argument => Carried(argument).Union(Spelled(argument).Except(around)))];
+    }
+
+    public static IReadOnlyList<TypeParameter> Around(MistType? declaring)
+    {
+        var found = new List<TypeParameter>();
+        CollectEnclosingParameters(declaring, found, []);
+        return found;
+    }
+
     private static IReadOnlyList<TypeParameter> Collect(IMistType type, Reach reach)
     {
         var found = new List<TypeParameter>();

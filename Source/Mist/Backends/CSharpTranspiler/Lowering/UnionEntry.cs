@@ -18,8 +18,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// it reaches for free. A value no single constituent claims is left to C#, which refuses it, except where
 /// the value itself selects among refinements: see <see cref="Refinements"/>. A base closed with a lease qualification
 /// does not contest the only unqualified constituent that claims the value. A constituent spelled as an interface, an abstract's
-/// closing or one <see cref="SlotBases"/> answers, takes a factory too, since C# declares no user-defined
-/// conversion from an interface.
+/// closing or one <see cref="SlotBases"/> answers, or as <c>object</c>, takes a factory too, since C# declares no
+/// user-defined conversion from an interface or from a base type.
 /// </summary>
 internal static class UnionEntry
 {
@@ -180,7 +180,8 @@ internal static class UnionEntry
     public static bool NeedsFactory(UnionType union, IMistType constituent)
     {
         var plain = Unaliased(constituent);
-        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || UnknownClosings.Of(plain) is not null || SharesSpelling(union, constituent);
+        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || UnknownClosings.Of(plain) is not null
+            || TypeNameEmitter.EmitErased(plain) == TypeNameEmitter.Emit(UnknownType.Instance) || SharesSpelling(union, constituent);
     }
 
     public static bool SharesSpelling(UnionType union, IMistType constituent, bool ignoreRefinements = false)
@@ -210,11 +211,14 @@ internal static class UnionEntry
             return identical;
         }
 
-        return Sole(
-            normalized,
-            [.. union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null))
-                .DistinctBy(constituent => UnionTypeKey.Of(constituent), StringComparer.Ordinal)],
-            constituent => constituent);
+        var claimants = union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null))
+            .DistinctBy(constituent => UnionTypeKey.Of(constituent), StringComparer.Ordinal).ToList();
+        if(claimants.Count > 1)
+        {
+            _ = claimants.RemoveAll(constituent => Unaliased(constituent) is UnknownType);
+        }
+
+        return Sole(normalized, claimants, constituent => constituent);
     }
 
     public static T? Sole<T>(IMistType from, IReadOnlyList<T> claimants, Func<T, IMistType> member)

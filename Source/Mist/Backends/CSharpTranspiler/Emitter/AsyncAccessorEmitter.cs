@@ -64,16 +64,7 @@ internal static class AsyncAccessorEmitter
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
         var task = TypeNames.Of("System.Threading.Tasks.Task");
-        var parameters = ParameterEmitter.Emit(index, diagnostics, isIndexer: true);
-        if(setter)
-        {
-            parameters += (parameters.Length == 0 ? "" : ", ") + $"{type} value";
-        }
-
-        if(receiver is not null)
-        {
-            parameters = receiver.Parameter() + (parameters.Length == 0 ? "" : ", " + parameters);
-        }
+        var parameters = Parameters(result, setter, index, receiver, diagnostics);
 
         var trackedValue = setter ? ConstructionLowering.ConstructionSetter(owner)?.ValueParameter : null;
         var construction = trackedValue is not null || (!setter && ConstructionLowering.TracksGetter(owner))
@@ -135,6 +126,17 @@ internal static class AsyncAccessorEmitter
         }
     }
 
+    public static string TaskOf(IMistType result)
+    {
+        return $"{TypeNames.Of("System.Threading.Tasks.Task")}<{TypeNameEmitter.Emit(result)}>";
+    }
+
+    public static string Parameters(IMistType result, bool setter, IReadOnlyList<Parameter> index, AsyncAccessorReceiver? receiver, DiagnosticBag diagnostics)
+    {
+        var parameters = new[] { receiver?.Parameter() ?? "", ParameterEmitter.Emit(index, diagnostics, isIndexer: true), setter ? $"{TypeNameEmitter.Emit(result)} value" : "" };
+        return string.Join(", ", parameters.Where(part => part.Length > 0));
+    }
+
     public static bool EmitUse(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var assignment = expression as AssignmentExpression;
@@ -185,9 +187,29 @@ internal static class AsyncAccessorEmitter
             return false;
         }
 
-        var carried = AsyncAccessorReceiver.At(target, AsyncAccessors.Called(expression));
+        if(!asynchronous && UnsafeReach.RefusesNative(target))
+        {
+            return false;
+        }
+
+        var accessor = AsyncAccessors.Called(expression);
+        var carried = AsyncAccessorReceiver.At(target, accessor);
+        var offset = (property?.DeclarationNode ?? index?.Indexer?.DeclarationNode)?.Span.Start ?? 0;
+        var name = AsyncAccessors.Name(property?.Name ?? "Item", assignment is not null, offset);
+        var reached = asynchronous ? UnsafeReach.Promoted(target, accessor!, name, assignment is not null, carried) : null;
         string receiver;
-        if(carried is not null)
+        if(reached is not null)
+        {
+            receiver = reached;
+            if(carried is null && property is not { Modifiers.IsStatic: true })
+            {
+                receiver += AsyncAccessorReceiver.ExplicitReceiver(target) is { } holder
+                    ? BodyEmitter.RenderAt(holder, BodyEmitter.PostfixPrecedence, diagnostics) : ReceiverSpelling.This;
+            }
+
+            receiver += carried is not null || index is not null || assignment is not null ? ", " : "";
+        }
+        else if(carried is not null)
         {
             receiver = TypeNameEmitter.Emit(carried.ReceiverType(target)) + ".";
         }
@@ -213,8 +235,7 @@ internal static class AsyncAccessorEmitter
         writer.Append(receiver);
         if(asynchronous)
         {
-            var offset = (property?.DeclarationNode ?? index?.Indexer?.DeclarationNode)?.Span.Start ?? 0;
-            writer.Append(AsyncAccessors.Name(property?.Name ?? "Item", assignment is not null, offset) + "(");
+            writer.Append(reached is null ? name + "(" : "");
             if(carried is not null)
             {
                 carried.EmitArgument(target, writer, diagnostics);

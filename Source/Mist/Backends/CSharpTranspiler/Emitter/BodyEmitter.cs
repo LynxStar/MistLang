@@ -1424,6 +1424,10 @@ internal static partial class BodyEmitter
                 writer.Append(written);
                 break;
 
+            case AssignmentExpression assignment when UnsafeReach.StoredLater(assignment, diagnostics) is { } storedLater:
+                writer.Append(storedLater);
+                break;
+
             case CompoundAssignmentExpression compound:
                 writer.Append(CompoundAssignment(compound, diagnostics));
                 break;

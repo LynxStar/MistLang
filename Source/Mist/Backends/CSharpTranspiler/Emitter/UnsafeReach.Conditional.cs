@@ -54,7 +54,12 @@ internal sealed partial class UnsafeReach
     private string Assigned(Property property, IMistType payload, string target, IMistType slot, string value)
     {
         var setter = accessors.Property(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, payload, result), isSetter: true);
-        var helper = accessors.Helper("Assigned", name =>
+        return $"{Assigned()}<{TypeNameEmitter.Emit(payload)}, {TypeNameEmitter.Emit(slot)}>({target}, {value}, (__t, __v) => {setter}(__t, __v))";
+    }
+
+    private string Assigned()
+    {
+        return accessors.Helper("Assigned", name =>
         [
             $"private static __T {name}<__TTarget, __T>(__TTarget target, __T value, {TypeNames.Of("System.Action")}<__TTarget, __T> set)",
             "{",
@@ -62,8 +67,6 @@ internal sealed partial class UnsafeReach
             "    return value;",
             "}",
         ]);
-
-        return $"{helper}<{TypeNameEmitter.Emit(payload)}, {TypeNameEmitter.Emit(slot)}>({target}, {value}, (__t, __v) => {setter}(__t, __v))";
     }
 
     /// <summary>

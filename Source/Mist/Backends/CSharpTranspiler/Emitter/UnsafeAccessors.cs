@@ -65,6 +65,19 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         ]);
     }
 
+    public string Promoted(object member, PropertyAccessor accessor, IMistType owner, string name, bool isSetter, AsyncAccessorReceiver? carried)
+    {
+        var (declared, isStatic, type, index) = member is Property property
+            ? (property.DeclaringType!, property.Modifiers.IsStatic || carried is not null, property.Type, [])
+            : (((Indexer)member).DeclaringType!, carried is not null, ((Indexer)member).Type, ((Indexer)member).ParametersList);
+
+        return Declare(accessor, declared, owner, name.TrimStart('_'), (declaring, accessibility, called) =>
+        [
+            $"{Attribute}.{(isStatic ? "StaticMethod" : "Method")}, Name = \"{name}\")]",
+            $"{accessibility} static extern {AsyncAccessorEmitter.TaskOf(type)} {called}({string.Join(", ", new[] { Target(declaring, isStatic), AsyncAccessorEmitter.Parameters(type, isSetter, index, carried, diagnostics) }.Where(part => part.Length > 0))});",
+        ]);
+    }
+
     public string Method(Method method, IMistType owner)
     {
         var kind = method.Modifiers.IsStatic ? "StaticMethod" : "Method";

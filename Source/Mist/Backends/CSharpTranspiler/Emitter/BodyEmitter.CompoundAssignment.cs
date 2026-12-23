@@ -38,6 +38,12 @@ internal static partial class BodyEmitter
             return WriteSavedCompound(compound.Target, Target(compound, diagnostics), $"({updated})", diagnostics);
         }
 
+        if(UnsafeReach.StoredLater(compound, old => CarriedOperator.Applies(compound) ? Operation(compound, old, diagnostics)
+            : $"({TypeNameEmitter.Emit(compound.Target.Type)})({Operation(compound, old, diagnostics)})", diagnostics) is { } stored)
+        {
+            return stored;
+        }
+
         if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics), old => Operation(compound, old, diagnostics)) is { } reached)
         {
             return reached;

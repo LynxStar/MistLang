@@ -19,8 +19,9 @@ internal sealed partial class UnsafeReach
         {
             AssignmentExpression assignment => (reach.IsLocated(assignment.Target) || (assignment.IsCoalescing && reach.IsUnreached(assignment.Target))
                 || (assignment.Target is MemberAccessExpression { Member: PropertyResult { Property.DeclaringType: StructType } } stored && reach.IsLocated(stored.Receiver)))
-                && BodyEmitter.ContainsAwait(assignment.Value),
-            CompoundAssignmentExpression compound => (reach.IsLocated(compound.Target) || reach.IsUnreached(compound.Target)) && BodyEmitter.ContainsAwait(compound.Value),
+                && BodyEmitter.ContainsAwait(assignment.Value) && !reach.StoresLater(assignment),
+            CompoundAssignmentExpression compound => (reach.IsLocated(compound.Target) || reach.IsUnreached(compound.Target)) && BodyEmitter.ContainsAwait(compound.Value)
+                && !reach.StoresLater(compound),
             InvocationExpression { Method: { } method } call => (reach.HoldsReceiver(call, method) || call.Arguments.Where((_, index) =>
                     index < method.ParametersList.Count && method.ParametersList[index].Modifier.IsRef).Any(reach.IsLocated))
                 && call.Arguments.Any(BodyEmitter.ContainsAwait),

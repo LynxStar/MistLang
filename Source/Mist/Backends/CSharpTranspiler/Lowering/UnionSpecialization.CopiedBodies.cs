@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,9 +31,8 @@ internal sealed partial class UnionSpecialization
         {
             if(Copy(root.Owner) is not { } owner)
             {
-                return (root.Member as Constructor)?.ChainedConstructor is not { } chained || !IsCopied(chained.DeclaringType) || !Handed(chained).Any(HoldsContainer)
-                    ? BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy))
-                    : false;
+                var releases = root.Member is Constructor { ChainedConstructor: { } chained } && IsCopied(chained.DeclaringType) && Handed(chained).Any(HoldsContainer);
+                return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
             }
 
             return Closings(owner).All(closing => Within(closing, () => BodyWalker.DescendantsAndSelf(root.Root).All(node =>

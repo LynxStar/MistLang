@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
         var present = OptionalUnion.InnerType(compared);
         var held = ConversionRelation.Unrefined(Unaliased(present ?? compared));
 
-        if(ValueTest(value, held, variant, diagnostics) is { } equated)
+        if(ValueTest(value, held, present is not null, variant, diagnostics) is { } equated)
         {
             return equated;
         }
@@ -72,12 +72,13 @@ internal static partial class BodyEmitter
     /// variant's class declares still decides, for a value of that class. A place spelled <c>dynamic</c> is left out: it
     /// may hold the variant itself.
     /// </summary>
-    private static string? ValueTest(string value, IMistType held, Expression variant, DiagnosticBag diagnostics)
+    private static string? ValueTest(string value, IMistType held, bool isOptional, Expression variant, DiagnosticBag diagnostics)
     {
         if(EmittedType.Definition(held) is not (ClassType or StructType or AbstractType) || EmittedType.IsPrimitive(held)
             || ConversionRelation.CloneSourceOf(held) is not null || ConversionRelation.IsWithinAsItself(variant.Type, held)
             || TypeNameEmitter.Emit(held) == TypeNameEmitter.Dynamic
-            || OperatorChains.ToValueOf(variant.Type, held) is not { } steps || ComparesWith(held, steps[^1], variant.Type))
+            || OperatorChains.ToValueOf(variant.Type, held) is not { } steps
+            || Comparing(held, steps[^1], variant.Type).Any(candidate => ReachesUnaided(candidate, steps, held, isOptional, variant.Type)))
         {
             return null;
         }
@@ -87,13 +88,21 @@ internal static partial class BodyEmitter
 
         if(Unaliased(TypeNameEmitter.Closed(steps[^1])) is UnionType union && !OptionalUnion.IsOptional(union))
         {
-            return PayloadTest(value, $"({constant}).Payload", OperatorChains.HeldValues(union, held).Where(part => ComparesWith(part, part, variant.Type)));
+            return PayloadTest(value, $"({constant}).Payload", OperatorChains.HeldValues(union, held));
         }
 
-        if(ComparesWith(steps[^1], steps[^1], variant.Type))
+        if(!isOptional && Equated(value, held, $"({constant})", steps[^1]) is { } equated)
         {
-            var narrowed = TemporaryName();
-            return $"{value} is {TypeNameEmitter.EmitAsPatternType(steps[^1])} {narrowed} && {narrowed} == ({constant})";
+            return equated;
+        }
+
+        var narrowed = TemporaryName();
+        foreach(var comparing in new[] { held, steps[^1] })
+        {
+            if((Equated(narrowed, comparing, $"({constant})", steps[^1]) ?? Equated(narrowed, comparing, Render(variant, diagnostics), variant.Type)) is { } tested)
+            {
+                return $"{value} is {TypeNameEmitter.EmitAsPatternType(comparing)} {narrowed} && {tested}";
+            }
         }
 
         return $"object.Equals({value}, {constant})";
@@ -101,20 +110,52 @@ internal static partial class BodyEmitter
 
     private static string PayloadTest(string value, string payload, IEnumerable<IMistType> comparing)
     {
-        var arms = string.Concat(comparing.Select(part =>
+        var arms = string.Concat(comparing.Where(part => Equated("", part, "", part) is not null).Select(part =>
         {
             var (constant, narrowed, type) = (TemporaryName(), TemporaryName(), TypeNameEmitter.EmitAsPatternType(part));
-            return $"{payload} is {type} {constant} ? {value} is {type} {narrowed} && {narrowed} == {constant} : ";
+            return $"{payload} is {type} {constant} ? {value} is {type} {narrowed} && {Equated(narrowed, part, constant, part)} : ";
         }));
 
         return arms.Length == 0 ? $"object.Equals({value}, {payload})" : $"({arms}object.Equals({value}, {payload}))";
     }
 
-    private static bool ComparesWith(IMistType left, IMistType value, IMistType variant)
+    private static string? Equated(string left, IMistType leftType, string right, IMistType rightType)
     {
-        return OperatorSelection.DeclaredOn(left, OperatorKind.EqualEqual, arity: 2, interner: null).Any(candidate =>
+        if(!OperatorSelection.DeclaredOn(leftType, OperatorKind.EqualEqual, arity: 2, interner: null).Any())
+        {
+            return null;
+        }
+
+        var (selected, tied) = OperatorSelection.Select(OperatorKind.EqualEqual, [leftType, rightType], constants: null, interner: null);
+        var entered = selected is null ? null : UnionEntry.Element(rightType, selected.ParameterTypes[1], right);
+
+        return selected is null && tied.Count == 0 ? null : $"{left} == {entered ?? right}";
+    }
+
+    private static IEnumerable<ClosedOperator> Comparing(IMistType left, IMistType value, IMistType variant)
+    {
+        return OperatorSelection.DeclaredOn(left, OperatorKind.EqualEqual, arity: 2, interner: null).Where(candidate =>
             ConversionRelation.IsWithinAsItself(left, candidate.ParameterTypes[0])
             && (ConversionRelation.IsWithinAsItself(value, candidate.ParameterTypes[1]) || ConversionRelation.IsWithinAsItself(variant, candidate.ParameterTypes[1])));
+    }
+
+    private static bool ReachesUnaided(ClosedOperator candidate, IReadOnlyList<IMistType> steps, IMistType held, bool isOptional, IMistType variant)
+    {
+        var (left, right) = (Unaliased(TypeNameEmitter.Closed(candidate.ParameterTypes[0])), Unaliased(TypeNameEmitter.Closed(candidate.ParameterTypes[1])));
+
+        if(isOptional && EmittedType.Definition(held) is StructType && OptionalUnion.InnerType(left) is null && EmittedType.Definition(right) is not StructType)
+        {
+            return false;
+        }
+
+        if(OperatorChains.EntersInterface(right) || TypeNameEmitter.EmitErased(OptionalUnion.InnerType(right) ?? right) == TypeNameEmitter.Emit(UnknownType.Instance))
+        {
+            return steps.Count > 1;
+        }
+
+        var written = steps.Count > 1 ? steps[^1] : variant;
+        return right is not UnionType || OptionalUnion.IsOptional(right)
+            || (ConversionRelation.IsWithinAsItself(written, right) && UnionEntry.Factory(written, right) is null);
     }
 
     private static bool LeavesByOneOperator(IMistType held, IMistType variant)

@@ -177,6 +177,61 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Theory]
+    [InlineData("Money", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "IHas?", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "Money | int", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "IHas | int", "(x == Union_IHas_Int32.FromIHas(((Probe.Money)Probe.Monies.North)))")]
+    [InlineData("Money", "unknown", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "Money", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Money?", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Monies", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Monies | int", "(x == Probe.Monies.North)")]
+    [InlineData("Money?", "IHas", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money?", "Money", "(x == Probe.Monies.North)")]
+    [InlineData("Dearer", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("IHas", "IHas | int", "(x is Probe.Money __e1 && __e1 == Union_IHas_Int32.FromIHas(((Probe.Money)Probe.Monies.North)))")]
+    [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == Probe.Monies.North)")]
+    [InlineData("Size", "IHas", "(x == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "IHas", "(x is Probe.Size __e1 && __e1 == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "Size?", "(x is Probe.Size __e1 && __e1 == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "Size", "(x == Probe.Sizes.North)")]
+    public void AVariantIsComparedAsTheOperandTheDeclaredEqualityTakes(string input, string parameter, string expected)
+    {
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
+        var (money, dearer, size) = (HandBuiltModel.Class("Money"), HandBuiltModel.Class("Dearer"), HandBuiltModel.Struct("Size"));
+        dearer.BaseType = money;
+        (money.Assembly, dearer.Assembly, size.Assembly) = (direction.Assembly, direction.Assembly, direction.Assembly);
+        var declared = new IMistType[] { contract, money, dearer, size, over("Monies", money), over("Sizes", size) }.ToDictionary(type => type.Name);
+        (declared["int"], declared["unknown"]) = (built.Type("Int32"), UnknownType.Instance);
+        foreach(var type in new ConcreteType[] { money, size })
+        {
+            type.BaseAbstractTypes.Add(contract);
+            type.OperatorsList.Add(new Operator(
+                OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", type), new Parameter("right", named(parameter))], new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = type,
+            });
+        }
+
+        var enumType = (EnumType)declared[input.StartsWith("Size", StringComparison.Ordinal) ? "Sizes" : "Monies"];
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), enumType), "North", enumType,
+            member: new EnumMemberResult(new EnumMember("North", true, Number(0)), enumType));
+
+        Assert.Equal(expected, Emit(Is(Reference("x", named(input)), new ComparisonPattern(HandBuiltModel.Node(), named(input), ComparisonKind.Equal, access))));
+
+        IMistType named(string spelled)
+        {
+            var parts = spelled.TrimEnd('?').Split(" | ").Select(name => declared[name]).Concat(spelled.EndsWith('?') ? [built.Type("Void")] : []).ToArray();
+            return parts is [var only] ? only : new UnionType([.. parts]);
+        }
+
+        EnumType over(string name, IMistType underlying)
+        {
+            return new EnumType(name, "Probe", null, null, null) { UnderlyingType = underlying, Assembly = direction.Assembly };
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AVariantOverAnOpenParameter_IsAskedOfTheValueItHolds(bool optional)

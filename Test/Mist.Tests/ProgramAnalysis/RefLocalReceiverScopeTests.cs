@@ -253,6 +253,40 @@ public sealed class RefLocalReceiverScopeTests
         Assert.False(scopes.RequiresScoped(alias));
     }
 
+    [Theory]
+    [InlineData("class", "struct", "nothing", true, false, false)]
+    [InlineData("class", "struct", "nothing", false, false, false)]
+    [InlineData("class", "struct", "ref-returning call", true, false, false)]
+    [InlineData("struct", "class", "nothing", true, false, true)]
+    [InlineData("struct", "class", "nothing", false, true, false)]
+    [InlineData("struct", "class", "ref-returning call", false, true, false)]
+    [InlineData("ref struct", "struct", "nothing", true, false, true)]
+    [InlineData("ref struct", "struct", "nothing", false, true, false)]
+    public void AGetterReadInANestedIndexTakesTheDepthOfTheOutermostStructReceiver(string outermost, string nested, string between, bool isInner, bool scoped, bool outlives)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var outerReceiver = Local("outermost", receiver(outermost));
+        var nestedReceiver = Local("nested", receiver(nested));
+        var count = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true }));
+        Expression lent = Index(Ref(nestedReceiver), count, frames.Integer);
+        if(between == "ref-returning call")
+        {
+            lent = Call(frames.RefReturning("Pick", new Parameter("value", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref))), null, 0, lent);
+        }
+
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), Index(Ref(outerReceiver), lent, frames.Integer));
+
+        var scopes = Scopes(alias, isInner, Declare(outerReceiver, null), Declare(nestedReceiver, null), rebind);
+
+        Assert.Equal(outlives, scopes.OutlivesSource(rebind));
+        Assert.Equal(scoped, scopes.RequiresScoped(alias));
+
+        IMistType receiver(string kind)
+        {
+            return kind == "struct" ? inner : Receiver(kind);
+        }
+    }
+
     private RefLocalScopes Scopes(LocalVariable alias, bool isInner, params Statement[] statements)
     {
         var aliased = Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true)));

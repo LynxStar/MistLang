@@ -230,6 +230,36 @@ public sealed class BareStorageStampEmissionTests
         Assert.True(used);
     }
 
+    [Fact]
+    public void ARegistrationInAStructsMethod_ReadsTheDefaultWitnessTheMethodCaptured()
+    {
+        var generic = shapes.Type("Generic");
+        var parameter = Parameter(generic, defaultConstrained: true);
+        var nested = new StructType("Nested", "Probe", new Scope(null), generic, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Public },
+        };
+        _ = Slot(nested, "Held", parameter);
+        _ = Slot(nested, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 3L));
+        var (blank, _) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [nested]);
+        var read = new Method("Read", shapes.Integer, [], new MemberModifiers())
+        {
+            DeclaringType = nested,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new ThisExpression(HandBuiltModel.Node(), nested))),
+        };
+        var writer = new CSharpWriter();
+
+        using(StorageStamping.Enter(model))
+        {
+            BodyEmitter.EmitMethodBody(read, read.Body, writer, new DiagnosticBag(), owner: nested);
+        }
+
+        var lines = writer.ToString().Split('\n', StringSplitOptions.TrimEntries);
+        Assert.Contains("var ǀ__default_T = this.__default_T;", lines);
+        Assert.Contains(lines, line => line.EndsWith(".__CreateDefault(ǀ__default_T));", StringComparison.Ordinal));
+    }
+
     private (string Emitted, bool Used) EmitHiddenBody(Func<StructType, Expression> statement)
     {
         var program = HandBuiltModel.Class("Program");

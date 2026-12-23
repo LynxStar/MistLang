@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -15,16 +16,22 @@ internal sealed partial class UnsafeReach
             && OptionalUnion.IsVoid(method.ReturnType) && reach.IsRefused(method, reach.Held(access.Receiver));
     }
 
+    public static string Entered(IMistType slot, string value)
+    {
+        return $"({TypeNameEmitter.Emit(slot)})({value})";
+    }
+
     private string Stored(AssignmentExpression assignment, Replay at, Func<string, string> get, string set, string value)
     {
+        var entered = Entered(assignment.Target.Type, value);
         if(!assignment.IsCoalescing)
         {
-            return Stored(at.Receiver, at.Position ?? "(object?)null", set, value);
+            return Stored(at.Receiver, at.Position ?? "(object?)null", set, entered);
         }
 
         var (first, key) = Keyed(at);
         var read = get(first is null ? at.Receiver : $"{at.Receiver}, {first}");
-        return $"_ = {read} ?? {Stored(at.Again, key, set, $"({TypeNameEmitter.Emit(assignment.Target.Type)})({value})")}";
+        return $"_ = {read} ?? {Stored(at.Again, key, set, entered)}";
     }
 
     private string Updated(CompoundAssignmentExpression compound, Replay at, Func<string, string> get, string set, Func<string, string> operate)
@@ -32,7 +39,7 @@ internal sealed partial class UnsafeReach
         var (first, key) = Keyed(at);
         var old = BodyEmitter.TemporaryName();
         var read = get(first is null ? at.Again : $"{at.Again}, {key}");
-        var updated = $"({TypeNameEmitter.Emit(compound.Target.Type)})({operate(old)})";
+        var updated = Entered(compound.Target.Type, operate(old));
         if(compound.IncrementForm != IncrementForm.Postfix)
         {
             return Stored(at.Receiver, first ?? key, set, $"({read} is var {old} ? {updated} : default!)");
@@ -40,7 +47,7 @@ internal sealed partial class UnsafeReach
 
         var helper = accessors.Helper("Exchanged", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T old, __T updated) where __TTarget : allows ref struct",
+            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T old, __T updated) where __TTarget : allows ref struct where __TKey : allows ref struct",
             "{",
             "    set(target, key, updated);",
             "    return old;",
@@ -53,7 +60,7 @@ internal sealed partial class UnsafeReach
     {
         var helper = accessors.Helper("Stored", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T value) where __TTarget : allows ref struct where __T : allows ref struct",
+            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T value) where __TTarget : allows ref struct where __TKey : allows ref struct where __T : allows ref struct",
             "{",
             "    set(target, key, value);",
             "    return value;",
@@ -65,7 +72,7 @@ internal sealed partial class UnsafeReach
     private string Setter()
     {
         return accessors.Helper("Store", name =>
-            [$"private delegate void {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, __T value) where __TTarget : allows ref struct where __T : allows ref struct;"]);
+            [$"private delegate void {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, __T value) where __TTarget : allows ref struct where __TKey : allows ref struct where __T : allows ref struct;"]);
     }
 
     private string Built()

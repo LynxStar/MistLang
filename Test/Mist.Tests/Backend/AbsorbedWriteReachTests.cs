@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -36,11 +37,11 @@ public sealed class AbsorbedWriteReachTests
     private ClassType Integer => model.Type("Int32");
 
     [Theory]
-    [InlineData("assignment", "return other.Level = this.Open;", "__Absorbed_Probe_Account_set_Level(__t, __v), this.Open)")]
+    [InlineData("assignment", "return other.Level = this.Open;", "__Absorbed_Probe_Account_set_Level(__t, __v), (int)(this.Open))")]
     [InlineData("compound", "return other.Level += this.Open;", "+ (this.Open)) : default!)")]
     [InlineData("postfix", "return other.Level++;", "__Absorbed_Probe_Account_get_Level(other)")]
     [InlineData("coalescing", "return other.Spare ??= this.Open;", "__Absorbed_Probe_Account_get_Spare(other) ??")]
-    [InlineData("initializer", "Level = this.Open", "__Absorbed_Probe_Account_set_Level(__t, __v), this.Open)")]
+    [InlineData("initializer", "Level = this.Open", "__Absorbed_Probe_Account_set_Level(__t, __v), (int)(this.Open))")]
     [InlineData("conditional", "maybe?.Tell(this.Open);", "if (maybe is { } ")]
     public void AnAbsorbedWrite_KeepsAnOperandReadFromThisOutsideEveryLambda(string form, string written, string expected)
     {
@@ -55,6 +56,84 @@ public sealed class AbsorbedWriteReachTests
         var text = Emit(vault);
         Assert.Contains(expected, text, StringComparison.Ordinal);
         Assert.DoesNotMatch(new Regex(@"=> (\{[^}]*|\w+\([^)]*)\bthis\b"), text);
+    }
+
+    [Theory]
+    [InlineData("property", "set_Spare(__t, __v), (int?)(null))")]
+    [InlineData("static property", "set_Spare(__t, __v), (int?)(null))")]
+    [InlineData("switch", "set_Spare(__t, __v), (int?)(this.Open switch { 5 => null, var _ => 3 }))")]
+    [InlineData("initializer", "set_Spare(__t, __v), (int?)(null))")]
+    [InlineData("indexer", "__Absorbed_Stored(other, (int?)(null), (in __t, __k, __v) => ")]
+    [InlineData("indexer", "set_Item(__t, __k, __v), (int?)(null))")]
+    [InlineData("compound", "((int?)(null) is var ")]
+    [InlineData("postfix", "((int?)(null) is var ")]
+    [InlineData("coalescing", "((int?)(null) is var ")]
+    public void AnAbsorbedWrite_TypesAValueAndAKeyThatHaveNoTypeInCSharp(string form, string expected)
+    {
+        var write = Untyped(form);
+        account.MethodsList.Add(new Method("Run", write.Type, [], DeclarationFragments.Public)
+        {
+            DeclaringType = account,
+            Body = HandBuiltModel.Block(new ReturnStatement(write, write.Type)),
+        });
+
+        Assert.Contains(expected, Emit(vault), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAbsorbedIndexerWrite_AdmitsARefStructKey()
+    {
+        account.MethodsList.Add(new Method("Run", Optional(Integer), [], DeclarationFragments.Public)
+        {
+            DeclaringType = account,
+            Body = HandBuiltModel.Block(new ReturnStatement(Untyped("postfix"), Optional(Integer))),
+        });
+
+        var helpers = Emit(vault).Split('\n').Where(line => line.Contains("<__TTarget, __TKey, __T>(in __TTarget target", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, helpers.Count);
+        Assert.All(helpers, line => Assert.Contains("where __TKey : allows ref struct", line, StringComparison.Ordinal));
+    }
+
+    private Expression Untyped(string form)
+    {
+        var node = HandBuiltModel.Node();
+        var optional = Optional(Integer);
+        var absent = new VoidLiteralExpression(node, VoidReading.Absence, optional);
+        switch(form)
+        {
+            case "property":
+                return StoreFragments.Assign(On(Declare("Spare", optional)), absent);
+
+            case "static property":
+                return StoreFragments.Assign(new PropertyReferenceExpression(node, Declare("Spare", optional, isStatic: true)), absent);
+
+            case "switch":
+                var selected = new SwitchExpression(node, new FieldReferenceExpression(node, open),
+                [
+                    new SwitchArm(node, new ComparisonPattern(node, Integer, ComparisonKind.Equal, HandBuiltModel.Literal(Integer, 5L)), null, absent),
+                    new SwitchArm(node, new CatchAllPattern(node, Integer, null), null, HandBuiltModel.Literal(Integer, 3L)),
+                ], optional);
+                return StoreFragments.Assign(On(Declare("Spare", optional)), selected);
+
+            case "initializer":
+                var spare = Declare("Spare", optional);
+                return new NewExpression(node, account, [], null, [new ObjectInitializerAssignment(node, "Spare", absent, optional, member: new PropertyResult(spare, account, []))], []);
+        }
+
+        var indexer = new Indexer(optional, [new Parameter("at", optional)], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = account,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(Integer, 4L), optional)) },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        account.IndexersList.Add(indexer);
+        var element = new IndexExpression(node, new LocalReferenceExpression(node, new LocalVariable("other", account)), absent, optional) { Indexer = indexer, ParameterType = optional };
+        return form switch
+        {
+            "compound" => StoreFragments.Compound(element, HandBuiltModel.Literal(Integer, 1L)),
+            "postfix" => new CompoundAssignmentExpression(node, element, BinaryOperatorKind.Add, HandBuiltModel.Literal(Integer, 1L), optional, null, IncrementForm.Postfix),
+            _ => StoreFragments.Assign(element, form == "coalescing" ? HandBuiltModel.Literal(Integer, 1L) : absent, form == "coalescing"),
+        };
     }
 
     private Expression Write(string form)
@@ -97,9 +176,9 @@ public sealed class AbsorbedWriteReachTests
         return new MemberAccessExpression(HandBuiltModel.Node(), other, property.Name, property.Type, member: new PropertyResult(property, account, []));
     }
 
-    private Property Declare(string name, IMistType type)
+    private Property Declare(string name, IMistType type, bool isStatic = false)
     {
-        var property = new Property(name, type, new MemberModifiers { Accessibility = Accessibility.Private })
+        var property = new Property(name, type, new MemberModifiers { Accessibility = Accessibility.Private, IsStatic = isStatic })
         {
             DeclaringType = account,
             Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(Integer, 4L), type)) },

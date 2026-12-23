@@ -115,7 +115,8 @@ internal static partial class BodyEmitter
     {
         if(target is IndexExpression index)
         {
-            return RenderIndexParts(index, reach: null, diagnostics, captures: true);
+            var parts = RenderIndexParts(index, reach: null, diagnostics, captures: true);
+            return index.ParameterType is { } slot ? parts with { Position = UnsafeReach.Entered(slot, parts.Position!) } : parts;
         }
 
         if(target is not MemberAccessExpression { Receiver: var receiver } || ReplaysWhole(receiver))

@@ -253,7 +253,7 @@ internal sealed partial class UnsafeReach : IDisposable
             FieldResult { Field: var field } when !reach.Reaches(field.Modifiers.Accessibility, false, field.DeclaringType, created)
                 => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, creation.Type))}({target}) = {value};",
             PropertyResult { Property: var property } when !reach.Reaches(reach.Used(property, reads: false, writes: true), false, property.DeclaringType, created)
-                => reach.Write(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type), target, value) + ";",
+                => reach.Write(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type), target, entry.TargetType ?? property.Type, value) + ";",
             _ => assignment,
         };
     }
@@ -710,11 +710,11 @@ internal sealed partial class UnsafeReach : IDisposable
             : $"{accessors.Property(property, owner, isSetter: false)}({leading})";
     }
 
-    private string Write(Property property, IMistType owner, string target, string value)
+    private string Write(Property property, IMistType owner, string target, IMistType slot, string value)
     {
         return IsAuto(property)
             ? $"{accessors.BackingField(property, owner)}({target}) = {value}"
-            : absorbs ? Stored(target, "(object?)null", $"{accessors.Property(property, owner, isSetter: true)}(__t, __v)", value)
+            : absorbs ? Stored(target, "(object?)null", $"{accessors.Property(property, owner, isSetter: true)}(__t, __v)", Entered(slot, value))
             : $"{accessors.Property(property, owner, isSetter: true)}({target}, {value})";
     }
 

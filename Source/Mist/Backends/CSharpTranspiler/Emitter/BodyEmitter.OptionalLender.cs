@@ -19,7 +19,8 @@ internal static partial class BodyEmitter
         var optional = OptionalUnion.InnerType(TypeNameEmitter.Closed(source.Type));
         var payload = optional ?? TypeNameEmitter.Closed(source.Type);
         if((!choice && !IsOptionalInjection(operand, source.Type)) || !TypeNameEmitter.IsValueKind(payload)
-            || !CanRestoreAsyncPayload(payload) || (stack && ContainsAwait(source)))
+            || (stack && ContainsAwait(source))
+            || !(CanRestoreAsyncPayload(payload) || (stack && SelectedOptionalPayload(source) is not null && !UnitHoisting.BodyAwaits())))
         {
             return null;
         }

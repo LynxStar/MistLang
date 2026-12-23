@@ -146,7 +146,8 @@ internal static partial class ConversionClassifier
     {
         if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
         {
-            return ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || AgreesUpToProof(from, to);
+            return ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || AgreesUpToProof(from, to)
+                || (from is TypeParameter parameter && Bounds(parameter).Any(bound => visited.Add(bound.FullyQualifiedName) && Reaches(bound, to, visited)));
         }
 
         if(ConversionRelation.IsWithin(from, to) || AgreesUpToUnknownValues(from, to) || AgreesUpToProof(from, to) || CrossesDelegateShape(from, to))
@@ -164,8 +165,7 @@ internal static partial class ConversionClassifier
 
         var wider = from switch
         {
-            TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>()
-                .Select(constraint => constraint.ConstraintType)
+            TypeParameter parameter => Bounds(parameter)
                 .Concat(parameter.Domain is { } domain ? new IMistType[] { domain } : []),
             RefinedType refined => [refined.BaseType],
             _ when EnumClosings.Underlying(from) is { } underlying => [underlying],
@@ -181,6 +181,11 @@ internal static partial class ConversionClassifier
         }
 
         return false;
+    }
+
+    private static IEnumerable<IMistType> Bounds(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType);
     }
 
     public static ITupleType? EnteredTuple(IMistType from, UnionType union)

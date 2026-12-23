@@ -217,7 +217,8 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(entry is DefaultBindingEntry { BoundType: ConcreteType bound } nested)
+            if(entry is DefaultBindingEntry { BoundType: { } written } nested
+                && (written is ConstructedType constructed ? constructed.Definition : written) is ConcreteType bound)
             {
                 CheckEntries(context, bound, nested.NestedEntries);
             }

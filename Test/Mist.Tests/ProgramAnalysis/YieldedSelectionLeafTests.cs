@@ -160,7 +160,7 @@ public sealed class YieldedSelectionLeafTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void AYieldedStructCoalescedFromAWiderSwitchIsStoredAsTheSwitchsType()
+    public void AYieldedStructCoalescedFromAWiderSwitchIsLentTheLeafEveryArmChooses()
     {
         var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
         var (choice, _, source) = Yielding(type, result: f.Optional(type));
@@ -168,9 +168,9 @@ public sealed class YieldedSelectionLeafTests
 
         var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Run(f.Call(Touch(type), coalesced))));
 
-        var declared = Regex.Match(emitted, @"scoped ref (?<type>\S+\?) (?<name>__e\d+) = ref ");
+        var declared = Regex.Match(emitted, @"scoped (?<loan>\S+) (?<name>__e\d+) = default;");
         Assert.True(declared.Success, emitted);
-        Assert.Equal(2, Regex.Count(emitted, $@"\b{declared.Groups["name"].Value} = ref \(new {Regex.Escape(declared.Groups["type"].Value)}\[\]"));
+        Assert.Equal(2, Regex.Count(emitted, $@"\b{declared.Groups["name"].Value} = new {Regex.Escape(declared.Groups["loan"].Value)}\(ref "));
     }
 
     [Theory]

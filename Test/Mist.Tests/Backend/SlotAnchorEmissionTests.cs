@@ -122,7 +122,7 @@ public sealed class SlotAnchorEmissionTests
             HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), asked, AsConversionKind.Narrowing, null, asked));
 
         Assert.StartsWith("(x is object __as0 && MistǀUnknownClosing.Is(__as0, ", emitted);
-        Assert.Contains(" ? (dynamic)System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(__as0) : ", emitted);
+        Assert.Contains(" ? ((dynamic)System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue((object)__as0)) : ", emitted);
     }
 
     private string Asked(IMistType asked)

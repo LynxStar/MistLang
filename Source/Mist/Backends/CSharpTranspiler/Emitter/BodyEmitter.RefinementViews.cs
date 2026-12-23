@@ -71,6 +71,11 @@ internal static partial class BodyEmitter
         writer.Append($"{View(closing, patternSubject)} {viewed}");
         hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})", Binds: true));
 
+        if(typeTest.Binding is { } binding)
+        {
+            ViewedStructs.Unbox(binding);
+        }
+
         if(Compared(typeTest.NarrowedType))
         {
             hoisted.AddRange(RuntimeComparisons(typeTest.NarrowedType, bound, diagnostics).Select(test => new HoistedTest(test)));
@@ -170,6 +175,12 @@ internal static partial class BodyEmitter
 
         var viewed = TemporaryName();
         var bound = binding is not null ? LocalNames.Of(binding) : compared ? TemporaryName() : null;
+
+        if(binding is not null)
+        {
+            ViewedStructs.Unbox(binding);
+        }
+
         var inner = new CSharpWriter();
         var nested = new List<HoistedTest>();
         writer.Append($"{View(closing, patternSubject)} {viewed}");

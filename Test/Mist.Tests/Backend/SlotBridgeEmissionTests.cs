@@ -89,6 +89,57 @@ public sealed class SlotBridgeEmissionTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Fact]
+    public void AnOptionalDefaultedSlotReturn_IsBridgedOnceToTheMemberThatFillsTheSlot()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, "Again", Optional(Converted(slot)), new Parameter("input", converter.TypeParametersList[0]));
+        var (implementor, nested) = Implementor(converter);
+        _ = Member(implementor, "Again", Optional(new ConstructedType(nested, [built.Type("String")])), new Parameter("input", built.Type("Int32")));
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal("Probe.ITransform<int, string>? Probe.IConverter<int>.Again(int input) => this.Again(input);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("filler", true, "", true)]
+    [InlineData("filler", false, "", true)]
+    [InlineData("bound", true, "Probe.ITransform<int, string> Probe.IConverter<int>.Again(Probe.ITransform<int, string> held) => this.Again(held);", false)]
+    [InlineData("bound", false, "", false)]
+    [InlineData("overload", true, "", false)]
+    [InlineData("overload", false, "", false)]
+    public void ADefaultedSlotWithAnErasedParameter_IsRefusedWhereTheMemberThatFillsItNarrowsTheArgument(
+        string taken, bool returnsSlot, string expected, bool refused)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        IMistType text = built.Type("String");
+        Defaulted(converter, "Again", returnsSlot ? Converted(slot) : text, new Parameter("held", Converted(slot)));
+        var (implementor, nested) = Implementor(converter);
+        IMistType filler = new ConstructedType(nested, [text]);
+        if(taken == "bound")
+        {
+            implementor.NestedTypes.Clear();
+            filler = Spelling(slot);
+            var alias = new TypeAlias("Converted<>", "Probe", implementor.Scope, implementor, null!) { AliasedType = filler };
+            alias.TypeParametersList.Add(new TypeParameter("W", 0, implementor.Scope, implementor));
+            implementor.NestedTypes.Add(alias);
+        }
+
+        implementor.MethodsList.Add(new Method("Again", returnsSlot ? filler : text, [new Parameter("held", taken == "overload" ? text : filler)], Public)
+        {
+            DeclaringType = implementor,
+            DeclarationNode = HandBuiltModel.Node(),
+        });
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Equal(refused ? [(BackendDiagnostics.ParameterizedTypeSlotInParameter.Number, "held", "Again")] : [], diagnostics.Admitted.Select(refusal =>
+            (refusal.Number, Assert.IsType<NameValue>(refusal.Arguments[0]).Name, Assert.IsType<NameValue>(refusal.Arguments[2]).Name)));
+    }
+
     [Theory]
     [InlineData("another type", false)]
     [InlineData("another type", true)]

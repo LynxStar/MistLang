@@ -24,6 +24,11 @@ internal static class IdentifierBinder
         // scopes narrow it themselves on the way out of a static member or a nested type.
         var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
 
+        if(IsWrittenThrough(result, ctx))
+        {
+            return BindEnclosing(node, name, result, ctx, context);
+        }
+
         if(result is TypeResult named)
         {
             if(context.Resolver.RefuseOpenAttributeSlot(named, ctx.Scope, node, name))
@@ -57,7 +62,11 @@ internal static class IdentifierBinder
             TypeResult { IsFailed: true } => new ErrorExpression(node),
             TypeResult { Slot: { } slot } closed => new TypeReferenceExpression(node, context.ProgramModel.TypeInterner.ReadOf(slot, closed.Type)),
             TypeResult type => new TypeReferenceExpression(node, type.Type),
-            MethodGroupResult { Methods.Count: > 0 } group => new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
+            MethodGroupResult { Methods.Count: > 0 } group => new MethodGroupExpression(node, null, name, group.Methods, null)
+            {
+                Paths = group.Paths,
+                EnclosingType = AccessSite.Of(ctx.Scope).Owner,
+            },
             NamespaceResult ns => new NamespaceReferenceExpression(node, ns.NamespaceName),
             AmbiguousResult ambiguous => ReportAmbiguous(node, name, ambiguous, context),
 
@@ -67,6 +76,48 @@ internal static class IdentifierBinder
             NotFoundResult => ReportUnresolved(node, name, ctx, context),
 
             _ => new UnresolvedExpression(node),
+        };
+    }
+
+    internal static MethodGroupExpression? BindGroup(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
+    {
+        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+
+        return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
+            : IsWrittenThrough(group, ctx) ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression
+            : new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths, EnclosingType = AccessSite.Of(ctx.Scope).Owner };
+    }
+
+    /// <summary>
+    /// A newtype declared inside the type that answers can still write the bare name in its own members, but a
+    /// conversion spells every static through a type, and the bare name does not say which closing of it that is.
+    /// </summary>
+    private static bool IsWrittenThrough(LookupResult found, BindingContext ctx)
+    {
+        return found.Encloser is not null && (!found.IsWithinEncloser || ConversionScope.Around(ctx.Scope) is not null);
+    }
+
+    private static Expression BindEnclosing(Storm.Runtime.SyntaxNode node, string name, LookupResult found, BindingContext ctx, BuilderContext context)
+    {
+        var path = found switch
+        {
+            FieldResult field => field.BaseConstructions,
+            PropertyResult property => property.BaseConstructions,
+            MethodGroupResult group => group.Paths?.Values.FirstOrDefault(),
+            _ => null,
+        };
+        var interner = context.ProgramModel.TypeInterner;
+        var encloser = TypeSubstitution.ForPath(receiver: null, path, interner).Apply(found.Encloser!, interner);
+
+        var access = PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, encloser), name, ctx, context);
+
+        return access switch
+        {
+            MemberAccessExpression { IsFailed: false, Member: FieldResult { Field: var field } } through
+                => new FieldReferenceExpression(node, field, through.Type) { Through = through },
+            MemberAccessExpression { IsFailed: false, Member: PropertyResult { Property: var property } } through
+                => new PropertyReferenceExpression(node, property, through.Type) { Through = through },
+            _ => access,
         };
     }
 

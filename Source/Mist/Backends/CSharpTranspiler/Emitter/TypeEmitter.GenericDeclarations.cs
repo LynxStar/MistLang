@@ -24,7 +24,7 @@ internal static partial class TypeEmitter
 
     /// <summary>
     /// The type parameters the C# declaration carries: those written in Mist, then the ones
-    /// <see cref="SlotLift"/> adds. Appending keeps a written argument at the position it was
+    /// <see cref="SlotLift"/> adds for its own slots and for those its parameters reach. Appending keeps a written argument at the position it was
     /// written, so lifting a slot onto an already-generic abstract does not move <c>TIn</c>.
     /// </summary>
     internal static IReadOnlyList<TypeParameter> Parameters(MemberType type)
@@ -36,7 +36,8 @@ internal static partial class TypeEmitter
             : IsSpecializing(type) ? SlotAnchors.Own(type) : type.TypeParametersList;
         var carried = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList();
 
-        return lifted.Count == 0 ? carried : [.. carried, .. lifted];
+        var reached = SlotLift.Synthesized(carried);
+        return lifted.Count + reached.Count == 0 ? carried : [.. carried, .. lifted, .. reached];
     }
 
     /// <summary>

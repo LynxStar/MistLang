@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -61,7 +62,14 @@ internal static class ReceiverSpelling
             return "";
         }
 
-        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
+        if(!isStatic)
+        {
+            return This + ".";
+        }
+
+        var owner = UnsafeReach.Closed(declaringType);
+
+        return TypeNameEmitter.Emit(owner is MemberType open ? RespelledGroups.OpenOwner(open) : owner) + ".";
     }
 
     public static ReadonlyScope WithReadonly(bool isReadonly)

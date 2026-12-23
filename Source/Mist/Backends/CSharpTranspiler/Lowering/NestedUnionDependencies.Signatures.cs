@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -38,7 +39,7 @@ internal sealed partial class NestedUnionDependencies
         {
             var signatures = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type), interner: null)
                 .SelectMany(reached => reached.Definition.MethodsList.Where(method => method is { Body: not null, Modifiers.IsStatic: false })
-                    .SelectMany(MethodEmitter.SignatureTypes).Select(named => reached.Substitution.Apply(named, interner: null)))
+                    .SelectMany(MethodEmitter.SignatureTypes).Select(named => reached.Substitution.Extend(TypeSlots.Closing(type, [reached.Definition])).Apply(named, interner: null)))
                 .Where(NamesRestricted).ToList();
             foreach(var (places, receiver) in signatures.Count == 0 ? [] : Sites(type))
             {

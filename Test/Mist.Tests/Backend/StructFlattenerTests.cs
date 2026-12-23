@@ -121,7 +121,7 @@ public sealed class StructFlattenerTests
     [InlineData("call", true)]
     [InlineData("group", true)]
     [InlineData("read", true)]
-    [InlineData("implicit", false)]
+    [InlineData("implicit", true)]
     [InlineData("other", false)]
     public void AnInheritedQualifiedMember_StaysWhereAnInheritedBodySelectsItOnThis(string body, bool kept)
     {

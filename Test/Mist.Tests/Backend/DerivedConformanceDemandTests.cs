@@ -55,6 +55,44 @@ public sealed class DerivedConformanceDemandTests
         Assert.False(DerivedCloneEmitter.IsEmitted(other));
     }
 
+    [Theory]
+    [InlineData("sequence", true)]
+    [InlineData("sequence of sequences", true)]
+    [InlineData("list", true)]
+    [InlineData("list of lists", true)]
+    [InlineData("list of arrays", true)]
+    [InlineData("Standard sequence", true)]
+    [InlineData("function", true)]
+    [InlineData("invariant", false)]
+    [InlineData("other closing", false)]
+    public void AValueWhoseElementsReachTheirOwnClosingNeedsTheConformance(string site, bool needed)
+    {
+        var point = HandBuiltModel.Class("Point");
+        var other = HandBuiltModel.Class("Other");
+        var sequence = Holder("Sequence", covariant: true);
+        var bag = Holder("Bag", covariant: false);
+        var standard = Holder("IEnumerable<>", covariant: false, "Standard");
+        var list = HandBuiltModel.Class("List");
+        list.BaseAbstractTypes.Add(new ConstructedType(sequence, [Parameter("T", list)]));
+        var closing = Closing(point);
+        var (from, to) = site switch
+        {
+            "sequence" => (Of(sequence, point), Of(sequence, closing)),
+            "sequence of sequences" => (Of(sequence, Of(sequence, point)), Of(sequence, Of(sequence, closing))),
+            "list" => (Of(list, point), Of(sequence, closing)),
+            "list of lists" => (Of(list, Of(list, point)), Of(sequence, Of(sequence, closing))),
+            "list of arrays" => (Of(list, Array(point)), Of(sequence, Array(closing))),
+            "Standard sequence" => (Of(standard, Of(standard, point)), Of(standard, Of(standard, closing))),
+            "function" => (new FunctionType([], point), new FunctionType([], closing)),
+            "invariant" => (Of(bag, point), Of(bag, closing)),
+            _ => ((IMistType)Of(list, Of(list, other)), (IMistType)Of(sequence, Of(sequence, closing))),
+        };
+        using var demand = Demand(Site("argument", Value("value", from), to), point, other);
+
+        Assert.Equal(needed, DerivedCloneEmitter.IsEmitted(point));
+        Assert.False(DerivedCloneEmitter.IsEmitted(other));
+    }
+
     [Fact]
     public void AGenericTypeAndASubclassReachTheClosingOfTheTypeThatDerivesIt()
     {
@@ -197,6 +235,18 @@ public sealed class DerivedConformanceDemandTests
         method.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(null), null) { DeclaringMethod = method });
         owner.MethodsList.Add(method);
         return method;
+    }
+
+    private static AbstractType Holder(string name, bool covariant, string space = "Probe")
+    {
+        var holder = new AbstractType(name, space, new Scope(null), null, null);
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder) { ClrDeclaresOut = covariant });
+        return holder;
+    }
+
+    private static ConstructedType Of(MemberType definition, IMistType argument)
+    {
+        return new ConstructedType(definition, [argument]);
     }
 
     private static TypeParameter Parameter(string name, ClassType owner)

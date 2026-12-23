@@ -104,6 +104,12 @@ internal abstract class ConcreteType : MemberType, IConcreteType
         }
     } = [];
 
+    /// <summary>
+    /// The public constructors of the runtime type an intrinsic stands for. Standard may declare none of them, so a
+    /// construction's arguments are judged against these; they are never this type's own, and nothing selects one.
+    /// </summary>
+    internal Lazy<IReadOnlyList<Constructor>>? RuntimeConstructors { get; set; }
+
     public DefaultBlock? DefaultBlock { get; internal set; }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramModel.Model;
@@ -14,6 +15,8 @@ internal sealed class GenericCallRegistry
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> calls = [];
 
     private readonly List<Method> blockCalls = [];
+
+    private readonly List<ExtensionPropertyAccessExpression> blockReads = [];
 
     public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
     {
@@ -44,6 +47,7 @@ internal sealed class GenericCallRegistry
         }
 
         blockCalls.AddRange(attempted.blockCalls);
+        blockReads.AddRange(attempted.blockReads);
     }
 
     /// <summary>
@@ -53,6 +57,19 @@ internal sealed class GenericCallRegistry
     public IReadOnlyList<Method> OfBlocks()
     {
         return blockCalls;
+    }
+
+    public void Record(ExtensionPropertyAccessExpression read)
+    {
+        if(read.Block is { TypeParametersList.Count: > 0 })
+        {
+            blockReads.Add(read);
+        }
+    }
+
+    public IReadOnlyList<ExtensionPropertyAccessExpression> Reads()
+    {
+        return blockReads;
     }
 
     public IEnumerable<(Method Method, IReadOnlyList<IMistType> TypeArguments)> All()

@@ -46,6 +46,9 @@ internal static partial class OverloadResolution
     /// <param name="retypesArrays">
     /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
     /// </param>
+    /// <param name="judgesLone">
+    /// True for a caller that binds nothing to the answer, so that no later check sees whether the arguments suit a lone candidate.
+    /// </param>
     public static OverloadChoice<T> Select<T>(
         IReadOnlyList<T> candidates,
         IReadOnlyList<Expression> arguments,
@@ -61,7 +64,8 @@ internal static partial class OverloadResolution
         ISlotInference? slots = null,
         IMistType? sourceReceiver = null,
         bool erasesLengths = true,
-        bool retypesArrays = false)
+        bool retypesArrays = false,
+        bool judgesLone = false)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -147,7 +151,7 @@ internal static partial class OverloadResolution
             return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict };
         }
 
-        if(closed.Count == 1)
+        if(closed.Count == 1 && !judgesLone)
         {
             return Winner(closed[0]);
         }

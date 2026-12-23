@@ -61,10 +61,13 @@ internal static partial class BodyEmitter
     private static void EmitLocationSelection(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics,
         bool byRef, Action<SwitchArm> emitResult)
     {
-        var storage = SwitchPatternStorage(selection, diagnostics, CopiesScrutinee(selection, native: false));
+        var copied = CopiesScrutinee(selection, native: false);
+        var storage = SwitchPatternStorage(selection, diagnostics, copied);
+        var copies = TestsCopyOfLocation(selection, storage, copied);
         var live = storage?.Selection is not null || RetestsLocation(selection, storage)
-            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
+            || (storage is not null && !copies && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
+        storage = copies ? storage! with { Copy = subject } : storage;
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
 

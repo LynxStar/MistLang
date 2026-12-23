@@ -361,7 +361,7 @@ internal static partial class BodyEmitter
             EmitIsPattern(test, test.Pattern, writer, diagnostics);
             writer.Append(")");
         }
-        else if(located && storage is not null)
+        else if(storage is not null && BorrowsTested(test.Pattern, test.Scrutinee, storage))
         {
             var condition = RenderLocatedPattern(test.Pattern, storage.Location, test.Scrutinee.Type, diagnostics);
             var select = string.Join(" && ", new[] { storage.Selection, afterSelection?.Cells(storage.Location) }.OfType<string>());
@@ -514,7 +514,7 @@ internal static partial class BodyEmitter
             }
 
             using var selected = PrepareHeldSelection(choice, writer, diagnostics, out var located);
-            var storage = located ?? SwitchPatternStorage(choice, diagnostics, CopiesScrutinee(choice, native: false));
+            var storage = located ?? SwitchPatternStorage(choice, diagnostics, CopiesScrutinee(choice, native: false), TestsReceiverItself);
             var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
@@ -579,7 +579,7 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false);
+                EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false, alone: true);
             }
 
             writer.Append(":");

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -332,6 +333,53 @@ public sealed class ClosingPropertyEmissionTests
         Assert.Contains("? ref n1 : ref", emitted, StringComparison.Ordinal);
         Assert.Equal(2, emitted.Split($" = {CopyOf("a", emitted)}.Size : ").Length - 1);
         Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnArmBindsTheLocalItselfThoughAGuardedSwitchTestsACopy()
+    {
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef: false);
+        holder.Modifiers = new MemberModifiers { IsOwned = true };
+        var size = holder.PropertiesList.Find(property => property.Name == "Size")!;
+        var bound = new LocalVariable("v", holder) { Ownership = OwnershipKind.Borrowed };
+        var members = ((PropertyPattern)tested(2)).Subpatterns;
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), bound), size.Name, slots.Int, member: new PropertyResult(size, holder, []));
+        var guard = new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.Equal, HandBuiltModel.Literal(slots.Int, 1L), slots.Refinements.Bool);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"),
+        [
+            new SwitchArm(HandBuiltModel.Node(), tested(1), null, HandBuiltModel.Literal(slots.Int, 0L)),
+            new SwitchArm(HandBuiltModel.Node(), new PropertyPattern(HandBuiltModel.Node(), holder, members, bound), guard, read),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), holder, null), null, HandBuiltModel.Literal(slots.Int, 2L)),
+        ], slots.Int);
+
+        var emitted = ValueRouteProbes.Emit(choice);
+
+        Assert.Equal(2, emitted.Split($" = {CopyOf("a", emitted)}.Size : ").Length - 1);
+        Assert.Contains(" && a.Size == 1 => a.Size", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, Regex.Matches(emitted, @"\ba\.").Count);
+    }
+
+    [Fact]
+    public void ABindingSeesWhatTheGettersOfItsStructMemberWrote()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var part = HandBuiltModel.Struct("Part");
+        var size = Computed(part, "Size", slots.Int);
+        var holder = HandBuiltModel.Struct("Holder");
+        var held = Computed(holder, "Held", At(1));
+        var inner = Computed(holder, "Inner", part);
+        var sized = new PropertyPattern(HandBuiltModel.Node(), part, Of(part, (size, Equal(1))).Subpatterns, new LocalVariable("p", part));
+
+        var emitted = Chosen(holder, Of(holder, (held, Members((count, 1))), (inner, sized)));
+
+        var cell = Assert.Single(Regex.Matches(emitted, @"default\(Part\)! is var (__e\d+)")).Groups[1].Value;
+        Assert.Contains($"(({cell} = a.Inner) is var _", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{cell}.Size", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{cell} is var p", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

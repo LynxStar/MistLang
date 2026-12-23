@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -18,6 +19,11 @@ internal static partial class BodyEmitter
         return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern) || sharedReads?.ReadsInPlace(scrutinee) == true;
     }
 
+    private static bool TestsReceiverItself(Pattern pattern, IMistType scrutinee)
+    {
+        return RunsGetterBesideInstanceSlot(StructClauses(pattern, scrutinee)) || WritesPatternReceiver(pattern);
+    }
+
     private static bool WritesPatternReceiver(Pattern pattern)
     {
         return FlowGraphs.Shared.Check() is { } ownership
@@ -28,7 +34,7 @@ internal static partial class BodyEmitter
     private static PatternStorage? LocateTestedSource(
         IEnumerable<Pattern> patterns, Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings, bool copied = false)
     {
-        if(bindings.Length > 0 || patterns.Any(WritesPatternReceiver) || (!copied && IsValueLocal(scrutinee)))
+        if(bindings.Length > 0 || patterns.Any(pattern => TestsLocalItself(pattern, scrutinee)) || (!copied && IsValueLocal(scrutinee)))
         {
             return LocatePatternSource(scrutinee, diagnostics, bindings);
         }
@@ -39,13 +45,39 @@ internal static partial class BodyEmitter
 
     private static bool IsValueLocal(Expression scrutinee)
     {
-        return scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } };
+        return scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: var parameter } } && (parameter is null || !LendingConvention.PassesLocation(parameter));
+    }
+
+    private static bool TestsLocalItself(Pattern pattern, Expression scrutinee)
+    {
+        return WritesPatternReceiver(pattern) || (TestsReceiverItself(pattern, scrutinee.Type)
+            && scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } });
     }
 
     private static bool CopiesScrutinee(SwitchExpression choice, bool native)
     {
         var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
         return (!native || arms.Exists(arm => arm.Guard is not null)) && !arms.Exists(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, choice.Scrutinee.Type)));
+    }
+
+    // C# copies anything but a by-value local before it tests it, and a getter then runs on the copy.
+    private static bool BorrowsTested(Pattern pattern, Expression scrutinee, PatternStorage storage)
+    {
+        var copies = storage.Copy is null && sharedReads?.ForwardsArms != true
+            && (storage.Location.AsSpan().ContainsAny('.', '[') || (storage.Selection is null && scrutinee is LocalReferenceExpression && !IsValueLocal(scrutinee)));
+        return copies ? TestsReceiverItself(pattern, scrutinee.Type) : BorrowsPatternReceiver(pattern, scrutinee.Type);
+    }
+
+    private static bool TestsEachArm(SwitchExpression choice, bool copied)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return SwitchPatternStorage(choice, new DiagnosticBag(), copied, TestsReceiverItself) is { } storage
+            && (storage.Selection is not null || RetestsLocation(choice, storage) || choice.Arms.Any(arm => TestsReceiverItself(arm.Pattern, choice.Scrutinee.Type)));
+    }
+
+    private static bool TestsCopyOfLocation(SwitchExpression choice, PatternStorage? storage, bool copied)
+    {
+        return ClosingProperties.Any && storage is { Selection: null } && (copied || !IsValueLocal(choice.Scrutinee)) && !TestsEachArm(choice, copied);
     }
 
     private static string RenderLocatedMember(Pattern pattern, string read, IMistType type, DiagnosticBag diagnostics)

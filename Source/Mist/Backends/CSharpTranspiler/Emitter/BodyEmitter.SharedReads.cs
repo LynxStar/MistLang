@@ -57,6 +57,8 @@ internal static partial class BodyEmitter
 
         public bool HoldsRefStructs { get; private set; }
 
+        public bool ForwardsArms => forwarded is not null;
+
         private IEnumerable<Cell> Shared => cells.Values.Where(IsShared).Concat(copies.Where(copy => displaced.Contains(copy.Key)).Select(copy => copy.Value));
 
         public static SharedReads? Plan(SwitchExpression choice, bool copied, bool forwards = false)
@@ -275,7 +277,7 @@ internal static partial class BodyEmitter
 
         private void ReadInPlace()
         {
-            foreach(var (path, cell) in cells.Where(entry => entry.Value.Reads > 1 && entry.Value.Scope is null))
+            foreach(var (path, cell) in cells.Where(entry => entry.Value.Scope is null && (entry.Value.Reads > 1 || (entry.Value.Struct is { } within && displaced.Contains(within)))))
             {
                 var whole = $"{path}<{cell.Type}>";
                 if(displaced.Contains(whole) && copies.Remove(whole))

@@ -36,7 +36,12 @@ internal static partial class BodyEmitter
     }
 
     internal record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null,
-        bool HeldField = false, bool Stable = false, string? AsyncOptionalLoan = null);
+        bool HeldField = false, bool Stable = false, string? AsyncOptionalLoan = null)
+    {
+        public string? Copy { get; init; }
+
+        public string Tested => Copy ?? Location;
+    }
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
     {
@@ -237,13 +242,14 @@ internal static partial class BodyEmitter
             || (LocalNames.CanReplayPattern(binding.Local) && StructLeases.ResumableLender(source, LifetimeLowering.Active.Tiers) is not null);
     }
 
-    private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics, bool copied)
+    private static PatternStorage? SwitchPatternStorage(
+        SwitchExpression choice, DiagnosticBag diagnostics, bool copied, Func<Pattern, IMistType, bool>? borrows = null)
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
         var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
         var heldField = owner is not null || ReplaysHeldPatternLocation(choice.Scrutinee);
         var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, heldField)).ToArray();
-        if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)))
+        if(bindings.Length == 0 && !choice.Arms.Any(arm => (borrows ?? BorrowsPatternReceiver)(arm.Pattern, choice.Scrutinee.Type)))
         {
             return null;
         }
@@ -306,13 +312,21 @@ internal static partial class BodyEmitter
     {
         var copied = CopiesScrutinee(choice, native);
         var reads = SharedReads.Plan(choice, copied, forwards: true);
+        reads = reads is { ForwardsArms: false } && TestsEachArm(choice, copied) ? null : reads;
         using var sharing = reads?.Enter();
         var storage = SwitchPatternStorage(choice, diagnostics, copied);
-        live = storage?.Selection is not null || RetestsLocation(choice, storage)
-            || (storage is not null && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
+        var copies = TestsCopyOfLocation(choice, storage, copied);
+        if(copies && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)))
+        {
+            storage = storage! with { Copy = TemporaryName() };
+        }
+
+        live = storage?.Copy is not null || storage?.Selection is not null || RetestsLocation(choice, storage)
+            || (storage is not null && !copies && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
         if(live)
         {
-            var selected = string.Join(" && ", new[] { storage!.Selection, reads?.Cells(storage.Location) }.OfType<string>());
+            var copy = storage!.Copy is null ? null : $"{RenderAt(choice.Scrutinee, RelationalPrecedence, diagnostics)} is var {storage.Copy}";
+            var selected = string.Join(" && ", new[] { storage.Selection, copy, reads?.Cells(storage.Tested) }.OfType<string>());
             writer.Append(selected.Length > 0 ? $"({selected})" : "true");
         }
         else
@@ -328,19 +342,19 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
-        bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false)
+        bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false, bool alone = false)
     {
         using var sharing = storage is SharedStorage shared ? shared.Reads.Enter() : null;
         storage = storage is SharedStorage { Located: var located } ? located : storage;
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
-        if(storage is not null && BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
+        if(storage is not null && (alone ? TestsReceiverItself(arm.Pattern, choice.Scrutinee.Type) : BorrowsTested(arm.Pattern, choice.Scrutinee, storage)))
         {
             var reads = SharedReads.Plan([arm.Pattern], inPlace: true);
             using var planned = reads?.Enter();
             var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
-                ? sharedReads.RenderForwarded(arm, storage.Location, choice.Scrutinee.Type, diagnostics)
-                : RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
-            writer.Append($"var _{guardLead}{(reads is null ? "" : $"{reads.Cells(storage.Location)} && ")}{condition}");
+                ? sharedReads.RenderForwarded(arm, storage.Tested, choice.Scrutinee.Type, diagnostics)
+                : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics);
+            writer.Append($"var _{guardLead}{(reads is null ? "" : $"{reads.Cells(storage.Tested)} && ")}{condition}");
             if(includeGuard && emitGuard is not null && (arm.Guard is not null || forceGuard))
             {
                 emitGuard(" && ");
@@ -355,7 +369,7 @@ internal static partial class BodyEmitter
 
         if(live)
         {
-            writer.Append($"var _ when {storage!.Location} is ");
+            writer.Append($"var _ when {storage!.Tested} is ");
             guardLead = " && ";
         }
 

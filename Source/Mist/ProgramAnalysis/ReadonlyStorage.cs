@@ -40,8 +40,8 @@ internal static class ReadonlyStorage
     private static readonly ConditionalWeakTable<AnalysisContext, HashSet<object>> Deferred = new();
 
     /// <summary>
-    /// The member whose storage rules govern <paramref name="node"/>: a lambda, local function or async block
-    /// inside a constructor can run after construction, so it is never the constructor that initializes readonly fields.
+    /// Null for a node of a lambda, local function or async block inside a constructor: it can run after construction, so
+    /// the constructor's right to initialize readonly fields does not cover it.
     /// </summary>
     public static object? MemberOf(AnalysisContext context, object node)
     {

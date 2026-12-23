@@ -11,9 +11,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// name: it hosts them on a non-generic Task whose overloads answer a task and a task of a task, where
 /// Mist declares them on the generic Task answering a task of a result array and a task of a result.
 /// Emitting the call as written therefore hands back a type the declaration does not promise -- nothing
-/// where a Void[] is promised -- so the backend supplies a wrapper of the declared shape, exactly as it
-/// supplies MistArray. The declaration is the contract and this is the backend keeping it; the stdlib
-/// has nothing to answer for here.
+/// where a Void[] is promised -- so the backend supplies a wrapper of the declared shape.
 /// </summary>
 internal static class TaskCombinators
 {

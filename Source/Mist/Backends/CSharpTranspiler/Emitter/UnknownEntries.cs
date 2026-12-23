@@ -76,6 +76,28 @@ internal static class UnknownEntries
         return HeldUnions.IsFilled(written) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({value})" : $"({type}){value}";
     }
 
+    public static bool IsTuple(IMistType type)
+    {
+        return TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.TupleSlots(Present(type)) is { Count: > 0 };
+    }
+
+    /// <summary>
+    /// A tuple the runtime binder answers, as the type the caller spells: C# converts no <c>dynamic</c> tuple to one whose parts differ.
+    /// </summary>
+    public static string Read(string value, IMistType viewed, int depth = 0)
+    {
+        if(!IsTuple(viewed))
+        {
+            return $"({TypeNameEmitter.Emit(viewed)}){value}";
+        }
+
+        Used = true;
+        var held = $"__part{depth}";
+        var parts = TypeNameEmitter.TupleSlots(Present(viewed))!.Select((slot, i) => Read($"{held}.{ValueTupleNesting.Path(i)}", slot, depth + 1)).ToList();
+        var built = parts.Count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create({parts[0]})" : $"({string.Join(", ", parts)})";
+        return $"{TypeNames.Of(Runtime)}.Enter<{TypeNameEmitter.Dynamic}, {TypeNameEmitter.Emit(viewed)}>((object){value}, {held} => {built})";
+    }
+
     private static string? Parts(string value, IMistType viewed, IMistType written, int depth)
     {
         var (from, to) = (Present(viewed), Present(written));

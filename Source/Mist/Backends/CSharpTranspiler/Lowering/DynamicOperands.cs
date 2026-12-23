@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -38,6 +40,11 @@ internal static class DynamicOperands
         return Is(call.Receiver) || call.Arguments.Any(Is);
     }
 
+    public static IMistType? ExtendedAs(Method? method, Expression receiver)
+    {
+        return method is { ClrReceiver.IsRef: false } && Is(receiver) && !Spells(receiver.Type) ? receiver.Type : null;
+    }
+
     public static bool Spells(IMistType type)
     {
         using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
@@ -65,13 +72,27 @@ internal static class DynamicOperands
         return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
     }
 
+    /// <summary>
+    /// The lambdas a constructor of a generic emitted once is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
+    /// </summary>
+    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument)
+    {
+        return Operands.Selected(argument).SelectMany(each => each switch
+        {
+            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
+                when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
+            TupleLiteralExpression tuple => tuple.Elements.SelectMany(NominalLambdas),
+            _ => Enumerable.Empty<LambdaExpression>(),
+        });
+    }
+
     private static bool TakesLocation(Parameter parameter, Method? callee, IMistType? closed)
     {
         return ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0
             || BorrowedCarrier.PassesLoan(parameter, callee, closed) || AsyncLentLocations.TakesCell(callee, parameter);
     }
 
-    private static bool TakesNominalClosing(Parameter parameter, Method? callee)
+    public static bool TakesNominalClosing(Parameter parameter, Method? callee)
     {
         return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
             && TypeParameterReach.Carried(parameter.Type).Count > 0;

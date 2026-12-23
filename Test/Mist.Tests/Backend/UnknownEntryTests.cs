@@ -5,6 +5,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -20,7 +22,8 @@ public sealed class UnknownEntryTests
     public UnknownEntryTests()
     {
         box = shape.Fragment.Class("Box");
-        element = DeclarationFragments.Parameter(box, box.Scope, "T");
+        element = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(element);
     }
 
     [Fact]
@@ -98,6 +101,115 @@ public sealed class UnknownEntryTests
         Assert.Empty(Emit());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleAnsweredByTheRuntimeBinderIsRebuiltAsTheOneItsCallerSpells(bool mentionsClosing)
+    {
+        var made = new TupleType([mentionsClosing ? UnknownType.Instance : shape.Integer, shape.Integer]);
+        var make = DeclarationFragments.Method(box, "Make", made);
+        var written = Entering(Answered(make, made), made);
+
+        Assert.Equal(mentionsClosing ? $"MistUnknown.Enter<dynamic, {Viewed}>((object)view.Make(), __part0 => ((object)__part0.Item1, ({Integer})__part0.Item2))" : "view.Make()", written);
+    }
+
+    [Fact]
+    public void ATupleInsideAnAnsweredTupleIsRebuiltToo()
+    {
+        var made = new TupleType([new TupleType([UnknownType.Instance, shape.Integer]), shape.Integer]);
+
+        Assert.Contains(
+            $"__part0 => (MistUnknown.Enter<dynamic, {Viewed}>((object)__part0.Item1, __part1 => ((object)__part1.Item1, ({Integer})__part1.Item2)), ({Integer})__part0.Item2)",
+            Entering(Answered(DeclarationFragments.Method(box, "Make", made), made), made), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAnsweredTupleStoredAsUnknownKeepsTheTypeItWasMadeWith()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+
+        Assert.Equal("view.Make()", Entering(Answered(DeclarationFragments.Method(box, "Make", made), made), UnknownType.Instance));
+    }
+
+    [Fact]
+    public void AnAnsweredTupleHandedToAMemberOfTheObjectsOwnClosingIsPassedAsItIs()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var answered = Answered(DeclarationFragments.Method(box, "Make", made), made);
+
+        Assert.Equal("view.Take(view.Make())", Handed(Call(Take(new TupleType([element, shape.Integer])), answered)));
+        Assert.Contains("MistUnknown.Enter<dynamic, ", Handed(Call(Take(made), answered)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a switch", "view.Make()")]
+    [InlineData("a coalescing", "view.Make() ?? view.Make()")]
+    public void AnAnsweredTupleChosenAmongOthersIsHandedToTheObjectsOwnClosingAsItIs(string chosen, string written)
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var answered = Answered(DeclarationFragments.Method(box, "Make", made), made);
+        Expression value = chosen == "a switch"
+            ? new SwitchExpression(HandBuiltModel.Node(), Number(), [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), shape.Integer, null), null, answered)], made)
+            : new CoalesceExpression(HandBuiltModel.Node(), answered, answered, made);
+
+        var call = Handed(Call(Take(new TupleType([element, shape.Integer])), value));
+
+        Assert.Contains(written, call, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistUnknown.Enter", call, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAnsweredTupleHandedToAFunctionIsPassedAsItIsWhereTheObjectAnswersTheFunction(bool isAnswered)
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var function = new FunctionType([made], shape.Integer);
+        var member = new Property("Read", new FunctionType([new TupleType([element, shape.Integer])], shape.Integer), default) { DeclaringType = box };
+        Expression callee = isAnswered
+            ? new MemberAccessExpression(HandBuiltModel.Node(), Local("view", new ConstructedType(box, [UnknownType.Instance])), "Read", function, member: new PropertyResult(member, box, []))
+            : Local("read", function);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Answered(DeclarationFragments.Method(box, "Make", made), made)], shape.Integer, method: null, [made]);
+
+        Assert.Equal(!isAnswered, Handed(call).Contains("MistUnknown.Enter", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAnsweredTupleHandedToAReceiverCSharpTypesIsRebuilt()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var take = Take(new TupleType([element, shape.Integer]));
+        var derived = Local("derived", HandBuiltModel.Class("Derived", new ConstructedType(box, [UnknownType.Instance])));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), derived, "Take", shape.Integer),
+            [Answered(DeclarationFragments.Method(box, "Make", made), made)], shape.Integer, take, [made]);
+
+        Assert.StartsWith("derived.Take(MistUnknown.Enter<dynamic, ", Handed(call), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAnsweredTupleStoredInAMemberOfTheObjectsOwnClosingIsPassedAsItIs()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var stored = new Property("Pair", new TupleType([element, shape.Integer]), default) { DeclaringType = box };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", new ConstructedType(box, [UnknownType.Instance])), "Pair", made, member: new PropertyResult(stored, box, []));
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, Answered(DeclarationFragments.Method(box, "Make", made), made), made);
+
+        Assert.Equal("view.Pair = view.Make()", Handed(assignment));
+    }
+
+    private InvocationExpression Answered(Method make, IMistType made)
+    {
+        var view = Local("view", new ConstructedType(box, [UnknownType.Instance]));
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), view, make.Name, made), [], made, make, []);
+    }
+
+    private static string Entering(Expression value, IMistType slot)
+    {
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(value, slot, writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
     private string Integer => TypeNameEmitter.Emit(shape.Integer);
 
     private string Viewed => $"(object, {Integer})";
@@ -144,9 +256,15 @@ public sealed class UnknownEntryTests
         return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
     }
 
-    private static string Render(InvocationExpression call)
+    private static string Handed(Expression value)
     {
-        return BodyEmitter.Render(call, new DiagnosticBag());
+        using var handed = HandedTuples.Enter([value]);
+        return Render(value);
+    }
+
+    private static string Render(Expression value)
+    {
+        return BodyEmitter.Render(value, new DiagnosticBag());
     }
 
     private string Emit()

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -107,6 +108,41 @@ public sealed class DynamicDispatchEmissionTests
         ConstructorEmitter.Emit(source, derived, writer, new DiagnosticBag());
 
         Assert.Contains(" : base((Probe.Box<object>)(b.Inner))", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("view", false, false)]
+    [InlineData("view", true, false)]
+    [InlineData("unknown", false, false)]
+    [InlineData("view", false, true)]
+    [InlineData("view", true, true)]
+    public void ALambdaHandedToAGenericBaseEmittedOnceTakesTheNominalClosingItsDelegateNames(string closing, bool inTuple, bool overloaded)
+    {
+        var parent = HandBuiltModel.Class("Base<>");
+        var item = new TypeParameter("T", 0, parent.Scope, parent);
+        parent.TypeParametersList.Add(item);
+        var closed = closing == "view" ? held : UnknownType.Instance;
+        var taken = new FunctionType([item], slots.Int);
+        var given = new FunctionType([closed], slots.Int);
+        var reached = new Constructor("Base", parent, [new Parameter("f", inTuple ? new TupleType([taken, slots.Int]) : taken)], new MemberModifiers()) { DeclaringType = parent };
+        parent.ConstructorsList.AddRange(overloaded ? [reached, new Constructor("Base", parent, [new Parameter("n", slots.Int)], default) { DeclaringType = parent }] : [reached]);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("b", closed)], HandBuiltModel.Literal(slots.Int, 3L), null, false, given);
+        var target = new TupleType([given, slots.Int]);
+        Expression passed = inTuple ? new TupleLiteralExpression(HandBuiltModel.Node(), [lambda, HandBuiltModel.Literal(slots.Int, 4L)], [null, null], target) : lambda;
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([passed], reached.ParametersList, [inTuple ? target : given], writer, new DiagnosticBag(), reached, initializes: true);
+
+        var written = Regex.Replace(writer.ToString(), "__e[0-9]+", "__e");
+        var wrapped = closing == "view" ? "(__e) => ((System.Func<dynamic, int>)((dynamic b) => 3))(__e)" : "(object b) => 3";
+        var pin = "System.Func<Probe.Box<object>, int>";
+        Assert.Equal((inTuple, overloaded) switch
+        {
+            (false, false) => wrapped,
+            (false, true) => $"(({pin})({wrapped}))",
+            (true, false) => $"({wrapped}, 4)",
+            (true, true) => $"((({pin}, int))({wrapped}, 4))",
+        }, written);
     }
 
     [Theory]

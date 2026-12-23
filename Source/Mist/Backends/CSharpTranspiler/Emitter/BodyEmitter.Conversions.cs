@@ -506,6 +506,12 @@ internal static partial class BodyEmitter
         if(value is not TupleLiteralExpression tuple
             || TypeNameEmitter.TupleSlots(slot) is not { } elements || elements.Count != tuple.Elements.Count)
         {
+            if(ReadsTupleAtRunTime(value, slot))
+            {
+                writer.Append(UnknownEntries.Read(RenderAt(value, PrefixPrecedence, diagnostics), slot!));
+                return;
+            }
+
             EmitExpression(value, writer, diagnostics);
             return;
         }

@@ -19,6 +19,39 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool blockingAwaits;
 
+    [ThreadStatic]
+    private static HashSet<LambdaExpression>? nominalLambdas;
+
+    [ThreadStatic]
+    private static Expression? nominalArgument;
+
+    private static NominalScope? HandingNominally(Expression argument, Parameter parameter, Method? callee)
+    {
+        if(!DynamicOperands.TakesNominalClosing(parameter, callee))
+        {
+            return null;
+        }
+
+        var scope = new NominalScope(nominalLambdas, nominalArgument);
+        nominalLambdas = new HashSet<LambdaExpression>(DynamicOperands.NominalLambdas(argument), ReferenceEqualityComparer.Instance);
+        nominalArgument = argument;
+        return scope;
+    }
+
+    private static string PinnedNominally(Expression argument, IMistType slot, string pinned)
+    {
+        return ReferenceEquals(argument, nominalArgument) && pinned == TypeNameEmitter.Emit(slot) ? TypeNameEmitter.EmitNominal(slot) : pinned;
+    }
+
+    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing, Expression? enclosingArgument) : IDisposable
+    {
+        public void Dispose()
+        {
+            nominalLambdas = enclosing;
+            nominalArgument = enclosingArgument;
+        }
+    }
+
     private static void EmitLocalReceiverLambda(
         LocalVariable local, LambdaExpression lambda, LocalReceiverLambdas receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -70,6 +103,15 @@ internal static partial class BodyEmitter
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics,
         (string Function, string Receiver)? localFunction = null)
     {
+        if(nominalLambdas?.Remove(lambda) == true)
+        {
+            var handed = string.Join(", ", lambda.Parameters.Select(_ => TemporaryName()));
+            writer.Append($"({handed}) => (({TypeNameEmitter.Emit(lambda.Type)})(");
+            EmitLambda(lambda, writer, diagnostics);
+            writer.Append($"))({handed})");
+            return;
+        }
+
         var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
         var track = target is IFunctionType function && TracksDelegate(function);
         var call = track ? TemporaryName() : null;

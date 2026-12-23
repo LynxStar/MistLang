@@ -103,7 +103,8 @@ internal static partial class UnknownLocationRelays
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
             || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef)
-            || ConstructionLowering.TracksCall(method))
+            || (ConstructionLowering.TracksCall(method)
+                && (method.Modifiers.IsRef || GenericReadonlyLoan.ReturnsLoan(method) || method.ParametersList.Exists(BorrowedCarrier.IsReadonly))))
         {
             return null;
         }

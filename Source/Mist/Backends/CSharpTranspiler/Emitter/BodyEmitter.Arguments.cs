@@ -92,7 +92,8 @@ internal static partial class BodyEmitter
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
             var taking = parameter ?? (collected is var (last, _) && index > last ? parameters![last] : null);
-            var bound = casts && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            var bound = (casts || callee?.ClrReceiver is not null) && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            using var nominal = initializes && taking is not null ? HandingNominally(argument, taking, callee) : null;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {
@@ -391,7 +392,7 @@ internal static partial class BodyEmitter
             && ((parameter is null ? null : OverloadPinning.CastForArgument(argument, parameter, slot, callee))
                 ?? (dispatched && (parameter is null || !UnknownEntries.IsClosed(parameter.Type, slot)) ? OverloadPinning.CastForBinder(argument, slot) : null)) is { } pinned)
         {
-            EmitPinnedArgument(argument, slot, pinned, writer, diagnostics);
+            EmitPinnedArgument(argument, slot, PinnedNominally(argument, slot, pinned), writer, diagnostics);
             return;
         }
 

@@ -17,12 +17,12 @@ internal static class EnumDemandEmitter
 {
     public static string Call(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{Maker(member)}()";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{Maker(member)}()";
     }
 
     public static string? Read(EnumMember member, EnumMemberDemand demand)
     {
-        return demand.Declares(member) && demand.Waits is not null ? $"{TypeNameEmitter.Emit(demand.DeclaringOf(member))}.{Maker(member)}(true)"
+        return demand.Declares(member) && demand.Waits is not null ? $"{TypeNameEmitter.EmitNamed(demand.DeclaringOf(member))}.{Maker(member)}(true)"
             : demand.IsMadeWhereRead(member) ? Call(demand.DeclaringOf(member), member)
             : null;
     }
@@ -124,7 +124,7 @@ internal static class EnumDemandEmitter
 
             foreach(var other in ahead)
             {
-                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.Emit(other)}).TypeHandle);");
+                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.EmitNamed(other)}).TypeHandle);");
             }
 
             if(ahead.Count > 0)
@@ -319,12 +319,12 @@ internal static class EnumDemandEmitter
 
     private static string State(EnumType type)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{Holder}";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{Holder}";
     }
 
     private static string Field(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
     }
 
     private static string Maker(EnumMember member)

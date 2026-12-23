@@ -42,7 +42,7 @@ internal static class CoincidingConversions
 
         return ((ConcreteType)declared.DeclaringType!).CastOperatorsList.Exists(other =>
                 !ReferenceEquals(other, declared) && IsPlain(other) && Signature(other, closing) == signature)
-            ? $"{TypeNameEmitter.Emit(OperatorMethods.Owner(declared, converted, closing))}.{Name(declared)}({argument})"
+            ? $"{TypeNameEmitter.EmitNamed(OperatorMethods.Owner(declared, converted, closing))}.{Name(declared)}({argument})"
             : null;
     }
 

@@ -310,7 +310,7 @@ internal static class OperatorMethods
     {
         var values = BodyEmitter.SlotValues(owner, diagnostics);
 
-        return $"{TypeNameEmitter.Emit(owner)}.{Name(op, owner)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
+        return $"{TypeNameEmitter.EmitNamed(owner)}.{Name(op, owner)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
     }
 
     public static IMistType Owner(Method op, IMistType? converted, TypeSubstitution closing)

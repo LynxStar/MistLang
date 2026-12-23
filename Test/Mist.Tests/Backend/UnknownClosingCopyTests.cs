@@ -98,6 +98,7 @@ public sealed class UnknownClosingCopyTests
         var value = Pair(view, target);
         Derived(view, Chained(parent, nested ? new TupleType([taken, slots.Int]) : taken), nested ? new TupleType([target, slots.Int]) : target,
             nested ? Pair(value, new TupleType([target, slots.Int])) : value);
+        _ = slots.Closed(box, slots.Int);
 
         Assert.False(Copied(parent));
     }
@@ -138,6 +139,7 @@ public sealed class UnknownClosingCopyTests
         Expression value = written ? Pair(held.ElementTypes[0], target) : HandBuiltRefinements.Local(held, "k");
         Derived(Named("view"), Chained(parent, new TupleType([parent.TypeParametersList[0], slots.Int])), target, value);
         _ = slots.Closed(parent, slots.Closed(box, parent.TypeParametersList[0]));
+        _ = slots.Closed(box, slots.Int);
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
 
         Assert.Equal(refused, Copied(parent, diagnostics));

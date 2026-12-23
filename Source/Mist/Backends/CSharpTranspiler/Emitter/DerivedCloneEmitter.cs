@@ -20,7 +20,7 @@ internal static class DerivedCloneEmitter
     {
         return Monomorph.InScope()?.Owns(type.TypeParametersList) == true
             ? TypeEmitter.EmitTypeName(type)
-            : TypeNameEmitter.Emit(type.TypeParametersList.Count == 0 ? type : new ConstructedType(type, type.TypeParametersList));
+            : TypeNameEmitter.EmitNominal(type.TypeParametersList.Count == 0 ? type : new ConstructedType(type, type.TypeParametersList));
     }
 
     public static bool IsEmitted(ConcreteType type)

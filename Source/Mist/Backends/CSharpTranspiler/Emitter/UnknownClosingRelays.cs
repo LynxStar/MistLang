@@ -40,7 +40,7 @@ internal static class UnknownClosingRelays
         var nodes = bodies
             .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression or AssignmentExpression).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes), places]);
+        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes), HandedTuples.Enter(nodes), places]);
     }
 
     private static string? Called(object node)
@@ -138,6 +138,11 @@ internal static class UnknownClosingRelays
                 : $"{target}.{member}";
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
             EmitRelay(method, UnionSpecialization.Copied(name, arguments), called, lent, returned, writer, diagnostics);
+            if(ConstructionLowering.TracksCall(method))
+            {
+                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                EmitRelay(method, UnionSpecialization.Copied(name, arguments), called, lent, returned, writer, diagnostics, construction: ConstructionLowering.CallParameter);
+            }
         }
     }
 
@@ -149,10 +154,10 @@ internal static class UnknownClosingRelays
 
     private static void EmitRelay(
         Method method, string name, string target, IReadOnlyList<LentParameter> entering, UnknownReturn returned, CSharpWriter writer, DiagnosticBag diagnostics,
-        IReadOnlyList<TypeParameter>? stated = null)
+        IReadOnlyList<TypeParameter>? stated = null, string? construction = null)
     {
         var access = stated is not null ? method.Modifiers.Accessibility
-            : MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
+            : construction is null && MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
         var lent = entering.ToDictionary(each => each.Parameter);
         var restricted = method.ParametersList.FindAll(parameter => stated is null
             && !lent.ContainsKey(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
@@ -160,11 +165,17 @@ internal static class UnknownClosingRelays
         var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, parameter =>
                 lent.TryGetValue(parameter, out var each) && IsTyped(each, method) ? TypeNameEmitter.Emit(each.Viewed) : "object"),
             Returned: returned != UnknownReturn.Declared || (stated is null && reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null);
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: UnknownLocationRelays.StatedParameters(stated ?? []), erasure: erasure);
+        var leading = construction is null ? UnknownLocationRelays.StatedParameters(stated ?? []) : $"{ConstructionLowering.Runtime()}.Call {construction}";
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: leading, trackConstruction: construction is not null, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
-            lent.TryGetValue(parameter, out var entered) ? Lend(entered, method)
-                : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
+        {
+            var spelled = lent.TryGetValue(parameter, out var entered) ? Lend(entered, method)
+                : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null;
+            return construction is not null && ConstructionLowering.RefParameter(parameter) is { } state
+                ? $"{spelled ?? MethodEmitter.ForwardArgument(method, parameter, null, method.ParametersList.IndexOf(parameter))}, ref {state}" : spelled;
+        });
+        forwarded = construction is null ? forwarded : $"{construction}, {forwarded}";
         var asynchronous = AsyncPromotion.EmitsAsync(method) && entering.Any(each => each.Parameter.Modifier.IsRef);
         var located = entering.Select(each => each.Parameter).Where(parameter => parameter.Modifier.IsRef && (asynchronous || !BorrowedCarrier.IsReadonly(parameter))).ToList();
         var copied = entering.Where(each => !asynchronous && BorrowedCarrier.IsReadonly(each.Parameter) && IsConverted(each)).ToList();

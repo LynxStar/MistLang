@@ -117,7 +117,7 @@ internal sealed partial class UnionSpecialization
             do
             {
                 active = enclosing;
-                (plan, reported) = Discover(model, diagnostics, respelled);
+                (plan, reported) = Plan(model, diagnostics, respelled);
                 active = plan;
                 plan.FindApart(model);
                 plan.dependencies = plan.Place(model);
@@ -543,14 +543,7 @@ internal sealed partial class UnionSpecialization
         return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
     }
 
-    private static (UnionSpecialization Plan, Withheld Reported) Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
-    {
-        UnionSpecialization? plan = null;
-        var reported = diagnostics.Withhold(() => plan = DiscoverWith(model, diagnostics, respelled));
-        return (plan!, reported);
-    }
-
-    private static UnionSpecialization DiscoverWith(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
+    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, ConvertedViews views)
     {
         var interner = model.TypeInterner;
         SlotLift.InternBounds(interner);
@@ -665,6 +658,7 @@ internal sealed partial class UnionSpecialization
         }
 
         requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
+        requiredTypes.UnionWith(views.Admitted(read));
 
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
@@ -692,6 +686,7 @@ internal sealed partial class UnionSpecialization
                         if(TypeParameterOccurrences.BearsUnknown(constructed))
                         {
                             var closing = TypeSubstitution.ForReceiver(constructed);
+                            requiredTypes.UnionWith(views.Admitted(definition, closing));
                             requiredTypes.UnionWith(BaseTakingView(definition, closing) is { } reached ? [reached] : []);
                         }
                     }

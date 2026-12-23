@@ -171,6 +171,38 @@ public sealed class UnknownLocationRelayTests
         Assert.Equal($"public {TypeNameEmitter.Emit(shape.Integer)} {name}(object item, {TypeNameEmitter.Emit(shape.Integer)} count) => this.Look(({element.Name})item, count);", Emit(box));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelayOfAMemberThatAlsoTakesARelevantStructPassesItsConstructionStateOn(bool lendsStruct)
+    {
+        var relevant = new LifetimeFragments().RelevantStruct("Lease");
+        var box = Box(out var element, out _);
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var look = new Method(
+            "Look", shape.Integer, [new Parameter("item", element), lendsStruct ? Lent("lease", relevant) : new Parameter("lease", relevant)],
+            new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = box,
+            Body = HandBuiltModel.Block(),
+        };
+        box.MethodsList.Add(look);
+        var call = Call(View(box), look, [Local("held", UnknownType.Instance), Local("mine", relevant)]);
+        using var construction = ConstructionLowering.Enter();
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+        var written = Emit(box);
+
+        Assert.NotNull(name);
+        Assert.StartsWith($"view.{name}(", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains($"{name}(object item, {(lendsStruct ? "ref " : "")}{TypeNameEmitter.Emit(relevant)} lease) => this.Look(({element.Name})item, {(lendsStruct ? "ref " : "")}lease);", written, StringComparison.Ordinal);
+        Assert.Contains($"internal {TypeNameEmitter.Emit(shape.Integer)} {name}(MistConstruction.Call {ConstructionLowering.CallParameter}, object item, ", written, StringComparison.Ordinal);
+        Assert.EndsWith(
+            $"=> this.Look({ConstructionLowering.CallParameter}, ({element.Name})item, {(lendsStruct ? $"ref lease, ref {ConstructionLowering.RefParameter(look.ParametersList[1])}" : "lease")});",
+            written, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnArgumentTheRuntimeBinderReadsAsDynamicIsLeftToIt()
     {

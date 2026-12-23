@@ -3043,9 +3043,10 @@ internal static partial class BodyEmitter
         RefuseSuspendedConstruction(newExpression, diagnostics);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
-        var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
+        var restated = ConstructorWitnesses.Restated(newExpression);
+        var declaration = restated is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
         var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
-        var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
+        var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
         var splitConstructor = initialize || constructionFactory is not null ? null
             : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
         if(splitConstructor is not null && selected is null)
@@ -3064,7 +3065,7 @@ internal static partial class BodyEmitter
         var target = creatingMethod is not null
             ? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{creatingMethod}("
             : constructionFactory is not null
-            ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
+            ? $"{restated?.Source ?? ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null

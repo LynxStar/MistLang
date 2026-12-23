@@ -41,6 +41,11 @@ internal static class DefaultSynthesis
     {
         type = TypeNameEmitter.Closed(type);
 
+        if(DefaultWitnesses.RestatedSource(type) is { } passed)
+        {
+            return $"{passed}()";
+        }
+
         if(BodyEmitter.EmitTypeDefault(type) is { } literal)
         {
             return literal;

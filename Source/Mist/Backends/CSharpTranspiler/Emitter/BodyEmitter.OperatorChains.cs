@@ -10,9 +10,16 @@ internal static partial class BodyEmitter
 {
     private static (string Opening, string Closing)? EnteringChain(IMistType from, IMistType? slot)
     {
-        return OperatorChains.Steps(from, slot) is { Count: > 0 } steps
-            ? ($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}", ")")
-            : null;
+        if(OperatorChains.Steps(from, slot) is not { Count: > 0 } steps)
+        {
+            return null;
+        }
+
+        var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
+
+        return OperatorChains.EntersAbstract(slot) && EnteringBase(steps[^1], slot) is var (opening, closing)
+            ? ($"{opening}{casts}", closing)
+            : ($"{UnionEntry.Factory(steps[^1], slot)}({casts}", ")");
     }
 
     /// <summary>

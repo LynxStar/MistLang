@@ -23,6 +23,10 @@ public sealed class OperatorChainTests
         var (integer, text) = (built.Type("Int32"), built.Type("String"));
         var word = Newtype("Word", text);
         var plain = Enum("Plain", integer);
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = Source };
+        var point = HandBuiltModel.Class("Pt");
+        point.Assembly = Source;
+        point.BaseAbstractTypes.Add(contract);
         types = new Dictionary<string, IMistType>
         {
             ["int"] = integer,
@@ -36,6 +40,10 @@ public sealed class OperatorChainTests
             ["Words"] = Enum("Words", word),
             ["Nested"] = Enum("Nested", plain),
             ["Mixed"] = Enum("Mixed", built.Interner.GetOrCreateUnionType([integer, text])),
+            ["IHas"] = contract,
+            ["IHas?"] = built.Interner.GetOrCreateUnionType([contract, built.Type("Void")]),
+            ["Pt"] = point,
+            ["Points"] = Enum("Points", point),
             ["unknown"] = UnknownType.Instance,
         };
     }
@@ -57,6 +65,10 @@ public sealed class OperatorChainTests
     [InlineData("Mixed", "int|string", "")]
     [InlineData("Plain", "string", "")]
     [InlineData("Word", "string", "")]
+    [InlineData("Points", "IHas", "Pt")]
+    [InlineData("Points", "IHas?", "Pt")]
+    [InlineData("Points", "Pt", "")]
+    [InlineData("Pt", "IHas", "")]
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
@@ -67,23 +79,20 @@ public sealed class OperatorChainTests
     [InlineData("Words", "string", "((string)((Probe.Word)(value)))")]
     [InlineData("Nested", "int", "((int)((Probe.Plain)(value)))")]
     [InlineData("Plain", "int", "((int)(value))")]
+    [InlineData("Points", "IHas", "((Probe.IHas)((Probe.Pt)(value)))")]
     public void ACastWritesEachStep(string from, string to, string expected)
     {
         Assert.Equal(expected, Render(new CastExpression(HandBuiltModel.Node(), Value(from), types[to], [], types[to])));
     }
 
-    [Fact]
+    [Theory]
     [Trait("Tier", "2")]
-    public void ASlotTakesAValueThroughEachStep()
+    [InlineData("Words", "string", "string slot = ((Probe.Word)value);")]
+    [InlineData("Points", "IHas", "Probe.IHas slot = ((Probe.Pt)value);")]
+    [InlineData("Points", "Pt", "Probe.Pt slot = value;")]
+    public void ASlotTakesAValueThroughEachStep(string from, string slot, string expected)
     {
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
-
-        BodyEmitter.EmitBlock(
-            HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("text", types["string"]), Value("Words"))), [], writer, diagnostics);
-
-        Assert.Contains("string text = ((Probe.Word)value);", writer.ToString(), StringComparison.Ordinal);
-        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(expected, Emit(new LocalDeclarationStatement(new LocalVariable("slot", types[slot]), Value(from))), StringComparison.Ordinal);
     }
 
     [Theory]

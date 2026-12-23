@@ -51,7 +51,7 @@ internal static partial class BodyEmitter
         }
         else
         {
-            writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic));
+            writer.Append(ReceiverSpelling.Qualifier(methodRef.Method.DeclaringType, methodRef.Method.Modifiers.IsStatic, methodRef.Method.Name));
         }
 
         if(relay is not null)

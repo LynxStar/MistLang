@@ -47,6 +47,11 @@ internal static partial class BodyEmitter
         return held is ConstructedType { Definition: var definition } && ReferenceEquals(definition, closing.Definition);
     }
 
+    private static bool IsReadBoxed(ConstructedType closing)
+    {
+        return Held(patternSubject, closing) && ViewedStructs.Is(patternSubject);
+    }
+
     private static string View(ConstructedType closing, IMistType? subject)
     {
         var members = ErasedShape.Members(closing);
@@ -71,7 +76,7 @@ internal static partial class BodyEmitter
         writer.Append($"{View(closing, patternSubject)} {viewed}");
         hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})", Binds: true));
 
-        if(typeTest.Binding is { } binding)
+        if(typeTest.Binding is { } binding && !IsReadBoxed(closing))
         {
             ViewedStructs.Unbox(binding);
         }
@@ -176,7 +181,7 @@ internal static partial class BodyEmitter
         var viewed = TemporaryName();
         var bound = binding is not null ? LocalNames.Of(binding) : compared ? TemporaryName() : null;
 
-        if(binding is not null)
+        if(binding is not null && !IsReadBoxed(closing))
         {
             ViewedStructs.Unbox(binding);
         }

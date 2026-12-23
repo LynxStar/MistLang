@@ -347,10 +347,11 @@ internal static partial class PostfixBinder
         // A POSITION WANTING THE TASK suppresses the insertion as surely as an async context does:
         // `Task<int> t = f();` asks for what f returns, and unwrapping it there would answer with a
         // type the position rejected.
-        var wanted = invocation.Receiver is MemberAccessExpression { IsConditional: true } && ctx.TargetType is { } optional
+        var isConditional = invocation.Receiver is MemberAccessExpression { IsConditional: true };
+        var wanted = isConditional && ctx.TargetType is { } optional
             ? OptionalUnion.InnerType(optional) ?? optional
             : ctx.TargetType;
-        if(ctx.IsAsyncContext || (wanted is not null && TaskResult.IsTask(wanted)))
+        if(ctx.IsAsyncContext || (isConditional && ctx is { IsOutsideBody: true, InLambda: false }) || (wanted is not null && TaskResult.IsTask(wanted)))
         {
             return invocation;
         }

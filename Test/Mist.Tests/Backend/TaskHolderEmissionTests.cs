@@ -90,6 +90,48 @@ public sealed class TaskHolderEmissionTests
         Assert.DoesNotContain("default!", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ALocalIsAwaitedForItsLastTaskAfterAnEarlierOneIsHandedOn()
+    {
+        var emitted = EmitSuspending(Declare(held, Started("First")), Run(Assign(held, Started("Recover", Ref(held)))), Run(Assign(held, Started("Second"))));
+
+        AssertInOrder(emitted, "t = First();", "var __e2 = true;", "Recover(MistOwnership.Handed", "MistTasks.Replacing", "if (__e2)", "await t;", "WhenAll(__e1);");
+    }
+
+    [Theory]
+    [InlineData("replaced", LifetimeRelease.Guarded)]
+    [InlineData("replaced in a loop header", LifetimeRelease.Guarded)]
+    [InlineData("replaced, then handed on", LifetimeRelease.None)]
+    [InlineData("replaced, then handed on in a branch", LifetimeRelease.Guarded)]
+    [InlineData("replaced, then returned", LifetimeRelease.None)]
+    [InlineData("kept", LifetimeRelease.None)]
+    public void ATaskHandedOnLeavesOnlyTheTaskStoredAfterItOwed(string after, object expected)
+    {
+        var declaration = Declare(held, Started("First"));
+        var handing = Run(f.Call(f.Risky, Ref(held)));
+        var replacing = Run(Assign(held, Started("Second")));
+        var body = after switch
+        {
+            "replaced" => HandBuiltModel.Block(declaration, handing, replacing),
+            "replaced in a loop header" => HandBuiltModel.Block(f.For(declaration, HandBuiltModel.Block(handing, replacing))),
+            "replaced, then handed on" => HandBuiltModel.Block(declaration, replacing, handing),
+            "replaced, then handed on in a branch" => HandBuiltModel.Block(declaration, replacing, f.If(HandBuiltModel.Block(handing))),
+            "replaced, then returned" => HandBuiltModel.Block(declaration, handing, replacing, Return(Ref(held))),
+            _ => HandBuiltModel.Block(declaration, handing),
+        };
+
+        Assert.Equal(expected, LocalLifetimes.Plan(body).ReleaseOf(held));
+    }
+
+    [Fact]
+    public void AnInitializedLocalWhoseTaskIsNeverHandedOnKeepsItsUnconditionalAwait()
+    {
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(held, Started("First")), Run(Assign(held, Started("Second")))));
+
+        Assert.Null(plan.TaskOf(held));
+        Assert.False(plan.Covers(held));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

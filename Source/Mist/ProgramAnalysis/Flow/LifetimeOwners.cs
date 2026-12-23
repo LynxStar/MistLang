@@ -147,6 +147,7 @@ internal sealed class LifetimeOwners
         {
             if(node is ForStatement { Initializer: LocalDeclarationStatement initializer } loop)
             {
+                owners.Follow(initializer.Local, TaskHolders.Following(initializer, loop), loop);
                 owners.Declare(initializer, loop);
             }
 

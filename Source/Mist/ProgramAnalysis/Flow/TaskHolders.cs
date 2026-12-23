@@ -15,7 +15,15 @@ internal static class TaskHolders
 {
     public static HeldTask? Following(LocalDeclarationStatement declaration, object scope)
     {
-        return declaration is { Initializer: null, Local: var local } && Holds(local) && IsAssigned(local, scope) ? Reading(local, scope) : null;
+        var local = declaration.Local;
+        if(!Holds(local) || !IsAssigned(local, scope))
+        {
+            return null;
+        }
+
+        return declaration.Initializer is not { } initializer ? Reading(local, scope)
+            : IsHandedOn(local, scope) ? Reading(local, scope, IsStarted(initializer))
+            : null;
     }
 
     public static HeldTask? Following(LocalVariable target, Expression element, object scope)
@@ -62,6 +70,11 @@ internal static class TaskHolders
     private static bool IsAssigned(LocalVariable local, object scope)
     {
         return BodyWalker.DescendantsAndSelf(scope).Any(node => node is AssignmentExpression assignment && Names(assignment.Target, local));
+    }
+
+    private static bool IsHandedOn(LocalVariable local, object scope)
+    {
+        return PurityJudge.ScopeNodes(scope).SelectMany(RelevantHandoffs.Of).Any(handoff => Names(handoff.Operands[handoff.Index], local));
     }
 
     private static bool MayBeRead(LocalVariable local, object scope)

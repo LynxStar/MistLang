@@ -247,6 +247,7 @@ internal sealed partial class HeldValues
     private void Share(Expression place)
     {
         var named = Operands.Unwrapped(place);
+        captured.UnionWith(BodyWalker.DescendantsAndSelf(place).OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)));
 
         if(IsOwnPlace(named))
         {
@@ -267,10 +268,16 @@ internal sealed partial class HeldValues
 
     /// <summary>
     /// One run of a function: in the blocks around <see cref="At"/>, itself in the run <see cref="Within"/> of the function
-    /// around that place, and in what the member it was handed to offers around the run, <see cref="Under"/>.
+    /// around that place, and in what the member it was handed to offers around the run, <see cref="Under"/>. One that offers
+    /// nothing, or nothing a nearer run does not, is left out, so calls between functions do not make a run for every path.
     /// </summary>
     private sealed record RunAt(Ambient? At, IReadOnlyList<IMistType> Under, RunAt? Within)
     {
+        public static RunAt In(Ambient? at, IReadOnlyList<IMistType> under, RunAt? within)
+        {
+            return new RunAt(at, under, within).Without([]);
+        }
+
         public bool Equals(RunAt? other)
         {
             return other is not null && ReferenceEquals(At, other.At) && Equals(Within, other.Within) && Under.Count == other.Under.Count
@@ -284,21 +291,35 @@ internal sealed partial class HeldValues
 
         public IEnumerable<IMistType> Offered()
         {
-            for(var run = this; run is not null; run = run.Within)
-            {
-                foreach(var hidden in run.Under)
-                {
-                    yield return hidden;
-                }
+            return Within is null ? OfferedAt() : OfferedAt().Concat(Within.Offered());
+        }
 
-                for(var ambient = run.At; ambient is { IsBoundary: false }; ambient = ambient.Outer)
+        private IEnumerable<IMistType> OfferedAt()
+        {
+            foreach(var hidden in Under)
+            {
+                yield return hidden;
+            }
+
+            for(var ambient = At; ambient is { IsBoundary: false }; ambient = ambient.Outer)
+            {
+                if(ambient is { Clause: null, Key: { } key })
                 {
-                    if(ambient is { Clause: null, Key: { } key })
-                    {
-                        yield return key;
-                    }
+                    yield return key;
                 }
             }
+        }
+
+        private RunAt Without(IReadOnlyList<IMistType> nearer)
+        {
+            if(Within is null)
+            {
+                return this;
+            }
+
+            var own = OfferedAt().Where(key => !nearer.Any(hiding => ContextKeys.Same(hiding, key))).ToList();
+
+            return own.Count == 0 ? Within.Without(nearer) : this with { Within = Within.Without([.. nearer, .. own]) };
         }
     }
 }

@@ -68,6 +68,7 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("changed by a function a local function runs", "MIST0711")]
     [InlineData("changed by a function one method hands to another", "MIST0711")]
     [InlineData("changed by a function a lambda is given", "MIST0711")]
+    [InlineData("changed by a function a local function runs when it calls itself in the block", "MIST0711")]
     [InlineData("changed by a drop", "MIST0711")]
     [InlineData("changed by an inherited drop", "MIST0711")]
     [InlineData("changed by a drop in a method with no clause", "MIST0711")]
@@ -113,6 +114,7 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("function kept in a field")]
     [InlineData("function given to the name after the block")]
     [InlineData("function given to the name between two runs of a lambda")]
+    [InlineData("function a local function runs when it calls itself in a nearer block")]
     [InlineData("only read by a drop")]
     [InlineData("changed by a drop outside the block")]
     public void ReadonlyValueAWithBlockOffersMayBeRead(string shape)
@@ -236,6 +238,9 @@ public sealed class ReadonlyAmbientValueTests
         var under = f.Define(f.Host, "Under", f.Void, isStatic: true, [runs], p => [With(New(f.Box), Run(p[0]))]);
         var field = new Field("Go", runs, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = f.Host };
         var runner = new Method("Runner", f.Void, [], default) { Body = Block(called) };
+        var repeat = new Method("Repeat", f.Void, [], default) { Body = Block() };
+        var repeated = With(box, shape.EndsWith("nearer block", StringComparison.Ordinal) ? With(New(f.Box), Do(Calling(repeat))) : Do(Calling(repeat)));
+        repeat.Body.Statements = Block(new IfStatement(f.Number(1), Block(repeated), Block(called))).Statements;
         var takes = new LocalVariable("takes", runs);
         var dropping = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(Calling(shape == "only read by a drop" ? show : change))]);
         var derived = OwnedSlotFragments.Class("Derived", default);
@@ -262,6 +267,8 @@ public sealed class ReadonlyAmbientValueTests
             "changed by a method group taken outside the block" => [With(New(f.Box), Let(go, Group(change)), With(box, called))],
             "changed by a lambda called by its second name" => [With(New(f.Box), lambda, Let(again, Use(go)), With(box, Run(Use(again))))],
             "changed by a function a local function runs" => [Let(go, Group(change)), new LocalFunctionStatement(runner, []), With(box, Do(Calling(runner)))],
+            "changed by a function a local function runs when it calls itself in the block" or "function a local function runs when it calls itself in a nearer block"
+                => [With(New(f.Box), Let(go, Group(change)), new LocalFunctionStatement(repeat, []), Do(Calling(repeat)))],
             "changed by a function one method hands to another" => [With(box, Do(Calling(f.Define(f.Host, "Hands", f.Void, isStatic: true, [runs], p => [Do(Calling(under, p[0])), Do(Calling(run, p[0]))]), Group(change))))],
             "changed by a function a lambda is given" => [Let(again, new LambdaExpression(Node(), [takes], null, Block(Run(Use(takes))), isStatic: false, runs)), With(box, Run(Use(again), Group(change)))],
             "changed by a drop" or "only read by a drop" => [With(box, With(New(guard)))],

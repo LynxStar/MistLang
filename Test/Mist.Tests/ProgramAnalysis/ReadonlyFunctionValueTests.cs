@@ -39,6 +39,7 @@ public sealed class ReadonlyFunctionValueTests
     [InlineData("linked by a method, then handed on")]
     [InlineData("linked, then a function kept in an array that resets nothing runs")]
     [InlineData("linked, then changed before a function kept in an array runs")]
+    [InlineData("linked, then changed after a function that never returns")]
     public void ConstructorMayNotChangeAFieldAFunctionItRanLinkedToTheParameter(string shape)
     {
         Assert.Equal("MIST0710", Assert.Single(Judged(shape)).Number.Value);
@@ -52,6 +53,7 @@ public sealed class ReadonlyFunctionValueTests
     [InlineData("reset by a lambda")]
     [InlineData("reset by a method group")]
     [InlineData("reset by a lambda handed to a method")]
+    [InlineData("reset by a lambda that runs itself")]
     [InlineData("reset by a function kept in an array")]
     [InlineData("reset by a function kept in a tuple")]
     [InlineData("reset by a function kept in a new object")]
@@ -119,6 +121,8 @@ public sealed class ReadonlyFunctionValueTests
             "another function runs" => [Let(go, Group(link)), Let(second, Lambda()), Run(second), clear, Run(go)],
             "name given another function" => [Let(go, Group(link)), Set(Use(go), Lambda()), Run(go), clear],
             "reset by a lambda" => [Do(OnThis(link)), Let(go, Lambda(Set(Static(other), New(f.Box)))), Run(go), clear],
+            "reset by a lambda that runs itself" => [Do(OnThis(link)), Let(go, Lambda()), Set(Use(go), Lambda(new IfStatement(f.Number(1), Block(Run(go)), Block(Set(Static(other), New(f.Box)))))), Run(go), clear],
+            "linked, then changed after a function that never returns" => [Do(OnThis(link)), Let(go, Lambda()), Set(Use(go), Lambda(Run(go))), Run(go), clear],
             "reset by a method group" => [Do(OnThis(link)), Let(go, Group(reset)), Run(go), clear],
             "reset by a lambda handed to a method" => [Do(OnThis(link)), Do(Calling(take, Lambda(Set(Static(other), New(f.Box))))), clear],
             "linked, then a function kept in an array that resets nothing runs" => [Do(OnThis(link)), Let(all, Array(Lambda())), Run(first), clear],

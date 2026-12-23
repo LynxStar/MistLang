@@ -40,12 +40,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         outermost = graph;
         FindWritten(graph);
 
-        do
-        {
-            grew = false;
-            Solve(graph, entered);
-        }
-        while(grew);
+        SolveInRounds(graph);
     }
 
     private void Solve(FlowGraph graph, Holdings entry)
@@ -126,8 +121,8 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     public Holdings Join(Holdings left, Holdings right)
     {
-        return ReferenceEquals(left, right)
-            ? left
+        return ReferenceEquals(left, right) || IsAwaited(right) ? left
+            : IsAwaited(left) ? right
             : left.Keys.Union(right.Keys).Aggregate(left, (joined, local) => joined.SetItem(local, HeldBy(left, local).Union(HeldBy(right, local))));
     }
 
@@ -138,6 +133,14 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     }
 
     public Holdings Transfer(Holdings state, FlowStep step)
+    {
+        state = IsAwaited(state) ? Awaited : RunFirst(state, step);
+        state = IsAwaited(state) ? Awaited : Apply(state, step);
+
+        return IsAwaited(state) ? Awaited : state;
+    }
+
+    private Holdings RunFirst(Holdings state, FlowStep step)
     {
         if(IsOrdered && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not FunctionReferenceExpression)
         {
@@ -155,6 +158,11 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             };
         }
 
+        return state;
+    }
+
+    private Holdings Apply(Holdings state, FlowStep step)
+    {
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression local }:

@@ -5,10 +5,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
-using Moves = System.Collections.Generic.IReadOnlyDictionary<string, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -28,8 +26,6 @@ internal sealed partial class HeldValues
     private static readonly IReadOnlyList<IMistType>[] Outside = [[]];
 
     private readonly Dictionary<object, FlowGraph> written = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<(object Function, bool IsLive, RunAt? Run), (Holdings Entry, Moves Left, ImmutableHashSet<Held> LetGo)> summaries = [];
-    private readonly HashSet<object> summarizing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<RunAt>> ranAt = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, FunctionSlot> functions = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> followed = new(ReferenceEqualityComparer.Instance);
@@ -41,15 +37,6 @@ internal sealed partial class HeldValues
     public IEnumerable<IReadOnlyList<IMistType>> RunsOf(object function)
     {
         return ranAt.GetValueOrDefault(function, []).Select(run => run.Offered().ToList());
-    }
-
-    private void FindWritten(FlowGraph graph)
-    {
-        foreach(var (creation, nested) in graph.Nested)
-        {
-            written[creation is LocalFunctionStatement local ? local.Function : creation] = nested;
-            FindWritten(nested);
-        }
     }
 
     private Holdings Name(Holdings state, LocalVariable local, Expression value, bool mayKeep = false)
@@ -87,13 +74,14 @@ internal sealed partial class HeldValues
             return state;
         }
 
-        var run = new RunAt(ambientAt.GetValueOrDefault(evaluated), [], here);
+        var at = ambientAt.GetValueOrDefault(evaluated);
+        var run = RunAt.In(at, [], here);
 
         foreach(var called in CallsAt(evaluated))
         {
             foreach(var (function, under) in RunBy(state, called))
             {
-                _ = Ran(state, function, InPlace, [], run with { Under = under });
+                _ = Ran(state, function, InPlace, [], RunAt.In(at, under, here));
             }
 
             state = called.LocalFunction is { } local ? Ran(state, local, called, called.Arguments.Where(argument => argument.Parameter is not null).Select(argument => (argument.Parameter!, argument.Value)), run)
@@ -175,7 +163,7 @@ internal sealed partial class HeldValues
 
     private Holdings RunAsync(Holdings state, AsyncBlockExpression block)
     {
-        return Either(state, Within(state, block, InPlace, state, here));
+        return Either(state, Within(state, block, InPlace, Seen(state), here));
     }
 
     private Holdings RunImplied(Holdings state, CalledMember called)
@@ -203,9 +191,10 @@ internal sealed partial class HeldValues
     private Holdings HandOn(Holdings state, IEnumerable<Held> handed)
     {
         var bare = WithoutFields(state);
+        var ran = handed.Where(held => IsKnown(held) && held.Source is Expression).Select(held => (Held: held, After: Ran(bare, held.Source, InPlace, [], run: null))).ToList();
 
-        return LetGoOf(state, handed.Where(held => IsKnown(held) && held.Source is Expression function
-            && Ran(bare, function, InPlace, [], run: null).Keys.OfType<FieldSlot>().Any()));
+        return ran.Exists(function => IsAwaited(function.After)) ? Awaited
+            : LetGoOf(state, ran.Where(function => function.After.Keys.OfType<FieldSlot>().Any()).Select(function => function.Held));
     }
 
     private Holdings LetGoOf(Holdings state, IEnumerable<Held> handed)
@@ -239,6 +228,11 @@ internal sealed partial class HeldValues
 
     private Holdings Either(Holdings state, Holdings ran)
     {
+        if(IsAwaited(state) || IsAwaited(ran))
+        {
+            return Awaited;
+        }
+
         return ran.Keys.Where(slot => slot is FieldSlot || ReferenceEquals(slot, HandedOver)).Aggregate(state, (kept, slot) => kept.SetItem(slot, slot is FieldSlot
             ? HeldBy(kept, slot).Intersect(HeldBy(ran, slot)) : HeldBy(kept, slot).Union(HeldBy(ran, slot))));
     }
@@ -271,37 +265,9 @@ internal sealed partial class HeldValues
             return implied.Count == 0 ? MayRun(state) : implied.Aggregate(state, RunImplied);
         }
 
-        var entry = given.Aggregate(WithoutFields(state), (current, argument) => current.SetItem(SlotOf(argument.Parameter), [.. FunctionsOf(state, argument.Value)]));
+        var entry = given.Aggregate(Seen(state), (current, argument) => current.SetItem(SlotOf(argument.Parameter), [.. FunctionsOf(state, argument.Value)]));
 
         return Within(state, function, called, entry, run);
-    }
-
-    private Holdings Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
-    {
-        if(!written.TryGetValue(function, out var graph) || !summarizing.Add(function))
-        {
-            return state;
-        }
-
-        entry = WithoutFields(entry);
-        var isKnown = isLive && (run is not null || function is AsyncBlockExpression);
-        var key = (function, isKnown, run);
-
-        if(!summaries.TryGetValue(key, out var known) || !Same(known.Entry, entry))
-        {
-            var outer = (running, here, isLive);
-            (running, here, isLive) = (graph, run, isKnown);
-            var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
-            (running, here, isLive) = outer;
-            summaries[key] = known = solution.ReachesExit
-                ? (entry, LeftBy(solution.AtExit), HeldBy(solution.AtExit, HandedOver))
-                : (entry, ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty, Held.Nothing);
-        }
-
-        _ = summarizing.Remove(function);
-        state = LetGoOf(Moved(state, known.Left, called), known.LetGo);
-
-        return known.LetGo.Contains(new Held(OthersRan)) ? MayRun(state) : state;
     }
 
     private static Holdings WithoutFields(Holdings state)

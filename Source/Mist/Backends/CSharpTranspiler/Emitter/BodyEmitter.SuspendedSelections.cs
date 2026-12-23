@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -57,6 +58,7 @@ internal static partial class BodyEmitter
             return PlanLocation(source).KindFor(source, readOnly: false) switch
             {
                 LocationKind.Switch or LocationKind.Coalesce => CaptureChoice(source, writer),
+                LocationKind.Direct when StoredPayloadRoot(source) is { } payload => CapturePayload(source, payload, writer),
                 LocationKind.Direct when ResumableLocationRoot(source) is { } root => CaptureRoot(source, root, writer),
                 LocationKind.Temporary when NeedsHeldLocation(source) => PrepareLocation(source, writer, diagnostics),
                 LocationKind.Temporary => CaptureValue(source, target, writer),
@@ -182,6 +184,17 @@ internal static partial class BodyEmitter
             var storage = Declare(type, " = default!");
             writer.WriteLine($"{storage} = {saved.Value};");
             return saved.Restore(source, storage, readOnly: false, diagnostics);
+        }
+
+        private string CapturePayload(Expression source, ResultPropagationExpression payload, CSharpWriter writer)
+        {
+            var carrier = CaptureValue(payload.Operand, payload.Operand.Type, writer);
+            using var captured = new UnitHoisting.Hoisting([], []);
+            captured.Bind(payload.Operand, carrier);
+            using var checkedResult = EmitHoisted(payload, writer, diagnostics);
+            var location = ResultPayloads.Stored(carrier, ResultTypes.Of(TypeNameEmitter.Closed(payload.Result.Type))!)!;
+            using var stored = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [payload] = location });
+            return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 
         private string CaptureValue(Expression source, IMistType target, CSharpWriter writer)

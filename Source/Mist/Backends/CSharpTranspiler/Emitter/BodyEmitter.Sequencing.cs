@@ -119,7 +119,7 @@ internal static partial class BodyEmitter
                 EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
                 writer.Append(")");
             }
-            else if(lead is null && (ReturnedLoanCall(value) is not null || WritesNatively(value)))
+            else if(lead is null && (value is LambdaExpression || ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {
                 EmitDiscardedExpression(value, writer, diagnostics);
             }
@@ -207,6 +207,13 @@ internal static partial class BodyEmitter
                     : new SymbolValue("<value-call>", "The call"), new EnumValue(unplaced.Reason));
         }
 
+        foreach(var late in hoisting.ReachedLate)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
+                new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
+            hoisting.BindRefused(late.Location);
+        }
+
         foreach(var step in hoisting.Steps)
         {
             if(step.Kind == UnitHoisting.StepKind.Initialize && step.Expression is NewExpression creation)
@@ -218,7 +225,8 @@ internal static partial class BodyEmitter
 
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
+                hoisting.Bind(step.Expression, payload, isLocation);
                 continue;
             }
 
@@ -240,7 +248,7 @@ internal static partial class BodyEmitter
                     EmitSequenced(step.Expression, "return ", writer, diagnostics);
                 }
 
-                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())", suspends: !blockingAwaits);
                 continue;
             }
 
@@ -351,9 +359,8 @@ internal static partial class BodyEmitter
 
             if(step.Argument is { } argument)
             {
-                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(step.Expression, parameter.Type, function)
-                    ? UnitResultSlots.Function(function)
-                    : TypeNameEmitter.EmitInferable(argument.Type);
+                var type = argument.Parameter is { } parameter && UnitResultSlots.Slot(parameter.Type, argument.Type) is { } unit
+                    ? unit : TypeNameEmitter.EmitInferable(argument.Type);
                 writer.Write($"{type} {temporary} = ");
                 EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
                 writer.Append(";");
@@ -479,7 +486,7 @@ internal static partial class BodyEmitter
             return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 
-        if(SelectedStruct(source) is { } selected && NeedsResumableSelection(selected))
+        if((SelectedStruct(source) ?? HeldSelection(source)) is { } selected && NeedsResumableSelection(selected))
         {
             return RenderSelectedField(source, selected, PrepareSelectedLocation(selected, writer, diagnostics).Text, diagnostics);
         }

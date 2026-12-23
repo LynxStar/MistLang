@@ -129,6 +129,34 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForWhatClosesAnUnstampableParameterAndNotForAnUnknown()
+    {
+        var bank = shapes.Type("Bank");
+        var held = Parameter(bank);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [UnknownType.Instance]);
+
+        var runtime = RegistrarFor(Construct(Top(), held));
+
+        Assert.Contains("if(type == typeof(Probe.Top<string>))", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("dynamic", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForFinitelyManyClosingsOfAGenericThatNestsItself()
+    {
+        var bank = shapes.Type("Bank");
+        var held = Parameter(bank);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([held, held])]);
+
+        var runtime = RegistrarFor(Construct(Top(), held));
+
+        Assert.Contains("if(type == typeof(Probe.Top<(string, string)>))", runtime, StringComparison.Ordinal);
+        Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
+    }
+
+    [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {
         var (emitted, _) = EmitHiddenBody(hidden => Creation(hidden));
@@ -167,6 +195,21 @@ public sealed class BareStorageStampEmissionTests
             BodyEmitter.EmitMethodBody(main, main.Body, writer, new DiagnosticBag(), owner: program);
             return (writer.ToString(), StorageStamping.Used());
         }
+    }
+
+    private string RegistrarFor(ConstructedType argument)
+    {
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [argument]);
+        return EmitWithRuntime(Creation(parameter)).Runtime;
+    }
+
+    private ConcreteType Top()
+    {
+        var top = shapes.Type("Top", isStruct: true);
+        _ = Parameter(top);
+        _ = Slot(top, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        return top;
     }
 
     private ConcreteType Seven()

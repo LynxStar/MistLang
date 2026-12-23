@@ -16,15 +16,19 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// of its own parameter on binds the callee to a Box of whatever its caller chose, a construction no
 /// source names. A method answering an abstract slot is bound to whatever the slot is, since a call
 /// through the slot runs its body. Stampable parameters are followed, because only a stampable argument
-/// reaches one, and so is what closes a struct that keeps a construction factory: that parameter need not
-/// be stampable, yet the factory has to build what it is bound to. A body that registers a closing itself can also
-/// name its own type parameters, so <see cref="Candidates"/> adds each type as written, those parameters left open.
+/// reaches one, and so is what closes a struct that keeps a construction factory or declares a default: that parameter
+/// need not be stampable, yet the registered default is the one of the struct it closes. A generic that nests itself has
+/// no finite list of closings, so one followed for a declared default alone stops at <see cref="Nesting"/> levels. A body
+/// that registers a closing itself can also name its own type parameters, so <see cref="Candidates"/> adds each type as
+/// written, those parameters left open.
 /// </summary>
 internal static class StampInstantiations
 {
     private const int Rounds = 16;
 
     private const int Limit = 256;
+
+    private const int Nesting = 6;
 
     public static IReadOnlyList<IMistType> Close(ProgramModelClass model, IEnumerable<IMistType> elementTypes)
     {
@@ -51,7 +55,7 @@ internal static class StampInstantiations
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
         Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
+        var bindings = Bindings(model, allocated, open, follows);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)))
@@ -79,19 +83,22 @@ internal static class StampInstantiations
     }
 
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool>? follows)
     {
         var edges = Edges(model).ToList();
-        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
+        var sources = elementTypes.Concat(edges.Select(edge => edge.Argument)).ToList();
+        edges.AddRange(Factored(model, sources.Where(follows ?? StampRepresentation.KeepsFactory)));
+        var defaulted = follows is null ? Factored(model, sources.Where(source => !DeclaredZero.Holds(source))) : [];
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
 
         for(var round = 0; round < Rounds; round++)
         {
             var grew = false;
 
-            foreach(var (parameter, argument) in edges)
+            foreach(var (parameter, argument, depth) in edges.Select(edge => (edge.Parameter, edge.Argument, int.MaxValue))
+                .Concat(defaulted.Select(edge => (edge.Parameter, edge.Argument, Nesting))))
             {
-                foreach(var instance in Instantiate(argument, bindings, open is not null).ToList())
+                foreach(var instance in Instantiate(argument, bindings, open is not null).Where(instance => NestsWithin(instance, depth)).ToList())
                 {
                     if(!bindings.TryGetValue(parameter, out var bound))
                     {
@@ -176,6 +183,11 @@ internal static class StampInstantiations
         }
 
         return found;
+    }
+
+    private static bool NestsWithin(IMistType type, int depth)
+    {
+        return depth == int.MaxValue || (depth > 0 && CarrierVisibility.Parts(type).All(part => NestsWithin(part, depth - 1)));
     }
 
     private static bool IsStamped(TypeParameter parameter)

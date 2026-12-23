@@ -35,10 +35,12 @@ internal static class UnknownClosingRelays
     public static IDisposable Enter(ProgramModelClass model)
     {
         var enclosing = called;
-        var nodes = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
+        var bodies = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).ToList();
+        var places = UnknownPlaceRelays.Enter(model.TypeInterner.ConstructedTypes.Any(UnknownViewPlaces.HoldsUnknown) ? bodies : []);
+        var nodes = bodies
             .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes)]);
+        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes), places]);
     }
 
     private static string? Called(object node)

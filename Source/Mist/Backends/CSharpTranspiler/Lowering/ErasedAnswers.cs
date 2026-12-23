@@ -31,7 +31,8 @@ internal static class ErasedAnswers
         return member is { ImplementedClosing: null, Modifiers.IsStatic: false }
             && InterfaceHiding.SameMethodSignature(slot, slotSubstitution, member, substitution)
             && OverloadSignature.Of(slot, slotSubstitution, interner: null, exactPassing: true) is { } wanted
-            && OverloadSignature.Of(member, substitution, interner: null, exactPassing: true) is { } written && wanted != written;
+            && OverloadSignature.Of(member, substitution, interner: null, exactPassing: true) is { } written && wanted != written
+            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(member);
     }
 
     /// <summary>

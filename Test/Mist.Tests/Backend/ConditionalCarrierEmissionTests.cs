@@ -1,9 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -12,7 +16,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class ConditionalCarrierEmissionTests
 {
-    private const string Lifted = @"\(maybe\?\.Value is \{ \} (__e\d+) \? \(Union_Int32_String_Void\)\1 : \(Union_Int32_String_Void\)Standard\.Void\.Instance\)";
+    private const string Lifted = @"\(maybe\?\.Value is \{ \} (__e\d+) \? \(Union_Int32_String_Void\)\1 : Standard\.Void\.Instance\)";
 
     private readonly StructType integer = HandBuiltModel.Struct("Int32");
     private readonly StructType text = HandBuiltModel.Struct("String");
@@ -46,6 +50,19 @@ public sealed class ConditionalCarrierEmissionTests
         var coalesce = new CoalesceExpression(HandBuiltModel.Node(), Read(), Local("fallback", present), present);
 
         Assert.Matches($@"^\({Lifted} is \{{ IsVoid: false \}} (__e\d+) \? \2\.WithoutVoid\(\) : fallback\)$", Render(coalesce));
+    }
+
+    [Fact]
+    public void AnAwaitedConditionalCallAlreadyHoldsTheLiftedUnion()
+    {
+        var definition = new ClassType("Task<>", "Standard", new Scope(null), null, null);
+        var drop = new Method("Drop", new UnionType([integer, text]), [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = definition };
+        var task = Local("task", new UnionType([definition, none]));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), task, "Drop", drop.ReturnType, isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [], new UnionType([integer, text, none]), drop, []);
+
+        Assert.NotNull(TaskResult.Dropped(call));
+        Assert.Null(NullableCarriers.Of(call));
     }
 
     private MemberAccessExpression Read()

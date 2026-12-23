@@ -172,6 +172,14 @@ internal sealed class ValueNames
             yield break;
         }
 
+        if(callee.ClrReceiver is { Direction: ByRefDirection.Ref } && Operands.ReceiverOf((InvocationExpression)node) is { } lending)
+        {
+            foreach(var owner in Operands.Selected(lending).Select(PlaceOf).OfType<object>())
+            {
+                yield return (null, owner, true);
+            }
+        }
+
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);

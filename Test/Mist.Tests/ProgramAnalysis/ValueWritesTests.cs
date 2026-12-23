@@ -69,6 +69,7 @@ public sealed class ValueWritesTests
     [InlineData("handed to an operator that writes it")]
     [InlineData("field lent to a method that writes it")]
     [InlineData("field lent to a method not seen")]
+    [InlineData("field lent to a .NET extension's ref receiver")]
     [InlineData("ref local")]
     [InlineData("local function")]
     [InlineData("ref member that lends its field")]
@@ -115,6 +116,7 @@ public sealed class ValueWritesTests
     [InlineData("handed to a method that only reads it")]
     [InlineData("stored struct handed by value")]
     [InlineData("field lent to a method that only reads it")]
+    [InlineData("field lent to a .NET extension's in receiver")]
     [InlineData("ref local only read")]
     [InlineData("member of object")]
     [InlineData("ref member that lends a static")]
@@ -195,6 +197,30 @@ public sealed class ValueWritesTests
     }
 
     [Theory]
+    [InlineData("field", ByRefDirection.Ref, true)]
+    [InlineData("field a selection picks", ByRefDirection.Ref, true)]
+    [InlineData("ref local", ByRefDirection.Ref, true)]
+    [InlineData("field", ByRefDirection.In, false)]
+    [InlineData("ref local", ByRefDirection.In, false)]
+    [InlineData("the value itself", ByRefDirection.Ref, false)]
+    [InlineData("field of another object", ByRefDirection.Ref, false)]
+    public void AFieldOfAReadonlyConstrainedValueIsNotLentToAClrReceiverThatMayWriteIt(string receiver, ByRefDirection direction, bool refused)
+    {
+        var value = Name(new LocalVariable("t", Constrained()));
+        var alias = new LocalVariable("r", point) { IsRef = true };
+        Statement[] body = receiver switch
+        {
+            "field" => [new ExpressionStatement(Extending(Read(value, spot), direction))],
+            "field a selection picks" => [new ExpressionStatement(Extending(FrameFragments.Select(Read(value, spot)), direction))],
+            "ref local" => [new LocalDeclarationStatement(alias, Read(value, spot)), new ExpressionStatement(Extending(Name(alias), direction))],
+            "the value itself" => [new ExpressionStatement(Extending(value, direction))],
+            _ => [new ExpressionStatement(Extending(Read(Name(new LocalVariable("made", counter)), spot), direction))],
+        };
+
+        Assert.Equal(refused ? ["MIST0252"] : [], model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(body)).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData("field")]
     [InlineData("ref member")]
     [InlineData("ref local")]
@@ -241,6 +267,14 @@ public sealed class ValueWritesTests
 
         Assert.Null(ReadonlyParameterReceivers.WriteThrough(Read(returned, count), new CloneDerivation([])));
         Assert.Null(ReadonlyParameterReceivers.WriteThrough(Call(returned, Lending("Slot", Own(count))), new CloneDerivation([])));
+    }
+
+    private InvocationExpression Extending(Expression receiver, ByRefDirection direction)
+    {
+        return Call(receiver, new Method("Increment", integer, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = new ParameterModifier(direction == ByRefDirection.In, IsRef: true, OwnershipKind.Unrestricted, direction),
+        });
     }
 
     private TypeParameter Constrained()
@@ -323,6 +357,8 @@ public sealed class ValueWritesTests
             "member that returns the object a field refers to" => [Set(Read(Call(self, Giving(Own(other))), count))],
             "member that returns a copy of a stored struct" => [new ExpressionStatement(Call(Call(self, Giving(Own(spot))), move))],
             "members that return each other" => [Set(Read(Call(self, MutualMembers()), count))],
+            "field lent to a .NET extension's ref receiver" => [new ExpressionStatement(Extending(Own(spot), ByRefDirection.Ref))],
+            "field lent to a .NET extension's in receiver" => [new ExpressionStatement(Extending(Own(spot), ByRefDirection.In))],
             "own field" => [Set(Own(count))],
             "compound assignment" => [new ExpressionStatement(new CompoundAssignmentExpression(node, Own(count), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer, null, IncrementForm.None))],
             "exchange" => [new ExpressionStatement(new SwapExpression(node, Own(count), Name(new LocalVariable("n", integer)), model.Type("Void")))],

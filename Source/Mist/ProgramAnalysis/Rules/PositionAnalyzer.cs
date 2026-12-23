@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -305,10 +306,20 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
         }
+        else if(ConstrainedReceiver(receiver, context.Model.Clones) is { } constrained)
+        {
+            constrained.Report(context, receiver);
+        }
         else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
         {
             ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, receiver), context.Model.Clones, level)?.Report(context, position);
         }
+    }
+
+    private static ReadonlyParameterWrite? ConstrainedReceiver(Expression receiver, CloneDerivation clones)
+    {
+        return Operands.Selected(receiver).Where(leaf => StorageLocations.NotALocation(leaf) is null)
+            .Select(leaf => ReadonlyParameterReceivers.WriteThrough(leaf, clones, writableReference: true)).FirstOrDefault(write => write is { ByConstraint: true });
     }
 
     private static void JudgeLocationLend(AnalysisContext context, Expression source, StorageCheck storage, object? access = null)

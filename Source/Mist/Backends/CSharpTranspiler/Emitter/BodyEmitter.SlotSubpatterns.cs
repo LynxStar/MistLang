@@ -191,7 +191,7 @@ internal static partial class BodyEmitter
         hoisted.Add(new HoistedTest(RenderLocatedPattern(tested, held, lead.NarrowedType, diagnostics), ReadsSlot: true));
         if(lead is TypeTestPattern { Binding: { } binding })
         {
-            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}"));
+            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}", Binds: true));
         }
 
         return true;
@@ -233,7 +233,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            if(InstanceSlotReads.Through(property, subpattern) is not null || keyed || (hoisted is not null && (SlotTested(hoisted) || sharedReads?.Of(subpattern) is not null)))
+            if(InstanceSlotReads.Through(property, subpattern) is not null || keyed || (hoisted is not null && (SlotTested(hoisted) || sharedReads?.Of(subpattern) is not null || WaitsForTest(hoisted, subpattern))))
             {
                 break;
             }

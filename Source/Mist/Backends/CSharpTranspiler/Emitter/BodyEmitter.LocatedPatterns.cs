@@ -167,7 +167,7 @@ internal static partial class BodyEmitter
             emit();
         }
 
-        hoisted?.AddRange(late.Select(bound => new HoistedTest($"{bound.Location} is var {LocalNames.Of(bound.Binding)}")));
+        hoisted?.AddRange(late.Select(bound => new HoistedTest($"{bound.Location} is var {LocalNames.Of(bound.Binding)}", Binds: true)));
     }
 
     private static bool AlwaysHolds(Pattern pattern, IMistType type)

@@ -340,6 +340,12 @@ internal static partial class BodyEmitter
         else
         {
             var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
+            if(reads is null && !readReceiver && !copyOptional && !retainOptional && !copies && EmitOrderedSubject(choice, storage, writer, diagnostics) is { } ordered)
+            {
+                live = true;
+                return ordered;
+            }
+
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
             using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
@@ -392,6 +398,7 @@ internal static partial class BodyEmitter
         }
 
         var (_, copyBindings, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
+        using var kept = KeepReads(!live && !alone && choice.Arms.Count(other => ObservesMember(other.Pattern)) > 1);
         EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, guardLead, includeGuard,
             copyBindings: !live && (guardLead == " when " ? copyBindings : copyOptional), retainOptional: !live && retainOptional, emitGuard: emitGuard, forceGuard: forceGuard);
     }

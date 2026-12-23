@@ -22,11 +22,11 @@ internal static partial class BodyEmitter
     private sealed record ObservedStorage(PatternStorage Located, Dictionary<SwitchArm, SwitchObservations.Decision> Tests) : PatternStorage(Located.Location);
 
     private static (SwitchObservations Reads, Dictionary<SwitchArm, SwitchObservations.Decision> Tests)? ObserveRepeatedReads(
-        SwitchExpression choice, PatternStorage storage)
+        SwitchExpression choice, PatternStorage storage, bool ordered = false)
     {
         var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
         var held = HeldType(choice, storage);
-        if(storage.Copy is not null || !RepeatsRead(arms) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
+        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
             || (!(TestedInPlace(choice.Scrutinee) && SameLocationType(held, choice.Scrutinee.Type)) && arms.Any(arm => WritesTestedCopy(arm.Pattern)))
             || ObserveArmTests(choice, arms, storage, held) is not var (reads, tests))
         {

@@ -371,7 +371,7 @@ internal static partial class BodyEmitter
         {
             writer.Append($"({selection} && {RenderPatternCondition(test.Pattern, storage.Location, diagnostics)})");
         }
-        else
+        else if(storage is not null || !EmitOrderedStruct(test, writer, diagnostics))
         {
             EmitIsPattern(test, test.Pattern, writer, diagnostics);
         }

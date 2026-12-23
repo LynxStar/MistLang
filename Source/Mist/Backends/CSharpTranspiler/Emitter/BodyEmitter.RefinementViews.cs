@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
     {
         var viewed = TemporaryName();
         writer.Append($"{View(closing, patternSubject)} {viewed}");
-        hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})"));
+        hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})", Binds: true));
 
         if(Compared(typeTest.NarrowedType))
         {
@@ -308,7 +308,7 @@ internal static partial class BodyEmitter
         var held = TemporaryName();
         var bound = typeTest.Binding is { } binding ? LocalNames.Of(binding) : TemporaryName();
         writer.Append($" {held}");
-        hoisted.Add(new HoistedTest($"({Reencoded(held, typeTest.NarrowedType, erasing: false)} is var {bound})"));
+        hoisted.Add(new HoistedTest($"({Reencoded(held, typeTest.NarrowedType, erasing: false)} is var {bound})", Binds: true));
 
         if(compared)
         {

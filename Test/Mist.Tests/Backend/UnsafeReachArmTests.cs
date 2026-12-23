@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -337,6 +338,31 @@ public sealed class UnsafeReachArmTests
         using var reach = Enter();
 
         Assert.Equal(unreached, UnsafeReach.Unreached(new CountedSlice(count, indexer, null), strip));
+    }
+
+    [Fact]
+    public void ADiscardedConditionalCallOfAPrivateMethodWithAResult_IsAssignedToTheDiscard()
+    {
+        var bump = new Method("Bump", Integer, [], new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = strip };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("maybe", Optional(strip)), "Bump", Optional(Integer), isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(5), callee, [], Optional(Integer), bump, null);
+        const string selected = "_ = (maybe is { } __reached5 ? (int?)__Out_Probe_Strip_Bump(__reached5) : null);";
+
+        Assert.Equal(selected, EmitStatement(call));
+        Assert.Contains(selected, Emit(new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, new FunctionType([], model.Type("Void")))).Emitted,
+            StringComparison.Ordinal);
+    }
+
+    private string EmitStatement(Expression expression)
+    {
+        BodyEmitter.ResetTemporaries();
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        using var reach = Enter();
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitStatement(new ExpressionStatement(expression), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().Trim();
     }
 
     private UnsafeReach Enter()

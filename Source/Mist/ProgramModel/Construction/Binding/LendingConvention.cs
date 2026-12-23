@@ -36,6 +36,12 @@ internal static class LendingConvention
         return Borrows(parameter) && Requirement.Unrefined(parameter.Type) is TypeParameter;
     }
 
+    public static bool BorrowsGenericUnion(Parameter parameter)
+    {
+        return Borrows(parameter) && Requirement.Unrefined(parameter.Type) is UnionType union
+            && union.Constituents.Any(member => Requirement.Unrefined(member) is TypeParameter open && OwnedTypes.ConstrainedOwned(open));
+    }
+
     public static bool LendsStorage(Parameter parameter, IMistType argument)
     {
         return BorrowsTypeParameter(parameter) ? LendsStorage(argument) : ByLocation(parameter);

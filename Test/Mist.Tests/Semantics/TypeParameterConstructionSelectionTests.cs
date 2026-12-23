@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -108,6 +109,77 @@ public sealed class TypeParameterConstructionSelectionTests
         AssertTaken(function, creation.Arguments[0]);
         Assert.Same(result, creation.Arguments[1].Type);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AMethodGroupBesideASizedArrayIsConvertedToTheSelectedFunction()
+    {
+        var (function, array) = (Function("Int32", "Int64"), Array());
+        Constrain([function, array], [function, f.Built.Type("String")]);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), Numbers()));
+
+        AssertTaken(function, creation.Arguments[0]);
+        Assert.Same(array, creation.ParameterTypes![1]);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AValueEnteringAResultBesideASizedArrayIsConverted()
+    {
+        var (result, array) = (Result(), Array());
+        Constrain([result, array], [result, f.Built.Type("String")]);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Number("5"), Numbers()));
+
+        Assert.Same(result, creation.Arguments[0].Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ATieBesideASizedArrayIsRefusedAtTheExpression()
+    {
+        var array = Array();
+        var left = new AbstractType("Left", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("Right", "Probe", new Scope(null), null, null);
+        var both = HandBuiltModel.Class("Both");
+        both.BaseAbstractTypes.AddRange([left, right]);
+        Constrain([left, array], [right, array]);
+        _ = f.Local("both", both);
+
+        _ = Assert.IsType<ErrorExpression>(Construct(Value("both"), Numbers()));
+
+        Assert.Equal("MIST0386", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void AChoiceCSharpMakesBesideASizedArrayIsStillLeftToIt()
+    {
+        var array = Array();
+        Constrain([array, f.Built.Type("Int64")], [array, f.Built.Type("UInt64")]);
+        _ = f.Local("small", f.Built.Type("UInt16"));
+
+        var creation = Assert.IsType<NewExpression>(Construct(Numbers(), Value("small")));
+
+        Assert.Null(creation.ParameterTypes);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private IMistType Array()
+    {
+        var array = new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, new Scope(null), null, null)
+        {
+            Assembly = new MistAssembly("Standard", MistAssemblyKind.Standard),
+        };
+        array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
+        array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
+        _ = f.Built.Model.RegisterType(array);
+        return f.Builder.Resolver.ConstructArray(f.Built.Type("Int32"), null);
+    }
+
+    private static ExpressionNode Numbers()
+    {
+        return BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = Number("1") } });
     }
 
     private static void AssertTaken(IMistType function, Expression argument)

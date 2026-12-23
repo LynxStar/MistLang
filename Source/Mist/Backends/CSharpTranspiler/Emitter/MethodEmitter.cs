@@ -53,7 +53,7 @@ internal static class MethodEmitter
         var declared = StaticCopyReach.Modifiers(method, owner);
         declared = declared with
         {
-            Accessibility = MemberAccessibility.Of(closing is null ? declared.Accessibility : Accessibility.Public, self, method),
+            Accessibility = closing is null ? MemberAccessibility.Of(declared.Accessibility, self, method) : MemberAccessibility.Widest(method, self!),
         };
         if(copy is not null)
         {
@@ -238,7 +238,8 @@ internal static class MethodEmitter
     private static void EmitSlotReceiver(Method method, IMistType receiver, string? hidden, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        var accessibility = MemberAccessibility.Of(hidden is null ? method.Modifiers.Accessibility : Accessibility.Public, method.DeclaringType, method);
+        var accessibility = hidden is null ? MemberAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method)
+            : MemberAccessibility.Widest(method, method.DeclaringType!);
         if(UnionSpecialization.CopyOf(method) is not null)
         {
             accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);

@@ -121,6 +121,49 @@ public sealed class MemberAccessibilityTests
         Assert.StartsWith($"{written}Probe.Box__Probe_Outer_Shape Make();", writer.ToString(), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A qualified member has no accessibility of its own (explicit-closing-implementations Requirement 4.1), so the one it is
+    /// written with follows from the types it names.
+    /// </summary>
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Public, "public", false)]
+    [InlineData(Accessibility.Internal, "internal", false)]
+    [InlineData(Accessibility.Private, "internal", true)]
+    [InlineData(Accessibility.Protected, "internal", true)]
+    public void AQualifiedMemberIsNoWiderThanTheTypesItNames(Accessibility access, string written, bool granted)
+    {
+        var secret = Item(access);
+        var contract = Register(new AbstractType("Source<>", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var element = new TypeParameter("E", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        contract.MethodsList.Add(new Method("Make", element, [], With(Accessibility.Public)) { DeclaringType = contract });
+        contract.PropertiesList.Add(new Property("Held", element, With(Accessibility.Public)) { DeclaringType = contract, Getter = new PropertyAccessor { IsAuto = true } });
+        unit.Types.Add(contract);
+        var closing = Assert.IsType<ConstructedType>(built.Interner.GetOrCreateConstructedType(contract, [secret]));
+        var one = Register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null), Accessibility.Public);
+        outer.NestedTypes.Add(one);
+        one.BaseAbstractTypes.Add(closing);
+        var body = DeclarationFragments.Returning(new DefaultExpression(HandBuiltModel.Node(), secret));
+        one.MethodsList.Add(new Method("Make", secret, [], With(Accessibility.Private)) { DeclaringType = one, ImplementedClosing = closing, Body = body });
+        one.PropertiesList.Add(new Property("Held", secret, With(Accessibility.Private))
+        {
+            DeclaringType = one,
+            ImplementedClosing = closing,
+            Getter = new PropertyAccessor { Body = body },
+        });
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.EmitTypeBody(outer, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        var code = writer.ToString();
+        Assert.Contains($"{written} Probe.Outer.Item __Make_", code, StringComparison.Ordinal);
+        Assert.Contains($"{written} Probe.Outer.Item __Held_", code, StringComparison.Ordinal);
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(secret));
+    }
+
     private ClassType Item(Accessibility access)
     {
         var item = Register(new ClassType("Item", "Probe", new Scope(outer.Scope), outer, null), access);

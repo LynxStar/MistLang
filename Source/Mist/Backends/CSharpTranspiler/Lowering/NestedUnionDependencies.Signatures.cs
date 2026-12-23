@@ -51,6 +51,22 @@ internal sealed partial class NestedUnionDependencies
         }
     }
 
+    private IEnumerable<IMistType> QualifiedExposures(ProgramModelClass model)
+    {
+        foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>())
+        {
+            var signatures = type.MethodsList.Where(method => method.ImplementedClosing is not null).Concat<object>(type.PropertiesList.Where(property => property.ImplementedClosing is not null))
+                .SelectMany(Written).Where(NamesRestricted).ToList();
+            foreach(var (places, receiver) in signatures.Count == 0 ? [] : Sites(type))
+            {
+                foreach(var named in Widenable(signatures.Select(signature => receiver.Apply(signature, interner: null)), Accessibility.Internal, places))
+                {
+                    yield return named;
+                }
+            }
+        }
+    }
+
     public bool Admits(IMistType signature, Accessibility access, IMistType owner)
     {
         var places = Places(owner).ToList();

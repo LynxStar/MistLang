@@ -287,6 +287,25 @@ public sealed class SelfCallRouteTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
+    public void AGetterNamesTheRestatedDefaultAndPassesTheSlotItsTypeStores(bool structure, bool group)
+    {
+        var flex = (ConcreteType)HandBuiltSlots.Generic(structure ? HandBuiltModel.Struct("Flex<>") : HandBuiltModel.Class("Flex<>"), "M", slots.Int);
+        var m = flex.TypeParametersList[0];
+        flex.Modifiers = Public;
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        Expression read = group ? Group(receiver: null) : Call(size, [], [], []);
+        flex.PropertiesList.Add(new Property("Read", read.Type, Public) { DeclaringType = flex, Getter = new PropertyAccessor { Body = Returning(read) } });
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = Body(flex);
+
+        Assert.Contains(lines, line => line.StartsWith("return ", StringComparison.Ordinal) && line.Contains("SizeǀRestatedǀProbe_ISized(__M)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
     [InlineData(true, true)]
     public void AStaticQualifiedInAnInheritedBodyIsPassedACopyOfTheInheritingStructsSlot(bool call, bool constructor)
     {
@@ -318,6 +337,30 @@ public sealed class SelfCallRouteTests
 
         Assert.Contains("var __Mǀcaptured = this.__M;", lines);
         Assert.Contains(lines, line => line.Contains("() => Probe.Box<TM>.Bump(__Mǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosureReadingAStructsBareStaticFindsItsStorageThroughACopyOfTheSlot(bool property)
+    {
+        var box = Box(out var capacity);
+        var shared = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
+        var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, shared) { DeclaringType = box };
+        var size = new Property("hits", slots.Int, shared) { DeclaringType = box, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        Expression read = property ? new PropertyReferenceExpression(HandBuiltModel.Node(), size) : new FieldReferenceExpression(HandBuiltModel.Node(), hits);
+        _ = box.MethodsList.RemoveAll(method => method.Name == "Raise");
+        box.PropertiesList.AddRange(property ? [size] : []);
+        box.FieldsList.AddRange(property ? [] : [hits]);
+        _ = Declare(box, "Read", Lambda(read));
+        var mid = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Mid<>"), "M", slots.Int);
+        mid.Modifiers = Public;
+        var passed = mid.TypeParametersList[0];
+        mid.BaseType = slots.Closed(box, passed);
+        using var routes = SlotRoutes.Enter([capacity, passed]);
+
+        Assert.Contains(Body(box), line => line.Contains("() => Probe.Box<TN>.__StaticsOf(__Nǀcaptured).hits", StringComparison.Ordinal));
+        Assert.Contains(Body(mid), line => line.Contains("() => Probe.Mid<TM>.__StaticsOf(__Mǀcaptured).hits", StringComparison.Ordinal));
     }
 
     private FunctionReferenceExpression Raising(Method bump, Expression? receiver)

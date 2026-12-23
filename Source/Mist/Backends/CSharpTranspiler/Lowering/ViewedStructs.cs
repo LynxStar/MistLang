@@ -29,6 +29,11 @@ internal static class ViewedStructs
         _ = (unboxed ??= new(ReferenceEqualityComparer.Instance)).Add(binding);
     }
 
+    public static bool IsUnboxed(LocalVariable binding)
+    {
+        return unboxed?.Contains(binding) == true;
+    }
+
     public static bool Is(IMistType? type)
     {
         return type is not null && UnknownClosings.Of(OptionalUnion.InnerType(ErasedShape.Unwrapped(type)) ?? type) is { Definition: StructType { IsRef: false } };
@@ -38,7 +43,7 @@ internal static class ViewedStructs
     {
         return value switch
         {
-            LocalReferenceExpression { Local: var local } => unboxed?.Contains(local) != true && Is(value.Type),
+            LocalReferenceExpression { Local: var local } => !IsUnboxed(local) && Is(value.Type),
             IndexExpression or MemberAccessExpression or InvocationExpression => Is(value.Type),
             _ => false,
         };

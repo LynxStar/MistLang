@@ -125,6 +125,18 @@ public sealed class AsyncSlotBridgeEmissionTests
     }
 
     [Fact]
+    public void ASlotAnsweredByAQualifiedMemberIsNotCompletedFromThePromotedPublicOne()
+    {
+        var contract = Contract();
+        _ = Member(contract, "Read", built.Type("Int32"));
+        var reader = Reader(contract);
+        built.Model.TaskDrops.RecordDrop(Member(reader, "Read", built.Type("Int32")));
+        reader.MethodsList.Add(new Method("Read", built.Type("Int32"), [], Public) { DeclaringType = reader, ImplementedClosing = contract });
+
+        Assert.Empty(EmitBridge(reader));
+    }
+
+    [Fact]
     public void AnOverloadWithADifferentSignatureCannotFillTheSlot()
     {
         var contract = Contract();
@@ -214,6 +226,26 @@ public sealed class AsyncSlotBridgeEmissionTests
             Assert.DoesNotContain("await ", emitted, StringComparison.Ordinal);
             Assert.DoesNotContain("Task<int> Read", emitted, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void APlainMemberIsNotBridgedToTheClosingAQualifiedMemberAnswers()
+    {
+        var integer = built.Type("Int32");
+        var contract = Contract("IMaker<>");
+        contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        _ = Member(contract, "Make", integer);
+        var qualifiedClosing = new ConstructedType(contract, [built.Type("String")]);
+        var maker = HandBuiltModel.Class("Maker");
+        maker.BaseAbstractTypes.AddRange([new ConstructedType(contract, [integer]), qualifiedClosing]);
+        maker.MethodsList.Add(new Method("Make", integer, [], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = maker,
+            ImplementedClosing = qualifiedClosing,
+        });
+        built.Model.TaskDrops.RecordDrop(Member(maker, "Make", integer));
+
+        Assert.Equal("int Probe.IMaker<int>.Make() => this.Make().GetAwaiter().GetResult();", EmitBridge(maker));
     }
 
     [Theory]

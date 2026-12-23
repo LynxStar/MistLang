@@ -90,14 +90,14 @@ public sealed partial class ConvertedViewCopyTests
     [Theory]
     [InlineData("a derived class", false, true)]
     [InlineData("the base", false, false)]
-    [InlineData("the base", true, true)]
-    public void ABaseStaysGenericWhereTheProgramCouldPrintTheNameOfItsClass(string created, bool writesItsText, bool copied)
+    [InlineData("the base", true, false)]
+    public void ABaseStaysGenericWhereTheProgramCouldPrintTheNameOfItsClass(string created, bool declaresToString, bool copied)
     {
         var derived = Chain(parent, "tuple");
         HoldAnother(true);
         Runs(Registered("Program"), Creation(created == "the base" ? slots.Closed(parent, slots.Int) : derived));
 
-        if(writesItsText)
+        if(declaresToString)
         {
             _ = Method(parent, "ToString");
         }

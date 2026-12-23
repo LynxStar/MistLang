@@ -55,7 +55,7 @@ internal sealed partial class UnionSpecialization
 
         private bool PrintsCopy(IMistType type)
         {
-            return Definition(type) is { } created && IsCopied(created) && !created.MethodsList.Exists(method => method is { Name: nameof(ToString), ParametersList.Count: 0 });
+            return IsCopied(Definition(type));
         }
 
         private bool HoldsCopy(IMistType type)

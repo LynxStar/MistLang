@@ -1281,6 +1281,9 @@ internal static partial class BodyEmitter
                 writer.Append($" ?? {demanded})");
                 break;
 
+            case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
@@ -1533,6 +1536,11 @@ internal static partial class BodyEmitter
                 }
 
                 writer.Append(assignment.IsCoalescing ? " ??= " : " = ");
+                if(EmitTypedForBinder(assignment, writer, diagnostics))
+                {
+                    break;
+                }
+
                 EmitEntering(assignment.Value, assignment.IsCoalescing ? OptionalUnion.InnerType(assignment.Target.Type) ?? assignment.Target.Type : assignment.Target.Type, writer, diagnostics);
                 break;
 
@@ -1548,6 +1556,9 @@ internal static partial class BodyEmitter
 
             case IndexExpression elementAccess when Based(elementAccess) is var indexed && (indexed is not null || CountsByClosing(elementAccess)):
                 EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
+                break;
+
+            case IndexExpression when EmitRelayedAccess(expression, writer, diagnostics):
                 break;
 
             case IndexExpression elementAccess:
@@ -1970,6 +1981,7 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
+        UnknownLocationRelay? relay = null;
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
         var lendSelectedReceiver = LendsInPlace(invocation)
             && (invocation.Receiver is not MemberAccessExpression lent || !ContainsAwait(lent.Receiver) || LendsCalledReceiver(invocation));
@@ -2002,11 +2014,8 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
-        else if(invocation.Receiver is MemberAccessExpression lending
-            && UnknownLocationRelays.Name(invocation) is { } relay)
+        else if((relay = EmitRelayedCallee(invocation, lendSelectedReceiver, awaitFollows, writer, diagnostics)) is not null)
         {
-            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
-                lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression selectedCallee
             && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing) is { } selectedClosing)
@@ -2077,8 +2086,10 @@ internal static partial class BodyEmitter
         }
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
+            exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");
+        writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }
 
     private static void EmitAnonymousObject(

@@ -6,8 +6,7 @@ namespace Mist.ProgramModel.Model.Scopes;
 
 /// <summary>
 /// A member declaration's own type parameters, and nothing else nameable -- its locals belong to the
-/// <see cref="BodyScope"/> beneath it, its own name to the type above it. Used directly by
-/// associated-type slots and derived by <see cref="MethodScope"/>.
+/// <see cref="BodyScope"/> beneath it, its own name to the type above it.
 /// </summary>
 internal class MemberScope(Scope? parent) : Scope(parent), ITypeNameScope
 {
@@ -28,7 +27,6 @@ internal class MemberScope(Scope? parent) : Scope(parent), ITypeNameScope
         return new NotFoundResult();
     }
 
-    /// <inheritdoc />
     public void DeclareType(string name, IMistType type)
     {
         typeParameters[name] = type;

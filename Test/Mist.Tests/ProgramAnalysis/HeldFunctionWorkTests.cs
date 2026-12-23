@@ -29,18 +29,24 @@ public sealed class HeldFunctionWorkTests
     }
 
     [Theory]
-    [InlineData(20)]
-    [InlineData(80)]
-    public void WorkGrowsWithTheFunctionsHandedOverAndNotWithTheOnesHandedOverBefore(int count)
+    [InlineData(20, false)]
+    [InlineData(80, false)]
+    [InlineData(80, true)]
+    public void WorkGrowsWithTheFunctionsHandedOverAndNotWithTheOnesHandedOverBefore(int count, bool capturesItsOwnValue)
     {
         var place = OwnedSlotFragments.Hold(f.Host, "Place", f.Box);
         var refresh = f.Define(f.Host, "Refresh", f.Void, isStatic: false, [], _ => []);
         var runs = new FunctionType([], f.Void);
         var take = f.Define(f.Host, "Take", f.Void, isStatic: true, [runs], _ => []);
-        var handed = Enumerable.Range(0, count).Select(_ => Do(Calling(take, new LambdaExpression(Node(), [], null, Block(
-            Set(Static(place), New(f.Box)), Do(On(new ThisExpression(Node(), f.Host), refresh))), isStatic: false, runs))));
+        var given = new LocalVariable("given", f.Box) { Parameter = new Parameter("given", f.Box, default) };
+        var handed = Enumerable.Range(0, count).Select(index => Named($"own{index}", f.Box)).SelectMany(own => new[]
+        {
+            Let(own, Use(given)),
+            Do(Calling(take, new LambdaExpression(Node(), [], null, Block(
+                Set(Static(place), capturesItsOwnValue ? Use(own) : New(f.Box)), Do(On(new ThisExpression(Node(), f.Host), refresh))), isStatic: false, runs))),
+        });
         var asked = 0;
-        var member = new Method("Read", f.Void, [], default) { DeclaringType = f.Host, Body = Block([.. handed]) };
+        var member = new Method("Read", f.Void, [given.Parameter!], default) { DeclaringType = f.Host, Body = Block([.. handed]) };
 
         _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
@@ -66,26 +72,26 @@ public sealed class HeldFunctionWorkTests
         {
             var own = new LocalVariable(given[i].Name, runs) { Parameter = given[i] };
             var next = functions[(i + 1) % Functions];
-            functions[i].Body!.Statements = Block(Do(Calling(take, Use(own))), new IfStatement(f.Number(1), Block(Do(Calling(next, Changing(Run(own)))), Do(Calling(next, Use(own)))), null)).Statements;
+            functions[i].Body!.Statements = Block(Do(Calling(take, Use(own))), new IfStatement(f.Number(1), Block(Do(Calling(next, changing(run(own)))), Do(Calling(next, Use(own)))), null)).Statements;
         }
 
         var asked = 0;
         var member = new Method("Read", f.Void, [], default)
         {
             DeclaringType = f.Host,
-            Body = Block([.. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0], Changing()))]),
+            Body = Block([.. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0], changing()))]),
         };
 
         _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         Assert.InRange(asked, Functions, 20_000);
 
-        Expression Changing(params Statement[] also)
+        Expression changing(params Statement[] also)
         {
             return new LambdaExpression(Node(), [], null, Block([Set(Static(place), New(f.Box)), .. also]), isStatic: false, runs);
         }
 
-        Statement Run(LocalVariable function)
+        Statement run(LocalVariable function)
         {
             return Do(new InvocationExpression(Node(), Use(function), [], f.Void, null, []));
         }

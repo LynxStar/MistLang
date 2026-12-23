@@ -247,7 +247,7 @@ internal sealed partial class HeldValues
     private void Share(Expression place)
     {
         var named = Operands.Unwrapped(place);
-        captured.UnionWith(BodyWalker.DescendantsAndSelf(place).OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)));
+        shared.UnionWith(BodyWalker.DescendantsAndSelf(place).OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)));
 
         if(IsOwnPlace(named))
         {

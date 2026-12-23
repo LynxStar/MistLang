@@ -31,6 +31,8 @@ internal sealed partial class HeldValues
     private readonly Dictionary<Holdings, Holdings> entries = new(new SameHoldings());
     private readonly Stack<Summary> deferred = new();
     private readonly HashSet<object> captured = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> shared = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, (HashSet<object> Names, HashSet<object> Functions)> readsOf = new(ReferenceEqualityComparer.Instance);
     private bool isAwaited;
     private bool isSettling;
     private int round;
@@ -63,22 +65,56 @@ internal sealed partial class HeldValues
     {
         foreach(var (creation, nested) in graph.Nested)
         {
-            written[creation is LocalFunctionStatement local ? local.Function : creation] = nested;
+            var function = creation is LocalFunctionStatement local ? local.Function : creation;
+            written[function] = nested;
             FindWritten(nested);
 
             if(IsOrdered)
             {
-                Capture(creation);
+                Capture(function, creation);
             }
         }
     }
 
-    private void Capture(object creation)
+    private void Capture(object function, object creation)
     {
         var inside = BodyWalker.DescendantsAndSelf(creation).ToList();
         var own = Captures.OwnNames([], inside).Select(Named).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        captured.UnionWith(inside.OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)).Where(name => !own.Contains(name)));
+        var names = inside.OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)).ToHashSet(ReferenceEqualityComparer.Instance);
+        captured.UnionWith(names.Where(name => !own.Contains(name)));
+
+        var calls = inside.SelectMany(node => CalledMember.ClosedAt(node, enclosing)).Select(called => called.LocalFunction).OfType<object>();
+        readsOf[function] = (names, calls.ToHashSet(ReferenceEqualityComparer.Instance));
+    }
+
+    private Holdings SeenBy(object function, Holdings entry)
+    {
+        var names = new HashSet<object>(shared, ReferenceEqualityComparer.Instance);
+        var functions = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<object>([function, .. HeldBy(entry, HandedOver).Select(held => held.Source), .. shared.SelectMany(heldBy)]);
+
+        while(pending.TryPop(out var next))
+        {
+            if(next is FunctionReferenceExpression group && CalledMember.ClosedAt(group, null).First().LocalFunction is { } local)
+            {
+                pending.Push(local);
+            }
+            else if(functions.Add(next) && readsOf.TryGetValue(next, out var reads))
+            {
+                foreach(var found in reads.Functions.Concat(reads.Names.Where(names.Add).SelectMany(heldBy)))
+                {
+                    pending.Push(found);
+                }
+            }
+        }
+
+        return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver) && !names.Contains(local is FunctionSlot slot ? slot.Named : Named(local))));
+
+        IEnumerable<object> heldBy(object name)
+        {
+            return HeldBy(entry, SlotOf(name)).Select(held => held.Source);
+        }
     }
 
     private Holdings Seen(Holdings state)
@@ -90,7 +126,9 @@ internal sealed partial class HeldValues
 
     private bool IsSeen(LocalVariable local)
     {
-        return ReferenceEquals(local, HandedOver) || captured.Contains(local is FunctionSlot slot ? slot.Named : Named(local));
+        var name = local is FunctionSlot slot ? slot.Named : Named(local);
+
+        return ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
     }
 
     private Holdings Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
@@ -180,7 +218,14 @@ internal sealed partial class HeldValues
 
     private Summary SummaryOf(FunctionRun run, Holdings entry)
     {
-        return solvedFrom.TryGetValue((run, entry), out var summary) ? summary : solvedFrom[(run, entry)] = Entering(run, entry);
+        if(solvedFrom.TryGetValue((run, entry), out var summary))
+        {
+            return summary;
+        }
+
+        var seen = Known(SeenBy(run.Function, entry));
+
+        return solvedFrom[(run, entry)] = ReferenceEquals(seen, entry) ? Entering(run, entry) : SummaryOf(run, seen);
     }
 
     private Summary Entering(FunctionRun run, Holdings entry)

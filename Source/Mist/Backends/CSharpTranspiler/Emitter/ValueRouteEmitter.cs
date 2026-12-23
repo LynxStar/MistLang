@@ -168,7 +168,7 @@ internal static class ValueRouteEmitter
 
     private static bool PrintsAsBase(MemberType type)
     {
-        return SlotAnchors.Viewed(type) && !UnionSpecialization.Specializes(type);
+        return type.DeclaringType is null && SlotAnchors.Viewed(type) && !UnionSpecialization.Specializes(type);
     }
 
     public static bool RenamesToString(Method? method)

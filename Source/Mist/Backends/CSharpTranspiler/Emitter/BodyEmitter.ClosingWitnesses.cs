@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
             : $"..{SlotReach.Read(part.Spread!)}.Values");
         var test = WitnessTest(closed, "__v", new WitnessCursor());
         var stamp = WitnessStamp(closed, layout, diagnostics);
-        var modifier = layout.Parts.Any(part => part.Spread is not null) || test.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
+        var modifier = LambdaModifier(layout, test);
 
         var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
             ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
@@ -473,12 +473,18 @@ internal static partial class BodyEmitter
                 }
             }
 
-            return $"static __s => {StructStamp.Of(type, diagnostics ?? new DiagnosticBag())}";
+            var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
+            return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
         }
         finally
         {
             storedValues = enclosing;
         }
+    }
+
+    private static string LambdaModifier(WitnessLayout layout, string body)
+    {
+        return layout.Parts.Any(part => part.Spread is not null) || body.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
     }
 
     private static string? StoredValue(IMistType argument)

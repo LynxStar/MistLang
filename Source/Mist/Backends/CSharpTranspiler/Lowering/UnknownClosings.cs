@@ -55,7 +55,7 @@ internal static class UnknownClosings
 
     public static ConstructedType? Of(IMistType? type)
     {
-        if(type is null || Unwrapped(type) is not ConstructedType closing || !TypeParameterOccurrences.BearsUnknown(closing))
+        if(type is null || Unwrapped(type) is not ConstructedType closing || !(TypeParameterOccurrences.BearsUnknown(closing) || LeavesSlotUnbased(closing)))
         {
             return null;
         }
@@ -64,6 +64,12 @@ internal static class UnknownClosings
         return TypeNameEmitter.Emit(closing) == TypeNameEmitter.Dynamic && TypeNameEmitter.EmitNominal(closing) != TypeNameEmitter.Dynamic
             ? closing
             : null;
+    }
+
+    private static bool LeavesSlotUnbased(ConstructedType closing)
+    {
+        return closing.Definition is MemberType definition && !SlotBases.Eligible(definition)
+            && closing.TypeArguments.Zip(definition.TypeParametersList).Any(pair => pair.Second.IsDependent && pair.First is UnknownType or UnknownValueType);
     }
 
     public static string Test(ConstructedType closing, string value)

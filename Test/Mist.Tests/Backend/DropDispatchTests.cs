@@ -116,6 +116,40 @@ public sealed class DropDispatchTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EveryDropOfAHierarchyWithAnAsyncOneReturnsATaskAndAwaitsItsBases(bool declaredOnTheBase)
+    {
+        var parent = Linear("Parent", withField: !declaredOnTheBase);
+        var child = Linear("Child", withField: declaredOnTheBase, parent);
+        var sibling = Linear("Sibling", withField: declaredOnTheBase, parent);
+        var owner = declaredOnTheBase ? parent : child;
+        var drop = Declared(owner);
+        var other = declaredOnTheBase ? null : Declared(sibling);
+        _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
+        f.Model.Model.TaskDrops.RecordDrop(drop);
+
+        using(AsyncPromotion.Enter(f.Model.Model))
+        using(CloneDemand.Enter(f.Model.Model))
+        {
+            Assert.True(DropInsertion.AwaitsDrop(parent));
+            Assert.True(DropInsertion.AwaitsDrop(child));
+            if(declaredOnTheBase)
+            {
+                Assert.Matches(@"^public override async \S*Task Drop\(\)\s*\{\s*this\.Child_Held\.Drop\(\);\s*await base\.Drop\(\);\s*\}$", Synthesized(child));
+                return;
+            }
+
+            Assert.Matches(@"^public virtual async \S*Task Drop\(\)\s*\{\s*this\.Parent_Held\.Drop\(\);\s*\}$", Synthesized(parent));
+            Assert.True(AsyncPromotion.IsPromoted(other));
+            var writer = new CSharpWriter();
+            MethodEmitter.Emit(other!, emitReadonly: false, writer, new DiagnosticBag(), sibling);
+            Assert.Matches(@"public override async \S*Task Drop\(\)[\s\S]*finally\s*\{\s*await base\.Drop\(\);", writer.ToString());
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("the base returns a value", true)]
     [InlineData("the subclass returns a value", true)]
     [InlineData("both return nothing", false)]
@@ -244,6 +278,18 @@ public sealed class DropDispatchTests
         Assert.False(DropInsertion.SynthesizesDrop(child));
         Assert.Same(parent, DropInsertion.InheritedDrop(child));
         Assert.Equal("Drop", DropInsertion.ExitAction(child));
+    }
+
+    private Method Declared(ClassType owner)
+    {
+        var drop = new Method("Drop", f.Void, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        owner.MethodsList.Add(drop);
+        return drop;
     }
 
     private ClassType Linear(string name, bool withField, ClassType? parent = null)

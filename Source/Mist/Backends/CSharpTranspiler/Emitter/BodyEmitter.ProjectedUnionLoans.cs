@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
 
     private static UnionLoan? ProjectedUnionLoan(Expression source, IMistType target, Parameter parameter)
     {
-        return (LendingConvention.ByLocation(parameter) || ArgumentKeywords.BorrowsGenericUnion(parameter))
+        return (LendingConvention.ByLocation(parameter) || LendingConvention.BorrowsGenericUnion(parameter))
             && Requirement.Unrefined(TypeNameEmitter.Closed(target)) is UnionType carrier && !OptionalUnion.IsOptional(carrier)
             && !StoredLocations.StoresInline(carrier) && carrier.Constituents.Any(StoredLocations.InCarrier)
             && !CanSupplyAsyncCell(AsyncLoanOperand(source), target)

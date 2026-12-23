@@ -58,6 +58,12 @@ internal static class SlotBridgeBody
         {
             var receiver = source?.ImplementedClosing is null && HiddenBaseCall.ReceiverType(owner, source) is { } hidden ? $"(({TypeNameEmitter.Emit(hidden)})this)" : "this";
             var invocation = $"{receiver}.{member}({arguments}){completion}";
+            if(slot is not null && SlotBridgeEmitter.AwaitsAnswer(slot))
+            {
+                writer.WriteLine($"async {signature} => await {invocation};");
+                return;
+            }
+
             var resultExpression = slot is null ? invocation : GenericReadonlyLoan.ForwardedResult(slot, source, invocation);
             writer.WriteLine($"{signature} => {resultExpression};");
             return;

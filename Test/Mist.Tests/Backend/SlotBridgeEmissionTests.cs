@@ -681,6 +681,49 @@ public sealed class SlotBridgeEmissionTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Theory]
+    [InlineData("implicit", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
+    [InlineData("implicit", false, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
+    [InlineData("optional", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>?> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
+    [InlineData("qualified", true,
+        "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.__Make_IntConverter0(seed);")]
+    [InlineData("defaulted", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
+    [InlineData("plain", true, "")]
+    public void ATaskOfAnErasedSlot_IsAwaitedBeforeItIsWidened(string form, bool asynchronous, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        IMistType declared = form == "plain" ? built.Type("String") : Converted(slot);
+        IMistType answer = form == "plain" ? built.Type("String") : new ConstructedType(nested, [built.Type("String")]);
+        if(form == "optional")
+        {
+            (declared, answer) = (Optional(declared), Optional(answer));
+        }
+
+        var modifiers = Public with { IsAsync = asynchronous };
+        converter.MethodsList.Add(new Method("Make", TaskOf(declared), [new Parameter("seed", converter.TypeParametersList[0])], modifiers)
+        {
+            DeclaringType = converter,
+            Body = form == "defaulted" ? HandBuiltModel.Block() : null,
+        });
+        implementor.MethodsList.Add(new Method("Make", TaskOf(answer), [new Parameter("from", built.Type("Int32"))],
+            form == "qualified" ? Qualified with { IsAsync = true } : modifiers)
+        {
+            DeclaringType = implementor,
+            ImplementedClosing = form == "qualified" ? Assert.Single(implementor.BaseAbstractTypes) : null,
+        });
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    private ConstructedType TaskOf(IMistType result)
+    {
+        return new ConstructedType(built.Type("Task<>"), [result]);
+    }
+
     private static void Overloads(MemberType owner, IMistType result, params TypeParameterConstraintKind[] constraints)
     {
         foreach(var (constraint, place) in constraints.Select((constraint, place) => (constraint, place)))

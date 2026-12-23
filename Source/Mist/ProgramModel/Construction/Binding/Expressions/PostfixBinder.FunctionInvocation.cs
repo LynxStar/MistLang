@@ -24,7 +24,7 @@ internal static partial class PostfixBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture> captures)
     {
-        if(DelegateShape.Of(receiver.Type) is not { } function)
+        if(receiver is TypeReferenceExpression || DelegateShape.Of(receiver.Type) is not { } function)
         {
             TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
                 ? new TypeResolution(receiver.Type, IsFailed: true)

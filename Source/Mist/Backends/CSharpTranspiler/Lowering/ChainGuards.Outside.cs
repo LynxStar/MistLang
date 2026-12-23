@@ -48,6 +48,11 @@ internal sealed partial class ChainGuards
         return carrying?.Contains(constructor) == true ? $", {Ends}.Creation" : "";
     }
 
+    public static string? FrameHeld(Constructor constructor)
+    {
+        return carrying?.Contains(constructor) == true ? $"{Ends}.Creation?.Unwound != true" : null;
+    }
+
     public static void EmitFactory(Constructor constructor, string parameters, IEnumerable<string> passed, CSharpWriter writer)
     {
         var type = TypeEmitter.EmitTypeName((ConcreteType)constructor.DeclaringType!);
@@ -100,7 +105,7 @@ internal sealed partial class ChainGuards
             path.Add(reached);
             if(LeavingAt(reached) is not null)
             {
-                return path.Exists(Holds) ? path : [];
+                return path.Exists(passed => Holds(passed, type => !RefStructs.Is(type))) ? path : [];
             }
         }
 

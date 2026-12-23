@@ -133,7 +133,7 @@ internal static class ChainOperands
     private static string? Ends(Constructor constructor, IReadOnlyList<Captured> captured, IEnumerable<Owed> owed)
     {
         var located = new List<string>();
-        var ends = Endings([.. captured.Where(operand => operand.Lent)], [.. owed], located)
+        var ends = Endings([.. captured.Where(operand => operand.Lent)], [.. owed], located, ChainGuards.FrameHeld(constructor))
             .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
         var guarded = ChainGuards.Guards(constructor);
         if(ends.Count == 0)
@@ -151,15 +151,17 @@ internal static class ChainOperands
     }
 
     /// <summary>
-    /// No lambda captures a ref struct, so the end finds it by its address. The frame that holds it is still running the
-    /// clause wherever that end can run, and a ref struct never leaves the stack, so the address stays good.
+    /// No lambda captures a ref struct, so the end finds it by its address, which is good only while the frame that holds
+    /// it is running the clause. The method <see cref="ChainGuards.EmitFactory"/> writes runs an end after that frame has gone,
+    /// so there the end passes over the ref struct.
     /// </summary>
-    private static string EndByLocation(string name, IMistType type, List<string> located)
+    private static string EndByLocation(string name, IMistType type, List<string> located, string? frameHeld)
     {
         var address = BodyEmitter.TemporaryName();
         var value = BodyEmitter.TemporaryName();
         located.Add($"{ChainGuards.Type}.Locate(in {name}, out var {address})");
-        return $"{TypeNames.Of("MistOwnership")}.Ended({ChainGuards.Type}.At<{TypeNameEmitter.Emit(type)}>({address}), {value} => {{ {DropInsertion.EndChain(value, type, blocking: false)} }});";
+        var ended = $"{TypeNames.Of("MistOwnership")}.Ended({ChainGuards.Type}.At<{TypeNameEmitter.Emit(type)}>({address}), {value} => {{ {DropInsertion.EndChain(value, type, blocking: false)} }});";
+        return frameHeld is null ? ended : $"if ({frameHeld}) {{ {ended} }}";
     }
 
     public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
@@ -244,14 +246,14 @@ internal static class ChainOperands
         }
     }
 
-    private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null)
+    private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, List<string>? located = null, string? frameHeld = null)
     {
         return captured.Reverse().Select(operand => (operand.Flag, end(operand.Name, operand.Value.Type, null)))
             .Concat(owed.Reverse().Select(held => (held.Flag, end(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, held.Construction))));
 
         string end(string name, IMistType type, string? state)
         {
-            return located is not null && RefStructs.Is(type) ? EndByLocation(name, type, located)
+            return located is not null && RefStructs.Is(type) ? EndByLocation(name, type, located, frameHeld)
                 : state is null ? DropInsertion.EndChain(name, type, blocking: false)
                 : $"if ({state}) {{ {DropInsertion.EndChain(name, type, blocking: false, state)} }}";
         }

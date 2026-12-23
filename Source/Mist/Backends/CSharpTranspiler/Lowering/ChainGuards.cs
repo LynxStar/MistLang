@@ -59,7 +59,7 @@ internal sealed partial class ChainGuards : IDisposable
         var scope = new ChainGuards();
         var found = new HashSet<Constructor>(ReferenceEqualityComparer.Instance);
         var reached = new Stack<Constructor>(types.SelectMany(type => type.ConstructorsList)
-            .Where(constructor => !constructor.Modifiers.IsStatic && !AsyncConstruction.Applies(constructor) && Holds(constructor))
+            .Where(constructor => !constructor.Modifiers.IsStatic && !AsyncConstruction.Applies(constructor) && Holds(constructor, _ => true))
             .Select(Next).OfType<Constructor>());
 
         while(reached.TryPop(out var constructor))
@@ -196,13 +196,13 @@ internal sealed partial class ChainGuards : IDisposable
             : null;
     }
 
-    private static bool Holds(Constructor constructor)
+    private static bool Holds(Constructor constructor, Func<IMistType, bool> counts)
     {
         var held = ChainLifetimes.Of(constructor)?.AtBody;
-        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Any())
-            || constructor.ParametersList.Exists(parameter => LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
+        return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Any(found => counts(found.Value.Type)))
+            || constructor.ParametersList.Exists(parameter => counts(parameter.Type) && (LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
                 ? LifetimeOwners.AutomaticallyDrops(parameter) && held?.GetValueOrDefault(parameter, Holding.Owned) != Holding.Unowned
-                : DropInsertion.ReleasedAheadOf(constructor, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter)));
+                : DropInsertion.ReleasedAheadOf(constructor, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter))));
     }
 
     private static bool CanGuard(Constructor constructor)

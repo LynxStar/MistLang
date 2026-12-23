@@ -393,6 +393,23 @@ public sealed class ChainGuardTests
         Assert.Contains(" : base(3)", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructIsPassedOverOnceTheFrameThatHoldsItHasGone(bool lent)
+    {
+        var lease = LifetimeFragments.Owned("r", f.Lease);
+        var outside = Declared(parent, new Parameter("n", f.Int32));
+        var source = lent
+            ? Lending(Chaining(outside, [new Parameter("r", f.Lease, Frozen), owned], HandBuiltModel.Literal(f.Int32, 3)))
+            : Chaining(outside, [lease, owned], f.Call(f.Risky));
+        using var guards = GuardingOnly(source);
+
+        var held = lent ? @"__e\d+" : "r";
+        Assert.Matches($@"Locate\(in {held}, out var (?<at>__e\d+)\) \? new MistOwnership\.LentEnds\(\(\) => \{{ {(lent ? "" : @"a\.Drop\(\); ")}if \({Ends}\.Creation\?\.Unwound != true\) "
+            + @"\{ MistOwnership\.Ended\(MistOwnership\.LentEnds\.At<Lease>\(\k<at>\), (?<value>__e\d+) => \{ \k<value>\.Drop\(\); \}\); \}", Emit(source));
+    }
+
     [Fact]
     public void AHierarchyCreatesThroughOneMethodPerConstructorThatReachesAnOutsideBase()
     {
@@ -420,10 +437,11 @@ public sealed class ChainGuardTests
     [InlineData("nothing is held")]
     [InlineData("the base is in the program")]
     [InlineData("the base is Object")]
+    [InlineData("only a ref struct is held")]
     public void AConstructorIsCreatedDirectlyWhere(string shape)
     {
         var source = Chaining(Declared(shape == "the base is Object" ? new ClassType("Object", "System", new Scope(null), null, null) : parent),
-            shape == "nothing is held" ? [new Parameter("n", f.Int32)] : [owned]);
+            shape == "nothing is held" ? [new Parameter("n", f.Int32)] : [shape == "only a ref struct is held" ? LifetimeFragments.Owned("r", f.Lease) : owned]);
         using var guards = shape == "the base is in the program" ? Guarding(source) : GuardingOnly(source);
 
         Assert.Null(ChainGuards.Factory(source));
@@ -457,6 +475,22 @@ public sealed class ChainGuardTests
     private Parameter Lending()
     {
         return new Parameter("t", f.Token, Frozen);
+    }
+
+    private Constructor Lending(Constructor chained)
+    {
+        var declaring = (ClassType)chained.DeclaringType!;
+        var source = new Constructor(declaring.Name, declaring, [], new MemberModifiers())
+        {
+            DeclaringType = declaring,
+            ChainKind = ConstructorChainKind.This,
+            ChainedConstructor = chained,
+            ChainParameterTypes = [f.Lease, f.Token],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.AddRange([new NewExpression(HandBuiltModel.Node(), f.Lease, [], null, [], []), f.New(1)]);
+        declaring.ConstructorsList.Add(source);
+        return source;
     }
 
     private Parameter Collecting()

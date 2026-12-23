@@ -804,10 +804,12 @@ internal static class LifetimeLowering
                     using(writer.Block())
                     {
                         writer.WriteLine($"private {TypeNames.Of("System.Action")}? left;");
+                        writer.WriteLine("public bool Unwound { get; private set; }");
                         writer.WriteLine($"public void Leave({TypeNames.Of("System.Action")}? ends) => left = ends;");
                         writer.WriteLine("public void End()");
                         using(writer.Block())
                         {
+                            writer.WriteLine("Unwound = true;");
                             writer.WriteLine("var ends = left;");
                             writer.WriteLine("left = null;");
                             writer.WriteLine("ends?.Invoke();");

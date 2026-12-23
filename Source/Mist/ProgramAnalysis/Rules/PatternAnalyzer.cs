@@ -377,7 +377,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)
     {
-        return input is UnknownType or TypeParameter
+        return input is TypeParameter
             && earlier is TypeTestPattern
             && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal }
             && MatchedValues.Covered([earlier], later, literal.Type);

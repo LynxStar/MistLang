@@ -27,6 +27,9 @@ public sealed class NarrowedArmTests
     [InlineData("base-property-after-a-base-test")]
     [InlineData("base-property-after-a-bare-property")]
     [InlineData("unknown-property-twice")]
+    [InlineData("unknown-constant-after-a-disjunction-of-types")]
+    [InlineData("unknown-constants-after-a-test-of-each")]
+    [InlineData("unknown-constant-inside-a-comparison")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -43,6 +46,9 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-failed-property")]
     [InlineData("open-parameter-property-twice")]
     [InlineData("open-parameter-disjunction")]
+    [InlineData("unknown-constant-after-a-disjunction-of-other-types")]
+    [InlineData("unknown-constant-after-a-comparison-of-another-type")]
+    [InlineData("open-parameter-constant-after-a-disjunction-of-types")]
     public void AnArmSomethingStillReaches_StaysSilent(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -90,6 +96,11 @@ public sealed class NarrowedArmTests
             return new ConjunctionPattern(HandBuiltModel.Node(), dog, operands);
         }
 
+        ComparisonPattern equal(object value)
+        {
+            return h.Compare(unknown, ComparisonKind.Equal, value);
+        }
+
         var above = aged(test(dog, dog), ComparisonKind.GreaterThan, 2);
         var rest = aged(test(dog, dog), ComparisonKind.LessThanOrEqual, 2);
 
@@ -117,6 +128,13 @@ public sealed class NarrowedArmTests
                 => (unknown, [new PropertyPattern(HandBuiltModel.Node(), dog, three(dog).Subpatterns, typeTest: test(dog)) { IsFailed = true }], three(dog)),
             "open-parameter-property-twice" => (open, [three(dog)], three(dog)),
             "open-parameter-disjunction" => (open, [any(open, test(integer), test(dog))], three(dog)),
+            "unknown-constant-after-a-disjunction-of-types" => (unknown, [any(unknown, test(integer), test(h.String))], equal("a")),
+            "unknown-constants-after-a-test-of-each" => (unknown, [test(integer), test(h.String)], any(unknown, equal("a"), equal(3))),
+            "unknown-constant-inside-a-comparison" => (unknown, [h.Compare(unknown, ComparisonKind.GreaterThan, 3)], equal(5)),
+            "unknown-constant-after-a-disjunction-of-other-types" => (unknown, [any(unknown, test(integer), test(dog))], equal("a")),
+            "unknown-constant-after-a-comparison-of-another-type"
+                => (unknown, [h.Compare(unknown, ComparisonKind.GreaterThan, h.Literal(3L, h.Built.Type("Int64")))], equal(5)),
+            "open-parameter-constant-after-a-disjunction-of-types" => (open, [any(open, test(integer), test(h.String))], h.Compare(open, ComparisonKind.Equal, "a")),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

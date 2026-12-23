@@ -3,6 +3,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -28,7 +29,7 @@ internal static class NarrowedArms
             return every.Operands.All(operand => Covered(earlier, operand, input, interner));
         }
 
-        if(Target(later) is not var (target, constituent) || ReferenceEquals(target, input) || target is UnionType or UnknownType or ErrorType)
+        if(Target(later, input) is not var (target, constituent) || ReferenceEquals(target, input) || target is UnionType or UnknownType or ErrorType)
         {
             return false;
         }
@@ -37,8 +38,13 @@ internal static class NarrowedArms
         return MatchedValues.Covered(earlier.SelectMany(Alternatives).Select(pattern => within.Read(pattern, constituent)).OfType<Pattern>(), later, target);
     }
 
-    private static (IMistType Type, IMistType? Constituent)? Target(Pattern later)
+    private static (IMistType Type, IMistType? Constituent)? Target(Pattern later, IMistType input)
     {
+        if(input is UnknownType && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal })
+        {
+            return (literal.Type, null);
+        }
+
         return Head(later) is { Refinement: null, TestsAbsence: false, IsFailed: false, TupleSlotConstituents.Count: < 2 } head
             && Requirement.Refined(head.NarrowedType) is null
                 ? (head.NarrowedType, head.Constituent)
@@ -73,7 +79,7 @@ internal static class NarrowedArms
                     ? new PropertyPattern(property.Node, target, property.Subpatterns, null, test) { IsFailed = property.IsFailed }
                     : null,
                 PropertyPattern => constituent is null ? pattern : null,
-                ComparisonPattern => IsTarget(pattern.NarrowedType) ? pattern : null,
+                ComparisonPattern comparison => IsTarget(comparison.NarrowedType is UnknownType ? comparison.Bound.Type : comparison.NarrowedType) ? pattern : null,
                 NegatedPattern negated => Read(negated.Operand, constituent) is { } operand ? new NegatedPattern(negated.Node, target, operand) : null,
                 ConjunctionPattern conjunction => Read(conjunction, constituent),
                 DisjunctionPattern any => All(any.Operands.Select(operand => Read(operand, constituent))) is { } operands

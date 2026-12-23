@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
 
         var member = AsyncPromotion.Declaration(callee!);
         return Operands.ReceiverOf(call) is { } receiver
-            ? SuppliesAsyncReceiver(receiver, receiver.Type, member) || (StoredDefaults.Synchronous(callee) is not null && IsUnsharedValue(receiver))
+            ? SuppliesAsyncReceiver(receiver, receiver is ThisExpression && StoredDefaults.Of(member) is not null ? ReceiverSpelling.CellOwner ?? receiver.Type : receiver.Type, member) || (StoredDefaults.Synchronous(callee) is not null && IsUnsharedValue(receiver))
             : ReceiverSpelling.HasCell && LendsOwnReceiver(member);
     }
 

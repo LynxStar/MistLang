@@ -167,6 +167,24 @@ public sealed class RestatedDefaultStorageTests
         Assert.Contains($"Leaf.{QualifiedCall.HiddenName(root)}(@this)", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AnInheritedBodysCallOfADefaultOnThis_LendsTheDerivedStructsStorage()
+    {
+        var (shape, twice, structure) = AsyncChild(qualified: false, asyncDefault: false, writes: true, plain: true);
+        var reader = CloneFragments.Method(structure, "Reader", shape.Integer,
+            DeclarationFragments.Returning(CloneFragments.Call(twice, new ThisExpression(HandBuiltModel.Node(), structure), 40)), DeclarationFragments.Public with { IsAsync = true });
+        var leaf = new StructType("Leaf", "Refusal", null, null, null) { BaseType = structure };
+        using var signatures = Entered(shape, structure, leaf);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+
+        MethodEmitter.Emit(reader, emitReadonly: false, writer, diagnostics, leaf);
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => ReferenceEquals(entry.Method, twice));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"return Leaf.{restated.GeneratedName}(@this);", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]

@@ -54,6 +54,7 @@ internal static class StoredDefaults
         var definition = (receiver as ConstructedType)?.Definition ?? receiver;
         var entries = InScope.Where(entry => ReferenceEquals(entry.Receiver, definition) && ReferenceEquals(entry.Restated.Method, selected.SourceDeclaration ?? selected)
             && (closing is null || ContextKeys.Same(substitution.Apply(entry.Restated.Closing, interner: null), closing))
+            && (entry.Restated.CalledFrom is not { } callers || callers.Any(caller => ReferenceEquals(caller, BodyEmitter.ImplicitWriter)))
             && !ConstructionLowering.TracksAbstractDispatch(entry.Restated.Method)).Select(entry => entry.Member).Distinct().ToList();
         return entries is [var only] ? only : null;
     }

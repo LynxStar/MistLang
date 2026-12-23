@@ -34,7 +34,9 @@ public sealed class UnknownViewPlaceTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
     [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
     public void AValueWhoseTypeHoldsUnknownIsACopyWhereItsHolderDoes(bool isStruct, bool isUnknown, bool isCopy)
     {
         var held = Held(isStruct, isUnknown ? UnknownType.Instance : Integer);

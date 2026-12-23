@@ -16,8 +16,8 @@ internal sealed record WrittenPlace(Expression Place, bool IsLost = true);
 /// The storage inside a value that a node writes, and whether it is reached where the value is held by an object closed
 /// with <c>unknown</c>. Such an object is read at run time, and the read of a struct or a tuple out of it is a copy, so C#
 /// reaches the storage only at a field whose type it can name. Where every field on the way holds <c>unknown</c>, the write
-/// would be made to the copy, and the rules that judge locations refuse it.
-/// <see cref="WrittenPlace.IsLost"/> is false
+/// would be made to the copy, and the rules that judge locations refuse it. A struct with a dependent parameter may be bound
+/// as its own C# struct, which only the emitter knows, so it is not judged here. <see cref="WrittenPlace.IsLost"/> is false
 /// where a body that is not seen may write, or where C# passes a whole field itself.
 /// </summary>
 internal static class UnknownViewPlaces
@@ -87,7 +87,8 @@ internal static class UnknownViewPlaces
 
     private static bool IsRead(IMistType holder)
     {
-        return DefaultSlots.ConcreteReceiver(holder) is ConstructedType { Definition: ClassType } view && UnknownViews.IsClosedWithUnknown(view);
+        return DefaultSlots.ConcreteReceiver(holder) is ConstructedType { Definition: ClassType or StructType { IsRef: false } } view && UnknownViews.IsClosedWithUnknown(view)
+            && (view.Definition is ClassType || !((StructType)view.Definition).TypeParametersList.Exists(parameter => parameter.IsDependent));
     }
 
     private static IEnumerable<WrittenPlace> Target(Expression target)

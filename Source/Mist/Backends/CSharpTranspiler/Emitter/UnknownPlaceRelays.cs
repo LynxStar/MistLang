@@ -17,8 +17,9 @@ internal sealed record UnknownPlaceRoute(Expression Root, IMistType? As, Unknown
 /// A field of a struct or a tuple read through a <c>dynamic</c> receiver is a boxed copy, so a write to it, or by one of its
 /// members, would be lost, and no <c>ref</c> to it can be taken. Where <see cref="UnknownViewPlaces"/> finds such a write the
 /// receiver is cast to the type C# can name, or else to an interface the declaration implements that answers the
-/// outermost field with a named type by reference. A field that is only read, or stored whole, is left to the runtime
-/// binder. A route with neither a type nor a relay is a write nothing reaches, which is refused. One that is stored takes a value that awaits, before it reaches the place.
+/// outermost field with a named type by reference. A struct closed with <c>unknown</c> is held boxed, and an interface reaches it in its
+/// box. A field that is only read, or stored whole, is left to the runtime binder. A route with neither a type nor a relay is a
+/// write nothing reaches, which is refused. One that is stored takes a value that awaits, before it reaches the place.
 /// </summary>
 internal static class UnknownPlaceRelays
 {
@@ -45,7 +46,7 @@ internal static class UnknownPlaceRelays
 
     public static UnknownPlaceRoute? Of(Expression place)
     {
-        return routes?.GetValueOrDefault(place) is { } route ? route : null;
+        return routes?.GetValueOrDefault(place) is { } route && !(route.Root is LocalReferenceExpression { Local: var local } && ViewedStructs.IsUnboxed(local)) ? route : null;
     }
 
     public static bool IsRelayed(Expression place)
@@ -78,7 +79,8 @@ internal static class UnknownPlaceRelays
         foreach(var relay in Answered(type))
         {
             var place = $"this.{string.Join(".", relay.Path.Select(field => IdentifierSpelling.Of(TupleMemberNames.For(field))))}";
-            writer.WriteLine($"ref {TypeNameEmitter.Emit(relay.Stored)} {Spelled(relay)}.At => ref {place};");
+            var location = type is StructType ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {place})" : place;
+            writer.WriteLine($"ref {TypeNameEmitter.Emit(relay.Stored)} {Spelled(relay)}.At => ref {location};");
             anyEmitted = true;
         }
     }
@@ -129,8 +131,8 @@ internal static class UnknownPlaceRelays
             return;
         }
 
-        if(DefaultSlots.ConcreteReceiver(root.Type) is not ConstructedType { Definition: ConcreteType viewed } view || viewed is StructType
-            || fields[0].Member is not FieldResult { Field: { DeclaringType: { } declaring } outer })
+        if(DefaultSlots.ConcreteReceiver(root.Type) is not ConstructedType { Definition: ConcreteType viewed } view || viewed is StructType { IsRef: true }
+            || fields[0].Member is not FieldResult { Field: { DeclaringType: { } declaring } outer } found)
         {
             return;
         }
@@ -150,7 +152,7 @@ internal static class UnknownPlaceRelays
         }
 
         var path = fields.Take(at + 1).ToList();
-        if(at < 0 || !path.TrueForAll(IsWritable) || declaring is not ClassType { Assembly.HasMistSource: true } owner)
+        if(at < 0 || !path.TrueForAll(IsWritable) || (viewed is StructType ? viewed : declaring as ClassType) is not { Assembly.HasMistSource: true } owner)
         {
             if(written.IsLost && fields.All(IsWritable))
             {
@@ -160,7 +162,7 @@ internal static class UnknownPlaceRelays
             return;
         }
 
-        var stored = outer.Type;
+        var stored = owner is StructType ? BaseMembers.Inner(owner, found.BaseConstructions).Apply(outer.Type, interner: null) : outer.Type;
         stored = path.Skip(1).Aggregate(stored, Held);
         var relay = current!.Find(each => ReferenceEquals(each.Owner, owner) && each.Path.Select(Key).SequenceEqual(path.Select(Key)));
         if(relay is null)

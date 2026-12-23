@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -43,6 +44,33 @@ public sealed class UnknownPlaceRelayTests
         Assert.Equal([name], UnknownPlaceRelays.Bases(box));
         Assert.Empty(UnknownPlaceRelays.Bases(point));
         Assert.Contains($"ref {TypeNameEmitter.Emit(point)} {name}.At => ref this.At;", Answers(box), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStructClosedWithUnknownIsWrittenInItsBox()
+    {
+        var plain = shape.Fragment.Struct("Plain");
+        plain.Assembly = Source;
+        _ = DeclarationFragments.Parameter(plain, plain.Scope, "T");
+        var write = Write(View(plain), OwnedSlotFragments.Hold(plain, "At", point));
+        using var relays = UnknownPlaceRelays.Enter([write]);
+
+        Assert.StartsWith($"(({TypeNames.Of("MistǀPlace0")}<{TypeNameEmitter.Emit(point)}>)(object)view).At.X = ", Render(write), StringComparison.Ordinal);
+        Assert.Contains(".AsRef(in this.At);", Answers(plain), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStructHeldAsItsOwnTypeIsWrittenInPlace()
+    {
+        var plain = shape.Fragment.Struct("Plain");
+        plain.Assembly = Source;
+        _ = DeclarationFragments.Parameter(plain, plain.Scope, "T");
+        var view = View(plain);
+        var write = Write(view, OwnedSlotFragments.Hold(plain, "At", point));
+        using var relays = UnknownPlaceRelays.Enter([write]);
+        ViewedStructs.Unbox(view.Local);
+
+        Assert.StartsWith("view.At.X = ", Render(write), StringComparison.Ordinal);
     }
 
     [Fact]

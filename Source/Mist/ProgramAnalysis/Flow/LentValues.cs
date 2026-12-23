@@ -125,6 +125,12 @@ internal static class LentValues
         return Nodes(roots).SelectMany(node => HeldReceiver(node));
     }
 
+    public static IEnumerable<Expression> HeldReceiversAt(object node, object root)
+    {
+        return node is Statement or LambdaExpression { Body: null } || ReferenceEquals(node, root)
+            ? HeldReceivers(node is LambdaExpression { Result: { } result } ? result : node) : [];
+    }
+
     public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
     {
         if(statement is LocalDeclarationStatement { Initializer: { } initializer } declaration)

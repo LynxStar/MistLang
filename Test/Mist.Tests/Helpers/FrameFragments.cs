@@ -3,6 +3,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -113,6 +114,12 @@ internal sealed class FrameFragments
     public static ReturnStatement Return(Expression value, bool isRef = false)
     {
         return new ReturnStatement(value, value.Type, isRef);
+    }
+
+    public static SwitchExpression Select(Expression place)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(place.Type),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), place.Type, null), null, place)], place.Type);
     }
 
     public Method ClrExtension(ByRefDirection direction)

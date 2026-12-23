@@ -112,6 +112,22 @@ public sealed class AsyncConstructorEmissionDecisionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParameterTheFactoryOwnsEndsWhereAnInitializerThrowsDuringAllocation(bool isStruct)
+    {
+        ConcreteType owner = isStruct ? HandBuiltModel.Struct("Meter") : HandBuiltModel.Class("Meter");
+        owner.BaseType = null;
+        owner.FieldsList.Add(new Field("Value", f.Int32, default, new MemberModifiers()) { DeclaringType = owner, Initializer = f.Call(f.Risky) });
+        var constructor = Constructor(owner);
+        constructor.ParametersList[0] = LifetimeFragments.Owned("a", f.Token);
+
+        var code = Admitted(constructor, owner);
+
+        Assert.Matches(@"try\s*\{\s*@this = new Meter\(default\(__Allocation_Meter_17\)\);\s*\}\s*catch\s*\{\s*a\.Drop\(\);\s*throw;", code);
+    }
+
+    [Theory]
     [InlineData(Accessibility.Public, false, true)]
     [InlineData(Accessibility.Protected, false, true)]
     [InlineData(Accessibility.Internal, false, false)]

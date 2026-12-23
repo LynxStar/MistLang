@@ -13,7 +13,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private sealed partial class SwitchObservations(bool allowStackStorage = false)
+    private sealed partial class SwitchObservations(bool allowStackStorage = false, bool observesCasts = false)
     {
         private readonly List<Observation> reads = [];
 
@@ -24,9 +24,29 @@ internal static partial class BodyEmitter
             foreach(var read in reads)
             {
                 writer.WriteLine($"bool {read.Seen} = false;");
-                var type = read.Type is { } valueType ? TypeNameEmitter.EmitInferable(valueType) : "int";
-                writer.WriteLine($"{type} {read.Value} = default!;");
+                writer.WriteLine($"{ValueType(read)} {read.Value} = default!;");
             }
+        }
+
+        public string Declarations(string subject)
+        {
+            return string.Join(" && ", reads.Select(read => $"default(bool) is var {read.Seen} && {Unread(read, subject)} is var {read.Value}"));
+        }
+
+        /// <summary>
+        /// An untaken read gives the inferred variable the escape scope of the stack-only value it will hold, which
+        /// default does not.
+        /// </summary>
+        private static string Unread(Observation read, string subject)
+        {
+            return read.Type is { } type && RefStructs.Is(type)
+                ? $"(false ? {Value(read.Receiver, subject, unwrapOptional: true)}{read.Access} : default!)"
+                : $"default({ValueType(read)})";
+        }
+
+        private static string ValueType(Observation read)
+        {
+            return read.Type is { } type ? TypeNameEmitter.EmitInferable(type) : "int";
         }
 
         public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings)
@@ -45,9 +65,9 @@ internal static partial class BodyEmitter
                 TypeTestPattern test when DeferredSwitchTail.IsSubjectType(test, type, allowBinding: true)
                     && test.Binding?.IsRef != true => TypeNameEmitter.IsValueKind(type) ? Accept(test.Binding, bindings, input) : new Leaf(test, input),
                 TypeTestPattern { Refinement: null, MovesScrutinee: false, Captures.Count: 0, Binding: null or { IsRef: false } }
-                    when input is not null => new Leaf(pattern, input),
+                    when input is not null || (observesCasts && IsReferenceValue(type)) => new Leaf(pattern, input),
                 CatchAllPattern catchAll when catchAll.Binding?.IsRef != true => Accept(catchAll.Binding, bindings, input),
-                ComparisonPattern or RegexPattern when input is not null => new Leaf(pattern, input),
+                ComparisonPattern or RegexPattern when input is not null || (observesCasts && IsReferenceValue(type)) => new Leaf(pattern, input),
                 ListPattern list => PlanList(list, type, bindings, input),
                 TuplePattern tuple => PlanTuple(tuple, type, bindings, input),
                 _ => null,
@@ -127,6 +147,13 @@ internal static partial class BodyEmitter
         {
             var payload = OptionalPayload(input);
             var receiver = payload ?? type;
+            if(observesCasts && property.NarrowedType is var narrowed && narrowed != receiver &&
+                TypeNameEmitter.IsReferenceKind(narrowed) && IsReferenceValue(receiver))
+            {
+                var cast = Observe(input, narrowed, null, [], narrowed, $" as {TypeNameEmitter.EmitInferable(narrowed)}");
+                return Plan(property, narrowed, bindings, cast) is { } test ? new Demand(cast, test) : null;
+            }
+
             if(property.NarrowedType != receiver || (OptionalUnion.IsOptional(type) && payload is null) ||
                 IsBoxedStruct(receiver) || receiver is UnknownType || property.Binding?.IsRef == true ||
                 (property.TypeTest is { } typeTest && !DeferredSwitchTail.IsSubjectType(typeTest, receiver)))
@@ -211,17 +238,27 @@ internal static partial class BodyEmitter
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,
             IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access)
         {
-            var previous = reads.FirstOrDefault(read => ReferenceEquals(read.Receiver, receiver) &&
+            var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
                 Equals(read.Member, member) && read.Type == type &&
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
             if(previous is not null)
             {
-                return previous;
+                return ReferenceEquals(previous.Receiver, receiver) ? previous : previous with { Receiver = receiver };
             }
 
             var read = new Observation(receiver, member, declaringType, baseConstructions, type, access);
             reads.Add(read);
             return read;
+        }
+
+        private static string? Origin(Observation? input)
+        {
+            while(input is { Member: IMistType })
+            {
+                input = input.Receiver;
+            }
+
+            return input?.Seen;
         }
 
         private static Decision Accept(LocalVariable? binding, IReadOnlySet<LocalVariable> bindings, Observation? input)
@@ -276,6 +313,11 @@ internal static partial class BodyEmitter
         private static IMistType? OptionalPayload(Observation? input)
         {
             return input?.Type is { } type ? OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(type))) : null;
+        }
+
+        private static bool IsReferenceValue(IMistType type)
+        {
+            return TypeNameEmitter.IsReferenceKind(OptionalUnion.InnerType(type) ?? type);
         }
 
         private bool CanStore(IMistType type)

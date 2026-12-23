@@ -40,6 +40,9 @@ internal static partial class OverloadResolution
     /// <param name="typeArguments">
     /// Null means infer. Empty is not the same: it admits only non-generic candidates.
     /// </param>
+    /// <param name="erasesLengths">
+    /// False for a caller that leaves an unresolved choice to C#, which reads every sized array without its length.
+    /// </param>
     public static OverloadChoice<T> Select<T>(
         IReadOnlyList<T> candidates,
         IReadOnlyList<Expression> arguments,
@@ -53,7 +56,8 @@ internal static partial class OverloadResolution
         Func<IMistType, IMistType>? constructTask = null,
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
         ISlotInference? slots = null,
-        IMistType? sourceReceiver = null)
+        IMistType? sourceReceiver = null,
+        bool erasesLengths = true)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -145,6 +149,12 @@ internal static partial class OverloadResolution
 
         var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
 
+        if(applicable.Count == 0 && erasesLengths && arguments.Any(argument => HasLength(argument.Type, interner)))
+        {
+            closed = closed.ConvertAll(candidate => ErasingLengths(candidate, arguments, interner));
+            applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
+        }
+
         if(applicable.Count == 0)
         {
             // A lambda that binds under none of the candidates the other arguments admit is broken in
@@ -212,7 +222,7 @@ internal static partial class OverloadResolution
             : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null)
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false)
         where T : class, IOverload;
 
     /// <summary>
@@ -513,6 +523,7 @@ internal static partial class OverloadResolution
 
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !OwesSlotProof(arguments[i].Type, parameter, interner)
+                && !(candidate.ErasesLengths && !declared.Modifier.IsRef && ErasesLength(arguments[i].Type, parameter, interner))
                 && !(arguments[i] is TupleLiteralExpression literal
                     && TupleArgumentConversion.Accepts(literal, parameter, interner, new(lambdas, contextual, constructTask))))
             {
@@ -528,8 +539,8 @@ internal static partial class OverloadResolution
     /// candidate: the binder sees no facts, so it admits and <c>SlotIdentity</c> proves or refuses. Declining
     /// it here would let a second overload change which member a call reaches, and would set aside a member
     /// taking its own type's closing wherever the receiver's slot is read as a capture (Requirement 7.6). A
-    /// closing that only erases a value, a sized array for an unsized one, owes no proof and is left as the
-    /// relation answers it.
+    /// closing that only erases a value, a sized array for an unsized one, owes no proof and is left to
+    /// <see cref="ErasingLengths"/>.
     /// </summary>
     private static bool OwesSlotProof(IMistType argument, IMistType parameter, TypeInterner interner)
     {
@@ -555,6 +566,11 @@ internal static partial class OverloadResolution
                 UnboundLambdaExpression lambda when lambdas is not null => lambdas.Compare(lambda, leftParameter, rightParameter),
                 var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
             };
+
+            if(comparison == 0 && left.ErasesLengths)
+            {
+                comparison = CompareErasures(arguments[i].Type, leftParameter, rightParameter, interner);
+            }
 
             if(comparison > 0)
             {

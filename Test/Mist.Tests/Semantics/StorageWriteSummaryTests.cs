@@ -373,6 +373,7 @@ public sealed partial class StorageWriteSummaryTests
             complete.UnionWith(generic.Type.ConstructorsList);
             complete.UnionWith(generic.Type.FieldsList);
             complete.UnionWith(generic.Type.PropertiesList);
+            complete.UnionWith(generic.Type.DefaultBlock?.Entries ?? []);
         }
 
         return Solve(StorageWriteRoots.Gather(fragments.Builder, complete));

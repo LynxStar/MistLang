@@ -42,7 +42,7 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     {
         return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter } && MistType.StripArity((DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType)?.FullyQualifiedName ?? "") switch
         {
-            "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
+            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
             "Standard.Array" => true,
             "System.Exception" => method.Name is "Catch",
             "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,

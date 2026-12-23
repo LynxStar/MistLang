@@ -15,6 +15,7 @@ public sealed class CalledMemberTests
 
     [Theory]
     [InlineData("System.Collections.Generic", "List", true, true)]
+    [InlineData("Standard", "List", true, true)]
     [InlineData("System", "Array", true, true)]
     [InlineData("System.Linq", "Enumerable", true, true)]
     [InlineData("System.Collections.Generic", "List", false, false)]

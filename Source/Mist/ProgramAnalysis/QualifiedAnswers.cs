@@ -175,8 +175,7 @@ internal static class QualifiedAnswers
 
     public static bool YieldsToPlainMember(ConcreteType type, IMistType closing, object selected)
     {
-        return At(type, closing, selected) is null
-            && At(type, closing, selected, ConformanceAnalyzer.ReceiverChain(type).Last().Type) is { Qualified: true };
+        return At(type, closing, selected) is null;
     }
 
     public static bool AnsweredByWith(ConcreteType type, IMistType closing)

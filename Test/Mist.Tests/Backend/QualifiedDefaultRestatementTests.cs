@@ -149,6 +149,27 @@ public sealed class QualifiedDefaultRestatementTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void ADefaultRestatedAtAClosingAPlainMemberFills_CallsItAndNotAnotherClosingsQualifiedMember(bool structure)
+    {
+        var shape = new QualifiedFixture();
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        var shout = QualifiedFixture.Default(child, "Shout", shape.Integer);
+        ConcreteType solo = structure ? new StructType("Solo", "Refusal", null, null, null) : shape.Fragment.Class("Solo");
+        solo.BaseAbstractTypes.AddRange([child, shape.OfText]);
+        _ = QualifiedFixture.Qualified(solo, shape.OfText, "Pick", shape.Text);
+        var plain = DeclarationFragments.Method(solo, "Pick", shape.Integer);
+        using var names = OverloadNames.Enter([solo.MethodsList]);
+        using var restating = QualifiedCall.Restating(solo, shout, []);
+
+        Assert.NotNull(OverloadNames.Of(plain));
+        Assert.Equal(OverloadNames.Of(plain), QualifiedCall.Name(solo, shape.Slot));
+        Assert.Null(QualifiedCall.Through(solo, shape.Slot));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void GeneratedHelpersDoNotClaimDeclaredStructMemberNames(bool field)
     {
         const string occupied = "__mistDefault0";

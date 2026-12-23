@@ -1794,7 +1794,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    writer.Append(ReceiverSpelling.Qualifier(functionRef.Method.DeclaringType, functionRef.Method.Modifiers.IsStatic));
+                    writer.Append(ReceiverSpelling.Qualifier(functionRef.Method.DeclaringType, functionRef.Method.Modifiers.IsStatic, functionRef.Method.Name));
                 }
 
                 writer.Append(FunctionName(functionRef, qualifiedGroup));
@@ -1831,7 +1831,7 @@ internal static partial class BodyEmitter
                 break;
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
                 writer.Append(ProjectedValue(declaring, projected.Property.ProjectedParameter, diagnostics)
-                    ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(projected.Property.Name)}");
+                    ?? $"{TypeNameEmitter.Emit(declaring)}.{DependentCarrierNames.ValuePropertyName(projected.Property.ProjectedParameter!)}");
                 break;
 
             case PropertyReferenceExpression keyedRef when ClosingProperties.Access(keyedRef.Property, null, EnclosingType, diagnostics) is { } keyedAccess:
@@ -1845,13 +1845,13 @@ internal static partial class BodyEmitter
                     ?? AbsorbedStorage.Place(propertyRef.Property)
                     ?? (QualifiedCall.Name(ImplicitReceiver, propertyRef.Property, writer: ImplicitWriter) is { } answering
                         ? $"{ReceiverSpelling.This}.{answering}"
-                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
+                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic, propertyRef.Property.Name) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
                 writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
                     : storage is not null && ReceiverSpelling.QualifiesBackingStorage
-                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
+                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic, backing.Property.Name) + storage
                     : storage ?? "field");
                 break;
 
@@ -2222,7 +2222,7 @@ internal static partial class BodyEmitter
     private static void EmitVariantComparison(
         Expression scrutinee, ComparisonPattern variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
+        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression || ComparesOpen(variant) ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
         writer.Append("(");
         writer.Append(VariantTest(RenderAt(scrutinee, precedence, diagnostics), variant, diagnostics));
         writer.Append(")");
@@ -2237,6 +2237,12 @@ internal static partial class BodyEmitter
 
         var variant = ClrEnumNumber.ComparedVariant(comparison);
 
+        if(ComparesOpen(comparison))
+        {
+            var held = TemporaryName();
+            return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(variant.Type)} {held} && {held} == {Render(variant, diagnostics)}";
+        }
+
         if(ComparesOnlyPresent(comparison))
         {
             var present = TemporaryName();
@@ -2250,6 +2256,12 @@ internal static partial class BodyEmitter
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
+    }
+
+    private static bool ComparesOpen(ComparisonPattern comparison)
+    {
+        var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
+        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter;
     }
 
     private static bool ComparesOnlyPresent(ComparisonPattern comparison)
@@ -3201,7 +3213,7 @@ internal static partial class BodyEmitter
         if(ProjectedValueAccess.Declaring(memberAccess) is { } declaring)
         {
             writer.Append(ProjectedValue(declaring, memberAccess.Member, diagnostics)
-                ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(memberAccess.MemberName)}");
+                ?? $"{TypeNameEmitter.Emit(declaring)}.{DependentCarrierNames.ValuePropertyName(((PropertyResult)memberAccess.Member!).Property.ProjectedParameter!)}");
             return;
         }
 
@@ -3327,7 +3339,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var read = $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(memberAccess.MemberName)}";
+        var read = $"{TypeNameEmitter.Emit(closing)}.{DependentCarrierNames.ValuePropertyName(slot)}";
 
         if(InstanceSlotReads.IsPlainRead(memberAccess.Receiver))
         {

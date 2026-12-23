@@ -113,10 +113,11 @@ internal static class ArgumentBinder
             }
 
             var target = targets is not null && i < targets.Count ? targets[i] : fallbackTarget?.Type;
-            // A switch must contribute the type of its arms before inference can close the slot.
+            // A switch must contribute the type of its arms, and an array literal that of its elements, before inference can close the slot.
             var expressionTarget = target is not null
                 && inferredParameters is { Count: > 0 }
-                && ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                && (ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                    || SuppliesElementType(expressions[i], target, inferredParameters, ctx))
                 && TypeParameterOccurrences.In(target).Overlaps(inferredParameters)
                     ? null
                     : target;
@@ -150,6 +151,41 @@ internal static class ArgumentBinder
         }
 
         return new BoundArguments(bound, boundRefs, emptySpreads) { Written = boundFrom };
+    }
+
+    /// <summary>
+    /// Whether an array literal's own elements say what an open <c>K[]</c> is closed at. An element with no type of its own
+    /// still needs the target, and inside the method declaring <c>K</c> a composite element may convert to a slot naming it.
+    /// </summary>
+    private static bool SuppliesElementType(
+        ExpressionNode expression, IMistType target, IReadOnlyList<TypeParameter> inferred, BindingContext ctx)
+    {
+        var element = target;
+        while(LiteralBinder.ArrayElementType(element) is { } inner)
+        {
+            element = inner;
+        }
+
+        return !ReferenceEquals(element, target)
+            && TypeParameterOccurrences.In(element).Overlaps(inferred)
+            && (element is TypeParameter || ctx.EnclosingMethod?.TypeParametersList.Exists(inferred.Contains) != true)
+            && PrimaryOf(Unparenthesized(expression)) is ArrayLiteralExpressionPrimaryNode { Elements: not null } literal
+            && HasOwnType(literal);
+    }
+
+    private static bool HasOwnType(PrimaryNode? value)
+    {
+        return value switch
+        {
+            ArrayLiteralExpressionPrimaryNode { Elements: { } elements } => elements.Expressions.Prepend(elements.First).All(hasOwnType),
+            TupleLiteralExpressionPrimaryNode tuple => tuple.TupleLiteralElements.Prepend(tuple.Rest).Prepend(tuple.First).All(element => element.Children().OfType<ExpressionNode>().All(hasOwnType)),
+            _ => true,
+        };
+
+        static bool hasOwnType(ExpressionNode element)
+        {
+            return element is not LambdaFormExpressionNode && !NeedsTarget(element) && HasOwnType(PrimaryOf(Unparenthesized(element)));
+        }
     }
 
     /// <summary>

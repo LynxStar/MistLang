@@ -52,7 +52,7 @@ internal static class DuplicateNames
 
     private static SyntaxNode? Declaration(Method method, int ordinal)
     {
-        return (method.DeclarationNode as MethodDeclarationNode)?.TypeParams is { } parameters
+        return method.DeclarationNode is MethodDeclarationNode { TypeParams: { } parameters }
             ? parameters.TypeParameters.Prepend(parameters.TypeParameter).ElementAtOrDefault(ordinal)
             : null;
     }

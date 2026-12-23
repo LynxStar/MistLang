@@ -299,6 +299,11 @@ internal static class QualifiedCall
         return copy is { RoutedClosing: true } ? AbstractDispatch.ClosingRestatedName(copy.Method, copy.Closing) : copy?.GeneratedName;
     }
 
+    public static bool Restates(StructType structure, Method slot, IMistType closing)
+    {
+        return StructRestatement(structure, slot, closing) is { NeedsAsyncStorage: false };
+    }
+
     private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)
     {
         if(receiver is null || selected is not Method method)

@@ -147,9 +147,10 @@ public sealed class AsyncSlotReceiverTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ACompetingDefaultThatWritesItsReceiver_ReturnsTheWriteToTheConstrainedCallersCell(bool writes)
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ACompetingDefaultThatWritesItsReceiver_RunsOnTheConstrainedCallersCell(bool writes, bool handsOutReceiver)
     {
         var f = new LifetimeFragments();
         var task = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
@@ -179,15 +180,19 @@ public sealed class AsyncSlotReceiverTests
         using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
 
-        AsyncSlotReceiver.EmitAnswers(gauge, writer, diagnostics, ref anyEmitted);
+        TypeEmitter.Emit(gauge, ConstraintClosureMap.Build(f.Model.Model, diagnostics), f.Model.Model.VariadicUses,
+            writer, diagnostics, ref anyEmitted);
         BodyEmitter.EmitMethodBody(caller, body, writer, diagnostics);
 
         var name = AsyncSlotReceiver.Name(slot);
         var emitted = string.Join("\n", writer.ToString().Split('\n').Select(line => line.Trim()));
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Equal(writes, emitted.Contains($"static async System.Threading.Tasks.Task<int> Probe.IBump.{name}<ǀReceiver>(MistAsyncLoan<ǀReceiver> ǀcell)\n{{\n"
-            + "var ǀloan = (MistAsyncLoan<Gauge>)(object)ǀcell;\nProbe.IBump ǀheld = ǀloan.Value;\ntry\n{\nreturn await ǀheld.Bump();\n}\n"
-            + "finally\n{\nǀloan.Value = (Gauge)ǀheld;\n}\n}", StringComparison.Ordinal));
+        var restated = IdentifierSpelling.Generated("__mistDefault", "Cell0");
+        var runsOnCell = writes && !handsOutReceiver;
+        Assert.Equal(runsOnCell, emitted.Contains($"private static async System.Threading.Tasks.Task<int> {restated}(System.Runtime.CompilerServices.StrongBox<Gauge> @this)\n{{\n"
+            + "return @this.Value.Next();\n}", StringComparison.Ordinal));
+        Assert.Equal(runsOnCell, emitted.Contains($"Probe.IBump.{name}<ǀReceiver>(MistAsyncLoan<ǀReceiver> ǀcell)\n"
+            + $"=> Gauge.{restated}(((MistAsyncLoan<Gauge>)(object)ǀcell).NativeCell);", StringComparison.Ordinal));
         var cells = Regex.Matches(emitted, $@"T\.{name}<T>\((\w+)\)").Select(call => call.Groups[1].Value).ToArray();
         Assert.Equal(writes ? 2 : 0, cells.Length);
         Assert.Equal(writes ? 1 : 0, cells.Distinct().Count(cell => emitted.Contains($"var {cell} = new System.Runtime.CompilerServices.StrongBox<T>(value);", StringComparison.Ordinal)));
@@ -199,7 +204,9 @@ public sealed class AsyncSlotReceiverTests
             var bump = new Method("Bump", task, [], modifiers with { IsAsync = true })
             {
                 DeclaringType = contract,
-                Body = HandBuiltModel.Block(Return(callOn(new ThisExpression(HandBuiltModel.Node(), contract), next, f.Int32))),
+                Body = handsOutReceiver
+                    ? HandBuiltModel.Block(Run(new ThisExpression(HandBuiltModel.Node(), contract)), Return(callOn(new ThisExpression(HandBuiltModel.Node(), contract), next, f.Int32)))
+                    : HandBuiltModel.Block(Return(callOn(new ThisExpression(HandBuiltModel.Node(), contract), next, f.Int32))),
             };
             contract.MethodsList.AddRange([next, bump]);
             gauge.BaseAbstractTypes.Add(contract);

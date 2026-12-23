@@ -70,14 +70,14 @@ internal static partial class TypeEmitter
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false, IMistType? receiver = null)
     {
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
         List<string> lines;
         using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
         {
-            signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+            signature = MethodEmitter.EmitSignature(method, diagnostics, name, receiver: receiver);
             lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
         }
 
@@ -101,6 +101,13 @@ internal static partial class TypeEmitter
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
+    }
+
+    private static void EmitCellDefault(Method method, string name, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var receiver = RespelledGroups.OpenOwner(owner);
+        using var carried = ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(method));
+        EmitSlot(method, writer, diagnostics, "private static ", name, owner, receiver: receiver);
     }
 
     /// <summary>

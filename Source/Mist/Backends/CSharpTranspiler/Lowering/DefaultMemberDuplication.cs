@@ -31,9 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A default a struct reaches only through its base has a generated name, which a call on the struct uses. The struct may
 /// declare any member of the default's own name, and through the abstract C# runs the interface's body. For a default with
 /// the signature of a member of <c>object</c>, C# would take the member the struct inherits instead, so that one answers
-/// its closing explicitly. Where a struct below the one that lists the closing declares an overload of the default's name
-/// (<see cref="OverloadedAhead"/>), a call keeps that name and C# picks the overload if it takes the arguments, as it does
-/// for a class: the copy written beside it has a lower priority, and is not public so that it cannot implement the interface.
+/// its closing explicitly.
 /// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
@@ -170,27 +168,7 @@ internal static class DefaultMemberDuplication
             }
         }
 
-        if(listed is not null)
-        {
-            foreach(var entry in restated.FindAll(entry => entry.GeneratedName is not null && OverloadedAhead((StructType)type, entry)))
-            {
-                restated[restated.IndexOf(entry)] = entry with { Overloaded = true };
-                if(!ClaimsRestatement(type, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null), declared, restated))
-                {
-                    restated.Add(new RestatedDefault(entry.Method, entry.Path, entry.Closing, Yields: true));
-                }
-            }
-        }
-
         return restated;
-    }
-
-    private static bool OverloadedAhead(StructType derived, RestatedDefault entry)
-    {
-        return ConformanceAnalyzer.ReceiverChain(derived)
-            .TakeWhile(link => !AbstractInheritance.Reached(link.Type.BaseAbstractTypes.Select(root => link.Substitution.Apply(root, interner: null)), interner: null)
-                .Any(reached => ContextKeys.Same(reached.Type, entry.Closing)))
-            .Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == entry.Method.Name));
     }
 
     private static bool HidesObjectMember(Method method, TypeSubstitution substitution)
@@ -391,4 +369,4 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false);
+    bool AnswersClosing = false);

@@ -9,8 +9,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: ConformanceAnalyzer over a hand-built `abstract ISlotted { type Item : <constraint>; }` and a
-// conformer whose nested alias `type Item = <filler>` fills it.
+// ConformanceAnalyzer over a hand-built `abstract ISlotted { type Item : <constraint>; }` and a conformer
+// whose nested alias `type Item = <filler>` fills it.
 [Trait("Tier", "2")]
 public sealed class ConformanceSlotConstraintTests
 {

@@ -103,15 +103,11 @@ internal sealed class ParameterBuilder
             ownership = OwnershipKind.Owned;
         }
 
-        // For a Mist parameter the direction follows from what was written, since the language has
-        // one by-ref spelling and `readonly ref` is the only readonly one. It is recorded anyway so
-        // that a call site reads the same field whether the callee was declared here or projected.
+        // A Mist parameter's direction follows from the other two flags. It is recorded anyway so that
+        // a call site reads the same field whether the callee was declared here or projected.
         var modifier = new ParameterModifier(
             IsReadonly: isReadonly,
             IsRef: isRef,
-            // Read from the specifier rather than left at the default: an `owned` parameter is the
-            // promise a caller has to honour, and a call site that cannot see it hands over a value
-            // someone else still holds. See OwnedProvenance.
             Ownership: ownership,
             Direction: !isRef
                 ? ByRefDirection.None

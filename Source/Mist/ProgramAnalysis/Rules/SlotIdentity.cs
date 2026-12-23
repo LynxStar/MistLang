@@ -40,14 +40,13 @@ internal sealed record UnprovenSlot(IMistType Source, IMistType Target, string L
 /// Whether a value's type fits the type it meets where they differ only in dependent slots, which
 /// <see cref="ConversionClassifier.AgreesUpToProof"/> admits and leaves to be proven here
 /// (runtime-dependent-values Requirements 2 and 8.4). The source's slot is read through
-/// <see cref="SlotReads"/>, through the value's own holder where there is a value, and the chain is asked
-/// whether it lies inside the target slot's refinement: a capture's kept refinement or a refinement
-/// argument's predicate. A literal, a dependent parameter and a capture <see cref="SlotMeeting.Exact"/>
-/// stand for one value and are met by equality. A pair nested in a type argument, and every pair of an
-/// <see cref="SlotMeeting.Alike"/> site, is met by refinement equality, since a type argument never
-/// widens. Without a value the source slot is only what its type admits; without a reading there are no
-/// facts and only the same slot argument fits. A slot the target leaves <c>unknown</c> owes nothing, unless it
-/// is nested or the site is alike, where it is the slot's whole domain and fits only the whole domain.
+/// <see cref="SlotReads"/>, through the value's own holder where there is a value, and proven to lie inside the
+/// target slot's refinement: a capture's kept refinement or a refinement argument's predicate. A literal and a
+/// dependent parameter stand for one value and are met by equality; <see cref="SlotMeeting"/> says where a capture
+/// is too, and which slots are met by refinement equality. Without a value the source slot is only what its type
+/// admits; without a reading there are no facts and only the same slot argument fits. A slot the target leaves
+/// <c>unknown</c> owes nothing, unless it is nested or the site is alike, where it is the slot's whole domain and
+/// fits only the whole domain.
 /// </summary>
 internal static partial class SlotIdentity
 {
@@ -289,7 +288,7 @@ internal static partial class SlotIdentity
         return declared is not null && ordinal < declared.ParametersList.Count ? declared.ParametersList[ordinal].Type : null;
     }
 
-    // A value reached through a member is given its receiver's own slots only where the site meets one, so every other site reads it as before.
+    // A value reached through a member is given its receiver's own slots only where the site meets one.
     private static (IMistType Source, IMistType Target, SlotMeeting Meeting) Own(IMistType source, IMistType target, Expression? through, SlotMeeting meeting)
     {
         var owned = new Dictionary<SlotCapture, TypeParameter>(ReferenceEqualityComparer.Instance);

@@ -11,10 +11,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Construction;
 
 /// <summary>
-/// Operator arity follows the standard-library spec, Requirements 4.3, 4.4, 4.8 and 4.9: only '-' and
-/// '!' are unary and only '!' is not binary. Extension properties have no backing storage
-/// (extension-methods spec, Requirements 6.1, 6.2 and 20.3), so an auto-accessor there is refused at
-/// the accessor while a bodied getter and an ordinary auto-property are admitted.
+/// Operator arity follows the standard-library spec, Requirements 4.3, 4.4, 4.8 and 4.9. Extension
+/// properties have no backing storage (extension-methods spec, Requirements 6.1, 6.2 and 20.3), so an
+/// auto-accessor there is refused.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class MemberShapeRefusalCoverageTests

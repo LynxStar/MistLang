@@ -106,8 +106,7 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// A throw from the call before the hand-off leaves the scope with the value still owned, so the
-    /// release must survive -- guarded, since the path that reaches the hand-off owes nothing.
+    /// Guarded, since the path that reaches the hand-off owes nothing.
     /// </summary>
     [Fact]
     public void AStepThatMayThrowBeforeTheHandOffKeepsTheRelease()
@@ -411,8 +410,7 @@ public sealed class LocalLifetimeTests
     }
 
     /// <summary>
-    /// A lambda's body runs when it is called, if ever, so it neither hands on the enclosing local nor
-    /// shares its plan -- its own locals are planned on its own graph.
+    /// A lambda's body runs when it is called, if ever, so it hands on nothing where it is written.
     /// </summary>
     [Fact]
     public void ALambdaPlansItsOwnLocalsAndHandsOnNoneOfTheEnclosingOnes()

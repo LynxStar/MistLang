@@ -10,12 +10,10 @@ namespace Mist.ProgramModel.Construction.Resolution;
 internal sealed partial class ScopeResolver
 {
     /// <summary>
-    /// A nested type reached through a written instantiation: the outer instantiation resolved as any
-    /// generic reference is, then each further segment looked up as a nested type on the definition
-    /// reached so far and carried under the instantiation -- the same carrying a member's declared type
-    /// gets, so a local written this way and one inferred from a call along the same path hold one type.
-    /// A generic last segment is constructed over its own arguments, enclosed by its declaring type as the
-    /// path to it closes that type -- the instantiation written, or the base it was reached through.
+    /// A nested type reached through a written instantiation is carried under it as a member's declared
+    /// type is, so a local written this way and one inferred from a call along the same path hold one
+    /// type. A generic last segment is enclosed by its declaring type as the path to it closes that
+    /// type -- the instantiation written, or the base it was reached through.
     /// </summary>
     internal IMistType ResolveNestedGeneric(
         QualifiedIdentifierNode outer,

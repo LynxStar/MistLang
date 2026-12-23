@@ -104,7 +104,9 @@ A scope owns:
 - a local or parameter declared `owned`;
 - a fresh allocation used directly -- `new`, unless its constructor lets `this` escape (`ThisEscapes`) or the type is a view; an array creation or literal; a tuple or anonymous object; a clone whose type is a copy, or whose `Clone` returns `owned` (one declared on an owned `this` answers its source's origin, since it may return its receiver); a call whose method returns `owned` (an instance method with an owned `this` answers its receiver's origin, for the same reason);
 - a local (never a parameter) whose every assignment is one of those, and which is never passed by `ref` -- the "what it created" of the glossary, read off the body without flow, since the value is fresh at every assignment;
-- a struct held by value: a struct-typed local, parameter (not `ref` or `in`) or field, read as a copy;
+- a struct held by value: a struct-typed local, pattern binding, parameter (not `ref` or `in`) or field, read as a copy;
+- the elements of a tuple held by value, in the same places, and of a tuple a call or a property returns (`Origins.OfStorage`). The tuple itself is still external when it was handed in, since an element may hold an object the scope does not own: such a tuple is not stored in an instance the scope owns (Requirement 6.4), and the object is read as any external one;
+- the struct or tuple in an optional held by value, in the same places: an optional of a value is copied whole ([optional-types Requirement 7.1](../optional-types/requirements.md)), so what a readonly field holds in one cannot change. Any other union boxes a struct, and another reference to the box can change it, so reading a struct out of one is a read of external storage unless the struct is readonly;
 - for a local scope only, `this` and every owned field of it (`ThisTiers.IsOwned`), and what those own in turn;
 - for a lambda or local function, a captured variable the enclosing scope owns.
 

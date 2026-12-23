@@ -325,6 +325,60 @@ public sealed partial class StorageWriteSummaryTests
     }
 
     [Theory]
+    [InlineData("the method's default", true)]
+    [InlineData("the default of a method that calls it", true)]
+    [InlineData("the default of a method that calls itself at a larger type", true)]
+    [InlineData("a field left to its default", true)]
+    [InlineData("a field left to its default beside a constructor", true)]
+    [InlineData("a field of a type that defaults it", true)]
+    [InlineData("the method's default", false)]
+    [InlineData("a field of a type that defaults it", false)]
+    public void ADefaultOfATypeParameterRunsTheInitializersOfWhatACallerClosesItWith(string defaulted, bool writesInInitializer)
+    {
+        var baseType = new Generic("Base", "X");
+        baseType.Count.Initializer = writesInInitializer
+            ? Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value))
+            : null;
+        var holder = new Generic("Holder", "H");
+        var made = new Generic("Made", "M");
+        var constructor = made.Constructor([], Body());
+        var helper = new Generic("Helper", "Z");
+        var make = helper.Method("Make", [], null);
+        var u = BindingFragments.Parameter(make, "U");
+        make.Body!.Statements = Body(new DefaultExpression(Node(), u)).Statements;
+        var twice = helper.Method("Twice", [], null);
+        var v = BindingFragments.Parameter(twice, "V");
+        twice.Body!.Statements = Body(Call(Callee(This(helper.Type), make, v), make)).Statements;
+        var loop = helper.Method("Loop", [], null);
+        var w = BindingFragments.Parameter(loop, "W");
+        loop.Body!.Statements = Body(Call(Callee(This(helper.Type), loop, closed(holder, w)), loop), new DefaultExpression(Node(), w)).Statements;
+        var outer = new Generic("Outer", "T");
+        var filled = closed(baseType, outer.T);
+        var reaches = outer.Method("Reaches", [], Body(defaulted switch
+        {
+            "the method's default" => Call(Callee(This(helper.Type), make, filled), make),
+            "the default of a method that calls it" => Call(Callee(This(helper.Type), twice, filled), twice),
+            "the default of a method that calls itself at a larger type" => Call(Callee(This(helper.Type), loop, filled), loop),
+            "a field left to its default" => New(holder, filled, constructor: null),
+            "a field left to its default beside a constructor" => New(made, filled, constructor),
+            "a field of a type that defaults it" => Call(Callee(This(helper.Type), make, closed(holder, filled)), make),
+            _ => throw new ArgumentOutOfRangeException(nameof(defaulted)),
+        }));
+        var settled = outer.Method("Settled", [], Body(Call(Callee(This(helper.Type), make, closed(baseType, Int32)), make), New(holder, Int32, constructor: null)));
+
+        var writes = Gather(baseType, holder, made, helper, outer);
+
+        Assert.Equal(writesInInitializer ? Set(outer.T) : Set(), writes[(reaches, StorageAccess.Read)]);
+        Assert.Empty(writes[(settled, StorageAccess.Read)]);
+        Assert.Empty(writes[(make, StorageAccess.Read)]);
+
+        ConstructedType closed(Generic type, IMistType argument)
+        {
+            return Interner.GetOrCreateConstructedType(type.Type, [argument]);
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AConstructionRunsNoStaticInitializer(bool isStatic)

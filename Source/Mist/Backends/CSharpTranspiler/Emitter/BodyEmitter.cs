@@ -1272,7 +1272,7 @@ internal static partial class BodyEmitter
 
             case MemberAccessExpression read when InlinedVariant(read) is { Value: { } inlined }:
                 writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
-                EmitUnderlying(inlined, (read.Type as EnumType)?.UnderlyingType, writer, diagnostics);
+                EmitUnderlying(inlined, EnumClosings.Underlying(read.Type), writer, diagnostics);
                 writer.Append(")");
                 break;
 
@@ -2275,7 +2275,7 @@ internal static partial class BodyEmitter
 
         return OptionalUnion.InnerType(compared) is { } present
             && ConversionRelation.CloneSourceOf(ConversionRelation.Unrefined(present)) is not null
-            && !EmittedEquality.Exists(compared, (EnumType)comparison.Bound.Type, interner: null);
+            && !EmittedEquality.Exists(compared, comparison.Bound.Type, interner: null);
     }
 
     /// <summary>
@@ -2436,7 +2436,7 @@ internal static partial class BodyEmitter
     /// </summary>
     private static ComparisonPattern? EnumVariantTested(Pattern pattern)
     {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison ? comparison : null;
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal } comparison && EnumClosings.Declared(comparison.Bound.Type) is not null ? comparison : null;
     }
 
     /// <summary>
@@ -2791,7 +2791,7 @@ internal static partial class BodyEmitter
     private static void EmitComparison(
         ComparisonPattern comparison, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(comparison.Bound.Type is EnumType)
+        if(EnumClosings.Declared(comparison.Bound.Type) is not null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedEnumPattern, comparison.Node, null,

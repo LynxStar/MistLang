@@ -19,7 +19,7 @@ internal static class OperatorChains
     {
         var declared = Plain(from);
 
-        if(to is null || declared is not EnumType)
+        if(to is null || EnumClosings.Declared(declared) is null)
         {
             return [];
         }
@@ -56,7 +56,7 @@ internal static class OperatorChains
 
     private static IMistType? Next(IMistType type)
     {
-        return type is EnumType { Assembly.HasMistSource: true } declared ? declared.UnderlyingType : ConversionRelation.CloneSourceOf(type);
+        return EnumClosings.Declared(type) is { Assembly.HasMistSource: true } ? EnumClosings.Underlying(type) : ConversionRelation.CloneSourceOf(type);
     }
 
     private static IMistType Plain(IMistType type)

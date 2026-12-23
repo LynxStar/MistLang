@@ -15,7 +15,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis;
 
-internal readonly record struct ExitDrop(string Name, Method Drop, SyntaxNode At, bool IsAwait, LocalDeclarationStatement? Declaration = null);
+internal readonly record struct ExitDrop(string Name, Method Drop, SyntaxNode At, bool IsAwait, LocalDeclarationStatement? Declaration = null, bool IsReached = true);
 
 /// <summary>
 /// Exit calls must match backend DropInsertion: a divergence judges drops that never run or
@@ -58,7 +58,7 @@ internal static partial class PurityJudge
 
     public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
     {
-        return ExitDrops(root, member, nodes).Where(exit => !exit.IsAwait);
+        return ExitDrops(root, member, nodes).Where(exit => exit is { IsAwait: false, IsReached: true });
     }
 
     public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
@@ -111,7 +111,7 @@ internal static partial class PurityJudge
                 {
                     foreach(var (drop, isAwait) in Ending(local.Type, awaitable: true, results: EndedValues.IsUnread(declaration, [start])))
                     {
-                        yield return new ExitDrop(local.Name, drop, acquired, isAwait, declaration);
+                        yield return new ExitDrop(local.Name, drop, acquired, isAwait, declaration, planned().Reaches(local));
                     }
                 }
 
@@ -311,11 +311,12 @@ internal static partial class PurityJudge
                     || (LocalLifetimes.IsRelevant(type) && planned().Follows(identity)
                         && planned().Narrowed(identity, LifetimeRelease.AtExit) != LifetimeRelease.None));
 
+            var isReached = !LocalLifetimes.IsTracked(type) || planned().Reaches(identity) || (chained is not null && chained.Reaches(identity));
             if(released)
             {
                 foreach(var (drop, isAwait) in Ending(type, awaitable: false))
                 {
-                    yield return new ExitDrop(name, drop, at, isAwait);
+                    yield return new ExitDrop(name, drop, at, isAwait, IsReached: isReached);
                 }
             }
         }

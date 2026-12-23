@@ -20,6 +20,7 @@ internal static class StorageLocations
     {
         return expression switch
         {
+            _ when UnknownViewReferences.CopyOf(expression) is { } copy => copy,
             LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression or ThisExpression
                 or ElementReadExpression or ErrorExpression or UnresolvedExpression or UnboundLambdaExpression or UnboundContextualExpression => null,
             MemberAccessExpression { Member: FieldResult found } access => found.Field.Modifiers.IsStatic || !OwnedTypes.IsValueHolder(access.Receiver.Type)
@@ -62,6 +63,7 @@ internal static class StorageLocations
     {
         return target switch
         {
+            _ when UnknownViewReferences.CopyOf(target) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
             SpreadExpression spread => NotAssignable(spread.Operand),

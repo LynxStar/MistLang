@@ -171,12 +171,25 @@ internal static partial class UnitHoisting
         return call.Receiver is MemberAccessExpression { IsConditional: false, Receiver: LocalReferenceExpression local } access
             && ((operands[0] is { Reading: Reading.Receiver, Expression: var receiver } && ReferenceEquals(receiver, local))
                 || (operands[0] is { Reading: Reading.Value, Expression: var callee } && ReferenceEquals(callee, access) && CallsMemberValue(call, access)))
-            && operands.Skip(1).All(operand => operand.Reading == Reading.Value && !operand.CaptureValue)
-            && call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
-            && call.Arguments.All(argument => argument is not SpreadExpression)
+            && PassesOnlyValues(call, operands.Skip(1))
             && (call.Method is null || !AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)))
-            && !BodyEmitter.HasDependentCallSlot(call)
                 ? local : null;
+    }
+
+    internal static bool LendsOnlyOutside(InvocationExpression call, Func<Expression, bool> reachesReceiver)
+    {
+        return CallArguments(call).All(operand => operand.Reading == Reading.Value || !reachesReceiver(operand.Expression)) && TakesArgumentsFirst(call);
+    }
+
+    private static bool PassesOnlyValues(InvocationExpression call, IEnumerable<Operand> arguments)
+    {
+        return arguments.All(operand => operand.Reading == Reading.Value && !operand.CaptureValue) && TakesArgumentsFirst(call);
+    }
+
+    private static bool TakesArgumentsFirst(InvocationExpression call)
+    {
+        return call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
+            && call.Arguments.All(argument => argument is not SpreadExpression) && !BodyEmitter.HasDependentCallSlot(call);
     }
 
     private static bool CallsMemberValue(InvocationExpression call, MemberAccessExpression access)
@@ -200,6 +213,11 @@ internal static partial class UnitHoisting
 
     private static bool ReplaysPattern(Expression operation, List<Operand> operands)
     {
+        if(BodyEmitter.ReplaysLentReceiver(operation))
+        {
+            return true;
+        }
+
         var receiver = operation switch
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: LocalReferenceExpression local } } call

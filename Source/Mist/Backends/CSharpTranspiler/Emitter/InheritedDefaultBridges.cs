@@ -68,7 +68,7 @@ internal static class InheritedDefaultBridges
             for(var index = 0; index < owner.ConformancesList.Count; index++)
             {
                 var conformance = owner.ConformancesList[index];
-                if(!reached.Add(conformance.AbstractType.FullyQualifiedName))
+                if(!reached.Add(conformance.AbstractType.FullyQualifiedName) && ReferenceEquals(owner, type))
                 {
                     continue;
                 }

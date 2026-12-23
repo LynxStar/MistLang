@@ -268,7 +268,7 @@ internal sealed partial class HeldValues
         return function switch
         {
             Method { Body: { } body } => ReturnedBy(body),
-            LambdaExpression lambda when ((object?)lambda.Body ?? lambda.Result) is { } result => ReturnedBy(result),
+            LambdaExpression lambda when((object?)lambda.Body ?? lambda.Result) is { } result => ReturnedBy(result),
             AsyncBlockExpression block => ReturnedBy(block.Body),
             _ => Held.Nothing,
         };

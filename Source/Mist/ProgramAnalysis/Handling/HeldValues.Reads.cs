@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -97,20 +96,20 @@ internal sealed partial class HeldValues
 
             if(!IsOrdered)
             {
-                Solve(nested, From(created.GetValueOrDefault(creation)));
+                Solve(nested, from(created.GetValueOrDefault(creation)));
             }
             else if(!followedRuns.Contains(function) && !handed.ContainsKey(function))
             {
-                Start(function, From(created.GetValueOrDefault(creation)));
+                Start(function, from(created.GetValueOrDefault(creation)));
             }
         }
 
         foreach(var (function, sites) in handed)
         {
-            Start(function, From(sites));
+            Start(function, from(sites));
         }
 
-        Holdings From(List<(FlowBlock Block, Holdings After)>? sites)
+        Holdings from(List<(FlowBlock Block, Holdings After)>? sites)
         {
             return sites is null ? anywhere
                 : sites.Select(site => Following(site.Block).Aggregate(site.After, (state, block) => Throughout(state, within[block]))).Aggregate(Throughout);
@@ -127,9 +126,9 @@ internal sealed partial class HeldValues
     private void Start(object function, Holdings captured)
     {
         var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Seen(captured)));
-        var known = starts.TryGetValue(function, out var found) ? found : starts[function] = [];
+        var begun = starts.TryGetValue(function, out var found) ? found : starts[function] = [];
 
-        if(known.Count == StartsFollowed || !known.Add(entry))
+        if(begun.Count == StartsFollowed || !begun.Add(entry))
         {
             return;
         }

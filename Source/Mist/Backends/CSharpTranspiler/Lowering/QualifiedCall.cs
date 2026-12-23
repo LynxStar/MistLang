@@ -170,6 +170,7 @@ internal static class QualifiedCall
             && !ReferenceEquals(derived, writer)
             ? DefaultMemberDuplication.For(derived, derived.MethodsList)
                 .Find(entry => ReferenceEquals(entry.Method, method.SourceDeclaration ?? method) && entry.CalledFrom?.Contains(writer) == true)?.GeneratedName
+                ?? InheritedDefaultName(derived, selected)
             : null;
     }
 

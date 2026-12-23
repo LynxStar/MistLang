@@ -104,10 +104,20 @@ internal static class DefaultMemberDuplication
                     || restated.Exists(entry => IsPublicCopy(entry) && ErasedAnswers.Takes(method, substitution, entry.Method, Closing(type, entry)));
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
                     || (throughWith && type is StructType && !isRefStruct && !takenOver && !YieldsToObject(method, substitution))
-                    || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
-                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
                     || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
                 {
+                    continue;
+                }
+
+                if(ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
+                    && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
+                {
+                    if(!throughWith && type is StructType { BaseType: not null } derived && !AbstractDispatch.Dispatched(method)
+                        && AncestorsCalling(derived, closing, method, link => ReferenceEquals(link.Type, answer.DeclaringType)) is { Count: > 0 } ancestors)
+                    {
+                        keep(ancestors);
+                    }
+
                     continue;
                 }
 
@@ -115,10 +125,9 @@ internal static class DefaultMemberDuplication
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
                     if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                        && AncestorsCalling((StructType)type, closing, method, link => Maps(link.Type, link.Substitution, closing, method)) is { Count: > 0 } callers)
                     {
-                        restated.Add(new RestatedDefault(method, path, closing,
-                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
+                        keep(callers);
                     }
 
                     continue;
@@ -247,6 +256,12 @@ internal static class DefaultMemberDuplication
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
                 }
+
+                void keep(List<StructType> callers)
+                {
+                    restated.Add(new RestatedDefault(method, path, closing,
+                        GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
+                }
             }
         }
 
@@ -310,18 +325,24 @@ internal static class DefaultMemberDuplication
     }
 
     /// <summary>
-    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves. Struct
-    /// inheritance overrides nothing, so those bodies keep the default where the struct's closing runs the mapped member.
+    /// The ancestors above every struct that <paramref name="answers"/> the slot whose bodies call its default on themselves.
+    /// Struct inheritance overrides nothing, so those bodies keep the default where the struct's closing runs that answer.
     /// </summary>
-    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot)
+    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot,
+        Predicate<(ConcreteType Type, IMistType Reached, TypeSubstitution Substitution)> answers)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(derived).ToList();
-        var mapper = chain.FindLastIndex(link => link.Type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))));
+        var answering = chain.FindLastIndex(answers);
         var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
 
-        return [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
+        return [.. chain.Take(lister + 1).Skip(answering + 1).Select(link => link.Type).OfType<StructType>()
             .Where(ancestor => SourceBodies.OfMembers(ancestor).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node => CallsOnSelf(node, slot))))];
+    }
+
+    private static bool Maps(ConcreteType type, TypeSubstitution substitution, IMistType closing, Method slot)
+    {
+        return type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
+            mapping.TargetName == slot.Name && ContextKeys.Same(substitution.Apply(mapping.Declarer, interner: null), closing)));
     }
 
     private static bool CallsOnSelf(object node, Method slot)

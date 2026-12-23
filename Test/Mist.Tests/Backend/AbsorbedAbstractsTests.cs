@@ -593,18 +593,7 @@ public sealed class AbsorbedAbstractsTests
     [InlineData(true)]
     public void ABodyOfTheBase_KeepsTheDefaultItCallsWhereTheDerivedStructsWithBlockMapsIt(bool below)
     {
-        var hold = Contract("IHold", answered: true);
-        var held = hold.MethodsList[0];
-        var root = Struct("Root", null, hold);
-        _ = Size(root);
-        Calls(root, hold);
-        var node = HandBuiltModel.Node();
-        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
-        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
-        {
-            DeclaringType = root,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
-        });
+        var (hold, held, root) = CallingRoot();
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         var type = below ? Struct("Leaf", middle) : middle;
@@ -620,6 +609,40 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ABodyOfTheBase_KeepsTheDefaultItCallsWhereTheDerivedStructDeclaresThatMember(bool lists, bool below)
+    {
+        var (hold, held, root) = CallingRoot();
+        var middle = Struct("Middle", root, lists ? [hold] : []);
+        var own = Held(middle);
+        var type = below ? Struct("Leaf", middle) : middle;
+
+        var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, held));
+        var text = Emit(type);
+
+        Assert.Equal<StructType>([root], kept.CalledFrom!);
+        Assert.False(kept.AnswersClosing);
+        Assert.Contains($"return {kept.GeneratedName}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
+        Assert.Contains($"int {own.Name}()", text, StringComparison.Ordinal);
+        Assert.Null(QualifiedCall.Name(type, held));
+    }
+
+    [Fact]
+    public void ACallOnThisInABodyOfTheBase_NamesTheCopyOfTheDefaultTheDerivedStructTakes()
+    {
+        var (_, held, root) = CallingRoot();
+        var type = Struct("Leaf", root);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, held));
+
+        Assert.Contains($"return this.{copy.GeneratedName}();", Emit(type), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ADefaultNoBodyOfTheBaseCalls_IsNotCarriedWhereTheDerivedStructsWithBlockMapsIt()
     {
@@ -630,6 +653,23 @@ public sealed class AbsorbedAbstractsTests
         Calls(middle, hold);
 
         Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+    }
+
+    private (AbstractType Hold, Method Held, StructType Root) CallingRoot()
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
+        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
+        });
+        return (hold, held, root);
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)

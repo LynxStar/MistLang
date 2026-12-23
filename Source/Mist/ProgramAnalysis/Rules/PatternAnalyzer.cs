@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -286,8 +287,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
-        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent.
+        // C# compares more with an optional than Comparability lists, such as a constant with System.IComparable?.
+        // Those stay silent.
         if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
         {
             return null;
@@ -301,7 +302,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(comparison.Kind == ComparisonKind.Equal)
         {
             var holds = isNewtype
-                ? comparison.Bound.Type is EnumType constant && NewtypeMeets(constant, comparison.Bound, input, held, interner)
+                ? comparison.Bound.Type is EnumType constant && EmittedEquality.Exists(Requirement.Unrefined(held), constant, interner)
                 : Comparability.HoldsConstant(held, comparison.Bound, interner);
 
             return holds
@@ -319,18 +320,6 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
 
         return null;
-    }
-
-    private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)
-    {
-        return (constant.Assembly.HasMistSource || !ClonesAnIntrinsic(held))
-            && (input is UnionType || Comparability.HoldsConstant(held, bound, interner));
-    }
-
-    private static bool ClonesAnIntrinsic(IMistType type)
-    {
-        return ConversionRelation.CloneSourceOf(Requirement.Unrefined(type)) is { } source
-            && (source is ConcreteType { IsIntrinsic: true } || ClonesAnIntrinsic(source));
     }
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)

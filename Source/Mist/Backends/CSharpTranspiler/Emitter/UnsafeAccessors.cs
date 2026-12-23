@@ -198,14 +198,15 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
     private static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderParameters(parent) : [];
-        return enclosing.Concat(declaring.TypeParametersList);
+        return enclosing.Concat(declaring.TypeParametersList).Concat(SlotLift.Synthesized(declaring));
     }
 
     private static IEnumerable<string> HolderArguments(MemberType declaring, ConstructedType? construction)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderArguments(parent, construction?.Enclosing) : [];
         var arguments = construction?.TypeArguments ?? declaring.TypeParametersList;
-        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)));
+        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)))
+            .Concat(SlotLift.Fillers([.. arguments], declaring.TypeParametersList).Select(TypeNameEmitter.Emit));
     }
 
     private string Declare(object member, MemberType declared, IMistType owner, string stem, Func<MemberType, string, string, string[]> declaration)

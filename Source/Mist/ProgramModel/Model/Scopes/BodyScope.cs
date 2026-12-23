@@ -30,8 +30,6 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     public IReadOnlyDictionary<string, LocalVariable> Locals => locals;
 
-    public bool HoldsNothing => locals.Count == 0 && functions.Count == 0 && narrowed.Count == 0 && aliases.Count == 0;
-
     /// <summary>
     /// Keyed by node rather than by name so a declaration whose name is refused as a duplicate still
     /// binds its own body rather than the first declaration's.
@@ -256,6 +254,27 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
         }
 
         return null;
+    }
+
+    public Action Remember()
+    {
+        return restoring(locals) + restoring(functions) + restoring(functionsByNode) + restoring(narrowed)
+            + restoring(forgotten) + restoring(aliases) + restoring(rebound);
+
+        static Action restoring<T>(ICollection<T> held)
+        {
+            T[] remembered = [.. held];
+
+            return () =>
+            {
+                held.Clear();
+
+                foreach(var item in remembered)
+                {
+                    held.Add(item);
+                }
+            };
+        }
     }
 
     protected override LookupResult LookupSelf(LookupRequest request)

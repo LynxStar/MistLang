@@ -129,13 +129,75 @@ public sealed class ExtensionFallbackTests
         Assert.Empty(fragments.Diagnostics.ToImmutableArray());
     }
 
-    private Expression Nested(int level, Func<bool, bool> answers)
+    [Theory]
+    [InlineData(false, Depth, Depth)]
+    [InlineData(true, 2 * Depth, Depth * Depth)]
+    public void CallsWhoseArgumentsDeclareALocalDoNotDoubleWithEachLevel(bool lessSpecific, int fewest, int most)
+    {
+        _ = Nested(0, widened => !lessSpecific || widened, level => Declare($"a{level}"));
+
+        Assert.InRange(bindings, fewest, most);
+        Assert.Equal(Enumerable.Range(0, Depth).Select(level => $"a{level}"), fragments.Scope.Locals.Keys);
+        Assert.Empty(fragments.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnAnswerIsFoundAgainWhicheverScopesHoldTheSameLocals()
+    {
+        var enclosing = fragments.Binding.Scope;
+
+        foreach(var holders in new[] { new[] { 0, 1 }, [0, 0] })
+        {
+            BodyScope[] scopes = [new(enclosing), null!];
+            scopes[1] = new BodyScope(scopes[0]);
+
+            foreach(var (holder, name) in holders.Zip(["a", "b"]))
+            {
+                fragments.Binding.Scope = scopes[holder];
+                Declare(name);
+            }
+
+            fragments.Binding.Scope = scopes[1];
+            _ = Bind(0, group => group.Candidates.Count > 1);
+        }
+
+        Assert.Equal(3, bindings);
+    }
+
+    [Theory]
+    [InlineData(true, "a1")]
+    [InlineData(false, "a0")]
+    public void OnlyTheAttemptThatDecidesLeavesWhatItDeclaredAndNarrowed(bool answered, string left)
+    {
+        var number = fragments.Built.Type("Int32");
+        LocalVariable[] narrowed = [new("n0", number), new("n1", number)];
+
+        _ = Bind(0, group =>
+        {
+            var attempt = group.Candidates.Count - 1;
+            Declare($"a{attempt}");
+            fragments.Scope.Narrow(narrowed[attempt], number);
+            return answered && attempt == 1;
+        });
+
+        Assert.Equal([left], fragments.Scope.Locals.Keys);
+        Assert.Equal([!answered, answered], narrowed.Select(local => BodyScope.NarrowedIn(fragments.Scope, local) is not null));
+    }
+
+    private void Declare(string name)
+    {
+        fragments.Binding.Scope.DeclareLocal(new LocalVariable(name, fragments.Built.Type("Int32")), calls[0], fragments.Diagnostics);
+    }
+
+    private Expression Nested(int level, Func<bool, bool> answers, Action<int>? before = null)
     {
         return Bind(level, group =>
         {
+            before?.Invoke(level);
+
             if(level + 1 < Depth)
             {
-                _ = Nested(level + 1, answers);
+                _ = Nested(level + 1, answers, before);
             }
 
             return answers(group.Candidates.Count > 1);

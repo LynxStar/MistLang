@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
@@ -12,7 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// trial and binding around it, and a call nested n deep would be tried 2^n times if each meeting asked again. The
 /// answer is kept under everything around the call that a trial can change, since a lambda tried under several
 /// parameter types can have the calls inside it answered differently under each, but only for the locals whose names
-/// the call's text holds: one it cannot mention would only have the same question asked again.
+/// the call's text holds: one it cannot mention would only have the same question asked again. Which scope holds
+/// a local is left out, since a trial binds in a scope of its own what the binding after it puts in the enclosing one.
 /// </summary>
 internal sealed class ExtensionReadings
 {
@@ -55,17 +57,24 @@ internal sealed class ExtensionReadings
                 ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice,
             ];
 
+            var visible = new SortedDictionary<string, LocalVariable>(StringComparer.Ordinal);
+
             for(Scope? scope = ctx.Scope; scope is not null; scope = scope.Parent)
             {
                 if(scope is BodyScope body)
                 {
                     foreach(var local in body.Locals.Values.Where(local => names?.Contains(local.Name) != false))
                     {
-                        met.Add(local.Name);
-                        met.Add(local.Type);
-                        met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
+                        _ = visible.TryAdd(local.Name, local);
                     }
                 }
+            }
+
+            foreach(var (name, local) in visible)
+            {
+                met.Add(name);
+                met.Add(local.Type);
+                met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
             }
 
             around = [.. met];

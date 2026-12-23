@@ -23,6 +23,8 @@ internal sealed partial class TypeSubstitution
 
     private readonly Dictionary<TypeParameter, IMistType?> wholePacks;
 
+    public bool IsSettled { get; private init; }
+
     public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
 
     private TypeSubstitution(
@@ -64,7 +66,8 @@ internal sealed partial class TypeSubstitution
     public static TypeSubstitution ForPath(
         ConstructedType? receiver, IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
     {
-        return ForReceiver(receiver).ThroughPath(path, interner);
+        var closing = ForReceiver(receiver).ThroughPath(path, interner);
+        return interner is null ? closing.Settled() : closing;
     }
 
     public TypeSubstitution ThroughPath(IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
@@ -170,7 +173,7 @@ internal sealed partial class TypeSubstitution
             packs[parameter] = whole;
         }
 
-        return new TypeSubstitution(combined, packs);
+        return new TypeSubstitution(combined, packs) { IsSettled = IsSettled || other.IsSettled };
     }
 
     public TypeSubstitution CloseArguments(TypeSubstitution enclosing, TypeInterner interner)
@@ -217,6 +220,28 @@ internal sealed partial class TypeSubstitution
         }
 
         return new TypeSubstitution(new Dictionary<TypeParameter, IMistType>(bindings) { [parameter] = argument }, packs);
+    }
+
+    public TypeSubstitution Settled()
+    {
+        if(IsSettled)
+        {
+            return this;
+        }
+
+        var closed = bindings.Where(pair => !ReferenceEquals(pair.Key, pair.Value)).ToList();
+        var mentioned = closed.SelectMany(pair => TypeParameterOccurrences.In(pair.Value)).Distinct()
+            .Where(parameter => !parameter.IsPack && closed.Exists(pair => ReferenceEquals(pair.Key, parameter is SettledParameter standIn ? standIn.Written : parameter)))
+            .ToList();
+
+        if(mentioned.Count == 0)
+        {
+            return this;
+        }
+
+        var standing = new TypeSubstitution(mentioned.Where(parameter => parameter is not SettledParameter)
+            .ToDictionary(parameter => parameter, parameter => (IMistType)parameter.Settled));
+        return new TypeSubstitution(bindings.ToDictionary(pair => pair.Key, pair => standing.Apply(pair.Value, interner: null)), wholePacks) { IsSettled = true };
     }
 
     private bool TryGetPack(TypeParameter parameter, [NotNullWhen(true)] out IMistType? whole)
@@ -267,6 +292,11 @@ internal sealed partial class TypeSubstitution
 
         if(type is TypeParameter parameter)
         {
+            if(parameter is SettledParameter { Written: var written })
+            {
+                return IsSettled || !bindings.TryGetValue(written, out var rebound) ? type : rebound;
+            }
+
             if(!bindings.TryGetValue(parameter, out var argument)
                 && (parameter.EnclosingParameter is not { } original || !bindings.TryGetValue(original, out argument)))
             {

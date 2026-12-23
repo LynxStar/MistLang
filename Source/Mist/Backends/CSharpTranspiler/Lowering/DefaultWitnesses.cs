@@ -267,7 +267,7 @@ internal static partial class DefaultWitnesses
 
     public static bool IsWitnessed(TypeParameter parameter)
     {
-        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(parameter) == true;
+        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
@@ -413,7 +413,7 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return RestatedSource(type) ?? (DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null);
+        return RestatedSource(type) ?? (DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

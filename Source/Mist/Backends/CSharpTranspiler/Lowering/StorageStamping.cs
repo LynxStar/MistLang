@@ -133,7 +133,7 @@ internal static class StorageStamping
         };
     }
 
-    public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
+    public static IEnumerable<IMistType> Registered(object body, IMistType? enclosing)
     {
         if(program is null || (hidden ??= Stamped(StampInstantiations.Candidates(program), nameable: false)).Count == 0)
         {
@@ -141,9 +141,12 @@ internal static class StorageStamping
         }
 
         var mentioned = StampVisibility.Mentioned(body);
+        return hidden.Where(type => StampVisibility.Registers(body, mentioned, enclosing, type));
+    }
 
-        var registrations = hidden
-            .Where(type => StampVisibility.Registers(body, mentioned, enclosing, type))
+    public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
+    {
+        var registrations = Registered(body, enclosing)
             .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
             .Where(stamp => stamp.Value is not null)
             .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")

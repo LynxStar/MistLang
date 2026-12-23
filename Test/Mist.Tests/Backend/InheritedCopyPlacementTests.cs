@@ -34,7 +34,7 @@ public sealed class InheritedCopyPlacementTests
         holder = Declare("Holder<>", self);
         var parameter = Parameter(holder, holder.Scope, "T");
         Hold(holder, "Value", built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]));
-        copy = (ConstructedType)built.Interner.GetOrCreateConstructedType(holder, [part]);
+        copy = built.Interner.GetOrCreateConstructedType(holder, [part]);
     }
 
     [Theory]

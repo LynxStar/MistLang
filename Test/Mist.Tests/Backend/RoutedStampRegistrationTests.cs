@@ -94,6 +94,29 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Fact]
+    public void AStructNestedInAValueRoutedTypeIsNotRegisteredThoughItDeclaresADefault()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var nested = new StructType("Part", "Probe", new Scope(cell.Scope), cell, null) { Modifiers = cell.Modifiers };
+        _ = GenericDefaultShapes.Slot(nested, "size", slots.Int, HandBuiltModel.Literal(slots.Int, 5L));
+
+        Assert.DoesNotContain("__CreateDefault(", Emit(nested).Runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnArrayOfAStructNestedInAValueRoutedTypeIsStampedWithTheEnclosingSlot()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+        var nested = new StructType("Part", "Probe", new Scope(cell.Scope), cell, null) { Modifiers = cell.Modifiers };
+        nested.FieldsList.Add(new Field("size", slots.Int, default, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = nested });
+
+        Assert.True(StructStamp.Stamps(nested));
+        Assert.Equal("Part.__CreateDefault(__N)", StructStamp.Of(nested, new DiagnosticBag()));
+    }
+
+    [Fact]
     public void AWitnessSuppliesTheDeclaredDefaultOfAStructClosedOverAValueRoutedOneItDoesNotHold()
     {
         using var routes = SlotRoutes.Enter([n]);

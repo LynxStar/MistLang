@@ -168,6 +168,12 @@ internal static partial class BodyEmitter
         return values;
     }
 
+    private static List<string> CreationSlotValues(IMistType written, DiagnosticBag diagnostics)
+    {
+        using var leaving = SlotReach.OfPassed(written);
+        return SlotValues(Unaliased(TypeNameEmitter.Closed(written)), diagnostics);
+    }
+
     internal static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
     {
         return SlotRoutes.Argument(closing, parameter) ?? parameter;
@@ -188,7 +194,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
+    internal static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
         InvocationExpression invocation)
     {
         if(invocation.Method is not { } method)
@@ -380,6 +386,7 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
+        using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
         return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
     }
 

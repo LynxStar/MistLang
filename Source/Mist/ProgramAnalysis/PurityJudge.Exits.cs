@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -381,7 +382,8 @@ internal static partial class PurityJudge
         return Drops(type, awaitable, []);
     }
 
-    private static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable, HashSet<ConcreteType> visited, bool results = false)
+    private static IEnumerable<(Method Drop, bool IsAwait)> Drops(
+        IMistType type, bool awaitable, HashSet<ConcreteType> visited, bool results = false, bool inherited = false)
     {
         if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
         {
@@ -455,7 +457,7 @@ internal static partial class PurityJudge
             yield break;
         }
 
-        if(!DropsAtScopeExit(concrete))
+        if(!inherited && !DropsAtScopeExit(concrete))
         {
             yield break;
         }
@@ -463,6 +465,14 @@ internal static partial class PurityJudge
         foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
             foreach(var drop in FieldDrops(field, concrete, type as ConstructedType, visited))
+            {
+                yield return drop;
+            }
+        }
+
+        if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear) && concrete.BaseType is { } parent)
+        {
+            foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true))
             {
                 yield return drop;
             }

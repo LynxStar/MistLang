@@ -283,7 +283,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal static bool BindsScrutinee(SwitchArm arm)
     {
-        return Binding(arm.Pattern, inArm: true)?.Binding is { } binding && LocalLifetimes.EndsTracked(binding.Type);
+        return Binding(arm.Pattern, inArm: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
     }
 
     private (int LastTest, bool Resumes) GuardedTemporaryCustody(SwitchExpression choice)
@@ -336,23 +336,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Owning(pattern, scrutinee)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
     }
 
-    /// <summary>
-    /// A matched value ends once, by whoever holds it, so an arm that names it by a type which only inherits its
-    /// <c>Drop</c> has to take it from a scrutinee that is followed itself.
-    /// </summary>
-    internal static bool OwnsInherited(LocalVariable binding, Expression scrutinee)
-    {
-        return LocalLifetimes.InheritsTracked(binding.Type) && LocalLifetimes.IsTracked(scrutinee.Type);
-    }
-
     internal static bool OwnedByArmWithin(Expression selection, LocalVariable binding)
     {
-        return OwningChoice(selection, binding) is not null;
-    }
-
-    private static SwitchExpression? OwningChoice(Expression selection, LocalVariable binding)
-    {
-        return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().FirstOrDefault(choice => choice.Arms.Any(arm =>
+        return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
             ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
                 ? Binding(arm.Pattern, inArm: true) : null))?.Binding, binding)));
     }
@@ -374,9 +360,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             return [];
         }
 
-        if(OwningChoice(selection, local) is { } owning)
+        if(OwnedByArmWithin(selection, local))
         {
-            return LocalLifetimes.IsTracked(local.Type) || OwnsInherited(local, owning.Scrutinee) ? [name] : [];
+            return LocalLifetimes.IsTracked(local.Type) ? [name] : [];
         }
 
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()

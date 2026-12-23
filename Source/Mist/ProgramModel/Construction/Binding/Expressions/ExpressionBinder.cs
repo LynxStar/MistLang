@@ -509,6 +509,11 @@ internal static class ExpressionBinder
     {
         var constructed = type as ConstructedType;
 
+        if(type is RefinedType && ConversionRelation.Unrefined(type) is ConcreteType scalar && Scalars.Contains(scalar.FullyQualifiedName))
+        {
+            return (arguments, ImplicitConstruction(scalar, arguments, node, context, scalar));
+        }
+
         if(ConstructionTarget(type) is not ConcreteType definition)
         {
             return (arguments, new OverloadChoice<Constructor> { Selected = null });

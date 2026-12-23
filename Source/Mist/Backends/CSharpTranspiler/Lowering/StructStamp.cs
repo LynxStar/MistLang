@@ -16,6 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class StructStamp
 {
+    [ThreadStatic]
+    private static bool building;
+
     public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
     {
         return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static);
@@ -38,6 +41,15 @@ internal static class StructStamp
         return Needed(closed) ? Build(closed, diagnostics, use) : null;
     }
 
+    /// <summary>
+    /// What a default that starts a witnessed parameter's storage reads while an element's stamp is built: the parameter
+    /// has no default of its own in C#, and without one the struct around it would lose the defaults it declares.
+    /// </summary>
+    public static string? Supplied(IMistType type)
+    {
+        return building && type is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter) ? $"() => {Witnessed(parameter, Use.Element)}" : null;
+    }
+
     public static string WithFactories(IMistType element, DiagnosticBag diagnostics)
     {
         return Build(BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)), diagnostics, Use.Registration);
@@ -53,7 +65,7 @@ internal static class StructStamp
     public static IEnumerable<ConstructorInput> FactoryInputs(IMistType element)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return Needed(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
+        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
     }
 
     private static IEnumerable<ConstructorInput> PartFactoryInputs(IMistType type, HashSet<IMistType> seen)
@@ -161,10 +173,30 @@ internal static class StructStamp
     {
         return type switch
         {
-            TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
-            NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
-            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, use),
+            ITupleType tuple => Tuple(type, [.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Part(element, diagnostics, use))]),
+            _ => Default(type, use) ?? FromParts(type, diagnostics, use),
         };
+    }
+
+    private static string? Default(IMistType type, Use use)
+    {
+        var enclosing = building;
+        building = use == Use.Element && DeclaredZero.Declares(type);
+
+        try
+        {
+            return DefaultSynthesis.Expression(type);
+        }
+        finally
+        {
+            building = enclosing;
+        }
+    }
+
+    private static string Tuple(IMistType type, string[] parts)
+    {
+        var elements = string.Join(", ", parts);
+        return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(type)}({elements})" : $"({elements})";
     }
 
     private static string Part(IMistType member, DiagnosticBag diagnostics, Use use)
@@ -176,7 +208,7 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
+        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
             ? Build(closed, diagnostics, use)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }

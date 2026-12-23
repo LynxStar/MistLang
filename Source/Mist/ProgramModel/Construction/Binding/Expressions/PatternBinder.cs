@@ -259,7 +259,7 @@ internal static partial class PatternBinder
         var (enumName, variantName) = (qualifiedName[..lastDot], qualifiedName[(lastDot + 1)..]);
 
         if(ctx.Scope.Lookup(new LookupRequest(enumName, MemberVisibility.None, node))
-            is not TypeResult { Type: EnumType enumType }
+            is not TypeResult { Type: EnumType enumType } found
             || enumType.MembersList.Find(member => member.Name == variantName) is not { } variant)
         {
             return null;
@@ -267,7 +267,7 @@ internal static partial class PatternBinder
 
         context.ProgramModel.TypeNamings.Record(enumType, ctx.Scope, node);
 
-        var closed = context.Resolver.CloseNamed(enumType, ctx.Scope, enumName, node);
+        var closed = context.Resolver.CloseNamed(found, ctx.Scope, enumName, node);
 
         return new MemberAccessExpression(
             node, new TypeReferenceExpression(node, closed), variantName, closed, member: new EnumMemberResult(variant, enumType));

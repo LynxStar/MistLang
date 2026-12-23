@@ -30,6 +30,18 @@ internal static class IndexerEmitter
             }
         }
 
+        if(indexer.ParametersList.Find(parameter => parameter.Modifier is { IsRef: true, IsReadonly: false }) is { } aliased
+            && (aliased.DeclarationNode ?? indexer.DeclarationNode) is { } declared)
+        {
+            if(absorbing is null && indexer.DeclaringType is not ConcreteType { CloneSource: not null })
+            {
+                AsyncLentLocations.Refuse("this[]", declared,
+                    "no index expression can write 'ref' and no C# indexer can take a 'ref' parameter. Use a named method with a 'ref' parameter", diagnostics);
+            }
+
+            return;
+        }
+
         var fillsNativeSlot = NativeSlotFills.Fills(indexer);
         var asyncGetter = AsyncPromotion.IsPromoted(indexer.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(indexer.Setter);

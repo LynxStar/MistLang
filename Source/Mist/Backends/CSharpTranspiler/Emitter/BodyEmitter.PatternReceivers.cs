@@ -292,7 +292,7 @@ internal static partial class BodyEmitter
         var box = TemporaryName();
         var state = ConstructionLowering.BindLocalState(binding);
         writer.Append($"var {box} and ");
-        hoisted.Add(new HoistedTest($"{BoxedReceiverState(box)}.Copy() is var {state}"));
+        hoisted.Add(new HoistedTest($"{BoxedReceiverState(box)}.Copy() is var {state}", Binds: true));
     }
 
     private static bool EmitBoxedMemberPattern(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)

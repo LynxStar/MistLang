@@ -168,7 +168,8 @@ internal static class RespelledGroups
             target = carrier;
             if(!method.Modifiers.IsStatic)
             {
-                callArguments = new[] { captured ?? ReceiverSpelling.This }.Concat(callArguments);
+                var receiver = captured ?? ReceiverSpelling.This;
+                callArguments = new[] { (receiverType is null ? null : UnknownUnions.Widening(receiverType, ExtensionCalls.Extended(method), receiver)) ?? receiver }.Concat(callArguments);
             }
         }
 

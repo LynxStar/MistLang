@@ -442,7 +442,7 @@ internal static partial class BodyEmitter
             return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
         }
 
-        return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : null;
+        return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : UnionCarriers.Entering(from, slot);
     }
 
     internal static string? BaseEntering(IMistType? from, IMistType? slot)

@@ -136,6 +136,10 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case MemberAccessExpression access when AliasRead(access) is { } read && !IsPlainRead(read.Initializer) && !RunsLast(access, read):
+                yield return read;
+                break;
+
             case MemberAccessExpression { Receiver: TypeReferenceExpression heldThrough } held
                 when HeldTarget(held) is { IsCopy: false, Owner: var holderOwner }:
                 foreach(var capture in ReadTwice(WrittenClosing(holderOwner, heldThrough)))
@@ -393,7 +397,8 @@ internal static partial class BodyEmitter
         {
             foreach(var step in sequence.Steps)
             {
-                if(step.Capture is { } capture && sequence.Fresh && KeptLocal(capture) is not null && evaluated?.ContainsKey(capture) != true)
+                if(step.Capture is { } capture && evaluated?.ContainsKey(capture) != true
+                    && (KeptLocal(capture) is null ? sequence.Owners.Exists(owner => ReferenceEquals(AliasRead(owner), capture)) : sequence.Fresh))
                 {
                     var name = TemporaryName();
                     _ = opened.Append($"({Evaluation(capture, SwitchPrecedence + 1, diagnostics)} switch {{ var {name} => ");

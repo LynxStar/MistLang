@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 
@@ -66,6 +67,31 @@ public sealed class FlowGraphReadingsTests
 
         Assert.Equal(["first"], Names(body, null, "first"));
         Assert.Equal(["second"], Names(body, null, "second"));
+    }
+
+    [Fact]
+    public void WhetherATypeSynthesizesADropIsDecidedOncePerCompileAndOutsideACompileOnEveryAsk()
+    {
+        var held = HandBuiltModel.Struct("Held");
+        var holder = HandBuiltModel.Struct("Holder");
+        held.Modifiers = holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        holder.FieldsList.Add(new Field("held", held, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+
+        using(FlowGraphs.Enter(c.U.F.Model.Model))
+        {
+            Assert.False(LocalLifetimes.IsTracked(holder));
+            held.MethodsList.Add(new Method("Drop", new HandBuiltModel().Type("Void"), [], default) { DeclaringType = held });
+            Assert.False(FlowGraphs.Shared.SynthesizesDrop(holder));
+        }
+
+        using(FlowGraphs.Enter(new HandBuiltModel().Model))
+        {
+            Assert.True(FlowGraphs.Shared.SynthesizesDrop(holder));
+        }
+
+        Assert.True(FlowGraphs.Shared.SynthesizesDrop(holder));
+        held.MethodsList.Clear();
+        Assert.False(FlowGraphs.Shared.SynthesizesDrop(holder));
     }
 
     [Fact]

@@ -2,10 +2,12 @@ using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -15,18 +17,18 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static (SwitchExpression Choice, SuspendedSelection Selection)? capturing;
 
-    private static string PrepareSelectedLocation(
+    private static (string Text, bool IsBorrow) PrepareSelectedLocation(
         Expression expression, CSharpWriter writer, DiagnosticBag diagnostics, SwitchExpression? selecting = null)
     {
         if(capturing is var (captured, enclosing) && ReferenceEquals(captured, selecting))
         {
-            return enclosing.Capture(expression, expression.Type, writer);
+            return enclosing.Prepare(expression, writer);
         }
 
         using var patterns = LocalNames.EnterPatterns();
         var selection = new SuspendedSelection(diagnostics);
         var statements = writer.Fork();
-        var location = selection.Capture(expression, expression.Type, statements);
+        var location = selection.Prepare(expression, statements);
         foreach(var declaration in selection.Declarations)
         {
             writer.WriteLine(declaration);
@@ -38,9 +40,18 @@ internal static partial class BodyEmitter
 
     private sealed class SuspendedSelection(DiagnosticBag diagnostics)
     {
+        private readonly HashSet<LocalVariable> copies = [];
+
         public List<string> Declarations { get; } = [];
 
-        public string Capture(Expression expression, IMistType target, CSharpWriter writer)
+        public (string Text, bool IsBorrow) Prepare(Expression expression, CSharpWriter writer)
+        {
+            return SelectedOptionalPayload(expression) is { } payload
+                ? (CaptureBorrow(expression, payload, writer), true)
+                : (Capture(expression, expression.Type, writer), false);
+        }
+
+        private string Capture(Expression expression, IMistType target, CSharpWriter writer)
         {
             var source = LocationOperand(expression);
             if(!SameLocationType(source.Type, target))
@@ -55,11 +66,31 @@ internal static partial class BodyEmitter
                 LocationKind.Direct when ResumableLocationRoot(source) is { } root => CaptureRoot(source, root, writer),
                 LocationKind.Temporary when NeedsHeldLocation(source) => PrepareLocation(source, writer, diagnostics),
                 LocationKind.Temporary => CaptureValue(source, target, writer),
+                LocationKind.Direct when LenderStorage.Of(source)?.Place.Root is LocalVariable root && copies.Contains(root) => CaptureValue(source, target, writer),
                 _ => RenderBoundLocation(source, readOnly: false, diagnostics),
             };
         }
 
-        private string CaptureChoice(Expression source, CSharpWriter writer)
+        private string CaptureBorrow(Expression expression, IMistType payload, CSharpWriter writer)
+        {
+            var operand = AsyncLoanOperand(expression);
+            if(ForwardedBorrow(operand) is { } loan)
+            {
+                return loan;
+            }
+
+            if(SelectedOptionalPayload(operand) is not null)
+            {
+                return CaptureChoice(LocationOperand(operand), writer, payload);
+            }
+
+            var location = operand is not VoidLiteralExpression && (OptionalLeaf(operand, payload) || SameLocationType(operand.Type, payload))
+                ? Capture(operand, operand.Type, writer)
+                : CaptureValue(expression, expression.Type, writer);
+            return $"new {BorrowedCarrier.OptionalType(payload, readOnly: false)}(ref {location})";
+        }
+
+        private string CaptureChoice(Expression source, CSharpWriter writer, IMistType? borrowed = null)
         {
             // The tag survives suspension while the managed reference is formed only at the call.
             var tag = source is SwitchExpression single && !PackTuplePatterns.Reached(single).Skip(1).Any()
@@ -68,17 +99,18 @@ internal static partial class BodyEmitter
             var locations = new List<string>();
             if(source is CoalesceExpression coalesce)
             {
-                CaptureCoalesce(coalesce, writer, choose);
+                CaptureCoalesce(coalesce, writer, choose, borrowed);
             }
             else
             {
                 var choice = (SwitchExpression)source;
+                copies.UnionWith(Bindings(choice).Where(binding => TypeNameEmitter.IsValueKind(binding.Type) && !LendingConvention.LocatedStruct(binding.Type)));
                 using var subject = EmitHoistedScrutinee(choice, writer, diagnostics);
                 var outer = capturing;
                 capturing = (choice, this);
                 try
                 {
-                    ConditionalLowering.EmitArms(choice, (arm, _) => choose(Capture(arm.Result, choice.Type, writer)), writer, diagnostics);
+                    ConditionalLowering.EmitArms(choice, (arm, _) => choose(borrowed is null ? Capture(arm.Result, choice.Type, writer) : CaptureBorrow(arm.Result, borrowed, writer)), writer, diagnostics);
                 }
                 finally
                 {
@@ -86,7 +118,7 @@ internal static partial class BodyEmitter
                 }
             }
 
-            return tag is null ? locations[0] : SelectedLocation(tag, locations);
+            return tag is null ? locations[0] : SelectedLocation(tag, locations, byRef: borrowed is null);
 
             void choose(string location)
             {
@@ -99,10 +131,18 @@ internal static partial class BodyEmitter
             }
         }
 
-        private void CaptureCoalesce(CoalesceExpression coalesce, CSharpWriter writer, Action<string> choose)
+        private void CaptureCoalesce(CoalesceExpression coalesce, CSharpWriter writer, Action<string> choose, IMistType? borrowed)
         {
             var reached = ReachedField(coalesce, readOnly: false);
             var operand = reached?.Receiver ?? coalesce.Left;
+            if((borrowed ?? SelectedOptionalPayload(operand)) is { } payload)
+            {
+                var loan = CaptureBorrow(operand, payload, writer);
+                var lent = reached is null ? $"{loan}.Member" : $"{loan}.Member.{IdentifierSpelling.Of(reached.MemberName)}";
+                chooseEither($"{loan}.Value is not null", borrowed is null ? lent : loan);
+                return;
+            }
+
             var carrier = reached is not null && !HoldsValuePayload(operand)
                 ? CaptureValue(operand, operand.Type, writer)
                 : Capture(operand, operand.Type, writer);
@@ -115,16 +155,21 @@ internal static partial class BodyEmitter
                 present = $"{receiver}.{IdentifierSpelling.Of(reached.MemberName)}";
             }
 
-            writer.WriteLine($"if ({carrier} is not null)");
-            using(writer.Block())
-            {
-                choose(present);
-            }
+            chooseEither($"{carrier} is not null", present);
 
-            writer.WriteLine("else");
-            using(writer.Block())
+            void chooseEither(string test, string present)
             {
-                choose(Capture(coalesce.Right, coalesce.Type, writer));
+                writer.WriteLine($"if ({test})");
+                using(writer.Block())
+                {
+                    choose(present);
+                }
+
+                writer.WriteLine("else");
+                using(writer.Block())
+                {
+                    choose(borrowed is null ? Capture(coalesce.Right, coalesce.Type, writer) : CaptureBorrow(coalesce.Right, borrowed, writer));
+                }
             }
         }
 

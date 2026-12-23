@@ -42,6 +42,11 @@ internal sealed partial class AmbientTypeResolver
         return Resolve(clrType, scope, names, null);
     }
 
+    public MistType Resolve(Type clrType, Scope scope, IReadOnlyDictionary<Type, MistType>? substitutions)
+    {
+        return Resolve(clrType, scope, null, substitutions);
+    }
+
     private MistType Resolve(
         Type clrType, Scope scope, TupleElementNames? names, IReadOnlyDictionary<Type, MistType>? substitutions)
     {

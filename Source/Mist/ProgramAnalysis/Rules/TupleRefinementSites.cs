@@ -169,8 +169,8 @@ internal sealed record TupleRefinementSites(
 
     public static IEnumerable<(Expression Element, IMistType Target)> Of(Expression? value, IMistType target, TypeInterner interner)
     {
-        if(value is not TupleLiteralExpression literal
-            || TupleLiteralConversion.Slots(literal, literal.UnionEntry?.Constituent ?? target, interner) is not { } slots)
+        if(value is not TupleLiteralExpression literal || TupleEntry.Entered(literal, target) is not { } entered
+            || TupleLiteralConversion.Slots(literal, entered, interner) is not { } slots)
         {
             yield break;
         }

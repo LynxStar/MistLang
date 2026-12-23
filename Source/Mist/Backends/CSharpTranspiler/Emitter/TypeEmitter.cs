@@ -438,7 +438,7 @@ internal static partial class TypeEmitter
                     if(inherited.Unreached)
                     {
                         SeparateMember(writer, ref anyEmitted);
-                        EmitUnreachedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                        EmitUnreached(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
                         continue;
                     }
 
@@ -467,6 +467,11 @@ internal static partial class TypeEmitter
                         ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     }
                 }
+            }
+
+            if(concrete is StructType { IsRef: true } confined)
+            {
+                EmitUnreachedDispatch(confined, uses, writer, diagnostics, ref anyEmitted);
             }
 
             if(concrete is not null)

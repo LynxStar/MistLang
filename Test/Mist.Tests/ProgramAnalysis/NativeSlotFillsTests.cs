@@ -135,6 +135,43 @@ public sealed class NativeSlotFillsTests
     }
 
     [Theory]
+    [InlineData(true, "set", "init", "set accessor")]
+    [InlineData(false, "set", "init", "set accessor")]
+    [InlineData(false, "init", "set", "init accessor")]
+    [InlineData(false, "init", "init", null)]
+    [InlineData(true, "set", "set", null)]
+    [InlineData(true, null, "init", null)]
+    [InlineData(false, "readonly set", "init", null)]
+    [InlineData(true, "readonly set", "init", "set accessor")]
+    public void AFill_WritesThroughTheAccessorItsSlotDeclares(bool indexed, string? fills, string declares, string? mismatch)
+    {
+        var f = new NativeSlotFragments();
+        var clr = NativeSlotFragments.Projected("Held");
+        var source = f.Source("Mine", clr);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsReadonly = fills == "readonly set" };
+        var slot = new PropertyAccessor { Accessibility = Accessibility.Public, IsInit = declares == "init" };
+        var setter = fills is null ? null : new PropertyAccessor { Accessibility = Accessibility.Public, IsInit = fills == "init", Body = HandBuiltModel.Block() };
+        var getter = new PropertyAccessor { Accessibility = Accessibility.Public, Body = HandBuiltModel.Block() };
+        if(indexed)
+        {
+            clr.IndexersList.Add(new Indexer(f.Text, [new Parameter("at", f.Int)], new MemberModifiers { Accessibility = Accessibility.Public, IsClrProjected = true })
+            { DeclaringType = clr, SlotKind = NativeSlotKind.Defaulted, Getter = getter, Setter = slot });
+            source.IndexersList.Add(new Indexer(f.Text, [new Parameter("at", f.Int)], modifiers)
+            { DeclaringType = source, DeclarationNode = HandBuiltModel.Node(), Getter = getter, Setter = setter });
+        }
+        else
+        {
+            clr.PropertiesList.Add(new Property("Label", f.Text, new MemberModifiers { Accessibility = Accessibility.Public, IsClrProjected = true })
+            { DeclaringType = clr, SlotKind = NativeSlotKind.Defaulted, Getter = getter, Setter = slot });
+            source.PropertiesList.Add(new Property("Label", f.Text, modifiers)
+            { DeclaringType = source, DeclarationNode = HandBuiltModel.Node(), Getter = getter, Setter = setter });
+        }
+
+        Assert.Equal(mismatch is null ? 1 : 0, NativeSlotFills.Of(source, f.Built.Interner).Count());
+        Assert.Equal(mismatch, NativeSlotFills.Collisions(source, f.Built.Interner).SingleOrDefault()?.Mismatch);
+    }
+
+    [Theory]
     [InlineData(true, false, true, null)]
     [InlineData(true, false, false, "set accessor")]
     [InlineData(true, true, false, null)]

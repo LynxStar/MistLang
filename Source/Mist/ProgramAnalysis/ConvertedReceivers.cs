@@ -13,13 +13,14 @@ internal static class ConvertedReceivers
 {
     public static IMistType? Of(Method? method, IMistType receiver)
     {
-        if(method is not { ClrReceiver: not null, ReceiverBlock.ResolvedReceiverType: { } declared })
-        {
-            return null;
-        }
+        return Taken(method) is { } taken && Converts(receiver, taken) ? taken : null;
+    }
 
-        var taken = method.BlockClosing.Apply(declared, interner: null);
-        return Converts(receiver, taken) ? taken : null;
+    public static IMistType? Taken(Method? method)
+    {
+        return method is { ClrReceiver: not null, ReceiverBlock.ResolvedReceiverType: { } declared }
+            ? method.BlockClosing.Apply(declared, interner: null)
+            : null;
     }
 
     private static bool Converts(IMistType from, IMistType to)

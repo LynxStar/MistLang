@@ -59,6 +59,11 @@ internal sealed class SlotPredicates : IDisposable
         return current?.refinements?.EnteredAs(position) is var (constituent, slot) ? Spelled(constituent, slot, from) : null;
     }
 
+    public static bool IsCast(Expression value)
+    {
+        return Entering(value, value.Type) is { Opening: ['(', ..] } || (value is TupleLiteralExpression tuple && tuple.Elements.Any(IsCast));
+    }
+
     public static string? EnteringPresent(Expression optional, IMistType payload, string read)
     {
         if(current?.refinements?.PresentEnteredAs(optional) is not var (constituent, slot))

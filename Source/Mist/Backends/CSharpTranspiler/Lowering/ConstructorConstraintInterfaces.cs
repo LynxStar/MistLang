@@ -129,7 +129,10 @@ internal static class ConstructorConstraintInterfaces
             !ReferenceEquals(type, witness.Declared[i]) && IsOpen(witness.Declared[i])
                 ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
                 : $"arg{i}");
-        return string.Join(", ", OverloadNames.Marker(witness.Constructor) is { } marker ? arguments.Prepend(OverloadNames.MarkerArgument(marker)) : arguments);
+
+        return string.Join(", ", OverloadNames.Marker(witness.Constructor) is { } marker
+            ? arguments.Prepend(OverloadNames.MarkerArgument(marker))
+            : arguments);
     }
 
     private static string Suffix(IReadOnlyList<IMistType> signature)

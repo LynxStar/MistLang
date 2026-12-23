@@ -268,7 +268,8 @@ internal static class LiteralBinder
     /// elements. An empty literal has no elements to infer from, which is why it is the only form that
     /// requires a target type.
     /// </summary>
-    internal static Expression BindArrayLiteral(ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
+    internal static Expression BindArrayLiteral(
+        ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context, bool mayLackType = false)
     {
         if(FlagsBinder.Expected(ctx, context) is { } flags)
         {
@@ -287,7 +288,9 @@ internal static class LiteralBinder
             {
                 foreach(var expression in list.Expressions.Prepend(list.First))
                 {
-                    var bound = BindLiteralElement(expression, ctx, context, ref recoveredThrough);
+                    var bound = BindLiteralElement(expression, ctx, context, ref recoveredThrough,
+                        element => (mayLackType && targetElementType is null ? ArrayArguments.Bind(element, ctx, context) : null)
+                            ?? ExpressionBinder.BindExpression(element, ctx, context));
                     var target = targetElementType is null ? null : BorrowedElements.EntryTarget(targetElementType, bound);
                     elements.Add(ImplicitConversions.At(bound, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
                 }
@@ -303,7 +306,23 @@ internal static class LiteralBinder
 
         if(elementType is null && elements.Count > 0)
         {
-            elementType = CommonElementType(elements, node, context);
+            elementType = elements.Exists(element => element is ArrayLiteralExpression { HasNoCommonType: true })
+                ? null
+                : CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
+
+            if(elementType is null && mayLackType && !elements.Exists(PriorFailure.Of))
+            {
+                return new ArrayLiteralExpression(node, ErrorType.Instance, elements, context.Resolver.ConstructArray(ErrorType.Instance, elements.Count))
+                {
+                    HasNoCommonType = true,
+                };
+            }
+
+            if(elementType is null)
+            {
+                ReportNoCommonType(elements, node, context);
+            }
+
             if(elementType is null || elements.All(PriorFailure.Of))
             {
                 return new ErrorExpression(node, elements);
@@ -351,15 +370,9 @@ internal static class LiteralBinder
         return null;
     }
 
-    private static IMistType? CommonElementType(List<Expression> elements, SyntaxNode node, BuilderContext context)
+    internal static void ReportNoCommonType(IReadOnlyList<Expression> elements, SyntaxNode node, BuilderContext context)
     {
-        var common = CommonTypeInference.Infer(elements, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
-        if(common is null)
-        {
-            var (first, other) = CommonTypeInference.Disagreement(elements);
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ArrayLiteralNoCommonElementType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
-        }
-
-        return common;
+        var (first, other) = CommonTypeInference.Disagreement(elements);
+        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ArrayLiteralNoCommonElementType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
     }
 }

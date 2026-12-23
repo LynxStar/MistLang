@@ -13,6 +13,28 @@ internal static class HeldOperands
 {
     public static IEnumerable<Expression> Of(object node)
     {
+        return Taken(node).SelectMany(taken => At(taken.Operands, taken.Index, taken.ExitFollows));
+    }
+
+    /// <summary>
+    /// The operands still held when a later operand can leave the statement. This is narrower than
+    /// <see cref="LocalLifetimes.Settled"/>, which also waits for operators and field reads: those never leave, so a
+    /// pure method that writes only them after a propagated payload never drops it. An initializer entry leaves an
+    /// earlier operand behind only by propagating: that is tested before the object is built, and a throw comes after.
+    /// </summary>
+    public static IEnumerable<Expression> Exposed(object node, ProvenOffsets offsets)
+    {
+        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
+            .Select(taken => taken.Operands[taken.Index]);
+
+        return node is NewExpression { Initializer: { Count: > 0 } entries }
+            && entries.ToList().FindLastIndex(StatementExits.Propagates) is >= 0 and var last
+            ? exposed.Concat(Taken(node).Select(taken => taken.Operands[taken.Index])).Concat(entries.Take(last).Select(entry => entry.Value))
+            : exposed;
+    }
+
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Taken(object node)
+    {
         return node switch
         {
             InvocationExpression invocation => OfCall(invocation),
@@ -27,16 +49,17 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<Expression> OfCall(InvocationExpression call)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfCall(InvocationExpression call)
     {
         var operands = OwnedReceivers.OperandsOf(call);
         var taken = operands.Count - call.Arguments.Count;
         return Held(operands, i => i < taken || LocalLifetimes.Hands(call.Arguments, call.Parameters, i - taken));
     }
 
-    private static IEnumerable<Expression> OfEntries(NewExpression creation)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> OfEntries(NewExpression creation)
     {
-        return creation.Initializer.Where(LocalLifetimes.Stores).SelectMany(entry => At([entry.Value], 0, InitializerExits.Follow(creation, entry)));
+        return creation.Initializer.Where(LocalLifetimes.Stores)
+            .Select(entry => ((IReadOnlyList<Expression>)[entry.Value], 0, InitializerExits.Follow(creation, entry)));
     }
 
     public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false)
@@ -56,8 +79,9 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<Expression> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken, bool exitFollows = false)
+    private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index, bool ExitFollows)> Held(
+        IReadOnlyList<Expression> operands, Func<int, bool> taken, bool exitFollows = false)
     {
-        return Enumerable.Range(0, operands.Count).Where(taken).SelectMany(i => At(operands, i, exitFollows));
+        return Enumerable.Range(0, operands.Count).Where(taken).Select(i => (operands, i, exitFollows));
     }
 }

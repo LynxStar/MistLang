@@ -11,16 +11,11 @@ internal static class InitializerExits
 {
     public static bool FollowArguments(NewExpression creation)
     {
-        return creation.Initializer.Any(entry => Leaves(entry.Value));
+        return creation.Initializer.Any(StatementExits.Propagates);
     }
 
     public static bool Follow(NewExpression creation, ObjectInitializerAssignment entry)
     {
-        return creation.Initializer.SkipWhile(other => !ReferenceEquals(other, entry)).Skip(1).Any(later => Leaves(later.Value));
-    }
-
-    private static bool Leaves(Expression value)
-    {
-        return PurityJudge.ScopeNodes(value).Any(node => node is ResultPropagationExpression);
+        return creation.Initializer.SkipWhile(other => !ReferenceEquals(other, entry)).Skip(1).Any(StatementExits.Propagates);
     }
 }

@@ -40,15 +40,17 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
-                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source))
+                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source)
+                    || AbsorbedAbstracts.AnswersExplicitly(type, reached, slot, substitution, source))
                 {
                     continue;
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
                 var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type);
-                if((!renamed && !Diverges(slot, source, substitution, filler.Substitution))
-                    || ConformanceAnswers.Explicit(type, reached, slot, substitution, source))
+                var same = !Bridges(slot, source, substitution, filler.Substitution);
+                if(same && !renamed && (SamePassing(slot, source)
+                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
                 }

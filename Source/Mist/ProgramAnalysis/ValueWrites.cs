@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -29,9 +30,20 @@ internal static class ValueWrites
         return root is null || Reaches(new ValueBody(root, source, true));
     }
 
-    private static bool Reaches(ValueBody entry)
+    /// <summary>
+    /// The nodes of <paramref name="root"/>, its nested functions included, that write the storage of a local declared in it.
+    /// </summary>
+    public static IEnumerable<object> To(object root, LocalVariable local)
     {
         var returned = new ReturnedNames();
+        var names = new ValueNames(new ValueBody(root, local, true), returned);
+        return names.Nodes.Where(node => ValueNames.Stores(node).Any(names.IsPlace)
+            || Calls(node, names).Any(called => called is not { } next || Reaches(next, returned)));
+    }
+
+    private static bool Reaches(ValueBody entry, ReturnedNames? known = null)
+    {
+        var returned = known ?? new ReturnedNames();
         var entered = new HashSet<ValueBody>();
         var pending = new Stack<ValueBody>([entry]);
 

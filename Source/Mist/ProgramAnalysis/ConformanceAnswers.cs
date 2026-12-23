@@ -69,6 +69,15 @@ internal static class ConformanceAnswers
         return null;
     }
 
+    public static bool IsAmbiguous(
+        Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        var first = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method
+            && method.Name == slot.Name && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner));
+
+        return first?.Method is { ConstraintOverloadName: not null } overload && Admitted(slot, overload, substitution, fillers, interner).Skip(1).Any();
+    }
+
     public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
         var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
@@ -140,12 +149,6 @@ internal static class ConformanceAnswers
         var signature = OverloadSignature.Of(slot, substitution, interner);
         return Mappings<MethodMapping>(receiver, closing, slot.Name, answer.DeclaringType)
             .FirstOrDefault(mapping => OverloadSignature.Of(mapping.Target, substitution, interner) == signature);
-    }
-
-    public static bool Explicit(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
-    {
-        return Mapped(type, closing, slot, substitution, answer, interner: null) is not null
-            || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
     }
 
     public static PropertyMapping? Mapped(IMistType receiver, IMistType closing, Property slot, Property answer)

@@ -441,6 +441,11 @@ internal static class MethodEmitter
             .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
     }
 
+    internal static Accessibility CopyAccess(Method method, MemberType? owner)
+    {
+        return UnionSpecialization.CopyOf(method) is null ? Accessibility.Public : UnionSpecialization.CopyAccessibility(method, owner, Accessibility.Public);
+    }
+
     internal static Accessibility ClosedSignatureAccessibility(Method method)
     {
         return SignatureTypes(method).Select(TypeNameEmitter.Closed).Select(Declarations.Effective)

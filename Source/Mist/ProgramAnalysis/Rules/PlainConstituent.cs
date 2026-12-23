@@ -31,7 +31,8 @@ internal static class PlainConstituent
 {
     public static bool Takes(IMistType target, Expression value, PlainEntry entry)
     {
-        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType)
+        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType
+            || (entry == PlainEntry.Conversion && Bare(value.Type) is ITupleType && TupleEntry.HoldsRefinedSlot(union)))
         {
             return false;
         }
@@ -131,7 +132,7 @@ internal static class PlainConstituent
         return Same(left, right) || ConversionClassifier.AgreesUpToUnknownValues(Bare(left), Bare(right));
     }
 
-    private static bool Reaches(IMistType from, IMistType to)
+    internal static bool Reaches(IMistType from, IMistType to)
     {
         var (source, target) = (Bare(from), Bare(to));
 

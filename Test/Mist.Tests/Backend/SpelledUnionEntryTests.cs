@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -97,6 +96,53 @@ public sealed class SpelledUnionEntryTests
 
         Assert.Matches(@"^\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)$", Entering(optional, union));
         Assert.Matches(@"^\(\(Union_Byte_Int32_Void\)\(\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)\)\)$", Entering(cast, null));
+    }
+
+    [Fact]
+    public void ATupleIsCastToTheOneItHoldsWhereCSharpWouldSelectAnUnprovenOne()
+    {
+        var wide = h.Built.Type("Int64");
+        var union = Union(Tuple(wide, wide), Tuple(wide, small), h.String);
+        var value = HandBuiltRefinements.Local(Tuple(h.Int, h.Int), "t");
+        var holding = HandBuiltRefinements.Local(Tuple(h.Int, small), "s");
+
+        Assert.Equal("(((long, long))t)", Entering(value, union));
+        Assert.Equal("s", Entering(holding, union));
+        Assert.Matches(@"^\(\((\w+)\)\(\(\(\(long, long\)\)t\)\)\)$", Entering(new CastExpression(HandBuiltModel.Node(), value, union, [], union), null));
+    }
+
+    [Fact]
+    public void ALiteralKeepsTheTupleItsElementIsProvenFor()
+    {
+        var wide = h.Built.Type("Int64");
+        var union = Union(Tuple(wide, wide), Tuple(wide, small), h.String);
+        var element = HandBuiltRefinements.Local(h.Int, "n");
+        var value = new TupleLiteralExpression(HandBuiltModel.Node(), [h.Literal(1L), element], [null, null], Tuple(h.Int, h.Int));
+
+        Assert.Equal("(((long, long))(1, n))", Entering(value, union));
+        refinements.Prove(element, small, holds: true);
+        Assert.Equal("(1, n)", Entering(value, union));
+        refinements.Prove(element, small, holds: false);
+        Assert.Equal("(((long, long))(1, n))", Entering(value, union));
+    }
+
+    [Fact]
+    public void AnElementEntersAUnionInsideATupleUnproven()
+    {
+        var target = Tuple(Union(small, h.Built.Type("Int64")), Union(Tuple(h.Built.Type("Int64"), h.Int), Tuple(small, h.Int), h.String));
+        var value = HandBuiltRefinements.Local(Tuple(h.Int, Tuple(h.Int, h.Int)), "t");
+
+        Assert.Matches(@"^\(t is var (\w+) \? \(\(\(long\)\1\.Item1\), \(\(\(long, int\)\)\1\.Item2\)\) : default\)$", Entering(value, target));
+    }
+
+    private ITupleType Tuple(params IMistType[] elements)
+    {
+        return h.Built.Interner.GetOrCreateTupleType(elements);
+    }
+
+    private static UnionType Union(params IMistType[] constituents)
+    {
+        return new UnionType(constituents);
     }
 
     private string Entering(Expression value, IMistType? slot)

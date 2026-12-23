@@ -271,10 +271,10 @@ public sealed class SlotBaseDecisionTests
         using(SlotBases.Enter([tag, sub], []))
         {
             _ = Assert.NotNull(BodyEmitter.EnteringBase(unknownSub, TypeNameEmitter.TupleSlots(entered)![0]));
-            Assert.NotNull(UnionEntry.Decomposed(new TupleType([unknownSub, slots.Int]), entered, "p"));
+            Assert.NotNull(UnionEntry.Decomposed(HandBuiltModel.Node(), new TupleType([unknownSub, slots.Int]), entered, "p"));
 
             Assert.Null(BodyEmitter.EnteringBase(unknownTag, TypeNameEmitter.TupleSlots(entered)![0]));
-            Assert.Null(UnionEntry.Decomposed(entered, entered, "p"));
+            Assert.Null(UnionEntry.Decomposed(HandBuiltModel.Node(), entered, entered, "p"));
         }
     }
 

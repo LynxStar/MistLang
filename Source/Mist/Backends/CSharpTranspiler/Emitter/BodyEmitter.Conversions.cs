@@ -53,7 +53,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(asExpression.Kind is AsConversionKind.Widening && HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType))
+        if(asExpression.Kind is AsConversionKind.Widening
+            && (HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType) || SlotPredicates.EnteringTuple(asExpression.Operand, asExpression.TargetType) is not null))
         {
             writer.Append(RenderExplicitUnionEntry(asExpression.Operand, asExpression.TargetType, diagnostics));
             return;
@@ -194,10 +195,19 @@ internal static partial class BodyEmitter
             && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
     }
 
-    private static bool EntersPresent(Expression value, IMistType target)
+    private static bool EntersSpelled(Expression value, IMistType target)
     {
         return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
-            && SlotPredicates.EnteringPresent(optional, payload, "") is not null;
+            ? Present(optional, payload, target, "") is not null
+            : SlotPredicates.EnteringTuple(value, target) is not null;
+    }
+
+    private static string? Present(Expression optional, IMistType payload, IMistType slot, string read)
+    {
+        return SlotPredicates.EnteringPresent(optional, payload, read)
+            ?? (SlotPredicates.EnteringTuple(new ElementReadExpression(optional.Node, payload), slot) is var (_, opening, closing)
+                ? $"(({TypeNameEmitter.Emit(slot)})({opening}{read}{closing}))"
+                : null);
     }
 
     private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
@@ -211,7 +221,7 @@ internal static partial class BodyEmitter
 
     private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] })
+        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] } && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;
@@ -395,6 +405,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(SlotPredicates.EnteringTuple(value, slot) is var (constituent, before, after))
+        {
+            writer.Append(before);
+            EmitEntering(value, constituent, writer, diagnostics);
+            writer.Append(after);
+            return;
+        }
+
         if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
         {
             writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
@@ -411,12 +429,12 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is not TupleLiteralExpression && UnionEntry.Decomposed(value.Type, slot, "") is not null)
+        if(value is not TupleLiteralExpression && UnionEntry.Decomposed(value.Node, value.Type, slot, "") is not null)
         {
             var bound = TemporaryName();
             writer.Append("(");
             EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
-            writer.Append($" is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)");
+            writer.Append($" is var {bound} ? {UnionEntry.Decomposed(value.Node, value.Type, slot, bound)} : default)");
             return;
         }
 
@@ -510,7 +528,7 @@ internal static partial class BodyEmitter
         }
 
         var arm = UnionEntry.Arm(payload, carrier);
-        if(arm is null && SlotPredicates.EnteringPresent(operand, payload, "") is null)
+        if(arm is null && Present(operand, payload, carrier, "") is null)
         {
             return false;
         }
@@ -525,7 +543,7 @@ internal static partial class BodyEmitter
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
-        writer.Append($" is {{ }} {present} ? {SlotPredicates.EnteringPresent(operand, payload, present) ?? $"{arm?.Entry}({present})"} : ");
+        writer.Append($" is {{ }} {present} ? {Present(operand, payload, carrier, present) ?? $"{arm?.Entry}({present})"} : ");
         EmitEntering(absence, carrier, writer, diagnostics);
         writer.Append(")");
         return true;

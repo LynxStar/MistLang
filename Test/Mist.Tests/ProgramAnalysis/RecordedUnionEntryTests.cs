@@ -93,19 +93,68 @@ public sealed class RecordedUnionEntryTests
         var optional = HandBuiltRefinements.Local(Union(Named(payload), h.Built.Type("Void")), "q");
         var union = Union([.. target.Split(", ").Select(Named)]);
         var cast = new CastExpression(HandBuiltModel.Node(), optional, union, [], union);
-        var literal = new TupleLiteralExpression(
-            HandBuiltModel.Node(), [optional, h.Literal(1L)], [null, null], h.Built.Interner.GetOrCreateTupleType([optional.Type, h.Int]));
+        var literal = Written(optional, h.Literal(1L));
 
         foreach(var statement in new Statement[]
         {
             HandBuiltRefinements.Need(optional, union),
             HandBuiltRefinements.Evaluate(cast),
-            HandBuiltRefinements.Need(literal, h.Built.Interner.GetOrCreateTupleType([union, h.Int])),
+            HandBuiltRefinements.Need(literal, Tuple(union, h.Int)),
         })
         {
             var (number, refinements) = Analyzed(new SourceRoot(statement, null, MistAssembly.Synthetic, Member: null));
             Assert.Equal((refused, expected), (number, refinements.PresentEnteredAs(optional)?.Constituent.Name));
         }
+    }
+
+    [Theory]
+    [InlineData(30L, false)]
+    [InlineData(3L, true)]
+    public void ALiteralsElementIsJudgedAgainstTheRefinedSlotItsTupleCouldEnter(long held, bool expected)
+    {
+        var element = HandBuiltRefinements.Local(h.Int, "n");
+        var needed = HandBuiltRefinements.Need(Written(h.Literal(1L), element), Union(Tuple(wide, wide), Tuple(wide, small), h.String));
+        var (refused, refinements) = Analyzed(new SourceRoot(
+            HandBuiltModel.Block(HandBuiltRefinements.Give(element, h.Literal(held)), needed), null, MistAssembly.Synthetic, Member: null));
+
+        Assert.Equal((null, expected), (refused, refinements.Proves(element, small)));
+    }
+
+    [Theory]
+    [InlineData(30L, "(Int64, Int64)")]
+    [InlineData(3L, null)]
+    public void ADefaultEntrysTupleNamesTheOneItsElementsProve(long written, string? expected)
+    {
+        var value = Written(h.Literal(1L), h.Literal(written));
+        var field = new Field("F", Union(Tuple(wide, wide), Tuple(wide, small), h.String), default, new MemberModifiers());
+        var root = new SourceRoot(value, null, MistAssembly.Synthetic, Member: null) { Initializes = field, DefaultOverridePath = ["F"] };
+
+        Assert.Equal(expected, Entered(value, root));
+    }
+
+    [Fact]
+    public void ATupleNoSingleOtherConstituentHoldsIsRefused()
+    {
+        var value = HandBuiltRefinements.Local(Tuple(h.Int, h.Int, h.Int), "t");
+        var (left, right, narrow) = (Tuple(wide, h.Int, h.Int), Tuple(h.Int, wide, h.Int), Tuple(h.Int, h.Int, small));
+
+        Assert.Equal("MIST0272", Analyzed(Needed(value, Union(left, right, narrow))).Refused);
+        Assert.Null(Analyzed(Needed(value, Union(left, narrow))).Refused);
+    }
+
+    private static SourceRoot Needed(Expression value, IMistType target)
+    {
+        return new SourceRoot(HandBuiltRefinements.Need(value, target), null, MistAssembly.Synthetic, Member: null);
+    }
+
+    private ITupleType Tuple(params IMistType[] elements)
+    {
+        return h.Built.Interner.GetOrCreateTupleType(elements);
+    }
+
+    private TupleLiteralExpression Written(params Expression[] elements)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], Tuple([.. elements.Select(element => element.Type)]));
     }
 
     private BinaryExpression Added(Expression left, Expression right, IMistType taken, IMistType? takenLeft = null)

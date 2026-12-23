@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -52,7 +53,7 @@ internal static class UnionEntry
         return underlying;
     }
 
-    public static string? Decomposed(IMistType from, IMistType? slot, string bound)
+    public static string? Decomposed(SyntaxNode node, IMistType from, IMistType? slot, string bound)
     {
         if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots
             || TypeNameEmitter.TupleSlots(from) is not { } elements
@@ -68,12 +69,17 @@ internal static class UnionEntry
         {
             var read = $"{bound}.Item{i + 1}";
 
-            if(Factory(elements[i], slots[i]) is { } factory)
+            if(Spelled(new ElementReadExpression(node, elements[i]), slots[i]) is var (before, after))
+            {
+                parts[i] = $"{before}{read}{after}";
+                entered = true;
+            }
+            else if(Factory(elements[i], slots[i]) is { } factory)
             {
                 parts[i] = $"{factory}({read})";
                 entered = true;
             }
-            else if(Decomposed(elements[i], slots[i], read) is { } nested)
+            else if(Decomposed(node, elements[i], slots[i], read) is { } nested)
             {
                 parts[i] = nested;
                 entered = true;
@@ -90,6 +96,21 @@ internal static class UnionEntry
         }
 
         return entered ? $"({string.Join(", ", parts)})" : null;
+    }
+
+    private static (string Opening, string Closing)? Spelled(ElementReadExpression element, IMistType slot)
+    {
+        if(SlotPredicates.EnteringTuple(element, slot) is var (_, opening, closing))
+        {
+            return (opening, closing);
+        }
+
+        return ConversionClassifier.Normalized(slot, interner: null) is UnionType union
+            && PlainConstituent.Converted(element, union) is { } selected && Requirement.Refined(selected) is not null && !RefinementDecision.Satisfies(element, selected)
+            && !union.Constituents.Any(constituent => Requirement.Refined(constituent) is not null && RefinementDecision.Satisfies(element, constituent))
+            && PlainConstituent.Admits(slot, element, PlainEntry.Conversion, out var plain) && plain is not null
+                ? SlotPredicates.Spelled(plain, slot, element.Type)
+                : null;
     }
 
     public static (IMistType Constituent, string Entry)? Arm(IMistType from, IMistType? slot)
@@ -144,13 +165,6 @@ internal static class UnionEntry
             : [.. admitting.OrderByDescending(constituent => ReferenceEquals(constituent, placed))
                 .ThenBy(constituent => Distance(plain, Requirement.Unrefined(constituent), admitting))
                 .Select(constituent => (constituent, Entry(constituent, union, slot)))];
-    }
-
-    public static bool Satisfies(Expression value, IMistType refinement)
-    {
-        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
-
-        return RefinementDecision.Judge(value, refinement, known, LiteralValue.Of(value)) is null;
     }
 
     private static IMistType? Placed(Expression value, IMistType from, UnionType union)

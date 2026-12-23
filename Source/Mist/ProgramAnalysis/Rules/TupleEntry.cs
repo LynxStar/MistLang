@@ -1,0 +1,137 @@
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// The tuple of a union that a tuple value enters where C# would convert it to another whose refined slot the value
+/// does not prove. C# reads <c>(IZed, Small)</c> as <c>(IZed, int)</c>, so it takes that one for a <c>(Zap, int)</c>
+/// beside <c>(IPoke, int)</c>. Only the elements of a literal can be proven apart from their types. A value whose own
+/// tuple C# selects rightly is left alone, and <see cref="Constituent"/> is null where no single other tuple holds the
+/// value. <see cref="Refused"/> is the slot it does not prove.
+/// </summary>
+internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
+{
+    private enum Fit
+    {
+        None,
+        Unproven,
+        Held,
+    }
+
+    public static TupleEntry? Of(Expression value, IMistType target, Func<Expression, IMistType, bool> proves)
+    {
+        if(Normalized(value.Type) is not ITupleType || value is TupleLiteralExpression { UnionEntry: not null } || Normalized(target) is not UnionType union)
+        {
+            return null;
+        }
+
+        var candidates = union.Constituents.Select(constituent => (Constituent: constituent, Fit: Fits(value, constituent, proves)))
+            .Where(candidate => Normalized(candidate.Constituent) is ITupleType && candidate.Fit != Fit.None).ToList();
+        if(candidates.TrueForAll(candidate => candidate.Fit == Fit.Held)
+            || Selected([.. candidates.Select(candidate => candidate.Constituent)]) is not { } selected
+            || candidates.Exists(candidate => ReferenceEquals(candidate.Constituent, selected) && candidate.Fit == Fit.Held)
+            || candidates.Where(candidate => candidate.Fit == Fit.Held).Select(candidate => candidate.Constituent).ToList() is not { Count: > 0 } held)
+        {
+            return null;
+        }
+
+        return new TupleEntry(MostSpecific(held), Unproven(value, selected, proves).First());
+    }
+
+    public static IEnumerable<(Expression Element, IMistType Slot)> Unproven(Expression value, IMistType target)
+    {
+        return value is TupleLiteralExpression { UnionEntry: null } && Normalized(target) is UnionType union
+            ? union.Constituents.Where(constituent => Fits(value, constituent, Unprovable) == Fit.Unproven)
+                .SelectMany(constituent => Slots(value, constituent)).Where(pair => FitsSlot(pair.Element, pair.Slot, Unprovable) == Fit.Unproven)
+            : [];
+    }
+
+    public static bool HoldsRefinedSlot(IMistType? target)
+    {
+        return target is not null && Normalized(target) is UnionType union && union.Constituents.Any(constituent => Normalized(constituent) is ITupleType tuple && Refines(tuple));
+    }
+
+    private static bool Refines(ITupleType tuple)
+    {
+        return tuple.ElementTypes.Any(slot => Requirement.Refined(slot) is not null || (Normalized(slot) is ITupleType nested && Refines(nested)));
+    }
+
+    private static bool Unprovable(Expression element, IMistType slot)
+    {
+        return false;
+    }
+
+    private static IEnumerable<IMistType> Unproven(Expression value, IMistType target, Func<Expression, IMistType, bool> proves)
+    {
+        return Slots(value, target).Where(pair => FitsSlot(pair.Element, pair.Slot, proves) == Fit.Unproven).Select(pair => pair.Slot);
+    }
+
+    private static IEnumerable<(Expression Element, IMistType Slot)> Slots(Expression value, IMistType target)
+    {
+        return Paired(value, target) is { } pairs ? pairs.SelectMany(pair => Slots(pair.Element, pair.Slot)) : [(value, target)];
+    }
+
+    private static Fit Fits(Expression value, IMistType target, Func<Expression, IMistType, bool> proves)
+    {
+        if(Paired(value, target) is not { } pairs)
+        {
+            return FitsSlot(value, target, proves);
+        }
+
+        var fits = pairs.Select(pair => Fits(pair.Element, pair.Slot, proves)).ToList();
+        return fits.Contains(Fit.None) ? Fit.None : fits.Contains(Fit.Unproven) ? Fit.Unproven : Fit.Held;
+    }
+
+    private static Fit FitsSlot(Expression element, IMistType slot, Func<Expression, IMistType, bool> proves)
+    {
+        if(ConversionClassifier.IsFree(element.Type, slot, interner: null))
+        {
+            return Fit.Held;
+        }
+
+        if(!PlainConstituent.Reaches(element.Type, slot) && !ConstantConversion.Fits(element, slot))
+        {
+            return Fit.None;
+        }
+
+        return Requirement.Refined(slot) is null || RefinementDecision.Satisfies(element, slot) || proves(element, slot) ? Fit.Held : Fit.Unproven;
+    }
+
+    private static IReadOnlyList<(Expression Element, IMistType Slot)>? Paired(Expression value, IMistType target)
+    {
+        if(Normalized(target) is not ITupleType to || Normalized(value.Type) is not ITupleType from
+            || from.ElementTypes.Count != to.ElementTypes.Count || from.ElementTypes.Concat(to.ElementTypes).Any(element => element is SpreadType))
+        {
+            return null;
+        }
+
+        return [.. to.ElementTypes.Select((slot, i) => (value is TupleLiteralExpression literal ? literal.Elements[i] : new ElementReadExpression(value.Node, from.ElementTypes[i]), slot))];
+    }
+
+    private static IMistType? Selected(List<IMistType> constituents)
+    {
+        return MostSpecific([.. constituents.Where(constituent => !constituents.Exists(other => !ReferenceEquals(constituent, other)
+            && IsWithin(constituent, other) && IsWithin(other, constituent)))]);
+    }
+
+    private static IMistType? MostSpecific(List<IMistType> constituents)
+    {
+        return constituents.Find(constituent => constituents.TrueForAll(other => IsWithin(constituent, other)));
+    }
+
+    private static bool IsWithin(IMistType from, IMistType to)
+    {
+        return (Normalized(from), Normalized(to)) is (ITupleType source, ITupleType target)
+            ? source.ElementTypes.Count == target.ElementTypes.Count && source.ElementTypes.Zip(target.ElementTypes).All(pair => IsWithin(pair.First, pair.Second))
+            : PlainConstituent.Reaches(from, to);
+    }
+
+    private static IMistType Normalized(IMistType type)
+    {
+        return ConversionClassifier.Normalized(type, interner: null);
+    }
+}

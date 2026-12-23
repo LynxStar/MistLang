@@ -70,7 +70,18 @@ internal sealed class SlotPredicates : IDisposable
         return $"(({TypeNameEmitter.Emit(slot)})({opening}{read}{closing}))";
     }
 
-    private static (string Opening, string Closing) Spelled(IMistType constituent, IMistType slot, IMistType from)
+    public static (IMistType Constituent, string Opening, string Closing)? EnteringTuple(Expression value, IMistType? slot)
+    {
+        if(slot is null || TupleEntry.Of(value, slot, (element, refined) => current?.refinements?.Proves(element, refined) == true) is not { Constituent: { } constituent })
+        {
+            return null;
+        }
+
+        var (opening, closing) = Spelled(constituent, slot, value.Type);
+        return (constituent, opening, closing);
+    }
+
+    public static (string Opening, string Closing) Spelled(IMistType constituent, IMistType slot, IMistType from)
     {
         var factory = UnionEntry.Factory(constituent, slot);
         var spelled = TypeNameEmitter.EmitUnannotated(constituent);

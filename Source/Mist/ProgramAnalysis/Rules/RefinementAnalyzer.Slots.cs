@@ -16,6 +16,14 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
+    private static void NeedTuple(AnalysisContext context, Expression value, IMistType target)
+    {
+        if(TupleEntry.Of(value, target, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
+        {
+            RefinementFindings.ReportUnreadable(context, value, refused, DiagnosticSnapshot.Type(target), value, onConstraint: null);
+        }
+    }
+
     private sealed partial class Proving
     {
         private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
@@ -24,7 +32,7 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
-        public void Judge(FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites, IReadOnlyList<Parameter>? parameters = null)
+        public void Judge(FlowGraph graph, FactState entry, TupleRefinementSites tupleSites, IReadOnlyList<Parameter>? parameters = null)
         {
             var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
             NestedEntries? nestedEntries = null;
@@ -65,7 +73,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void JudgeNested(object node, FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites)
+        private void JudgeNested(object node, FlowGraph graph, FactState entry, TupleRefinementSites tupleSites)
         {
             var function = (node as LocalFunctionStatement)?.Function;
             new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
@@ -129,7 +137,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool OwesRefinement(ElementRead read)
         {
-            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type)
+            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && (Refined(read.Variable.Type) || TupleEntry.HoldsRefinedSlot(read.Variable.Type)) && !ReferenceEquals(read.Element, read.Variable.Type)
                 && !PlainConstituent.Takes(read.Variable.Type, read.Value, PlainEntry.Conversion);
         }
 
@@ -260,11 +268,15 @@ internal sealed partial class RefinementAnalyzer
 
             bool meets(IMistType constituent)
             {
-                var known = Known(state, value);
-                var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
-                return ProveRefinement(state, value, constituent, reading, measured) is Proven
-                    || AnySatisfied(known, [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
+                return Meets(state, value, constituent, reading, measured);
             }
+        }
+
+        private bool Meets(FactState state, Expression value, IMistType constituent, Reading reading, Expression? measured)
+        {
+            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
+            return ProveRefinement(state, value, constituent, reading, measured) is Proven
+                || AnySatisfied(Known(state, value), [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
         }
     }
 }

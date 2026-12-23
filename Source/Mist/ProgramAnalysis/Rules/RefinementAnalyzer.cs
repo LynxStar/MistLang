@@ -74,6 +74,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         written.JudgeRemaining();
 
+        foreach(var (value, target) in tupleSites.Entries)
+        {
+            NeedTuple(context, value, target);
+        }
+
         foreach(var concrete in context.Types.OfType<ConcreteType>())
         {
             RefinementContracts.Judge(context, concrete, lifted);
@@ -95,14 +100,19 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
-        private void JudgeTupleElement(FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        private void JudgeTupleElement(FactState state, FlowStep step, TupleRefinementSites tupleSites)
         {
             // The element's result is available before subsequent elements can change its facts.
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression tupleElement })
             {
-                foreach(var slot in tupleSites[tupleElement])
+                foreach(var slot in tupleSites.Owed[tupleElement])
                 {
                     Need(state, tupleElement, slot, tupleElement);
+                }
+
+                foreach(var slot in tupleSites.Contested[tupleElement])
+                {
+                    context.Refinements.Prove(tupleElement, slot, Meets(state, tupleElement, slot, Reading.None, measured: null));
                 }
             }
         }
@@ -327,6 +337,18 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 if(plain != PlainEntry.None && PlainConstituent.Present(value, target) is var (optional, payload))
                 {
                     NeedRefinement(state, new ElementReadExpression(value.Node, payload), target, at, onConstraint, measured, reading, PlainEntry.Factory, optional);
+                }
+                else if(plain == PlainEntry.Conversion
+                    && TupleEntry.Of(value, target, (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
+                {
+                    if(entry.Constituent is { } entered)
+                    {
+                        context.Refinements.Enter(position ?? value, entered, target);
+                    }
+                    else
+                    {
+                        RefinementFindings.ReportUnreadable(context, value, entry.Refused, DiagnosticSnapshot.Type(target), at, onConstraint: null);
+                    }
                 }
 
                 return;

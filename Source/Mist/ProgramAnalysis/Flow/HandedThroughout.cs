@@ -5,9 +5,8 @@ namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// Whether a body hands a value on along every path to its end: in a statement every path runs, with no choice inside it,
-/// before any statement that can leave early. A relevant value's drop may run more than once, so a drop that cannot show
-/// this releases the value again at its end, which costs a second release on a path that handed it on and never a missing
-/// one.
+/// before any statement that can leave early. A relevant value's drop may run more than once, so where this cannot be
+/// shown, releasing the value again at the end costs a second release and never a missing one.
 /// </summary>
 internal static class HandedThroughout
 {

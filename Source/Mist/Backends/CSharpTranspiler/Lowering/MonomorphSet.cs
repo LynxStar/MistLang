@@ -112,8 +112,7 @@ internal static class MonomorphSet
     }
 
     /// <summary>
-    /// Every (variadic definition, widths) pair the program constructs, ordered so emission is
-    /// deterministic, and beside it the widths every variadic method is called at.
+    /// The types are ordered so emission is deterministic.
     /// </summary>
     public static (IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> Types,
         VariadicUseRegistry Methods, SpecializationUse? Growth) Discover(ProgramModelClass model)

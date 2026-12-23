@@ -179,10 +179,8 @@ internal static partial class TypeNameEmitter
         };
     }
 
-    // A value-type KEYWORD, never a type constraint that happens to name a struct: C# reads
-    // `K?` as Nullable of K only under that guarantee, and spells the same `?` as a reference
-    // annotation otherwise -- so a parameter constrained to a struct BY TYPE would take this
-    // spelling and not the meaning.
+    // Only a keyword counts, never a type constraint that names a struct: C# reads `K?` as Nullable
+    // of K under the keyword alone, and as a reference annotation otherwise.
     private static bool HasStructConstraint(TypeParameter parameter)
     {
         return parameter.ConstraintsList.Exists(

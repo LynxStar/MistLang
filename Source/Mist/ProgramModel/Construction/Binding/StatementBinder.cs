@@ -131,8 +131,6 @@ internal static class StatementBinder
                 context,
                 WrittenKey(typed.WithTypedDeclaration.Type, ctx, context)),
 
-            // The discard and push forms scope nothing, so they name no local; they differ only in
-            // whether the key was written or is the value's own.
             WithDiscardDeclarationStatementStatementNode discard => BindWithBinding(
                 discard.WithDiscardDeclaration,
                 name: null,
@@ -157,13 +155,9 @@ internal static class StatementBinder
     }
 
     /// <summary>
-    /// The four declaration forms of <c>with</c>, which differ only in whether a name is bound and
-    /// whether the key type is written. A null <paramref name="name"/> is the discard and push forms,
-    /// which scope no name; a null <paramref name="keyType"/> takes the value's own.
-    /// <para>
-    /// The scope is created either way, because the tail is the statement's BODY whether or not
-    /// anything new is visible in it.
-    /// </para>
+    /// A null <paramref name="name"/> is the discard and push forms, which scope no name; a null
+    /// <paramref name="written"/> keys on the value's own type. The scope is created either way, because
+    /// the tail is the statement's BODY whether or not anything new is visible in it.
     /// </summary>
     private static Statement BindWithBinding(
         StormSyntaxNode declaration,

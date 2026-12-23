@@ -4,8 +4,8 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// What a call's arguments picked out of its candidates. A null <see cref="Selected"/> leaves exactly
-/// one of the five failure members non-empty, since each carries a different diagnostic.
+/// A null <see cref="Selected"/> from <see cref="OverloadResolution.Select"/> leaves exactly one of the
+/// five failure members set, since each carries a different diagnostic.
 /// </summary>
 internal sealed class OverloadChoice<T>
     where T : class, IOverload

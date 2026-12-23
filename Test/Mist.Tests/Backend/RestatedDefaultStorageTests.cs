@@ -93,6 +93,42 @@ public sealed class RestatedDefaultStorageTests
         Assert.Contains(asyncDefault ? "Value.Twice(held)" : "held.Twice()", call.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    public void ADefaultThatRunsAPromotedMemberOfTheType_CompletesItOnce(bool structure, bool mapped, bool group)
+    {
+        var shape = new QualifiedFixture();
+        var slot = CloneFragments.Method(shape.Contract, "Make", shape.Integer, body: null);
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        Expression used = group ? new FunctionReferenceExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), child), slot, new FunctionType([], shape.Integer))
+            : CloneFragments.Call(slot, receiver: null, 30);
+        var twice = CloneFragments.Method(child, "Twice", used.Type, DeclarationFragments.Returning(used));
+        ConcreteType owner = structure ? HandBuiltModel.Struct("Value") : HandBuiltModel.Class("Value");
+        owner.BaseAbstractTypes.Add(child);
+        var own = CloneFragments.Method(owner, mapped ? "Next" : "Make", shape.Integer, DeclarationFragments.Returning(HandBuiltModel.Literal(shape.Integer)));
+        if(mapped)
+        {
+            owner.ConformancesList.Add(new ConformanceDeclaration(owner, shape.OfInt, "Refusal", [new MethodMapping(own, slot, shape.OfInt)], [], HandBuiltModel.Node(70)));
+        }
+
+        shape.Fragment.Built.Model.TaskDrops.RecordDrop(own);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        var writer = new CSharpWriter();
+
+        using(QualifiedCall.Restating(owner, twice, []))
+        {
+            TypeEmitter.EmitRestatedDefault(twice, writer, new DiagnosticBag(), owner: owner);
+        }
+
+        Assert.Contains(mapped ? "this).Make();" : group ? "((System.Func<Value, System.Func<int>>)(__receiver => () => __receiver.Make().GetAwaiter().GetResult()))(this)"
+            : "return Make().GetAwaiter().GetResult();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal(!mapped, writer.ToString().Contains("GetAwaiter", StringComparison.Ordinal));
+    }
+
     private static bool Refusals(InvocationExpression call)
     {
         var diagnostics = new DiagnosticBag();

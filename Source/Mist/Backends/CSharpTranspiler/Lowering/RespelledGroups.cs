@@ -26,7 +26,7 @@ internal static class RespelledGroups
         return AsyncLentLocations.NeedsLocationArgument(declaration)
             || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
                 || ValuePack.PackParameterOf(parameter) is not null)
-            || AsyncPromotion.IsPromoted(reference.Method)
+            || QualifiedCall.RunsPromoted(reference.Method, reference.Receiver)
             || (reference is { Receiver: not null, DefaultClosing: { } closing } && TypeParameterOccurrences.BearsUnknown(closing))
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
@@ -75,7 +75,7 @@ internal static class RespelledGroups
         }
 
         if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
-            && QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null)
+            && (QualifiedCall.RunsPromoted(method, self) || QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null))
         {
             receiverType = OpenOwner(restated);
         }
@@ -163,7 +163,7 @@ internal static class RespelledGroups
                 ? InvariantCulture.ObjectText(captured ?? ReceiverSpelling.This, receiverType)
                 : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference)}({string.Join(", ", callArguments)})";
         // The delegate retains Mist's synchronous result contract, so completion must precede its return.
-        if(AsyncPromotion.IsPromoted(method))
+        if(QualifiedCall.RunsPromoted(method, reference.Receiver))
         {
             call += ".GetAwaiter().GetResult()";
         }

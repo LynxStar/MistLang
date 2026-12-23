@@ -146,6 +146,26 @@ internal static class QualifiedCall
         return answer is Method { DeclaringType: ConcreteType } or Property { DeclaringType: ConcreteType } ? answer : null;
     }
 
+    public static bool RunsPromoted(Method? selected, Expression? target)
+    {
+        if(AsyncPromotion.IsPromoted(selected))
+        {
+            return true;
+        }
+
+        if(!RestatesOn(target) || RestatedAnswer(selected) is not Method own || !AsyncPromotion.IsPromoted(own))
+        {
+            return false;
+        }
+
+        var type = restating!.Value.Type;
+
+        // A relay, a dispatcher and the closing's own slot each complete the member themselves.
+        return ReferenceEquals(Callee(selected, target, selectedClosing: null), own)
+            || (AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
+                && Name(type, selected, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name)));
+    }
+
     public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
     {
         return RestatedAnswer(selected) as Method

@@ -124,6 +124,18 @@ public sealed class OperatorChainTests
         Assert.Equal(expected, Render(new CoalesceExpression(HandBuiltModel.Node(), held, Value(right), types[type])));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnOperandReachesADeclaredOperatorsParameterThroughEachStep()
+    {
+        var owner = HandBuiltModel.Struct("V");
+        var declared = new Operator(OperatorKind.Plus, owner, [new Parameter("a", owner), new Parameter("b", types["int"])], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var left = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("left", owner));
+
+        Assert.Equal("left + ((int)((Probe.Plain)value))", Render(
+            new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, Value("Nested"), owner) { Operator = declared, ParameterTypes = [owner, types["int"]] }));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("Words")]

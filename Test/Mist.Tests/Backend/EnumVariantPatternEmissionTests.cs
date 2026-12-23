@@ -100,7 +100,11 @@ public sealed class EnumVariantPatternEmissionTests
         var outermost = new EnumType("Outermost", "Probe", null, null, null) { UnderlyingType = outer, Assembly = direction.Assembly };
         var declared = new Dictionary<string, IMistType>
         {
-            ["int"] = built.Type("Int32"), ["long"] = built.Type("Int64"), ["Direction"] = direction, ["Outer"] = outer, ["Outermost"] = outermost,
+            ["int"] = built.Type("Int32"),
+            ["long"] = built.Type("Int64"),
+            ["Direction"] = direction,
+            ["Outer"] = outer,
+            ["Outermost"] = outermost,
         };
         var compared = declared[input.TrimEnd('?')];
         var held = input.EndsWith('?') ? new UnionType([compared, built.Type("Void")]) : compared;

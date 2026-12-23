@@ -47,6 +47,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     public static FlowGraphs Shared => entered ?? Unowned;
 
+    public IEnumerable<SourceRoot> Bodies => Model is null ? [] : SourceBodies.Of(Model);
+
     public CloneDerivation Clones => Model?.Clones ?? NoClones;
 
     public ConstructorSignatures Constructors => constructors ?? ConstructorSignatures.Empty;

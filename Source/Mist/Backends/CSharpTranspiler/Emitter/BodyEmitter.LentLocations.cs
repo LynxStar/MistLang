@@ -144,6 +144,12 @@ internal static partial class BodyEmitter
             && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(SelectedStruct(receiver) ?? receiver));
     }
 
+    internal static bool HoldsElementFieldAcrossAwait(IndexExpression element)
+    {
+        return !blockingAwaits && MayBeStruct(element.Receiver) && ContainsAwait(element.Index)
+            && (HeldFieldOwner(element.Receiver) is not null || HeldSelection(element.Receiver) is not null);
+    }
+
     internal static bool LendsHeldElementReceiver(Expression receiver)
     {
         return LendingConvention.LendsStorage(receiver.Type) && !LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver))

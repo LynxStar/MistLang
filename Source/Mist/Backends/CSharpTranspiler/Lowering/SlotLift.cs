@@ -322,20 +322,7 @@ internal static class SlotLift
                 .FirstOrDefault(constraint => Definition(constraint.ConstraintType) is AbstractType)?.ConstraintType;
         }
 
-        if(type is not ConstructedType { Definition: TypeSlot slot } constructed
-            || slot.TypeParametersList.Count == 0)
-        {
-            return null;
-        }
-
-        if(Bound(slot) is not { } bound)
-        {
-            return null;
-        }
-
-        return TypeSubstitution
-            .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
-            .Apply(bound, interner: null);
+        return TypeSlots.Bound(type);
     }
 
     public static TypeSubstitution? BoundClosing(IMistType type, IMistType declarer)
@@ -361,7 +348,7 @@ internal static class SlotLift
 
         foreach(var slot in abstractType.TypeSlotsList)
         {
-            if(slot.TypeParametersList.Count > 0 && Bound(slot) is null)
+            if(slot.TypeParametersList.Count > 0 && TypeSlots.BoundConstraint(slot) is null)
             {
                 Report(BackendDiagnostics.UnboundedParameterizedTypeSlot, type, diagnostics,
                     DiagnosticSnapshot.Type(type), new NameValue(MistType.StripArity(slot.Name)));
@@ -372,20 +359,6 @@ internal static class SlotLift
     private static IMistType? Filler(TypeSlot slot, MemberType conformer)
     {
         return TypeSlots.Filler(slot, conformer);
-    }
-
-    private static IMistType? Bound(TypeSlot slot)
-    {
-        foreach(var constraint in slot.ConstraintsList)
-        {
-            if(constraint is TypeConstraint typeConstraint
-                && Definition(typeConstraint.ConstraintType) is AbstractType)
-            {
-                return typeConstraint.ConstraintType;
-            }
-        }
-
-        return null;
     }
 
     private static void Report(

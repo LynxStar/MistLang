@@ -28,6 +28,15 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public TypeParameter? EnclosingParameter { get; init; }
 
+    /// <summary>
+    /// A member's <c>where</c> clause on its declaring type's parameter gives the member a parameter object of its own
+    /// that carries the condition. It stands for the same type argument as the one it conditions.
+    /// </summary>
+    public bool IsSameParameter(IMistType other)
+    {
+        return other is TypeParameter parameter && ReferenceEquals(EnclosingParameter ?? this, parameter.EnclosingParameter ?? parameter);
+    }
+
     public OwnershipKind? ProjectedOwnership { get; internal set; }
 
     public Method? DeclaringMethod { get; internal set; }

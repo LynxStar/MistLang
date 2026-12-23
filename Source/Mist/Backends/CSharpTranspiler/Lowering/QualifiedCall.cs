@@ -491,7 +491,7 @@ internal static class QualifiedCall
     private static string? MappedName(QualifiedAnswers.ClosingAnswer answer)
     {
         return restating is not { Type: StructType type } ? null
-            : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null ? null : OverloadNames.Spelled((Method)answer.Member));
+            : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null && !ReceiverSpelling.HasCell ? null : OverloadNames.Spelled((Method)answer.Member));
     }
 
     public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null)
@@ -522,6 +522,11 @@ internal static class QualifiedCall
     private static string? CopyName(RestatedDefault? copy)
     {
         return copy is { RoutedClosing: true } ? AbstractDispatch.ClosingRestatedName(copy.Method, copy.Closing) : copy?.GeneratedName;
+    }
+
+    public static bool Restates(StructType structure, Method slot, IMistType closing)
+    {
+        return StructRestatement(structure, slot, closing) is { NeedsAsyncStorage: false };
     }
 
     private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)

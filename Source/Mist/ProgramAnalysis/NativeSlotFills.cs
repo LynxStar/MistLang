@@ -273,6 +273,13 @@ internal static class NativeSlotFills
             return ("set accessor", "no set accessor");
         }
 
+        // A readonly property's set is emitted as init (readonly-contexts Requirement 17.2), so it answers either.
+        if(member.Setter is { } writes && slot.Setter is { } taken && writes.IsInit != taken.IsInit
+            && (writes.IsInit || member.Member is not Property { Modifiers.IsReadonly: true }))
+        {
+            return writes.IsInit ? ("init accessor", "a set accessor") : ("set accessor", "an init accessor");
+        }
+
         foreach(var (keyword, filling, filled) in new[] { ("get", member.Getter, slot.Getter), ("set", member.Setter, slot.Setter) })
         {
             if(filling is not null && filled is not null && Level(filling, member) is var level && Level(filled, slot) is var required && level != required)

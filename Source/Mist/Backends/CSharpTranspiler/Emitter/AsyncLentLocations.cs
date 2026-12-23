@@ -177,6 +177,11 @@ internal sealed class AsyncLentLocations
                 case InvocationExpression call:
                     locations.RegisterCall(QualifiedCall.Callee(call), call.Arguments,
                         call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call), call.ParameterTypes);
+                    if(AsyncSlotReceiver.RunsWritingDefault(call))
+                    {
+                        locations.RegisterConstrainedReceiver(Operands.ReceiverOf(call)!);
+                    }
+
                     break;
                 case NewExpression creation:
                     locations.RegisterCall(creation.Constructor, creation.Arguments);
@@ -417,6 +422,18 @@ internal sealed class AsyncLentLocations
             {
                 RegisterLender(location);
             }
+        }
+    }
+
+    private void RegisterConstrainedReceiver(Expression receiver)
+    {
+        if(NamedLocal(receiver) is { IsNarrowed: false, Local.Parameter: { Modifier: { IsRef: false, Direction: ByRefDirection.None, Ownership: OwnershipKind.Unrestricted } } parameter })
+        {
+            _ = ownedParameters.Add(parameter);
+        }
+        else
+        {
+            RegisterReceiver(receiver);
         }
     }
 

@@ -403,6 +403,10 @@ internal static partial class TypeEmitter
             }
 
             var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
+            if(concrete is StructType lent)
+            {
+                restated.AddRange(CellDefaults.For(lent));
+            }
 
             foreach(var inherited in restated)
             {
@@ -417,6 +421,13 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit || inherited.SelfName is not null ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(concrete!, inherited);
+                if(inherited is { OnCell: true, GeneratedName: { } lending })
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitSlot(inherited.Method, writer, diagnostics, "private static ", lending, type, cell: RespelledGroups.OpenOwner(type));
+                    continue;
+                }
+
                 if(inherited.SelfName is not null)
                 {
                     SeparateMember(writer, ref anyEmitted);
@@ -431,7 +442,7 @@ internal static partial class TypeEmitter
                     if(inherited.Unreached)
                     {
                         SeparateMember(writer, ref anyEmitted);
-                        EmitUnreachedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                        EmitUnreached(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
                         continue;
                     }
 
@@ -470,6 +481,11 @@ internal static partial class TypeEmitter
                         ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     }
                 }
+            }
+
+            if(concrete is StructType { IsRef: true } confined)
+            {
+                EmitUnreachedDispatch(confined, uses, writer, diagnostics, ref anyEmitted);
             }
 
             if(concrete is not null)

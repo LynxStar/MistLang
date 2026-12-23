@@ -155,6 +155,69 @@ public sealed class DelegateInvocationEmissionTests
         Assert.Equal(expected, writer.ToString());
     }
 
+    [Theory]
+    [InlineData("the delegate", "the parameter", "handler")]
+    [InlineData("another delegate", "the parameter", "new Fixture.Predicate(handler.Invoke)")]
+    [InlineData("func value", "the parameter", "new Fixture.Predicate(handler.Invoke)")]
+    [InlineData("the delegate a CLR call answers", "the delegate", "Fixture.Library.Shared()")]
+    [InlineData("the delegate a CLR property answers", "the delegate", "Fixture.Library.Shared")]
+    [InlineData("the delegate a CLR call answers", "another delegate", "new Fixture.Converter((Fixture.Library.Shared()).Invoke)")]
+    [InlineData("the delegate a CLR call answers as T", "the delegate", "new Fixture.Predicate((Fixture.Library.Shared()).Invoke)")]
+    public void ADelegateArrivesAsItselfWhereItsOwnTypeIsTaken(string given, string taken, string expected)
+    {
+        var integer = Type("Int32", "Standard");
+        var predicate = Delegate("Predicate", integer);
+        var converter = Delegate("Converter", integer);
+        var remembered = new FunctionType([integer], integer, clrDelegateType: predicate);
+        var library = Type("Library", "Fixture");
+        var receiver = new TypeReferenceExpression(null!, library);
+        var modifiers = new MemberModifiers { IsStatic = true, IsClrProjected = true };
+        var open = new Method("Shared", new TypeParameter("T", 0, library.Scope, null), [], modifiers) { DeclaringType = library };
+        var shared = new Method("Shared", remembered, [], modifiers)
+        {
+            DeclaringType = library,
+            SourceDeclaration = given.EndsWith("as T", StringComparison.Ordinal) ? open : null,
+        };
+        var property = new Property("Shared", remembered, modifiers) { DeclaringType = library };
+        Expression value = given switch
+        {
+            "the delegate" => Local("handler", predicate),
+            "another delegate" => Local("handler", converter),
+            "func value" => Local("handler", new FunctionType([integer], integer)),
+            "the delegate a CLR property answers" => new MemberAccessExpression(null!, receiver, "Shared", remembered, member: new PropertyResult(property, library, [])),
+            _ => new InvocationExpression(null!, new MemberAccessExpression(null!, receiver, "Shared", remembered), [], remembered, shared, []),
+        };
+        IMistType slot = taken switch
+        {
+            "the parameter" => remembered,
+            "the delegate" => predicate,
+            _ => converter,
+        };
+
+        var writer = new CSharpWriter();
+        if(taken == "the parameter")
+        {
+            var indexed = new Indexer(integer, [new Parameter("test", remembered)], new MemberModifiers { IsClrProjected = true });
+            BodyEmitter.EmitExpression(
+                new IndexExpression(null!, Local("held", library), value, integer) { Indexer = indexed, ParameterType = remembered }, writer, new DiagnosticBag());
+            expected = $"held[{expected}]";
+        }
+        else
+        {
+            BodyEmitter.EmitCoerced(value, slot, writer, new DiagnosticBag());
+        }
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    private static ClassType Delegate(string name, IMistType integer)
+    {
+        var declared = Type(name, "Fixture");
+        declared.BaseType = Type("MulticastDelegate", "System");
+        declared.MethodsList.Add(new Method("Invoke", integer, [new Parameter("input", integer)], default));
+        return declared;
+    }
+
     private static TupleLiteralExpression Tuple(Expression first, Expression second)
     {
         return new TupleLiteralExpression(null!, [first, second], [null, null], new TupleType([first.Type, second.Type]));

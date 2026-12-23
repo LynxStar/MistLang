@@ -140,7 +140,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
-    private static IReadOnlyList<IMistType>? Members(IMistType type)
+    internal static IReadOnlyList<IMistType>? Members(IMistType type)
     {
         return ResultTransfers.Payloads(type) is { Count: > 0 } payloads ? payloads : UnionMembers.Of(type);
     }

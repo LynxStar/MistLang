@@ -195,13 +195,27 @@ internal static class ConformanceAnswers
             return inherited && conformer is StructType { IsReadonly: false };
         }
 
-        return ConformanceAnalyzer.ReceiverChain(conformer)
-            .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
-            .Any(link => (link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing))
-                || link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
+        return ConformsNatively(conformer, closing)
+            || ConformanceAnalyzer.ReceiverChain(conformer)
+                .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
+                .Any(link => link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
                     .Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
             || (slot.DeclaringType is AbstractType owner
                 && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
+    }
+
+    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, Indexer slot)
+    {
+        return ConformsNatively(conformer, closing)
+            || (slot.DeclaringType is AbstractType owner
+                && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
+    }
+
+    private static bool ConformsNatively(ConcreteType conformer, IMistType closing)
+    {
+        return ConformanceAnalyzer.ReceiverChain(conformer)
+            .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
+            .Any(link => link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
     }
 
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)

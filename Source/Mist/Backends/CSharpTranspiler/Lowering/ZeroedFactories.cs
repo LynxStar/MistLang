@@ -14,8 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// null can be forwarded to any body, so each <c>new T(...)</c> and each <c>default</c> of a <c>T</c> replaces it as it
 /// calls: with what C# itself can supply, or first with a registered delegate where some closing's product needs one.
 /// The runtime type is all a zeroed struct says of its closing, so products it does not tell apart are refused rather
-/// than guessed. Static storage of a generic type has no hidden field to read at all, so it builds a <c>T</c> from the C#
-/// constraint and asks a registry of its own first; one that cannot tell its products apart is not asked.
+/// than guessed. Static storage of a generic type has no hidden field to read at all, so it builds or
+/// defaults a <c>T</c> from what C# supplies and asks a registry of its own first; one that cannot tell its products
+/// apart is not asked.
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
 {
@@ -28,11 +29,14 @@ internal sealed class ZeroedFactories : IDisposable
 
     private readonly Registry? statics;
 
-    private ZeroedFactories(Registry? factories, Registry? defaults, Registry? statics)
+    private readonly Registry? staticDefaults;
+
+    private ZeroedFactories(Registry? factories, Registry? defaults, Registry? statics, Registry? staticDefaults)
     {
         this.factories = factories;
         this.defaults = defaults;
         this.statics = statics;
+        this.staticDefaults = staticDefaults;
     }
 
     public static bool Possible => current?.factories is not null;
@@ -54,7 +58,11 @@ internal sealed class ZeroedFactories : IDisposable
         var statics = building.Count > 0
             ? new Registry("MistStaticFactory", ConstructorWitnesses.SuppliesStatic, Holders(model, type => building.Contains(type.Definition)), refuses: false) : null;
 
-        current = factories is null && defaults is null && statics is null ? null : new ZeroedFactories(factories, defaults, statics);
+        var defaulting = types.Where(DefaultWitnesses.DefaultsInStaticStorage).ToHashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var staticDefaults = defaulting.Count > 0
+            ? new Registry("MistStaticDefaultFactory", DefaultWitnesses.SuppliesStatic, Holders(model, type => defaulting.Contains(type.Definition)), refuses: false) : null;
+
+        current = (factories ?? defaults ?? statics ?? staticDefaults) is null ? null : new ZeroedFactories(factories, defaults, statics, staticDefaults);
         return current;
     }
 
@@ -83,6 +91,11 @@ internal sealed class ZeroedFactories : IDisposable
         return current?.statics?.Read(factory) ?? "";
     }
 
+    public static string ReadStaticDefault(string witness)
+    {
+        return current?.staticDefaults?.Read(witness) ?? "";
+    }
+
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
     {
         return Registries().SelectMany(registry => registry.Registrations(body, enclosing));
@@ -103,7 +116,7 @@ internal sealed class ZeroedFactories : IDisposable
 
     private static IEnumerable<Registry> Registries()
     {
-        return new[] { current?.factories, current?.defaults, current?.statics }.OfType<Registry>();
+        return new[] { current?.factories, current?.defaults, current?.statics, current?.staticDefaults }.OfType<Registry>();
     }
 
     private static IReadOnlyList<IMistType> Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps)

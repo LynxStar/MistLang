@@ -578,6 +578,8 @@ internal sealed partial class UnionSpecialization
 
         requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
 
+        var deriving = read.OfType<ConcreteType>().Where(type => type is { BaseType: not null, Assembly.Kind: not MistAssemblyKind.Ambient }).ToList();
+
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
             _ = requiredTypes.Add(type);
@@ -594,6 +596,8 @@ internal sealed partial class UnionSpecialization
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
                 blocks.Require(requiredTypes, requiredMethods);
 
+                requiredTypes.UnionWith(deriving.Where(type => !requiredTypes.Contains(type)).SelectMany(type => AbstractsRespelled(type, requiredTypes)).ToList());
+
                 foreach(var constructed in interner.ConstructedTypes.ToList())
                 {
                     if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
@@ -605,7 +609,7 @@ internal sealed partial class UnionSpecialization
                         {
                             var closing = TypeSubstitution.ForReceiver(constructed);
                             requiredTypes.UnionWith(BaseTakingView(definition, closing) is { } reached ? [reached] : []);
-                            requiredTypes.UnionWith(AbstractsRespelled(definition, closing));
+                            requiredTypes.UnionWith(AbstractsRespelled(constructed, requiredTypes));
                         }
                     }
                 }

@@ -1,5 +1,7 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -191,6 +193,62 @@ public sealed class UnknownClosingCopyTests
         Assert.False(Copied(projected));
     }
 
+    [Theory]
+    [InlineData("view", "base", Accessibility.Public, true)]
+    [InlineData("view", "base", Accessibility.Private, false)]
+    [InlineData("view", "class", Accessibility.Public, false)]
+    [InlineData("known", "base", Accessibility.Public, false)]
+    public void AnAbstractIsCopiedWithTheBaseWhoseCopyAnswersItForAClassThatInheritsTheMember(string closing, string copy, Accessibility access, bool copied)
+    {
+        var middle = Generic("Mid<>");
+        var element = middle.TypeParametersList[0];
+        middle.BaseType = slots.Closed(parent, element);
+        middle.BaseAbstractTypes.Add(slots.Closed(sight, element));
+        Method(sight, "Read", sight.TypeParametersList[0]);
+        Method(parent, "Read", parent.TypeParametersList[0], access);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([copy == "base" ? parent.TypeParametersList[0] : element, text]);
+        _ = slots.Closed(middle, Named(closing));
+
+        Assert.True(Copied(middle));
+        Assert.Equal(copy == "base", Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData("view", "Read", true)]
+    [InlineData("view", "overload", false)]
+    [InlineData("known", "Read", false)]
+    public void AnAbstractIsCopiedForAClassEmittedOnceThatInheritsItsAnswerFromACopiedBase(string closing, string member, bool copied)
+    {
+        var derived = HandBuiltModel.Class("H", slots.Closed(parent, Named(closing)));
+        derived.BaseAbstractTypes.Add(slots.Closed(sight, Named(closing)));
+        _ = slots.Refinements.Built.Model.RegisterType(derived);
+        Method(sight, "Read", sight.TypeParametersList[0], slots.Int);
+        Method(parent, "Read", parent.TypeParametersList[0], member == "overload" ? text : slots.Int);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+
+        Assert.True(Copied(parent));
+        Assert.False(Copied(derived));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAnswerThatNamesTheClosingItselfIsBridgedOnlyToAnAbstractEmittedOnce(bool copied)
+    {
+        Answers("method");
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named(copied ? "view" : "known"));
+        var answer = new Method("Read", Named("view"), [], new MemberModifiers());
+        var closing = TypeSubstitution.Empty.With(sight.TypeParametersList[0], Named("view"));
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
+        Assert.Equal(!copied, ConstraintSlotBridgeEmitter.Bridges(sight.MethodsList[0], answer, closing, TypeSubstitution.Empty));
+    }
+
     private void Answers(string slot)
     {
         foreach(var type in new MemberType[] { sight, parent })
@@ -230,7 +288,12 @@ public sealed class UnknownClosingCopyTests
 
     private static void Method(MemberType type, string name, IMistType returns, params IMistType[] taken)
     {
-        type.MethodsList.Add(new Method(name, returns, [.. taken.Select(each => new Parameter("x", each))], new MemberModifiers()) { DeclaringType = type });
+        Method(type, name, returns, Accessibility.Public, taken);
+    }
+
+    private static void Method(MemberType type, string name, IMistType returns, Accessibility access, params IMistType[] taken)
+    {
+        type.MethodsList.Add(new Method(name, returns, [.. taken.Select(each => new Parameter("x", each))], new MemberModifiers { Accessibility = access }) { DeclaringType = type });
     }
 
     private bool Copied(MemberType type, DiagnosticBag? diagnostics = null)

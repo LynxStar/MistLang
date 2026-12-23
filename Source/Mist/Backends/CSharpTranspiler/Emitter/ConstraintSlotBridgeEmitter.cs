@@ -131,8 +131,10 @@ internal static class ConstraintSlotBridgeEmitter
             }
 
             using var closing = TypeNameEmitter.Substituting(inherited);
+            var promised = substitution.Apply(declared, interner: null);
+            var copied = slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract);
             return TypeNameEmitter.Emit(supplied) == "dynamic"
-                && TypeNameEmitter.EmitNominal(substitution.Apply(declared, interner: null)) != "dynamic";
+                && (copied ? TypeNameEmitter.Emit(promised) : TypeNameEmitter.EmitNominal(promised)) != "dynamic";
         }
     }
 

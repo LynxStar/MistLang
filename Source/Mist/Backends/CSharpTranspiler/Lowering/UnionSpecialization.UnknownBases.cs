@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -30,43 +31,71 @@ internal sealed partial class UnionSpecialization
     }
 
     /// <summary>
-    /// The abstracts a class or struct copied for a closing that holds <c>unknown</c> answers with a member the copy spells
-    /// <c>dynamic</c>. One C# interface for every closing spells that slot with the nominal closing, which the member then
-    /// does not answer, while a copy of the abstract spells it as the member does.
+    /// The abstracts a class or struct answers with a member that a copy for a closing holding <c>unknown</c> spells
+    /// <c>dynamic</c>, whether the copy is its own or that of a base it inherits the member from. One C# interface for every
+    /// closing spells that slot with the nominal closing, which the member then does not answer, while a copy of the
+    /// abstract spells it as the member does.
     /// </summary>
-    private static IEnumerable<MemberType> AbstractsRespelled(MemberType copied, TypeSubstitution closing)
+    private static IEnumerable<MemberType> AbstractsRespelled(IMistType conformer, HashSet<MemberType> copied)
     {
-        if(copied is not ConcreteType)
+        if(SlotLift.Definition(conformer) is not ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } declared
+            || SlotLift.Reached(declared).ToList() is not { Count: > 0 } listed)
         {
             return [];
         }
 
-        using var closed = TypeNameEmitter.Substituting(closing);
-        var members = Signatures(copied).ToLookup(member => (member.Name, member.Types.Count), member => member.Types);
+        var chain = ConformanceAnalyzer.ReceiverChain(conformer).ToList();
+        if(!chain.Exists(each => copied.Contains(each.Type) && TypeParameterOccurrences.BearsUnknown(each.Reached)))
+        {
+            return [];
+        }
 
-        return [.. AbstractInheritance.Reached(SlotLift.Reached(copied), interner: null)
+        var closing = TypeSubstitution.ForReceiver(conformer as ConstructedType);
+        var members = chain.Where(each => copied.Contains(each.Type))
+            .SelectMany(each => Signatures(each.Type, inherited: !ReferenceEquals(each.Type, declared)).Select(member => (member.Name, Types: Closed(member.Types, each.Substitution))))
+            .ToLookup(member => (member.Name, member.Types.Count), member => member.Types);
+        using var closed = TypeNameEmitter.Substituting(closing);
+
+        return [.. AbstractInheritance.Reached(listed, interner: null)
             .Where(each => each.Definition.Assembly.Kind is MistAssemblyKind.Self or MistAssemblyKind.Reference
-                && Signatures(each.Definition).Any(slot => members[(slot.Name, slot.Types.Count)].Any(member => slot.Types.Zip(member).Any(pair =>
-                    !TypeParameterOccurrences.BearsUnknown(pair.First) && DynamicOperands.Respells(pair.Second)
-                    && DynamicOperands.Respells(each.Substitution.Apply(pair.First, interner: null))))))
+                && Signatures(each.Definition).Any(slot => members[(slot.Name, slot.Types.Count)]
+                    .Any(member => IsRespelled(slot.Types, Closed(Closed(slot.Types, each.Substitution), closing), member))))
             .Select(each => each.Definition)];
     }
 
-    private static IEnumerable<(string Name, IReadOnlyList<IMistType> Types)> Signatures(MemberType type)
+    private static bool IsRespelled(IReadOnlyList<IMistType> written, IReadOnlyList<IMistType> slot, IReadOnlyList<IMistType> member)
     {
-        foreach(var method in type.MethodsList)
+        return slot.Zip(member).All(pair => SlotSignatures.Agree(pair.First, pair.Second)
+                || TypeParameterOccurrences.In(pair.First).Any() || TypeParameterOccurrences.In(pair.Second).Any())
+            && written.Zip(slot, member).Any(each => !TypeParameterOccurrences.BearsUnknown(each.First)
+                && DynamicOperands.Respells(each.Second) && DynamicOperands.Respells(each.Third));
+    }
+
+    private static List<IMistType> Closed(IReadOnlyList<IMistType> types, TypeSubstitution closing)
+    {
+        return [.. types.Select(type => closing.Apply(type, interner: null))];
+    }
+
+    private static IEnumerable<(string Name, IReadOnlyList<IMistType> Types)> Signatures(MemberType type, bool inherited = false)
+    {
+        foreach(var method in type.MethodsList.Where(method => answers(method.Modifiers)))
         {
             yield return (method.Name, [method.ReturnType, .. method.ParametersList.Select(parameter => parameter.Type)]);
         }
 
-        foreach(var property in type.PropertiesList)
+        foreach(var property in type.PropertiesList.Where(property => answers(property.Modifiers)))
         {
             yield return (property.Name, [property.Type]);
         }
 
-        foreach(var indexer in type.IndexersList)
+        foreach(var indexer in type.IndexersList.Where(indexer => answers(indexer.Modifiers)))
         {
             yield return ("this", [indexer.Type, .. indexer.ParametersList.Select(parameter => parameter.Type)]);
+        }
+
+        bool answers(MemberModifiers modifiers)
+        {
+            return !inherited || modifiers is { Accessibility: Accessibility.Public, IsStatic: false };
         }
     }
 

@@ -2,9 +2,12 @@ using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -34,6 +37,11 @@ internal static class OperatorMethods
 
     public static bool Applies(Method? op)
     {
+        if(op is Operator && IntrinsicCloneEmitter.Forwards(op.Modifiers, op.DeclaringType))
+        {
+            return IsConfined(op);
+        }
+
         if(op is not { Modifiers.IsIntrinsic: false, DeclaringType: MemberType declaring } || declaring is ConcreteType { IsIntrinsic: true })
         {
             return false;
@@ -49,9 +57,33 @@ internal static class OperatorMethods
 
         return signature is not null
             && (distinct
+                || IsConfined(op)
                 || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+    }
+
+    /// <summary>
+    /// C# requires an operator to be public. A protected type's operator that names a copy emitted once per closing is
+    /// more visible than the copy, which is internal at the top level, so it is a method no wider than the copy.
+    /// </summary>
+    private static bool IsConfined(Method op)
+    {
+        for(MistType? holder = op.DeclaringType; holder is not null; holder = holder.DeclaringType)
+        {
+            if(Declarations.ModifiersOf(holder)?.Accessibility == Accessibility.Protected)
+            {
+                return op.ParametersList.Select(parameter => parameter.Type).Append((op as CastOperator)?.TargetType ?? op.ReturnType)
+                    .Any(type => !UnionSpecialization.Admits(type, op.Modifiers.Accessibility, op.DeclaringType!));
+            }
+        }
+
+        return false;
+    }
+
+    public static MemberModifiers Modifiers(Method op)
+    {
+        return Applies(op) && IsConfined(op) ? op.Modifiers with { Accessibility = Accessibility.Internal } : op.Modifiers;
     }
 
     private static bool LacksHidden(CastOperator cast, MemberType declaring)

@@ -48,20 +48,35 @@ internal sealed partial class NestedUnionDependencies
 
     private bool Admits(IMistType type, Accessibility access, List<IMistType> places)
     {
-        var levels = places.Select((place, i) => (Access: SpelledAccess(place), Places: places.Skip(i + 1))).Prepend((Access: access, Places: places)).ToList();
-        var spelled = SpelledAccess(type);
-
-        return spelled == Accessibility.Public
-            || (spelled == Accessibility.Internal && levels.Exists(level => level.Access is Accessibility.Internal or Accessibility.Private))
-            || (spelled == Accessibility.Private && levels.Exists(level => level.Access == Accessibility.Private && Reaches(level.Places, type)))
-            || (UngrantedAccess(type) == Accessibility.Protected && !IsRespelled(type) && levels.Exists(level =>
-                (level.Access == Accessibility.Private && Reaches(level.Places, type))
-                || (level.Access == Accessibility.Protected && Reaches(level.Places.Take(1), type))));
+        var spelled = Spell(type);
+        return spelled.Access == Accessibility.Public
+            || places.Select((place, i) => (Level: Spell(place), Places: places.Skip(i + 1))).Prepend((Level: new Spelling(access), Places: places))
+                .Any(level => Admits(spelled, level.Level, type, level.Places));
     }
 
-    private Accessibility SpelledAccess(IMistType type)
+    private bool Admits(Spelling type, Spelling level, IMistType named, IEnumerable<IMistType> places)
     {
-        return IsRespelled(type) ? StructAccessibility.Of(Accessibility.Protected, ((DeclaredType)Definition(type)).DeclaringType, type) : EmittedAccess(type);
+        var confinesToAssembly = level is { Access: Accessibility.Internal or Accessibility.Private };
+
+        return type.Access switch
+        {
+            Accessibility.Internal => confinesToAssembly,
+            Accessibility.Private => level.Access == Accessibility.Private && Reaches(places, named),
+            _ => (type.IsWidened && confinesToAssembly)
+                || (level.Access == Accessibility.Private && Reaches(places, named))
+                || (level.Access == Accessibility.Protected && (type.IsWidened || !level.IsWidened) && Reaches(places.Take(1), named)),
+        };
+    }
+
+    private Spelling Spell(IMistType type)
+    {
+        if(IsRespelled(type))
+        {
+            return new(StructAccessibility.Of(Accessibility.Protected, ((DeclaredType)Definition(type)).DeclaringType, type));
+        }
+
+        var declared = UngrantedAccess(type);
+        return declared == Accessibility.Protected ? new(declared, GrantsAssemblyAccess(type)) : new(EmittedAccess(type));
     }
 
     private static bool CanWiden(IMistType type)
@@ -106,4 +121,8 @@ internal sealed partial class NestedUnionDependencies
 
         return [(within, TypeSubstitution.Empty)];
     }
+
+    /// <param name="Access">The level C# reads.</param>
+    /// <param name="IsWidened">A protected type granted assembly access, which is written <c>protected internal</c>.</param>
+    private readonly record struct Spelling(Accessibility Access, bool IsWidened = false);
 }

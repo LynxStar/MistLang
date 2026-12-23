@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -66,6 +67,27 @@ public sealed class DiscardedStatementEmissionTests
         Assert.Contains("for (_ = n; flag; _ = n + 1)", LifetimeFragments.Emitted(HandBuiltModel.Block(loop)), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelevantValueAGetterMakes_EndsAtTheStatement(bool hidden)
+    {
+        var emitted = Emitted(ReadOf(f.Shared, hidden));
+
+        Assert.Contains("MistOwnership.Ended(c.P", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("_ =", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATaskAGetterStarts_IsHeldAndCompletedAtTheEndOfTheScope(bool hidden)
+    {
+        var emitted = LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Run(ReadOf(f.Task, hidden)), LifetimeFragments.Run(f.Call(f.Risky))));
+
+        Assert.Matches(@"(?s)var (\w+) = c\.P;.*try.*Sink\.Risky\(\);.*finally.*\1", emitted);
+    }
+
     private Expression Written(string form)
     {
         var read = LifetimeFragments.Ref(n);
@@ -82,6 +104,15 @@ public sealed class DiscardedStatementEmissionTests
             _ => new InvocationExpression(HandBuiltModel.Node(),
                 new MemberAccessExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(f.Local("s", text)), "Clone", text), [], text, clone, []),
         };
+    }
+
+    private Expression ReadOf(IMistType type, bool hidden)
+    {
+        var owner = HandBuiltModel.Class("C");
+        var getter = new PropertyAccessor { ExpressionBody = LifetimeFragments.Fresh(type) };
+        var property = new Property("P", type, new MemberModifiers()) { DeclaringType = owner, Getter = getter };
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(f.Local("c", owner)), "P", type, member: new PropertyResult(property, owner, []));
+        return hidden ? new CastExpression(HandBuiltModel.Node(), read, f.Model.Type("Object"), [], f.Model.Type("Object")) : read;
     }
 
     private static string Emitted(Expression statement)

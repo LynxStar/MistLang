@@ -47,7 +47,7 @@ internal static partial class AbstractDispatch
         return Dispatched(method) ? AbstractClosingEmitter.Slots((method.SourceDeclaration ?? method).DeclaringType) : [];
     }
 
-    public static ConstructedType? Closing(Method method, Expression? receiver, IMistType? enclosing)
+    public static ConstructedType? Closing(Method method, Expression? receiver, IMistType? enclosing, IMistType? selected)
     {
         if(!Dispatched(method) || (method.SourceDeclaration ?? method).DeclaringType is not AbstractType definition)
         {
@@ -57,6 +57,11 @@ internal static partial class AbstractDispatch
         if(RouteName(method, receiver) is not null)
         {
             return new ConstructedType(definition, definition.TypeParametersList);
+        }
+
+        if(!QualifiedCall.OnSelf(receiver) && AbstractClosingEmitter.Closing(selected) is { } chosen)
+        {
+            return chosen;
         }
 
         return receiver is null && enclosing is not null && !ReferenceEquals(enclosing, definition)
@@ -81,10 +86,11 @@ internal static partial class AbstractDispatch
 
     public static string? HostedClosing => routing?.Spelled;
 
-    public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
+    public static List<string> Values(
+        Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null, IMistType? selected = null)
     {
         var route = RouteName(method, receiver);
-        if(Closing(method, receiver, enclosing) is not { } closing || (route is null && Answer(method, Held(receiver, enclosing), receiver) is not null))
+        if(Closing(method, receiver, enclosing, selected) is not { } closing || (route is null && Answer(method, Held(receiver, enclosing), receiver) is not null))
         {
             return [];
         }
@@ -96,9 +102,9 @@ internal static partial class AbstractDispatch
             .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
     }
 
-    public static bool ReadsReceiver(Method method, Expression receiver)
+    public static bool ReadsReceiver(Method method, Expression receiver, IMistType? selected)
     {
-        return Closing(method, receiver, enclosing: null) is { } closing && Answer(method, receiver.Type, receiver) is null
+        return Closing(method, receiver, enclosing: null, selected) is { } closing && Answer(method, receiver.Type, receiver) is null
             && AbstractClosingEmitter.Slots(closing.Definition).Any(slot => AbstractClosingEmitter.OneValue(closing, slot, diagnostics: null) is null);
     }
 

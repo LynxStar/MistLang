@@ -1,0 +1,135 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class UnknownReceiverLambdaTests
+{
+    private readonly QualifiedFixture shape = new();
+    private readonly ClassType box;
+    private readonly TypeParameter element;
+
+    public UnknownReceiverLambdaTests()
+    {
+        box = shape.Fragment.Class("Box");
+        element = DeclarationFragments.Parameter(box, box.Scope, "T");
+    }
+
+    [Fact]
+    public void ALambdaPassedThroughAReceiverClosedWithUnknownIsCastToItsDelegate()
+    {
+        var call = Call(View(), Take(Numbers()), Lambda());
+        using var binding = RuntimeBinding.Enter(views: true);
+
+        Assert.StartsWith($"view.Take((({TypeNameEmitter.Emit(Numbers())})(", Render(call), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALambdaPassedBesideAnArgumentReadOffSuchAReceiverIsCast()
+    {
+        var known = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("known", box));
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), View(), "Count", shape.Integer);
+        var method = Take(shape.Integer, Numbers());
+        using var binding = RuntimeBinding.Enter(views: true);
+
+        Assert.StartsWith($"known.Take(view.Count, (({TypeNameEmitter.Emit(Numbers())})(", Render(Call(known, method, read, Lambda())), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ALambdaTheRuntimeBinderNeverSeesIsLeftUntyped(bool views, bool unknownReceiver)
+    {
+        var receiver = unknownReceiver ? View() : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", box));
+        using var binding = RuntimeBinding.Enter(views);
+
+        Assert.DoesNotContain("System.Func", Render(Call(receiver, Take(Numbers()), Lambda())), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALambdaInsideATupleIsCastWithIt()
+    {
+        var pair = new TupleType([Numbers(), shape.Integer]);
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [Lambda(), HandBuiltModel.Literal(shape.Integer)], [null, null], pair);
+        using var binding = RuntimeBinding.Enter(views: true);
+
+        Assert.StartsWith($"view.Take((({TypeNameEmitter.Emit(pair)})(", Render(Call(View(), Take(pair), tuple)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADelegateThatAnswersTheClosingIsWrappedInsideTheRelay()
+    {
+        var integer = TypeNameEmitter.Emit(shape.Integer);
+        var call = Call(View(), Take(new FunctionType([shape.Integer], element)), Lambda(UnknownType.Instance));
+        using var binding = RuntimeBinding.Enter(views: true);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.StartsWith($"view.{UnknownLocationRelays.Of(call)?.Name}(((System.Func<{integer}, object>)(", Render(call), StringComparison.Ordinal);
+        Assert.Contains(
+            $"MistUnknown.Enter<System.Func<{integer}, object>, System.Func<{integer}, {element.Name}>>(first, __part0 => (__part1) => ({element.Name})__part0(__part1))",
+            Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADelegateThatTakesTheClosingIsHandedItAsUnknown()
+    {
+        var call = Call(View(), Take(new FunctionType([element], shape.Integer)), Lambda());
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Contains("(first, __part0 => (__part1) => __part0(__part1))", Emit(), StringComparison.Ordinal);
+    }
+
+    private FunctionType Numbers()
+    {
+        return new FunctionType([shape.Integer], shape.Integer);
+    }
+
+    private LambdaExpression Lambda(IMistType? returns = null)
+    {
+        var type = new FunctionType([shape.Integer], returns ?? shape.Integer);
+        return new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("n", shape.Integer)], HandBuiltModel.Literal(shape.Integer), null, false, type);
+    }
+
+    private Method Take(params IMistType[] types)
+    {
+        var method = DeclarationFragments.Method(box, "Take", shape.Integer);
+        method.ParametersList.AddRange(types.Select((type, i) => new Parameter(i == 0 ? "first" : "second", type)));
+        return method;
+    }
+
+    private LocalReferenceExpression View()
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(box, [UnknownType.Instance])));
+    }
+
+    private InvocationExpression Call(Expression receiver, Method method, params Expression[] arguments)
+    {
+        var closing = TypeSubstitution.Empty.With(element, UnknownType.Instance);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, shape.Integer);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
+    }
+
+    private static string Render(Expression expression)
+    {
+        return BodyEmitter.Render(expression, new DiagnosticBag());
+    }
+
+    private string Emit()
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var emitted = false;
+        UnknownLocationRelays.Emit(box, writer, diagnostics, ref emitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().Trim();
+    }
+}

@@ -84,6 +84,11 @@ internal sealed class AsyncPromotion
         return inScope?.calls.AccessorContracts.Contains(member) == true;
     }
 
+    public static Method? HierarchyDrop(ConcreteType type)
+    {
+        return inScope?.calls.Drops.AsyncDropOf(type);
+    }
+
     public static bool RequiresSpecialAwait(Expression expression)
     {
         return expression switch

@@ -23,6 +23,7 @@ internal static class DropEmitter
 
         var inherited = DropInsertion.InheritedDrop(type) is not null && type is not StructType;
         var tracked = ConstructionLowering.TracksStructFields(type);
+        var task = DropInsertion.TaskOfDrop(type);
         const string state = "ǀconstruction";
         if(tracked)
         {
@@ -32,26 +33,26 @@ internal static class DropEmitter
         }
         else
         {
-            writer.WriteLine($"public {DropInsertion.DropModifier(type)}void Drop()");
+            writer.WriteLine($"public {DropInsertion.DropModifier(type)}{(task is null ? "void" : $"async {TypeNameEmitter.Emit(task)}")} Drop()");
         }
 
         using(writer.Block())
         {
-            foreach(var release in Released(type, tracked ? state : null))
+            foreach(var release in Released(type, tracked ? state : null, task is not null))
             {
                 writer.WriteLine(release);
             }
 
             if(inherited)
             {
-                writer.WriteLine("base.Drop();");
+                writer.WriteLine(task is null ? "base.Drop();" : "await base.Drop();");
             }
         }
     }
 
-    private static IEnumerable<string> Released(ConcreteType type, string? state)
+    private static IEnumerable<string> Released(ConcreteType type, string? state, bool awaits)
     {
-        var own = DropInsertion.DroppableStorage(type).Select(slot => DropInsertion.StorageDrop(slot, state));
+        var own = DropInsertion.DroppableStorage(type).Select(slot => DropInsertion.StorageDrop(slot, state, awaits));
         if(type is not StructType)
         {
             return own;

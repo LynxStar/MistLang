@@ -45,7 +45,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
 
     private IEnumerable<HandlingUse> ImpliedChanges(object node)
     {
-        return values.ImpliedCalls(node).Where(HeldValues.IsOnOwnInstance).SelectMany(called => ChangesInstance(called, node as Expression))
+        return values.ImpliedCalls(node).Where(called => HeldValues.IsOnOwnInstance(called) && !called.IsForeign).SelectMany(called => ChangesInstance(called, node as Expression))
             .Select(use => use with { At = SiteOf(node, use.Value), Site = SiteOf(node, use.Value) });
     }
 

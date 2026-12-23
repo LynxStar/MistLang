@@ -17,24 +17,27 @@ internal sealed partial class HeldValues
     private readonly Dictionary<LocalVariable, Expression> initial = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> reassigned = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<string> sharedPlaces = new(StringComparer.Ordinal);
+
     public bool HasContext { get; private set; }
 
     public bool IsOrdered => movesOf is not null;
 
     /// <summary>
-    /// <paramref name="called"/> with what each of its clauses takes from the <c>with</c> blocks written around
-    /// <paramref name="node"/>, or from this member's own clause, which its caller fills in turn.
+    /// <paramref name="called"/> with what it takes from context, for its own clauses and for what it calls in turn: from the
+    /// <c>with</c> blocks written around <paramref name="node"/>, else from this member's own clause or whatever is ambient
+    /// where this member runs, which its caller fills in.
     /// </summary>
     public CalledMember InContext(CalledMember called, object node)
     {
-        return called.Member is Method { ContextBindingsList: { Count: > 0 } taken } && ambientAt.TryGetValue(node, out var innermost)
-            ? called with { Context = [.. Taken(called, taken, innermost)] }
+        return IsOrdered && signatureOf(called) is { Ambient: { Count: > 0 } taken }
+            ? called with { Context = [.. Taken(called, taken.Where(source => TakesFromCaller(called, source)), ambientAt.GetValueOrDefault(node))] }
             : called;
     }
 
     public ImmutableHashSet<Held> HeldBy(HandedContext given)
     {
-        return given.Value is { } value ? Of(value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], own.ContextType) : Held.Nothing;
+        return given.Value is { } value ? Of(value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], given.Key) : Held.Nothing;
     }
 
     public ImmutableHashSet<Held> InstanceAt(object? call, InstancePart part)
@@ -93,7 +96,7 @@ internal sealed partial class HeldValues
         var named = Operands.Unwrapped(value);
         var followed = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
 
-        while(named is LocalReferenceExpression { Local: var local } && !reassigned.Contains(local) && initial.TryGetValue(local, out var given) && followed.Add(local))
+        while(named is LocalReferenceExpression { Local: var local } && !IsSource(local) && !reassigned.Contains(local) && initial.TryGetValue(local, out var given) && followed.Add(local))
         {
             named = Operands.Unwrapped(given);
         }
@@ -101,21 +104,35 @@ internal sealed partial class HeldValues
         return named;
     }
 
-    private static IEnumerable<HandedContext> Taken(CalledMember called, IReadOnlyList<ContextBinding> taken, Ambient innermost)
+    private static bool TakesFromCaller(CalledMember called, object source)
     {
-        foreach(var clause in taken)
+        return source switch
         {
-            var key = called.Closing.Apply(clause.ContextType, interner: null);
+            ContextBinding clause => called.Member is Method method && method.ContextBindingsList.Contains(clause),
+            AmbientValue ambient => ReferenceEquals(ambient.Function, called.LocalFunction),
+            _ => false,
+        };
+    }
+
+    private static IEnumerable<HandedContext> Taken(CalledMember called, IEnumerable<object> taken, Ambient? innermost)
+    {
+        foreach(var source in taken)
+        {
+            var key = called.Closing.Apply(source is ContextBinding clause ? clause.ContextType : ((AmbientValue)source).Key, interner: null);
             var ambient = innermost;
 
-            while(ambient is not null && !ContextKeys.Same(ambient.Key, key))
+            while(ambient is { Key: { } offered } && !ContextKeys.Same(offered, key))
             {
                 ambient = ambient.Outer;
             }
 
-            if(ambient is not null)
+            if(ambient is { Key: not null })
             {
-                yield return new HandedContext(clause, ambient.Value, ambient.Clause);
+                yield return new HandedContext(source, key, ambient.Value, ambient.Clause);
+            }
+            else if(!ContextKeys.IsOpen(key))
+            {
+                yield return new HandedContext(source, key, null, new AmbientValue(key, ambient?.Function));
             }
         }
     }
@@ -127,16 +144,21 @@ internal sealed partial class HeldValues
 
     private void RelateContext(object node, Ambient? ambient)
     {
-        HasContext |= ambient is not null || node is WithBlockStatement;
+        HasContext |= node is WithBlockStatement or LocalFunctionStatement { Function.ContextBindingsList.Count: > 0 };
 
         if(!IsOrdered)
         {
             return;
         }
 
-        if(ambient is not null && node is InvocationExpression or NewExpression or FunctionReferenceExpression)
+        if(ambient is not null)
         {
-            ambientAt[node] = ambient!;
+            ambientAt[node] = ambient;
+        }
+
+        foreach(var argument in CalledMember.Of(node, enclosing, static _ => AccessDirection.Read).SelectMany(called => called.Arguments).Where(argument => argument.IsByWritableReference))
+        {
+            Share(argument.Value);
         }
 
         switch(node)
@@ -154,6 +176,14 @@ internal sealed partial class HeldValues
 
                 break;
 
+            case LocalDeclarationStatement { Local.IsRef: true, Initializer: { } referent }:
+                Share(referent);
+                break;
+
+            case RefRebindStatement rebind:
+                Share(rebind.Source);
+                break;
+
             case LocalDeclarationStatement { Local: { IsRef: false } declared, Initializer: { } initializer }:
                 initial[declared] = initializer;
                 break;
@@ -168,9 +198,24 @@ internal sealed partial class HeldValues
 
             case SwapExpression or ReplaceExpression:
                 reassigned.UnionWith(Exchanges.Written(node).OfType<LocalReferenceExpression>().Select(target => target.Local));
+                renamed.UnionWith(reassigned);
                 break;
         }
     }
 
-    private sealed record Ambient(IMistType Key, Expression? Value, ContextBinding? Clause, Ambient? Outer);
+    private void Share(Expression place)
+    {
+        var named = Operands.Unwrapped(place);
+
+        if(IsOwnPlace(named))
+        {
+            _ = sharedPlaces.Add(PlaceOf(named));
+        }
+        else if(named is LocalReferenceExpression { Local: var local })
+        {
+            _ = renamed.Add(local);
+        }
+    }
+
+    private sealed record Ambient(IMistType? Key, Expression? Value, ContextBinding? Clause, Ambient? Outer, Method? Function = null);
 }

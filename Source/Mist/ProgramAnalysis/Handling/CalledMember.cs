@@ -1,7 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -11,7 +10,7 @@ namespace Mist.ProgramAnalysis.Handling;
 
 internal readonly record struct HandedArgument(Expression Value, object? Parameter, string Name, bool IsByWritableReference);
 
-internal readonly record struct HandedContext(ContextBinding Clause, Expression? Value, ContextBinding? Own);
+internal readonly record struct HandedContext(object Source, IMistType Key, Expression? Value, object? Own);
 
 /// <summary>
 /// One member a node calls, under the key its signature is recorded by: a method's declaration, or a property's or an
@@ -32,6 +31,8 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     public bool IsPure { get; init; }
 
     public IReadOnlyList<HandedContext> Context { get; init; } = [];
+
+    public Method? LocalFunction => Member is Method { DeclaringType: null, DeclaringBlock: null } function ? function : null;
 
     public bool IsAbstract => RunsOnInstance && !IsForeign && DeclaringType is AbstractType;
 

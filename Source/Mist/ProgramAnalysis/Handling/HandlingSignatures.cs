@@ -70,6 +70,8 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
             _ = known.TryAdd(function.Function, HandlingSignature.Nothing);
         }
 
+        var takesContext = false;
+
         HandlingSignature? signatureOf(CalledMember called)
         {
             if(called.IsForeign || called.IsAbstract || called.Member is not (Method { Body: not null } or PropertyAccessor { Body: not null } or PropertyAccessor { ExpressionBody: not null }))
@@ -84,6 +86,7 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
 
             _ = asking.Add(body.Member);
             Ask(called.Member, () => [.. ReadonlyInference.Roots(called.Member)], called.DeclaringType);
+            takesContext |= known[called.Member].Ambient.Count > 0;
             return known[called.Member];
         }
 
@@ -102,11 +105,14 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
 
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
         var check = new HandlingCheck(body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
-        var inOrder = values.HasContext || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
+        var uses = body.Roots.ToDictionary(root => root, root => check.Of(root).ToList(), ReferenceEqualityComparer.Instance);
+        var unseen = check.Unseen;
+        var isContextual = values.HasContext || takesContext;
+        var inOrder = isContextual || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
             ? new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, movesOf) : null;
         var ordered = inOrder is null ? null : new HandlingCheck(body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
-        body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
-        ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
+        body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. uses[root].Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
+        ImmutableHashSet<Misuse> misuses = [.. ordered?.MisusedByChain() ?? [], .. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
         foreach(var function in body.Functions)
         {
@@ -116,11 +122,11 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
         var results = body.Member is Constructor ? [] : body.Roots.SelectMany(returnedBy);
-        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.Union(values.HasContext ? inOrder!.LeftAtExit : []).SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(check.Unseen.Union(values.LinkedTo(check.Unseen.Select(held => held.Source).OfType<InstancePart>())))));
+        Publish(body.Member, new HandlingSignature([.. misuses.Where(misuse => misuse.Source is not AmbientValue { Function: not null })], outside(results), [.. values.Linked.Union(isContextual ? inOrder!.LeftAtExit : []).SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(unseen.Union(values.LinkedTo(unseen.Select(held => held.Source).OfType<InstancePart>())))));
 
         ImmutableHashSet<Held> returnedBy(object returning)
         {
-            return values.HasContext ? values.ReturnedBy(returning).Union(inOrder!.ReturnedBy(returning)) : values.ReturnedBy(returning);
+            return isContextual ? values.ReturnedBy(returning).Union(inOrder!.ReturnedBy(returning)) : values.ReturnedBy(returning);
         }
 
         ImmutableHashSet<Held> outside(IEnumerable<Held> held)

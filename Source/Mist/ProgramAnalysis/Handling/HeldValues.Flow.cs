@@ -38,11 +38,12 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         var graph = FlowGraphs.Shared.GraphOf(root);
         handedValue = (member as PropertyAccessor)?.ValueParameter;
         outermost = graph;
+        FindWritten(graph);
 
         do
         {
             grew = false;
-            Solve(graph, Holdings.Empty);
+            Solve(graph, entered);
         }
         while(grew);
     }
@@ -142,6 +143,16 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             state = ImpliedCalls(step.Node).Aggregate(state, Move);
         }
 
+        if(movesOf is not null && step.Kind is FlowStepKind.Evaluate)
+        {
+            state = step.Node switch
+            {
+                AsyncBlockExpression block => MayRun(state, [new Held(block)]),
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => NameTarget(current, assignment, pair.Target, pair.Value)),
+                _ => state,
+            };
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression local }:
@@ -177,7 +188,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     Alias(local, initializer);
                 }
 
-                return Set(state, local, Of(initializer), mayKeep: false);
+                return Name(Set(state, local, Of(initializer), mayKeep: false), local, initializer);
 
             case { Kind: FlowStepKind.Declare, Variable: SlotCapture capture }:
                 Declared(capture);
@@ -213,7 +224,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     entering[evaluated] = entering.TryGetValue(evaluated, out var known) ? Join(known, state) : state;
                 }
 
-                return CallsAt(evaluated).Aggregate(state, StoreThrough);
+                return RunFunctions(CallsAt(evaluated).Aggregate(state, StoreThrough), evaluated);
 
             default:
                 return state;
@@ -287,12 +298,14 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     private ImmutableHashSet<Held> HeldBy(Holdings state, LocalVariable local)
     {
-        var assigned = state.TryGetValue(local, out var held) ? held
+        var assigned = local is FieldSlot && sharedPlaces.Contains(local.Name) ? Held.Nothing
+            : state.TryGetValue(local, out var held) ? held
             : local.IsReceiver ? [new Held(Held.This)]
             : local.Parameter is { } parameter ? [new Held(parameter)]
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
             : clauses.TryGetValue(local, out var clause) ? [new Held(clause)]
             : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
+            : local is FunctionSlot ? [new Held(Held.Anything)]
             : Held.Nothing;
 
         return IsSource(local) ? assigned.Add(new Held(local)) : assigned;

@@ -49,6 +49,17 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("handed back and changed", "MIST0710")]
     [InlineData("named by a local first", "MIST0711")]
     [InlineData("offered around another block", "MIST0711")]
+    [InlineData("changed through a method with no clause", "MIST0711")]
+    [InlineData("changed through two methods with no clause", "MIST0711")]
+    [InlineData("changed through a method with another clause", "MIST0711")]
+    [InlineData("changed through a constructor with no clause", "MIST0711")]
+    [InlineData("changed through a chained constructor", "MIST0711")]
+    [InlineData("changed through a getter", "MIST0711")]
+    [InlineData("changed through a setter", "MIST0711")]
+    [InlineData("changed through a method group with no clause", "MIST0711")]
+    [InlineData("changed through a local function declared outside", "MIST0711")]
+    [InlineData("handed back through a method with no clause and changed", "MIST0710")]
+    [InlineData("kept by a chained constructor and changed", "MIST0710")]
     public void CalleeMayNotMisuseAReadonlyValueAWithBlockOffers(string shape, string expected)
     {
         var refusal = Assert.Single(f.Refusals(f.Box, box => Offered(shape, box)));
@@ -65,6 +76,8 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("handed back and changed")]
     [InlineData("named by a local first")]
     [InlineData("offered around another block")]
+    [InlineData("changed through a method with no clause")]
+    [InlineData("changed through a local function declared outside")]
     public void OrdinaryValueAWithBlockOffersMayBeMisused(string shape)
     {
         Assert.Empty(f.Refusals(f.Box, box => Offered(shape, box), isReadonly: false));
@@ -75,6 +88,11 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("hidden by a nearer block")]
     [InlineData("local given another value")]
     [InlineData("called after the block")]
+    [InlineData("only read through a method with no clause")]
+    [InlineData("hidden by a block in the method between")]
+    [InlineData("hidden by a block around the local function's call")]
+    [InlineData("changed outside the block, beside a local function")]
+    [InlineData("kept by a chained constructor beside what is changed")]
     public void ReadonlyValueAWithBlockOffersMayBeRead(string shape)
     {
         Assert.Empty(f.Refusals(f.Box, box => Offered(shape, box)));
@@ -137,20 +155,76 @@ public sealed class ReadonlyAmbientValueTests
         Assert.Equal(refused ? ["MIST0710"] : [], refusals.Select(refusal => refusal.Number.Value));
     }
 
-    [Fact]
-    public void DropAtTheEndOfAWithBlockMayNotWriteAReadonlyValueItself()
+    [Theory]
+    [InlineData("readonly parameter", true)]
+    [InlineData("readonly local", true)]
+    [InlineData("another name of a readonly local", true)]
+    [InlineData("ordinary local", false)]
+    public void DropAtTheEndOfAWithBlockMayNotWriteAReadonlyValueItself(string shape, bool refused)
     {
         _ = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Set(Static(log), New(f.Box))]);
+        var held = Named("held", guard, isReadonly: shape != "ordinary local");
+        var alias = Named("alias", guard);
 
-        Assert.Equal("MIST0710", Assert.Single(f.Refusals(guard, held => [With(held)], also: guard)).Number.Value);
+        var refusals = shape is "readonly parameter"
+            ? f.Refusals(guard, given => [With(given)], also: guard)
+            : f.Refusals(f.Int32, _ => shape is "another name of a readonly local"
+                ? [Let(held, New(hold, New(f.Box))), Let(alias, Use(held)), With(Use(alias))]
+                : [Let(held, New(hold, New(f.Box))), With(Use(held))], also: guard);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], refusals.Select(refusal => refusal.Number.Value));
+    }
+
+    [Theory]
+    [InlineData("changes what it was given", false, true)]
+    [InlineData("changes what it was given", true, true)]
+    [InlineData("changes what is its own", false, false)]
+    public void InheritedDropAtTheEndOfAWithBlockKeepsTheRule(string shape, bool isParameter, bool refused)
+    {
+        _ = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(f.Clearing(Static(shape == "changes what is its own" ? log : from)))]);
+        var derived = OwnedSlotFragments.Class("Derived", default);
+        derived.BaseType = guard;
+        var build = Chained(derived, hold, takes: true);
+
+        var refusals = isParameter ? f.Refusals(derived, held => [With(held)], also: [guard, derived]) : f.Refusals(f.Box, box => [With(New(build, box))], also: [guard, derived]);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], refusals.Select(refusal => refusal.Number.Value));
     }
 
     private Statement[] Offered(string shape, Expression box)
     {
         var second = Named("second", f.Box);
+        var between = f.Define(f.Host, "Between", f.Void, isStatic: true, [], _ => [Do(Calling(change))]);
+        var function = new Method("Inner", f.Void, [], default) { Body = Block(Do(Calling(change))) };
+        var quiet = new Method("Quiet", f.Void, [], default) { Body = Block() };
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = f.Host,
+            Getter = new PropertyAccessor { Body = Block(Do(Calling(change)), Give(f.Number(1))) },
+            Setter = new PropertyAccessor { Body = Block(Do(Calling(change))) },
+        };
+        var built = Named("built", f.Shelf);
+        var keptByBase = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var keeping = Taking(f.Building(f.Holder, [], _ => [Set(Static(f.Kept), Use(given)), Set(Static(keptByBase), New(f.Box))]));
 
         return shape switch
         {
+            "changed through a method with no clause" => [With(box, Do(Calling(between)))],
+            "changed through two methods with no clause" => [With(box, Do(Calling(f.Define(f.Host, "Outer", f.Void, isStatic: true, [], _ => [Do(Calling(between))]))))],
+            "changed through a method with another clause" => [With(f.Number(1), With(box, Do(Calling(Numbered(between)))))],
+            "changed through a constructor with no clause" => [With(box, Do(New(f.Building(f.Shelf, [], _ => [Do(Calling(change))]))))],
+            "changed through a chained constructor" => [With(box, Do(New(Chained(f.Shelf, changing))))],
+            "changed through a getter" => [With(box, Do(new PropertyReferenceExpression(Node(), size)))],
+            "changed through a setter" => [With(box, Set(new PropertyReferenceExpression(Node(), size), f.Number(1)))],
+            "changed through a method group with no clause" => [With(box, Do(new FunctionReferenceExpression(Node(), null, between, new FunctionType([], f.Void))))],
+            "changed through a local function declared outside" => [new LocalFunctionStatement(function, []), With(box, Do(Calling(function)))],
+            "handed back through a method with no clause and changed" => [With(box, Do(f.Clearing(Calling(f.Define(f.Host, "Hand", f.Box, isStatic: true, [], _ => [Give(Calling(fetch))])))))],
+            "kept by a chained constructor and changed" => [With(box, Let(built, New(Chained(f.Shelf, keeping))), Do(f.Clearing(Field(Use(built), f.Kept))))],
+            "only read through a method with no clause" => [With(box, Do(Calling(f.Define(f.Host, "Reads", f.Void, isStatic: true, [], _ => [Do(Calling(show))]))))],
+            "hidden by a block in the method between" => [With(box, Do(Calling(f.Define(f.Host, "Hides", f.Void, isStatic: true, [], _ => [With(New(f.Box), Do(Calling(change)))]))))],
+            "hidden by a block around the local function's call" => [With(box, new LocalFunctionStatement(function, []), With(New(f.Box), Do(Calling(function))))],
+            "changed outside the block, beside a local function" => [With(New(f.Box), Do(Calling(change))), Do(Calling(between)), new LocalFunctionStatement(quiet, []), With(box, Do(Calling(quiet)))],
+            "kept by a chained constructor beside what is changed" => [With(box, Do(New(Chained(f.Shelf, keeping, takes: false, Do(f.Clearing(Static(keptByBase)))))))],
             "changed by the callee" => [With(box, Do(Calling(change)))],
             "changed by a method the callee calls" => [With(box, Do(Calling(pass)))],
             "changed by a constructor" => [With(box, Do(New(changing)))],
@@ -164,6 +238,28 @@ public sealed class ReadonlyAmbientValueTests
             "called after the block" => [With(New(f.Box), With(box, Do(Calling(show))), Do(Calling(change)))],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+    }
+
+    private Constructor Chained(ClassType type, Constructor chained, bool takes = false, params Statement[] body)
+    {
+        IReadOnlyList<Expression> passed = [];
+        var constructor = f.Building(type, takes ? [f.Box] : [], p =>
+        {
+            passed = p;
+            return body;
+        });
+        type.BaseType = chained.DeclaringType as ClassType;
+        constructor.ChainedConstructor = chained;
+        constructor.ChainArgumentsList.AddRange(passed);
+
+        return constructor;
+    }
+
+    private Method Numbered(Method method)
+    {
+        method.ContextBindingsList.Add(new ContextBinding(f.Int32, "number"));
+
+        return method;
     }
 
     private T Taking<T>(T method)

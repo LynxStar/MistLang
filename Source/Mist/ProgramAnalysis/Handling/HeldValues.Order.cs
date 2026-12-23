@@ -40,8 +40,13 @@ internal sealed partial class HeldValues
 
     private void Leave(FlowSolution<Holdings> solution)
     {
-        Left = movesOf is null || !solution.ReachesExit ? null
-            : solution.AtExit.Where(entry => entry.Key is FieldSlot).ToDictionary(entry => entry.Key.Name, entry => entry.Value, StringComparer.Ordinal);
+        Left = movesOf is null || !solution.ReachesExit ? null : LeftBy(solution.AtExit);
+    }
+
+    private Dictionary<string, ImmutableHashSet<Held>> LeftBy(Holdings state)
+    {
+        return state.Keys.OfType<FieldSlot>().Select(slot => slot.Name).Union(sharedPlaces)
+            .ToDictionary(place => place, place => HeldBy(state, SlotOf(place)), StringComparer.Ordinal);
     }
 
     private void Find(Expression place, Holdings state)
@@ -61,7 +66,12 @@ internal sealed partial class HeldValues
     private Holdings Move(Holdings state, CalledMember called)
     {
         return movesOf is null || !IsOnOwnInstance(called) || called is not { RunsOnInstance: true, DeclaringType: ConcreteType } || movesOf(called) is not { } moves ? state
-            : moves.Aggregate(state, (current, move) => current.SetItem(SlotOf(move.Key), [.. move.Value.SelectMany(held => Moved(state, called, held))]));
+            : Moved(state, moves, called);
+    }
+
+    private Holdings Moved(Holdings state, Moves moves, CalledMember called)
+    {
+        return moves.Aggregate(state, (current, move) => current.SetItem(SlotOf(move.Key), [.. move.Value.SelectMany(held => Moved(state, called, held))]));
     }
 
     private IEnumerable<Held> Moved(Holdings state, CalledMember called, Held held)
@@ -71,7 +81,8 @@ internal sealed partial class HeldValues
             InstancePart { Place: WholeInstance } => [],
             InstancePart part => changeability.Closed(held.OnlyIf, called.Closing)
                 .SelectMany(parameter => HeldBy(state, SlotOf(part.Place)).Select(value => value with { OnlyIf = value.OnlyIf ?? parameter })),
-            var source => source is ContextBinding || IsParameterOf(called, source) ? Mapped(called, source, held.OnlyIf) : [],
+            _ when called.Member is null => [held],
+            var source => called.LocalFunction is not null || TakesFromCaller(called, source) || IsParameterOf(called, source) ? Mapped(called, source, held.OnlyIf) : [],
         };
     }
 

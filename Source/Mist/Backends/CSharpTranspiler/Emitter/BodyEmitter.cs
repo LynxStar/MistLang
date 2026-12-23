@@ -1018,6 +1018,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedReceiver(expression, diagnostics);
         RefuseSuspendedArgument(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
@@ -1157,7 +1158,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(needsAwait
                     ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{TaskProjection.RunArgument(lift.Type)}(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1526,6 +1527,9 @@ internal static partial class BodyEmitter
                 writer.Append(selected);
                 break;
 
+            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics):
+                break;
+
             case AssignmentExpression assignment:
                 if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
@@ -1794,7 +1798,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    writer.Append(ReceiverSpelling.Qualifier(functionRef.Method.DeclaringType, functionRef.Method.Modifiers.IsStatic));
+                    writer.Append(ReceiverSpelling.Qualifier(functionRef.Method.DeclaringType, functionRef.Method.Modifiers.IsStatic, functionRef.Method.Name));
                 }
 
                 writer.Append(FunctionName(functionRef, qualifiedGroup));
@@ -1845,13 +1849,13 @@ internal static partial class BodyEmitter
                     ?? AbsorbedStorage.Place(propertyRef.Property)
                     ?? (QualifiedCall.Name(ImplicitReceiver, propertyRef.Property, writer: ImplicitWriter) is { } answering
                         ? $"{ReceiverSpelling.This}.{answering}"
-                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
+                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic, propertyRef.Property.Name) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
                 writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
                     : storage is not null && ReceiverSpelling.QualifiesBackingStorage
-                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
+                    ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic, backing.Property.Name) + storage
                     : storage ?? "field");
                 break;
 
@@ -2093,7 +2097,12 @@ internal static partial class BodyEmitter
             }
 
             writer.Append($"{IdentifierSpelling.Of(names[i])} = ");
-            EmitExpression(anonymous.Values[i], writer, diagnostics);
+            var value = anonymous.Values[i];
+            using var untyped = WithoutTarget(value);
+            var cast = Typed(value, value.Type);
+            writer.Append(cast?.Opening ?? "");
+            EmitExpression(value, writer, diagnostics);
+            writer.Append(cast?.Closing ?? "");
         }
 
         writer.Append(" }");

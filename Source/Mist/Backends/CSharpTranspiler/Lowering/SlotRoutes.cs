@@ -84,6 +84,7 @@ internal sealed partial class SlotRoutes : IDisposable
             }
         }
 
+        routes.KeepApart(model.TypesByFQN.Values.OfType<ClassType>().Where(type => ValueRouted(type).Count > 0));
         return routes;
     }
 
@@ -336,11 +337,6 @@ internal sealed partial class SlotRoutes : IDisposable
     public static IReadOnlyList<TypeParameter> Carried(IReadOnlyList<TypeParameter> parameters)
     {
         return [.. ValueRouted(parameters), .. ClosingWitnesses.Witnessed(parameters)];
-    }
-
-    public static string Hidden(TypeParameter parameter)
-    {
-        return parameter.IsDependent ? $"__{parameter.Name}" : ClosingWitnesses.Name(parameter);
     }
 
     public static string Keyword(TypeParameter parameter)

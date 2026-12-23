@@ -91,6 +91,36 @@ public sealed class RestatedDefaultStorageTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedBodysCallOnThis_LendsItsStorageToTheMemberOfTheTypeThatWroteIt(bool lowerWrites)
+    {
+        var (shape, _, structure) = AsyncChild(qualified: true, asyncDefault: true, writes: true);
+        _ = structure.BaseAbstractTypes.RemoveAll(type => ReferenceEquals(type, shape.OfText));
+        var root = structure.MethodsList.Single();
+        var slot = shape.Contract.MethodsList.Single();
+        var reader = CloneFragments.Method(structure, "Reader", shape.Integer,
+            DeclarationFragments.Returning(CloneFragments.Call(slot, new ThisExpression(HandBuiltModel.Node(), structure), 40)), DeclarationFragments.Public with { IsAsync = true });
+        var leaf = new StructType("Leaf", "Refusal", null, null, null) { BaseType = structure };
+        leaf.BaseAbstractTypes.Add(shape.OfInt);
+        leaf.MethodsList.Add(new Method("Pick", shape.Integer, [], DeclarationFragments.Public with { IsAsync = true })
+        {
+            DeclaringType = leaf,
+            DeclarationNode = HandBuiltModel.Node(60),
+            Body = lowerWrites ? root.Body : DeclarationFragments.Returning(HandBuiltModel.Literal(shape.Integer)),
+            ImplementedClosing = shape.OfInt,
+        });
+        using var signatures = Entered(shape, structure, leaf);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+
+        MethodEmitter.Emit(reader, emitReadonly: false, writer, diagnostics, leaf);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"Leaf.{QualifiedCall.HiddenName(root)}(@this)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
@@ -133,10 +163,10 @@ public sealed class RestatedDefaultStorageTests
         return diagnostics.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number);
     }
 
-    private static IDisposable Entered(QualifiedFixture shape, StructType structure)
+    private static IDisposable Entered(QualifiedFixture shape, params StructType[] structures)
     {
         var unit = new CompilationUnit { SourcePath = "default.mist" };
-        unit.Types.Add(structure);
+        unit.Types.AddRange(structures);
         var model = shape.Fragment.Built.Model;
         model.AddSelfAssembly("Refusal").CompilationUnits.Add(unit);
         return AsyncReceiverSignatures.Enter(model);

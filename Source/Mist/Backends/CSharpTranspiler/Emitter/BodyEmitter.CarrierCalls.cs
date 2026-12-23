@@ -114,8 +114,9 @@ internal static partial class BodyEmitter
             MethodReferenceExpression reference => reference.TypeArguments,
             _ => [],
         };
+        var selecting = receiver is ThisExpression && !QualifiedCall.RestatesOn(receiver) ? receiver.Type : type;
         var name = QualifiedCall.RestatesOn(receiver) && QualifiedCall.RestatedAnswer(method) is Method own ? QualifiedCall.OwnName(own)
-            : QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+            : QualifiedCall.Name(selecting, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append(UnsafeReach.Celled(callee, receiver, typeArguments)
             ?? $"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)

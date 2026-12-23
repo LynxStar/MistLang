@@ -113,6 +113,7 @@ internal sealed class StackSuspensionFlow(
             { Kind: FlowStepKind.Evaluate, Node: IndexExpression index } => [index.Receiver],
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } => TargetOperands(assignment.Target),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound } => TargetOperands(compound.Target),
+            { Kind: FlowStepKind.Evaluate } => Exchanges.Written(step.Node).SelectMany(TargetOperands),
             _ => [],
         };
     }

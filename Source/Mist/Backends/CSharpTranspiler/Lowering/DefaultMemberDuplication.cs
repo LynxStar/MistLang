@@ -28,7 +28,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A public restatement exposes one default on the concrete type. When the type reaches competing
 /// defaults, interface dispatch ordinarily uses each interface body directly. A public restatement
 /// inherited from a base class would implicitly implement a newly listed C# interface, so that
-/// closing needs an explicit body to protect its own default. C# also puts the member every type inherits from
+/// closing needs an explicit body to protect its own default. It would also answer a closing the class maps again in a
+/// <c>with</c> block, calling the base's members, so the class restates that default too. C# also puts the member every type inherits from
 /// <c>object</c> ahead of a default with its signature, so a closing that no public restatement answers forwards
 /// such a default explicitly to the body its interface keeps (<see cref="KeepsBody"/>).
 /// </para>
@@ -163,7 +164,7 @@ internal static class DefaultMemberDuplication
 
                 if(AbstractDispatch.Dispatched(method))
                 {
-                    if(first && !throughWith && !split
+                    if(first && !split && (!throughWith || reimplements(method, closing))
                         && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1
                         && !Filled(type, abstractType, method))
                     {
@@ -173,8 +174,8 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!throughWith && !split
-                    && (Contested(type, method) || (first && Releases(method, path))))
+                if(!split && (Contested(type, method) || (first && Releases(method, path)))
+                    && (!throughWith || reimplements(method, closing)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing, RoutedClosing: true));
                     continue;
@@ -182,7 +183,7 @@ internal static class DefaultMemberDuplication
 
                 // A cast to the closing would box a struct and lose mutations of its receiver.
                 var selectedClosing = type is StructType ? closing : null;
-                if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
+                if(split || (throughWith && !reimplements(method, closing)) || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
                     if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)
                             || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
@@ -218,10 +219,11 @@ internal static class DefaultMemberDuplication
                     if(includeExplicit)
                     {
                         var inheritedConflict = type is ClassType && (inherited ??= InheritedDefaults(type)).Exists(each =>
-                            !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
+                            !each.Default.RoutedClosing && !AbstractDispatch.Dispatched(each.Default.Method)
+                            && !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
+                        if(inheritedConflict || (split && reimplements(method, closing)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }
@@ -311,6 +313,12 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+
+        bool reimplements(Method method, IMistType closing)
+        {
+            return type is ClassType && includeExplicit && (inherited ??= InheritedDefaults(type)).Exists(each =>
+                ReferenceEquals(each.Default.Method, method) && ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing));
+        }
     }
 
     internal static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
@@ -591,7 +599,7 @@ internal static class DefaultMemberDuplication
     private static List<(RestatedDefault, TypeSubstitution)> InheritedDefaults(ConcreteType type)
     {
         return ConformanceAnalyzer.ReceiverChain(type).Skip(1).SelectMany(link =>
-            Select(link.Type, link.Type.MethodsList, includeExplicit: false).Where(entry => !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry =>
+            Select(link.Type, link.Type.MethodsList, includeExplicit: false).Select(entry =>
                 (entry, link.Substitution.ThroughPath(entry.Path, interner: null)))).ToList();
     }
     private sealed class WritingScope((ConcreteType, RestatedDefault)? outer) : IDisposable

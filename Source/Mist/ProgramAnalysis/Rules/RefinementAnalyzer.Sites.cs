@@ -44,6 +44,7 @@ internal sealed partial class RefinementAnalyzer
                 { Node: ObjectInitializerAssignment entry } => Refined(entry.TargetType) || Targets(entry.AddParameterTypes) || Flattened([entry.Value], entry.AddParameterTypes, entry.Add?.ParametersList)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 { Node: CastExpression cast } => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
+                { Node: AsExpression { Kind: AsConversionKind.Widening } converted } => Refined(converted.TargetType),
                 { Node: FunctionReferenceExpression { Type: IFunctionType function } reference } => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i), reference.ReceiverPath)).Any(),
                 _ => false,

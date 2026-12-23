@@ -99,6 +99,7 @@ public sealed class RecordedUnionEntryTests
         {
             HandBuiltRefinements.Need(optional, union),
             HandBuiltRefinements.Evaluate(cast),
+            HandBuiltRefinements.Evaluate(Widened(optional, union)),
             HandBuiltRefinements.Need(literal, Tuple(union, h.Int)),
         })
         {
@@ -140,6 +141,21 @@ public sealed class RecordedUnionEntryTests
 
         Assert.Equal("MIST0272", Analyzed(Needed(value, Union(left, right, narrow))).Refused);
         Assert.Null(Analyzed(Needed(value, Union(left, narrow))).Refused);
+    }
+
+    [Theory]
+    [InlineData("Small, Int64", null, "Int64")]
+    [InlineData("Small, Single, Decimal", "MIST0272", null)]
+    public void AValueConvertedWithAsIsProvenAsACastsOperandIs(string target, string? refused, string? expected)
+    {
+        var value = HandBuiltRefinements.Local(h.Int);
+
+        Assert.Equal((refused, expected), Judged(value, Evaluated(Widened(value, Union([.. target.Split(", ").Select(Named)])))));
+    }
+
+    private static AsExpression Widened(Expression value, IMistType target)
+    {
+        return new AsExpression(HandBuiltModel.Node(), value, target, AsConversionKind.Widening, null, target);
     }
 
     private static SourceRoot Needed(Expression value, IMistType target)

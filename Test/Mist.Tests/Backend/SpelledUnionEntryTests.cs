@@ -3,10 +3,12 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -95,7 +97,24 @@ public sealed class SpelledUnionEntryTests
         refinements.EnterPresent(optional, h.Built.Type("Byte"), union);
 
         Assert.Matches(@"^\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)$", Entering(optional, union));
-        Assert.Matches(@"^\(\(Union_Byte_Int32_Void\)\(\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)\)\)$", Entering(cast, null));
+        foreach(var converted in new Expression[] { cast, new AsExpression(HandBuiltModel.Node(), optional, union, AsConversionKind.Widening, null, union) })
+        {
+            Assert.Matches(@"^\(\(Union_Byte_Int32_Void\)\(\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)\)\)$", Entering(converted, null));
+        }
+    }
+
+    [Fact]
+    public void AnOptionalElementIsReadAsItsPresentValueOrAsVoid()
+    {
+        var missing = h.Built.Type("Void");
+        var optional = new UnionType([h.Int, missing]);
+        var array = new ConstructedType(h.Built.Type("Array<,>"), [optional, h.Built.Type("Unknown")]);
+        var each = new LocalVariable("each", Union(small, h.Built.Type("Int64"), missing));
+        var loop = new ForEachStatement(each, HandBuiltRefinements.Local(array, "items"), HandBuiltModel.Block());
+        var parts = new TupleDeconstructionStatement([each, new LocalVariable("n", h.Int)], HandBuiltRefinements.Local(Tuple(optional, h.Int), "pair")) { HasExplicitTypes = true };
+
+        Assert.Matches(@"foreach \(int\? (\w+) in items\)\s+\{\s+Union_Int32_Int64_Void each = \(\1 is \{ \} (\w+) \? \(Union_Int32_Int64_Void\)\(\(long\)\2\) : .+\.Instance\)+;", Emitted(loop));
+        Assert.Matches(@"Union_Int32_Int64_Void each = \(\w+\.Item1 is \{ \} (\w+) \? \(Union_Int32_Int64_Void\)\(\(long\)\1\) : .+\.Instance\)+;", Emitted(parts));
     }
 
     [Fact]
@@ -145,6 +164,16 @@ public sealed class SpelledUnionEntryTests
     private static UnionType Union(params IMistType[] constituents)
     {
         return new UnionType(constituents);
+    }
+
+    private string Emitted(Statement statement)
+    {
+        using var entries = SlotPredicates.Enter(refinements);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitStatement(statement, writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private string Entering(Expression value, IMistType? slot)

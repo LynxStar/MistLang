@@ -99,7 +99,7 @@ internal static class UnionEntry
             return nested;
         }
 
-        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present && Lifted(present, slot, read) is { } lifted)
+        if(Present(from, slot, read) is { } lifted)
         {
             return lifted;
         }
@@ -108,6 +108,11 @@ internal static class UnionEntry
             : Factory(from, slot) is { } factory ? $"{factory}({read})"
             : (BodyEmitter.EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing) ? $"{opening}{read}{closing}"
             : null;
+    }
+
+    public static string? Present(IMistType from, IMistType slot, string read)
+    {
+        return OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present ? Lifted(present, slot, read) : null;
     }
 
     private static string? Lifted(IMistType present, IMistType slot, string read)

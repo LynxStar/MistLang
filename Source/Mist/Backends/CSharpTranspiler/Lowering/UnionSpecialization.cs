@@ -300,7 +300,8 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        return Name(OverloadNames.Copied(method), Normalized(ParametersOf(method), arguments));
+        var name = Name(OverloadNames.Copied(method), Normalized(ParametersOf(method), arguments));
+        return active?.blocks.IndexAmongAlike(method.SourceDeclaration ?? method, arguments) is { } index ? $"{name}__o{index}" : name;
     }
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)

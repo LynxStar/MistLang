@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -67,7 +68,8 @@ internal sealed partial class UnionSpecialization
         return [.. model.GenericCalls.All().Select(call => call.Method.SourceDeclaration is { } source && requiredMethods.Contains(source)
                 ? new MethodUse(source, call.TypeArguments) { BlockArguments = MethodUse.OfBlock(call.Method) }
                 : MethodUse.Of(call.Method, call.TypeArguments)),
-            .. model.GenericCalls.OfBlocks().Select(method => MethodUse.Of(method, []))];
+            .. model.GenericCalls.OfBlocks().Concat(model.GenericCalls.Reads().Select(ExtensionPropertyCalls.Getter).OfType<InvocationExpression>().Select(read => read.Method!))
+                .Select(method => MethodUse.Of(method, []))];
     }
 
     private static List<MethodUse> Dispatched(List<MethodUse> calls, DispatchedMethods dispatched)

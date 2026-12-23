@@ -36,6 +36,7 @@ internal static class ExtensionBlockEmitter
         // NON-GENERIC, always. C# requires an extension method's containing class to be non-generic,
         // so a block's own type parameters cannot live here; they are hoisted onto each member below.
         writer.WriteLine($"public static class {block.CarrierName}");
+        using var relaying = HiddenSlotRelays.Enter();
         using(writer.Block())
         {
             var first = true;
@@ -82,6 +83,8 @@ internal static class ExtensionBlockEmitter
                     EmitProperty(property, block, receiver, writer, diagnostics, ref first, UnionSpecialization.Name(getter, arguments));
                 }
             }
+
+            HiddenSlotRelays.Emit(writer);
         }
     }
 

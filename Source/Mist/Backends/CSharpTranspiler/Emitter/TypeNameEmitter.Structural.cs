@@ -79,6 +79,11 @@ internal static partial class TypeNameEmitter
             return $"{TypeNames.Of("MistContext")}.Optional<{name}>";
         }
 
+        if(signing && valueKind)
+        {
+            return $"{TypeNames.Of("System.Nullable")}<{name}>";
+        }
+
         return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
     }
 
@@ -246,6 +251,7 @@ internal static partial class TypeNameEmitter
 
         return parts.Length switch
         {
+            _ when signing => ValueTupleNesting.Spelled(parts),
             0 => TypeNames.Of("System.ValueTuple"),
             1 => $"{TypeNames.Of("System.ValueTuple")}<{parts[0]}>",
             _ => $"({string.Join(", ", parts)})",

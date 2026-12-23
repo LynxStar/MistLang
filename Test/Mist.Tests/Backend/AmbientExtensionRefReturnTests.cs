@@ -44,6 +44,16 @@ public sealed class AmbientExtensionRefReturnTests
         Assert.Equal(isScoped, method.ClrReceiver?.IsScoped);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AParameterOfAModuleWithoutRefSafetyRulesIsNotHeldByTheResult(bool withoutRules, bool isScoped)
+    {
+        var parameter = (withoutRules ? WithoutRules() : typeof(RefExtensions)).GetMethod(nameof(RefExtensions.Read))!.GetParameters().Single();
+
+        Assert.Equal(isScoped, ParameterProjector.BuildModifier(parameter).IsScoped);
+    }
+
     private static Type WithoutRules()
     {
         var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Older"), AssemblyBuilderAccess.Run).DefineDynamicModule("Older");

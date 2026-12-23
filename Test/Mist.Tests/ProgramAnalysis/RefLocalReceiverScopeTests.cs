@@ -26,6 +26,7 @@ public sealed class RefLocalReceiverScopeTests
     [InlineData("this.Nested.X")]
     [InlineData("alias of this.Nested, X")]
     [InlineData("Pick(ref this.X)")]
+    [InlineData("new Holder(ref this.X).Head()")]
     public void ARefLocalReboundToStorageOfAStructReceiverIsScopedToTheMethod(string source)
     {
         AssertScoped(Source(source, outer), scoped: true);
@@ -400,11 +401,19 @@ public sealed class RefLocalReceiverScopeTests
             "this.Nested.Own()" => (Call(Own(inner), nested, 0), []),
             "alias of this.Nested, Own()" => (Call(Own(inner), Ref(alias), 0), aliased),
             "Pick(ref this.X)" => (pick(ByRefDirection.Ref), []),
+            "new Holder(ref this.X).Head()" => (Call(Own(frames.Holder), holder(), 0), []),
             "Pick(out this.X)" => (pick(ByRefDirection.Out), []),
             "Pick(scoped ref this.X)" => (pick(ByRefDirection.Ref, isScoped: true), []),
             "Pick(scoped in this.X)" => (pick(ByRefDirection.In, isScoped: true), []),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
+
+        Expression holder()
+        {
+            var parameter = new Parameter("value", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+            return new NewExpression(
+                HandBuiltModel.Node(), frames.Holder, [Member(self, x)], new Constructor("Holder", frames.Holder, [parameter], default), [], [frames.Integer]);
+        }
 
         Expression pick(ByRefDirection direction, bool isScoped = false)
         {

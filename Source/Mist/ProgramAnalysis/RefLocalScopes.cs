@@ -21,10 +21,13 @@ internal sealed class RefLocalScopes
     private readonly Dictionary<LocalVariable, int> declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initializers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<Expression, int> temporaries = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, int> evaluations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, int> held = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<int, RefLocalScopes> views = [];
     private readonly RefLocalScopes? receiverBound;
     private readonly int getterRead;
+    private RefLocalScopes? byRefIndexes;
 
     private RefLocalScopes()
     {
@@ -36,7 +39,7 @@ internal sealed class RefLocalScopes
         declarations = receiverBound.declarations;
         initializers = receiverBound.initializers;
         allocations = receiverBound.allocations;
-        temporaries = receiverBound.temporaries;
+        evaluations = receiverBound.evaluations;
     }
 
     private RefLocalScopes(RefLocalScopes outer, int getterRead, Dictionary<StackallocExpression, int> allocations)
@@ -44,7 +47,7 @@ internal sealed class RefLocalScopes
         receiverBound = outer.receiverBound;
         declarations = outer.declarations;
         initializers = outer.initializers;
-        temporaries = outer.temporaries;
+        evaluations = outer.evaluations;
         scoped = outer.scoped;
         this.allocations = allocations;
         this.getterRead = getterRead;
@@ -59,58 +62,27 @@ internal sealed class RefLocalScopes
         }
 
         var scopes = new RefLocalScopes();
-        var scrutinees = FrameLifetimes.ScrutineesIn(BodyWalker.DescendantsAndSelf(root));
-        foreach(var (node, (depth, stackallocDepth)) in BodyWalker.DescendantsAndSelf(root, (Depth: 0, StackallocDepth: 0), static (node, scope) => node switch
-        {
-            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement or WhileStatement => (scope.Depth + 1, scope.Depth + 1),
-            SwitchArm => (scope.Depth + 1, scope.StackallocDepth),
-            _ => scope,
-        }))
-        {
-            switch(node)
-            {
-                case LocalDeclarationStatement declaration:
-                    scopes.Declare(declaration.Local, depth, declaration.Initializer);
-                    break;
-
-                case StackallocExpression allocation:
-                    scopes.allocations[allocation] = stackallocDepth;
-                    break;
-
-                case InvocationExpression call when ReferenceReceivers.Temporary(call) is not null:
-                    scopes.temporaries[call] = depth;
-                    break;
-
-                case IndexExpression { Indexer.Modifiers.IsRef: true } index:
-                    scopes.temporaries[index] = depth;
-                    break;
-
-                case TupleDeconstructionStatement deconstruction:
-                    foreach(var local in deconstruction.Targets)
-                    {
-                        scopes.Declare(local, depth, deconstruction.Initializer);
-                    }
-
-                    break;
-
-                case ForEachStatement loop:
-                    scopes.Declare(loop.Variable, depth, loop.Collection);
-                    break;
-
-                case WithBlockStatement { Binding: { } local } with:
-                    scopes.Declare(local, depth, with.Value);
-                    break;
-
-                case Pattern { Binding: { } local } pattern:
-                    scopes.Declare(local, depth, scrutinees.GetValueOrDefault(pattern));
-                    break;
-            }
-        }
-
+        scopes.Read(root, forStores: false);
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
         settled.Settle(rebinds);
         return settled;
+    }
+
+    /// <summary>
+    /// The scopes C# compares when a ref struct is stored in a local of <paramref name="body"/>. Stack memory lasts
+    /// until the method returns there, where a rebound ref local is held to the block that allocates it.
+    /// </summary>
+    public static RefLocalScopes OfStores(object body)
+    {
+        var scopes = new RefLocalScopes();
+        scopes.Read(body, forStores: true);
+        return scopes;
+    }
+
+    public bool OutlivesValue(Expression target, Expression value)
+    {
+        return ValueDepth(value) > ValueDepth(target);
     }
 
     public bool RequiresScoped(LocalVariable local)
@@ -137,6 +109,8 @@ internal sealed class RefLocalScopes
                     && SourceDepth(rebind.Source) > SourceDepth(initializer))
                 {
                     _ = scoped.Add(local);
+                    held.Clear();
+                    views.Clear();
                 }
             }
         }
@@ -144,8 +118,75 @@ internal sealed class RefLocalScopes
 
     private int SourceDepth(Expression source)
     {
-        var scopes = receiverBound is null ? this : new RefLocalScopes(this, receiverBound.Depth(source, MethodScope), allocations);
-        return scopes.Depth(source, MethodScope);
+        if(receiverBound is null)
+        {
+            return Depth(source, MethodScope);
+        }
+
+        var read = receiverBound.Depth(source, MethodScope);
+        if(!views.TryGetValue(read, out var view))
+        {
+            views[read] = view = new RefLocalScopes(this, read, allocations);
+        }
+
+        return view.Depth(source, MethodScope);
+    }
+
+    private void Read(object root, bool forStores)
+    {
+        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
+        var scrutinees = FrameLifetimes.ScrutineesIn(nodes);
+        var ahead = nodes.OfType<ForEachStatement>().Select(loop => loop.Collection).Where(collection => !Binds(collection)).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach(var (node, (depth, stackallocDepth)) in BodyWalker.DescendantsAndSelf(root, (Depth: 0, StackallocDepth: 0), (node, scope) => node switch
+        {
+            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement { ConditionBinds: true } or WhileStatement => (scope.Depth + 1, scope.Depth + 1),
+            SwitchArm => (scope.Depth + 1, scope.StackallocDepth),
+            _ when ahead.Contains(node) => (scope.Depth - 1, scope.Depth - 1),
+            _ => scope,
+        }))
+        {
+            if(node is Expression evaluated)
+            {
+                evaluations[evaluated] = depth;
+            }
+
+            switch(node)
+            {
+                case LocalDeclarationStatement declaration:
+                    Declare(declaration.Local, depth, declaration.Initializer);
+                    break;
+
+                case StackallocExpression allocation:
+                    allocations[allocation] = forStores ? MethodScope : stackallocDepth;
+                    break;
+
+                case TupleDeconstructionStatement deconstruction:
+                    foreach(var local in deconstruction.Targets)
+                    {
+                        Declare(local, depth, deconstruction.Initializer);
+                    }
+
+                    break;
+
+                case ForEachStatement loop:
+                    Declare(loop.Variable, depth, loop.Collection);
+                    break;
+
+                case WithBlockStatement { Binding: { } local } with:
+                    Declare(local, depth, with.Value);
+                    break;
+
+                case Pattern { Binding: { } local } pattern:
+                    Declare(local, depth, scrutinees.GetValueOrDefault(pattern));
+                    break;
+            }
+        }
+    }
+
+    private static bool Binds(object node)
+    {
+        return node is Pattern { Binding: not null }
+            || (node is not (SwitchArm or LambdaExpression or AsyncBlockExpression) && BodyWalker.ChildrenOf(node).Any(Binds));
     }
 
     private void Declare(LocalVariable local, int depth, Expression? source)
@@ -197,7 +238,7 @@ internal sealed class RefLocalScopes
         {
             _ when !RefStructs.Is(expression.Type) => 0,
             StackallocExpression allocation => allocations.GetValueOrDefault(allocation, 1),
-            LocalReferenceExpression { Local: var local } => initializers.TryGetValue(local, out var initializer) ? ValueDepth(initializer) : 0,
+            LocalReferenceExpression { Local: var local } => HeldDepth(local),
             NewExpression creation => Math.Max(
                 LentDepth(creation.Arguments, creation.Constructor?.ParametersList),
                 creation.Initializer.Select(entry => ValueDepth(entry.Value)).DefaultIfEmpty().Max()),
@@ -214,9 +255,20 @@ internal sealed class RefLocalScopes
             AssignmentExpression { IsCoalescing: false } assignment => ValueDepth(assignment.Value),
             CompoundAssignmentExpression compound => ValueDepth(CompoundAssignments.LongForm(compound)),
             ReplaceExpression replace => ValueDepth(replace.Slot),
-            SwitchExpression switched => switched.Arms.Select(arm => ValueDepth(arm.Result)).DefaultIfEmpty().Max(),
+            SwitchExpression switched => Math.Min(
+                switched.Arms.Select(arm => ValueDepth(arm.Result)).DefaultIfEmpty().Max(), evaluations.GetValueOrDefault(switched)),
             _ => 0,
         };
+    }
+
+    private int HeldDepth(LocalVariable local)
+    {
+        if(!held.TryGetValue(local, out var depth))
+        {
+            held[local] = depth = initializers.TryGetValue(local, out var initializer) ? ValueDepth(initializer) : 0;
+        }
+
+        return depth;
     }
 
     private int IndexedDepth(IndexExpression index)
@@ -229,7 +281,13 @@ internal sealed class RefLocalScopes
     /// </summary>
     private int ByRefIndexDepth(IndexExpression index)
     {
-        return receiverBound is null ? 0 : new RefLocalScopes(this, getterRead, []).IndexDepth(index);
+        if(receiverBound is null)
+        {
+            return 0;
+        }
+
+        byRefIndexes ??= allocations.Count == 0 ? this : new RefLocalScopes(this, getterRead, []);
+        return byRefIndexes.IndexDepth(index);
     }
 
     /// <summary>
@@ -250,22 +308,16 @@ internal sealed class RefLocalScopes
             return ValueDepth(index.Index);
         }
 
-        if(modifier.IsScoped)
+        if(modifier.IsScoped || modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.In))
         {
-            return 0;
+            return LentDepth(index.Index, modifier);
         }
 
-        var held = ValueDepth(index.Index);
-        if(modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.In))
-        {
-            return held;
-        }
-
-        return Math.Max(held, index.ParameterType switch
+        return Math.Max(ValueDepth(index.Index), index.ParameterType switch
         {
             { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
             { } type when ReferenceReceivers.IsReadOf(index.Index, type) => getterRead,
-            _ => temporaries.GetValueOrDefault(index),
+            _ => evaluations.GetValueOrDefault(index.Index),
         });
     }
 
@@ -276,13 +328,14 @@ internal sealed class RefLocalScopes
         {
             null => 0,
             _ when call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } taken }
-                => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
+                => Math.Max(LentDepth(receiver, taken), ReferenceReceivers.Temporary(call) is null ? 0 : evaluations.GetValueOrDefault(call)),
+            _ when call.Signature is { ClrReceiver: { IsRef: false, IsScoped: true } } => 0,
             { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } lender
                 && !LendsOtherStorage(lender, lender.Modifiers) => Depth(receiver),
             _ => ValueDepth(receiver),
         };
 
-        return Math.Max(depth, LentDepth(call.Arguments, call.Parameters, MethodScope));
+        return Math.Max(depth, LentDepth(call.Arguments, call.Parameters));
     }
 
     /// <summary>
@@ -294,20 +347,25 @@ internal sealed class RefLocalScopes
         return receiverBound is not null && modifiers.IsRef && !ForeignMembers.Is(member);
     }
 
-    private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int receiver = 0)
+    private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
     {
         var depth = 0;
         for(var i = 0; i < arguments.Count; i++)
         {
-            depth = Math.Max(depth, LentDepth(arguments[i], parameters is not null && i < parameters.Count ? parameters[i].Modifier : default, receiver));
+            depth = Math.Max(depth, LentDepth(arguments[i], parameters is not null && i < parameters.Count ? parameters[i].Modifier : default));
         }
 
         return depth;
     }
 
-    private int LentDepth(Expression argument, ParameterModifier modifier, int receiver)
+    private int LentDepth(Expression argument, ParameterModifier modifier)
     {
-        var lent = modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(argument, modifier.IsScoped ? 0 : receiver) : 0;
-        return Math.Max(lent, ValueDepth(argument));
+        var lent = modifier switch
+        {
+            { IsScoped: true } or { Direction: not (ByRefDirection.Ref or ByRefDirection.In) } => 0,
+            _ when StorageLocations.NotALocation(argument) is not null => evaluations.GetValueOrDefault(argument),
+            _ => Depth(argument, MethodScope),
+        };
+        return modifier is { IsScoped: true, IsRef: false } ? 0 : Math.Max(lent, ValueDepth(argument));
     }
 }

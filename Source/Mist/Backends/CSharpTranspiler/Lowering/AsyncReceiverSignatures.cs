@@ -67,7 +67,7 @@ internal static class AsyncReceiverSignatures
                     }
 
                     if(answered && contract is not null && declaration is { Body: { } body, Modifiers.IsStatic: false }
-                        && !(method.Modifiers.IsAsync && signatures[(declaration, receiver)]) && AsyncReceiverWrites.ThroughAnswer(receiver, body, contract))
+                        && !(method.Modifiers.IsAsync && signatures[(declaration, receiver)]) && AsyncReceiverWrites.ThroughQualified(receiver, body, contract))
                     {
                         _ = losses.Add((declaration, receiver));
                     }

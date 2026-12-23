@@ -202,7 +202,7 @@ public sealed class QualifiedDefaultRestatementTests
     [InlineData(false, false, true)]
     [InlineData(true, true, false)]
     [InlineData(false, true, false)]
-    public void ADefaultWhoseAsyncAnswerWritesTheStruct_IsRefusedRatherThanLosingTheWrite(bool qualified, bool asyncDefault, bool writes)
+    public void ADefaultWhoseAsyncAnswerWritesTheStruct_IsRefusedOnlyWhereTheAnswerIsQualified(bool qualified, bool asyncDefault, bool writes)
     {
         var (shape, twice, structure) = AsyncChild(qualified, asyncDefault, writes);
         using var signatures = Entered(shape, structure);
@@ -213,7 +213,7 @@ public sealed class QualifiedDefaultRestatementTests
         var temporary = Refusals(CloneFragments.Call(twice, CloneFragments.New(structure), 40));
 
         Assert.Equal(writes && qualified && asyncDefault, declared.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number));
-        Assert.Equal(writes, stored || !declared.ToImmutableArray().IsEmpty);
+        Assert.Equal(writes && qualified, stored || !declared.ToImmutableArray().IsEmpty);
         Assert.False(temporary);
     }
 

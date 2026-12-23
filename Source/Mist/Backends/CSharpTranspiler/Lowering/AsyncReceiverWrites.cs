@@ -33,15 +33,15 @@ internal static class AsyncReceiverWrites
     }
 
     /// <summary>
-    /// Whether an abstract's default, restated on the struct, calls an async member there that writes the struct and that
-    /// only a <c>with</c> mapping or a qualified member makes the answer. The default has no cell to hand that member.
+    /// Whether an abstract's default, restated on the struct, calls an async qualified member there that writes the struct.
+    /// The default has no cell to hand that member. A member a <c>with</c> block maps is left out: it runs on a copy.
     /// </summary>
-    public static bool ThroughAnswer(StructType receiver, object body, AbstractType contract)
+    public static bool ThroughQualified(StructType receiver, object body, AbstractType contract)
     {
-        return !receiver.IsReadonly && Closings(receiver, contract).Exists(closing => ThroughAnswer(receiver, body, closing, []));
+        return !receiver.IsReadonly && Closings(receiver, contract).Exists(closing => ThroughQualified(receiver, body, closing, []));
     }
 
-    private static bool ThroughAnswer(StructType receiver, object body, IMistType through, HashSet<(object, string)> visited)
+    private static bool ThroughQualified(StructType receiver, object body, IMistType through, HashSet<(object, string)> visited)
     {
         return visited.Add((body, through.FullyQualifiedName)) && BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>()
             .Where(call => QualifiedCall.OnSelf(Operands.ReceiverOf(call)) && QualifiedAnswers.SlotOwner(call.Method) is not null)
@@ -49,12 +49,13 @@ internal static class AsyncReceiverWrites
             {
                 if(Answering(receiver, slot, through) is { } answer)
                 {
-                    return AsyncReceiverSignatures.MayAliasReceiver(answer) || Of(receiver, answer.Modifiers, answer.Body, followsRebinds: false, followsQualified: true);
+                    return QualifiedAnswers.IsQualified(answer)
+                        && (AsyncReceiverSignatures.MayAliasReceiver(answer) || Of(receiver, answer.Modifiers, answer.Body, followsRebinds: false, followsQualified: true));
                 }
 
                 return slot.Body is { } nested && Reached(receiver, through, slot.DeclaringType) is { Type: { } closing, Substitution: var substitution }
                     && ConformanceAnswers.Method(slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver)?.Member is null or { DeclaringType: AbstractType }
-                    && ThroughAnswer(receiver, nested, closing, visited);
+                    && ThroughQualified(receiver, nested, closing, visited);
             });
     }
 

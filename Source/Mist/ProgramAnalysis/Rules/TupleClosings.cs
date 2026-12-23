@@ -50,8 +50,7 @@ internal static class TupleClosings
 
     private static bool IsOpen(IMistType type)
     {
-        return type is TypeParameter or SpreadType or ErrorType or NotProjectedType or ConstructedType { Definition: TypeParameter }
-            || CastAnalyzer.Nested(type).Any(IsOpen);
+        return type is AssociatedType or ErrorType or NotProjectedType || CastAnalyzer.TypeParameters(type).Any();
     }
 
     private static bool IsUndecided(IMistType type)

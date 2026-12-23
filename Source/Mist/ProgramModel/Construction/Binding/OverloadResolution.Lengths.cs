@@ -21,7 +21,7 @@ internal static partial class OverloadResolution
 
         var erasing = candidate with
         {
-            Form = CallForm.Of(parameters, arguments, (argument, collection) => ErasesLength(argument, collection, interner)),
+            Form = CallForm.Of(parameters, arguments, (argument, collection) => ErasesLength(argument.Type, collection, interner)),
             ErasesLengths = true,
         };
 

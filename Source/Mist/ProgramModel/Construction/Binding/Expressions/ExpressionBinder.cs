@@ -516,10 +516,10 @@ internal static class ExpressionBinder
             return (arguments, ImplicitConstruction(definition, arguments, node, context));
         }
 
-        (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => OverloadResolution.Select(
+        (arguments, var choice) = ArrayArguments.Choose(arguments, written, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
             declared, tried, constructed, null, context.ProgramModel.TypeInterner,
             argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask));
+            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays));
 
         if(choice.Selected is null)
         {

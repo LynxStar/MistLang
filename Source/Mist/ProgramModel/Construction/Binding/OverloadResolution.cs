@@ -43,6 +43,9 @@ internal static partial class OverloadResolution
     /// <param name="erasesLengths">
     /// False for a caller that leaves an unresolved choice to C#, which reads every sized array without its length.
     /// </param>
+    /// <param name="retypesArrays">
+    /// Whether an array literal may take its element type from the parameter, for a caller no candidate answered without that.
+    /// </param>
     public static OverloadChoice<T> Select<T>(
         IReadOnlyList<T> candidates,
         IReadOnlyList<Expression> arguments,
@@ -57,7 +60,8 @@ internal static partial class OverloadResolution
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
         ISlotInference? slots = null,
         IMistType? sourceReceiver = null,
-        bool erasesLengths = true)
+        bool erasesLengths = true,
+        bool retypesArrays = false)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -120,8 +124,8 @@ internal static partial class OverloadResolution
             else
             {
                 closed.Add(new Applicant<T>(
-                    candidate, substitution, CallForm.Of(ValuePack.Expand(candidate.ParametersList, substitution, interner), arguments),
-                    StatedTypeArity: typeArguments?.Count));
+                    candidate, substitution, FormOf(candidate, substitution, arguments, interner, retypesArrays),
+                    StatedTypeArity: typeArguments?.Count, RetypesArrays: retypesArrays));
             }
         }
 
@@ -225,7 +229,7 @@ internal static partial class OverloadResolution
             : ConstraintAnalyzer.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)) is null);
     }
 
-    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false)
+    private sealed record Applicant<T>(T Method, TypeSubstitution Substitution, CallForm Form = default, int? StatedTypeArity = null, bool ErasesLengths = false, bool RetypesArrays = false)
         where T : class, IOverload;
 
     /// <summary>
@@ -517,6 +521,16 @@ internal static partial class OverloadResolution
                 continue;
             }
 
+            if(TakesElements(arguments[i], parameter, interner, candidate.RetypesArrays))
+            {
+                continue;
+            }
+
+            if(arguments[i] is ArrayLiteralExpression { HasNoCommonType: true })
+            {
+                return false;
+            }
+
             if(!ConversionRelation.IsImplicit(arguments[i].Type, parameter) && !ConstantConversion.Fits(arguments[i], parameter)
                 && !OwesSlotProof(arguments[i].Type, parameter, interner)
                 && !(candidate.ErasesLengths && !declared.Modifier.IsRef && ErasesLength(arguments[i].Type, parameter, interner))
@@ -562,7 +576,7 @@ internal static partial class OverloadResolution
                 var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
             };
 
-            if(comparison == 0 && (left.ErasesLengths || right.ErasesLengths))
+            if(comparison == 0 && (left.ErasesLengths || right.ErasesLengths || left.RetypesArrays))
             {
                 comparison = CompareErasures(arguments[i].Type, leftParameter, rightParameter, interner);
             }

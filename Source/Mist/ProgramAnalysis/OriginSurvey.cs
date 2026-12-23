@@ -10,8 +10,8 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="Origins"/> reads from a body's syntax alone. One compile shares it between every inference and rule, so
-/// nothing here may ask for a promise, a constructor's signature or the ownership check: their answers change while it is held.
+/// One compile shares it between every inference and rule, so nothing here may ask for an inferred promise, a constructor's
+/// signature or the ownership check: their answers change while it is held.
 /// </summary>
 internal sealed class OriginSurvey
 {

@@ -196,6 +196,22 @@ public sealed class LentTemporaryTests
         }
     }
 
+    [Theory]
+    [InlineData("class", true, true)]
+    [InlineData("class", false, false)]
+    [InlineData("ref-struct", true, false)]
+    public void AnInitializerHoldsTheReceiverOfATaskOnlyWhereItAwaitsTheTask(string shape, bool awaited, bool held)
+    {
+        var tasks = new PendingTaskFragments();
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var made = Fresh(type);
+        var started = CallOn(made, new Method("Start", tasks.Task, [], default) { DeclaringType = (MemberType)type });
+        Expression initializer = awaited ? tasks.Await(started) : started;
+
+        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(initializer));
+        Assert.Equal(held ? [made] : [], LentValues.Initializing(initializer));
+    }
+
     private static InvocationExpression CallOn(Expression receiver, Method method)
     {
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);

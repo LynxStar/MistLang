@@ -183,9 +183,8 @@ internal static class LentValues
     {
         return OwnersOfLentFields(node).Concat(node switch
         {
-            InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => HeldReceiver(call),
-            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
-                when !TaskResult.Awaits(read.Type) && !kept.Contains(read) => HeldReceiver(read),
+            InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
+            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
             CloneExpression copy => HeldReceiver(copy),
             _ => [],
         });
@@ -198,13 +197,14 @@ internal static class LentValues
     }
 
     /// <summary>
-    /// The member reads through which a declared local keeps part of what it reads from: every read under a
-    /// yielded owned value or a by-reference property. A read that only passes through an owned field to
-    /// copy something out keeps nothing, so its fresh receiver ends with the statement.
+    /// The calls and reads through which a declared local keeps part of what they are made on: every read under a
+    /// yielded owned value or a by-reference property, and every task the initializer does not itself await or that a
+    /// stack-only value made, which no hold can keep across the await. A read that only passes through an owned field
+    /// to copy something out keeps nothing, so its fresh receiver ends with the statement.
     /// </summary>
     private static HashSet<Expression> Kept(Expression initializer)
     {
-        var kept = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var kept = Unawaited(initializer).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var leaf in Operands.Selected(initializer))
         {
             var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
@@ -219,6 +219,31 @@ internal static class LentValues
         }
 
         return kept;
+    }
+
+    private static IEnumerable<Expression> Unawaited(Expression initializer)
+    {
+        var tasks = Nodes([initializer]).OfType<Expression>().Where(made => TaskResult.Awaits(made.Type)).ToList();
+        if(tasks.Count == 0)
+        {
+            return [];
+        }
+
+        var awaited = Nodes([.. Nodes([initializer]).OfType<Expression>().Select(TaskResult.Dropped).OfType<Expression>()])
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return tasks.Where(task => !awaited.Contains(task) || MadeOnStackOnly(task));
+    }
+
+    private static bool MadeOnStackOnly(Expression task)
+    {
+        var receiver = task switch
+        {
+            InvocationExpression call => Operands.ReceiverOf(call),
+            MemberAccessExpression read => read.Receiver,
+            _ => null,
+        };
+
+        return receiver is not null && RefStructs.Is(receiver.Type);
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)

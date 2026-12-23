@@ -414,7 +414,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     /// </summary>
     private static bool Is(IMistType argument, IMistType constraint, TypeInterner? interner)
     {
-        return ConversionClassifier.Classify(argument, constraint, interner) switch
+        return ConversionClassifier.ClassifyBuiltInCast(argument, constraint, interner) switch
         {
             ConversionKind.Identity or ConversionKind.Unclassified => true,
             ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint)

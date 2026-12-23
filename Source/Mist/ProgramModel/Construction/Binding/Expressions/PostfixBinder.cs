@@ -499,7 +499,7 @@ internal static partial class PostfixBinder
                 ? blockClosing.Apply(extensionProperty.Property.Type, interner)
                 : extensionProperty.Property.Type;
 
-            return new ExtensionPropertyAccessExpression(
+            var read = new ExtensionPropertyAccessExpression(
                 node,
                 receiver,
                 extensionProperty.Property,
@@ -509,6 +509,8 @@ internal static partial class PostfixBinder
                 Block = extensionProperty.Block,
                 BlockClosing = extensionProperty.BlockClosing,
             };
+            context.ProgramModel.GenericCalls.Record(read);
+            return read;
         }
 
         // DeclaredType and not every resolved type: `Length` on an array is a type PARAMETER, and it

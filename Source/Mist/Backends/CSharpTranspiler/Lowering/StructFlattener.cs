@@ -162,14 +162,15 @@ internal sealed class StructFlattener
     /// <summary>
     /// The property as the absorbing struct must declare it. An ancestor's constructor becomes an
     /// ordinary initializer METHOD on that struct (see <see cref="Emitter.StructInitEmitter"/>), and
-    /// C# allows writing a get-only or init-only auto-property only from a constructor -- so an
-    /// inherited one needs a plain setter for that initializer to reach, private because nothing
-    /// outside the struct gained the right to write it. A readonly struct may declare no such setter, so there the
-    /// property stays as written and <see cref="Emitter.AbsorbedStorage"/> reaches its storage.
+    /// C# allows writing a get-only auto-property only from a constructor -- so an inherited one needs
+    /// a plain setter for that initializer to reach, private because nothing outside the struct gained
+    /// the right to write it. A readonly struct may declare no such setter, so there the property stays
+    /// as written and <see cref="Emitter.AbsorbedStorage"/> reaches its storage. An <c>init</c> accessor keeps its body
+    /// and <see cref="ReadonlySetters.SettableByAncestors"/> decides how it is spelled.
     /// </summary>
     internal static Property Inheritable(Property property, StructType? absorbing)
     {
-        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is { IsInit: false })
+        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is not null)
         {
             return property;
         }

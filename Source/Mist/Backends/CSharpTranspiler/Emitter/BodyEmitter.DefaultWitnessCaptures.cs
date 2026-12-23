@@ -18,14 +18,20 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        // A constructor factory emits a lambda even when the call is outside a source closure.
+        // A factory and a call's witness are each handed over inside a lambda, even outside a source closure.
         var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
-            .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(FactoryDefaultReads))
+            .Concat(Defaults(NestedInputs(body)))
+            .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(CallDefaultReads))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }
 
     internal static IEnumerable<TypeParameter> DefaultReads(object node)
+    {
+        return DirectDefaultReads(node).Concat(node is NewExpression or DefaultExpression ? Defaults(HiddenInputs(node)) : CallDefaultReads(node));
+    }
+
+    private static IEnumerable<TypeParameter> DirectDefaultReads(object node)
     {
         return node switch
         {
@@ -36,18 +42,39 @@ internal static partial class BodyEmitter
             DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
                 && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
                 => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
-            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
-                => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments).Concat(FactoryDefaultReads(call)),
-            FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
-                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments).Concat(FactoryDefaultReads(reference)),
-            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => DefaultReads(getter),
-            _ => FactoryDefaultReads(node),
+            _ => [],
         };
     }
 
-    private static IEnumerable<TypeParameter> FactoryDefaultReads(object node)
+    private static IEnumerable<TypeParameter> CallDefaultReads(object node)
     {
-        return CallFactoryInputs(node).Where(input => input.Factory is null).Select(input => input.Parameter);
+        return Defaults(CallFactoryInputs(node)).Concat(node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
+                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallDefaultReads(getter),
+            _ => [],
+        });
+    }
+
+    private static IEnumerable<TypeParameter> PassedDefaults(object node)
+    {
+        return Defaults(HiddenInputs(node).Concat(node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
+                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+            _ => [],
+        })).Concat(node is ExtensionPropertyAccessExpression property && ExtensionPropertyCalls.Getter(property) is { } getter
+            ? PassedDefaults(getter) : []);
+    }
+
+    private static IEnumerable<TypeParameter> Defaults(IEnumerable<ConstructorInput> inputs)
+    {
+        return inputs.Where(input => input.Factory is null).Select(input => input.Parameter);
     }
 
     internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)
@@ -71,6 +98,11 @@ internal static partial class BodyEmitter
 
     internal static string ReadDefault(TypeParameter parameter)
     {
+        if(SlotReach.Default(parameter) is { } supplied)
+        {
+            return supplied;
+        }
+
         var name = DefaultConstraintWitness.Name(parameter);
         if(capturedDefaults?.Contains(parameter) == true)
         {

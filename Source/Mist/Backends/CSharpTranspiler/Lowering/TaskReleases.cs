@@ -36,6 +36,16 @@ internal static class TaskReleases
         return blocking ? $"{DropInsertion.ScopeExitChain(name, type)};" : $"await {name}.{UnionDropEmitter.AwaitAtScopeExit}();";
     }
 
+    public static string Pending(string name, IMistType type)
+    {
+        type = TypeNameEmitter.Closed(type);
+        var inner = OptionalUnion.InnerType(type);
+        var absent = inner is null ? "" : "?";
+        return TaskResult.IsValueTask(inner ?? type) ? $"{name}{absent}.AsTask()"
+            : TaskResult.IsTask(inner ?? type) ? name
+            : $"{name}{absent}.{UnionDropEmitter.AwaitAtScopeExit}().AsTask()";
+    }
+
     public static string Complete(string task)
     {
         TaskCombinators.Completes();

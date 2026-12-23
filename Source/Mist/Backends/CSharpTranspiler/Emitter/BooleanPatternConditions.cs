@@ -14,7 +14,7 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
-            TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
             ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
@@ -29,7 +29,7 @@ internal static class BooleanPatternConditions
             _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
-            TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
@@ -118,7 +118,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
-            TypeTestPattern carrierTest when UnknownUnions.Carrier(carrierTest.NarrowedType) is not null => UnknownUnions.Test(carrierTest, value, structural),
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             ComparisonPattern comparison when ReadsEnumValue(comparison) =>

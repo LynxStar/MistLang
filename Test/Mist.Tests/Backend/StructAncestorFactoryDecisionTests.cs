@@ -98,8 +98,9 @@ public sealed class StructAncestorFactoryDecisionTests
 
         var members = StructAncestorFactory.Members(flattened);
 
-        Assert.Equal([BackingStorage.DeclaredField(bodied), BackingStorage.DeclaredField(initialized)], members.Select(member => member.Name));
-        Assert.Equal([BackingStorage.DeclaredField(bodied), "Once"], members.Select(member => member.Carried));
+        var slots = new[] { BackingStorage.DeclaredField(bodied), BackingStorage.DeclaredField(initialized) };
+        Assert.Equal(slots, members.Select(member => member.Name));
+        Assert.Equal(slots, members.Select(member => member.Carried));
         Assert.Equal<IMistType>([integer, integer], StructAncestorFactory.MemberTypes(flattened));
     }
 

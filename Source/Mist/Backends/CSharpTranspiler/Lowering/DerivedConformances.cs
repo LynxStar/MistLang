@@ -58,7 +58,8 @@ internal static class DerivedConformances
         return tested is null ? [] : TestedSelves(tested).Select(Structural).OfType<TypeParameter>();
     }
 
-    public static IEnumerable<ConcreteType> Closing(IEnumerable<TypeParameter> tested, ConstraintClosureRegistry closures)
+    public static IEnumerable<ConcreteType> Closing(
+        IEnumerable<TypeParameter> tested, ConstraintClosureRegistry closures, IEnumerable<(Method Slot, Method Answer)> answers)
     {
         var pending = new Queue<TypeParameter>(tested);
         if(pending.Count == 0)
@@ -68,6 +69,7 @@ internal static class DerivedConformances
 
         var arguments = closures.Closings.Concat(closures.OpenClosings).Select(closing => (closing.Parameter, closing.Argument))
             .Concat(closures.MemberClosings.SelectMany(closing => closing.Substitution.Bindings.Select(bound => (Parameter: bound.Key, Argument: bound.Value))))
+            .Concat(answers.SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList, (own, slot) => (Parameter: own, Argument: (IMistType)slot))))
             .ToLookup(closing => closing.Parameter, closing => Definition(closing.Argument), ReferenceEqualityComparer.Instance);
         var seen = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
 

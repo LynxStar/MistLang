@@ -239,6 +239,52 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Equal(writes ? 1 : 0, diagnostics.ToImmutableArray().Length);
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    public void ADefaultWhoseAsyncAnswerWritesTheStruct_IsRefusedOnlyWhereTheAnswerIsQualified(bool qualified, bool asyncDefault, bool writes)
+    {
+        var (shape, twice, structure) = AsyncChild(qualified, asyncDefault, writes);
+        using var signatures = Entered(shape, structure);
+
+        var declared = new DiagnosticBag();
+        TypeEmitter.EmitRestatedDefault(twice, new CSharpWriter(), declared, owner: structure);
+        var stored = Refusals(CloneFragments.Call(twice, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", structure)), 40));
+        var temporary = Refusals(CloneFragments.Call(twice, CloneFragments.New(structure), 40));
+
+        Assert.Equal(writes && qualified && asyncDefault, declared.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number));
+        Assert.Equal(writes && qualified, stored || !declared.ToImmutableArray().IsEmpty);
+        Assert.False(temporary);
+    }
+
+    [Fact]
+    public void AnAsyncQualifiedMemberThatWritesTheStruct_TakesTheReceiversStorageUnderItsHiddenName()
+    {
+        var (shape, _, structure) = AsyncChild(qualified: true, asyncDefault: true, writes: true);
+        using var signatures = Entered(shape, structure);
+        using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
+        var tick = structure.MethodsList.Single(method => ReferenceEquals(method.ImplementedClosing, shape.OfInt));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        MethodEmitter.Emit(tick, emitReadonly: false, writer, diagnostics);
+        _ = structure.BaseAbstractTypes.RemoveAll(type => ReferenceEquals(type, shape.OfText));
+        var held = new LocalVariable("held", structure);
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(new LocalDeclarationStatement(held, CloneFragments.New(structure)),
+            new ExpressionStatement(CloneFragments.Call(shape.Contract.MethodsList.Single(), new LocalReferenceExpression(HandBuiltModel.Node(), held), 40))), writer, diagnostics);
+
+        var text = writer.ToString();
+        var name = QualifiedCall.HiddenName(tick);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"public int {name}()", text, StringComparison.Ordinal);
+        Assert.Contains($"=> Value.{name}(new System.Runtime.CompilerServices.StrongBox<Value>(this));", text, StringComparison.Ordinal);
+        Assert.Contains($"Value.{name}(held);", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AGeneratedStructDefaultHonorsItsClosedSignatureAccessibility()
     {
@@ -750,6 +796,57 @@ public sealed class QualifiedDefaultRestatementTests
         using var restating = QualifiedCall.Restating(owner, method, []);
         TypeEmitter.EmitRestatedDefault(method, writer, new DiagnosticBag(), owner: owner);
         return writer.ToString();
+    }
+
+    private static bool Refusals(InvocationExpression call)
+    {
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(new ExpressionStatement(call)), new CSharpWriter(), diagnostics);
+        return diagnostics.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number);
+    }
+
+    private static IDisposable Entered(QualifiedFixture shape, StructType structure)
+    {
+        var unit = new CompilationUnit { SourcePath = "default.mist" };
+        unit.Types.Add(structure);
+        var model = shape.Fragment.Built.Model;
+        model.AddSelfAssembly("Refusal").CompilationUnits.Add(unit);
+        return AsyncReceiverSignatures.Enter(model);
+    }
+
+    private static (QualifiedFixture Shape, Method Twice, StructType Structure) AsyncChild(bool qualified, bool asyncDefault, bool writes)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        _ = shape.Contract.MethodsList.Remove(shape.Slot);
+        var slot = CloneFragments.Method(shape.Contract, "Pick", shape.Slot.ReturnType, shape.Slot.Body, DeclarationFragments.Public with { IsAsync = true });
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        var twice = CloneFragments.Method(child, "Twice", shape.Integer, DeclarationFragments.Returning(CloneFragments.Call(slot, receiver: null, 30)),
+            DeclarationFragments.Public with { IsAsync = asyncDefault });
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([child, shape.OfText]);
+        var field = new Field("Counter", shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = structure };
+        structure.FieldsList.Add(field);
+        structure.ConstructorsList.Add(new Constructor(structure.Name, structure, [], DeclarationFragments.Public) { DeclaringType = structure });
+        var literal = HandBuiltModel.Literal(shape.Integer);
+        Expression answer = writes
+            ? new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), literal, shape.Integer) : literal;
+        var member = new Method(qualified ? "Pick" : "Next", shape.Integer, [], DeclarationFragments.Public with { IsAsync = true })
+        {
+            DeclaringType = structure,
+            DeclarationNode = HandBuiltModel.Node(50),
+            Body = DeclarationFragments.Returning(answer),
+            ImplementedClosing = qualified ? shape.OfInt : null,
+        };
+        structure.MethodsList.Add(member);
+        if(!qualified)
+        {
+            var closed = new Method("Pick", shape.Integer, [], DeclarationFragments.Public) { DeclaringType = shape.Contract };
+            structure.ConformancesList.Add(new ConformanceDeclaration(structure, shape.OfInt, "Refusal",
+                [new MethodMapping(member, closed, shape.OfInt)], [], HandBuiltModel.Node(70)));
+        }
+
+        return (shape, twice, structure);
     }
 
     private static (QualifiedFixture Shape, Method Shout, ConcreteType Owner) MappedChild(ConcreteType owner, bool twoClosings)

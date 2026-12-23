@@ -62,6 +62,14 @@ internal static partial class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
+    public static IReadOnlyList<(TypeParameter Parameter, string Source)> RestatedSources(ConcreteType declaring, ConstructedType closing)
+    {
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        return [.. Stored(declaring)
+            .Select(parameter => (Passed: TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)) as TypeParameter, Source: DefaultConstraintWitness.Name(parameter)))
+            .Where(witness => witness.Passed is not null).Select(witness => (witness.Passed!, witness.Source))];
+    }
+
     internal static IEnumerable<TypeParameter> CallInputParameters(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
     {
         var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
@@ -70,6 +78,16 @@ internal static partial class DefaultWitnesses
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
             .Where(pair => DefaultConstraintWitness.Constrains(pair.First))
             .SelectMany(pair => TypeParameterReach.Collect(TypeNameEmitter.Closed(pair.Second))));
+    }
+
+    internal static IEnumerable<ConstructorInput> CallInputs(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
+    {
+        var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
+            ? parameters.Select(parameter => TypeSubstitution.ForReceiver(closed as ConstructedType).Apply(parameter, interner: null))
+            : [];
+        return stored.Concat(method.TypeParametersList.Zip(typeArguments)
+            .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
+            .SelectMany(ConstructorWitnesses.DefaultInputs);
     }
 
     public static List<string?> MethodArguments(
@@ -142,13 +160,42 @@ internal static partial class DefaultWitnesses
             .Concat(ConstructorWitnesses.DefaultArguments(ConstructorWitnesses.Stored(declaration))).ToList();
     }
 
-    private static string CompatibilityArgument(IMistType type)
+    public static string CompatibilityArgument(IMistType type)
     {
         var name = type is TypeParameter parameter ? DependentCarrierNames.Parameter(parameter) : TypeNameEmitter.Emit(type);
         var value = $"default({name})";
         return TypeNameEmitter.IsValueKind(type)
             ? $"() => {value}"
             : $"() => {value} ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"A semantic default witness is required when the CLR default is null.\")";
+    }
+
+    public static string Callable(TypeParameter parameter)
+    {
+        var witness = BodyEmitter.ReadDefault(parameter);
+        return ZeroedFactories.DefaultsPossible
+            ? $"({witness} ?? {ZeroedFactories.ReadDefault(DefaultConstraintWitness.DelegateType(parameter))}({CompatibilityArgument(parameter)}))" : witness;
+    }
+
+    public static IEnumerable<FactorySupply> Supplies(IMistType holder)
+    {
+        if(Defaultability.DeclarationOf(holder) is not { } declaration)
+        {
+            yield break;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(holder as ConstructedType);
+
+        foreach(var parameter in Stored(declaration))
+        {
+            var product = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closing.Apply(parameter, interner: null)));
+
+            if(DefaultSynthesis.Expression(product) is { } value)
+            {
+                var refusal = $"() => throw new {TypeNames.Of("System.InvalidOperationException")}(\"A zero-filled struct does not say which closing of {TypeNameEmitter.Emit(product)} it defaults.\")";
+                yield return new FactorySupply(product, DefaultConstraintWitness.DelegateType(product),
+                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal);
+            }
+        }
     }
 
     public static List<string> Parameters(ConcreteType declaration)

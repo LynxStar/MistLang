@@ -40,6 +40,28 @@ internal static class OverloadPinning
         return callee is not null && !parameter.Modifier.IsRef ? CastFor(argument, target, callee is Operator || Overloaded(callee)) : null;
     }
 
+    public static string? CastForRestated(Expression argument, Parameter parameter, IMistType? closedTarget, Method? callee, int arguments)
+    {
+        return callee is not null && !parameter.Modifier.IsRef && !AsyncLentLocations.TakesCell(callee, parameter) && RestatedCalls.Rivalled(callee, arguments)
+            ? Unspelled(argument, closedTarget ?? parameter.Type) : null;
+    }
+
+    private static string? Unspelled(Expression argument, IMistType target)
+    {
+        return !AnonymousReach.Mentions(target) && TypeNameEmitter.Emit(target) is var spelled && !IsSpelled(argument, spelled) ? spelled : null;
+    }
+
+    private static bool IsSpelled(Expression argument, string target)
+    {
+        return argument switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => IsSpelled(conversion.Operand, target),
+            LiteralExpression => target is "int" or "string" or "bool" && TypeNameEmitter.Emit(argument.Type) == target,
+            VoidLiteralExpression or DefaultExpression or LambdaExpression or FunctionReferenceExpression or TupleLiteralExpression or SwitchExpression => false,
+            _ => !AnonymousReach.Mentions(argument.Type) && TypeNameEmitter.Emit(argument.Type) == target,
+        };
+    }
+
     public static string? CastForSwitch(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
     {
         return callee is null || parameter.Modifier.IsRef
@@ -191,6 +213,7 @@ internal static class OverloadPinning
                 : null
             : access.Receiver is ThisExpression && AbsorbedOverloads.Rechooses(indexer, BodyEmitter.BodyWriter, BodyEmitter.EnclosingType) ? TypeNameEmitter.Emit(target)
             : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer))
+                ?? (access.Receiver is ThisExpression && RestatedCalls.Rivalled(indexer) ? Unspelled(access.Index, target) : null)
                 ?? (LacksType(access.Index) && RuntimeBinding.MayReach([access.Receiver]) ? CastForBinder(access.Index, target) : null);
     }
 

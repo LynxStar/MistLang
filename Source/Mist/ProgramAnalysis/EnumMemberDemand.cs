@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -12,8 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// member set stays as it is in any enum, so a program whose initializers already finish keeps its order of
 /// effects. What is initialized ahead of a value keeps it too: each is an enum the value would initialize
 /// before any other effect, or one whose initializer cannot succeed until this member is set. A lookup cast may
-/// read every variant of its enum, so where one leads back to these enums, a
-/// member it reaches is left to its own initializer and nothing is initialized ahead of the value.
+/// read every variant of its enum, so where one leads back to these enums, a member it reaches is left to its own
+/// initializer and nothing is initialized ahead of the value.
+/// <see cref="Waits"/> says which values wait for a member that is still being made.
 /// </summary>
 internal sealed class EnumMemberDemand
 {
@@ -24,11 +26,15 @@ internal sealed class EnumMemberDemand
     private readonly Dictionary<EnumMember, List<EnumMember>> neededBy = [];
     private readonly Dictionary<EnumMember, List<object>> touched = [];
     private readonly Dictionary<EnumType, HashSet<object>> reachedByLookup = [];
+    private readonly Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> inlinedBy;
+    private readonly Lazy<EnumMemberWaits?> waits;
+    private readonly Lazy<bool> looksUp;
 
     private EnumMemberDemand(EnumType type, HashSet<EnumType> enums, Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> inlinedBy)
     {
         this.type = type;
         inlined = inlinedBy[type];
+        this.inlinedBy = inlinedBy;
         Enums = enums;
 
         foreach(var (member, from) in enums.SelectMany(from => from.MembersList.Select(member => (member, from))))
@@ -43,9 +49,14 @@ internal sealed class EnumMemberDemand
                 .Select(EnumMemberOrder.Variant).Where(declaring.ContainsKey).Distinct()];
             computedFrom[member].ForEach(needed => neededBy[needed].Add(member));
         }
+
+        waits = new(() => EnumMemberWaits.Of(this));
+        looksUp = new(() => Closure<object>(declaring, node => ReferenceEquals(node, declaring) ? declaring.Keys : Touched(node)).OfType<EnumType>().Any());
     }
 
     public IReadOnlySet<EnumType> Enums { get; }
+
+    public EnumMemberWaits? Waits => waits.Value;
 
     public static EnumMemberDemand? Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined)
     {
@@ -76,7 +87,7 @@ internal sealed class EnumMemberDemand
     public bool IsMadeWhereRead(EnumMember member)
     {
         return declaring.ContainsKey(member)
-            && !Closure<object>(member, Touched).OfType<EnumType>().Any(looked => ReachedByLookup(looked).Contains(member));
+            && !(looksUp.Value && Closure<object>(member, Touched).OfType<EnumType>().Any(looked => ReachedByLookup(looked).Contains(member)));
     }
 
     public bool IsRepeatable(EnumMember member)
@@ -102,6 +113,21 @@ internal sealed class EnumMemberDemand
         return [.. leading.Take(last + 1).Concat(certain.Where(other => needing.Contains(other) && !ReferenceEquals(other, type))).Distinct()];
     }
 
+    public bool Declares(EnumMember member)
+    {
+        return declaring.ContainsKey(member);
+    }
+
+    public EnumType DeclaringOf(EnumMember member)
+    {
+        return declaring[member];
+    }
+
+    public IReadOnlySet<MemberAccessExpression> InlinedIn(EnumType declared)
+    {
+        return inlinedBy[declared];
+    }
+
     private bool IsOnLoop(EnumMember member)
     {
         return Closure<object>(member, Touched).Contains(member);
@@ -117,7 +143,7 @@ internal sealed class EnumMemberDemand
             case Pattern:
                 return false;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType looked } cast:
+            case CastExpression { LookupParameterType: not null, TargetType: var target } cast when EnumClosings.Declared(target) is { } looked:
                 return evaluated(cast) && !cast.IsConditional && starts(looked);
 
             case InvocationExpression { Method: not null } call:
@@ -195,7 +221,7 @@ internal sealed class EnumMemberDemand
         }
 
         var inside = EnumMemberOrder.Evaluated(node, deferred: true).SelectMany(TouchedBy);
-        return node is CastExpression { LookupParameterType: not null } cast ? inside.Append(cast.TargetType) : inside;
+        return node is CastExpression { LookupParameterType: not null } cast ? inside.Append(EnumClosings.Declared(cast.TargetType)!) : inside;
     }
 
     private static IEnumerable<MemberAccessExpression> Certain(EnumMember member)
@@ -217,7 +243,23 @@ internal sealed class EnumMemberDemand
 
     private static IEnumerable<EnumType> Others(EnumType type, Func<EnumMember, IEnumerable<MemberAccessExpression>> reads)
     {
-        return type.MembersList.SelectMany(reads).Select(Declaring).OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
+        return type.MembersList.SelectMany(member => reads(member).Select(Declaring).Concat(Unordered(member)))
+            .OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
+    }
+
+    private static IEnumerable<object?> Unordered(EnumMember member)
+    {
+        return member.Value is { } value ? BodyWalker.DescendantsAndSelf(value).SelectMany(Unordered) : [];
+    }
+
+    private static IEnumerable<object?> Unordered(object node)
+    {
+        return node switch
+        {
+            CastExpression { LookupParameterType: not null } cast => [cast.TargetType],
+            LambdaExpression lambda => BodyWalker.DescendantsAndSelf(lambda).OfType<MemberAccessExpression>().Where(read => read.Member is EnumMemberResult).Select(Declaring),
+            _ => [],
+        };
     }
 
     private static object? Declaring(MemberAccessExpression read)

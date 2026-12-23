@@ -287,6 +287,60 @@ public sealed class ReadonlyValueUseTests
         Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze().Select(refusal => refusal.Number.Value));
     }
 
+    [Theory]
+    [InlineData("method group", false)]
+    [InlineData("method group", true)]
+    [InlineData("method group taken by another method", false)]
+    [InlineData("method group taken by another method", true)]
+    [InlineData("property pattern", false)]
+    [InlineData("property pattern", true)]
+    [InlineData("list pattern", false)]
+    [InlineData("list pattern", true)]
+    [InlineData("index from the end", false)]
+    [InlineData("index from the end", true)]
+    [InlineData("foreach", false)]
+    [InlineData("foreach", true)]
+    [InlineData("foreach with an enumerator that keeps the object", true)]
+    public void ConstructorKnowsWhatAMethodLinksWhereNoCallIsWritten(string shape, bool links)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var steps = OwnedSlotFragments.Class("Steps", default);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var owner = OwnedSlotFragments.Hold(steps, "Owner", f.Holder);
+        var me = new ThisExpression(Node(), f.Holder);
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(links ? f.Kept : third))]);
+        var visit = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(Static(other)))]);
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Do(OnThis(link)), Give(f.Number(1))) } };
+        var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32, default)], DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(f.Number(1))) } };
+        var group = Do(new FunctionReferenceExpression(Node(), me, link, new FunctionType([], f.Void)));
+        var one = new ComparisonPattern(Node(), f.Int32, ComparisonKind.Equal, f.Number(1));
+        var start = f.Building(steps, [f.Holder], p => [Set(Static(owner), p[0])]);
+
+        Statement loop(bool keeps)
+        {
+            return new ForEachStatement(Named("item", f.Int32), me, Block())
+            {
+                GetEnumerator = f.Define(f.Holder, "GetEnumerator", steps, isStatic: false, [], _ => keeps ? [Give(New(start, me))] : [Do(OnThis(link)), Give(New(steps))]),
+                MoveNext = f.Define(steps, "MoveNext", truth, isStatic: false, [], _ => keeps ? [Do(On(Static(owner), link)), Give(New(truth))] : [Give(New(truth))]),
+            };
+        }
+
+        var runs = shape switch
+        {
+            "method group" => group,
+            "method group taken by another method" => Do(OnThis(f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [group]))),
+            "property pattern" => Do(new IsPatternExpression(Node(), me, new PropertyPattern(Node(), f.Holder, [new PropertySubpattern(Node(), "Size", one, f.Int32, new PropertyResult(size, f.Holder, []))]), truth)),
+            "list pattern" => Do(new IsPatternExpression(Node(), me, new ListPattern(Node(), [new ListPatternElement(one, IsSlice: false, f.Int32)], f.Holder) { Reads = new CountedIndexer(indexer, f.Int32, size) }, truth)),
+            "index from the end" => Do(new IndexExpression(Node(), me, f.Number(1), f.Int32) { FromEnd = new CountedIndexer(indexer, f.Int32, size) }),
+            _ => loop(keeps: shape != "foreach"),
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), runs, Do(OnThis(visit))], isReadonly: true);
+
+        Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
+    }
+
     [Fact]
     public void ConstructorMayChangeAFieldThatHeldTheSameBeforeTheParameterWasStored()
     {

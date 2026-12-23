@@ -48,12 +48,17 @@ internal sealed partial class HeldValues
         {
             Keep(WholeInstance, StoredBy(chained));
             Link(chained);
-            Link(WholeInstance, signatureOf(chained)?.Misuses.Where(misuse => misuse.Source is InstancePart).Select(misuse => new Held(misuse.Source, misuse.OnlyIf)) ?? []);
+            Link(WholeInstance, Misused(chained) ?? []);
         }
 
         foreach(var root in roots.Where(root => root is not Expression))
         {
             Follow(root, member);
+        }
+
+        foreach(var site in implied)
+        {
+            LinkImplied(site);
         }
     }
 
@@ -273,6 +278,11 @@ internal sealed partial class HeldValues
 
     private void Relate(object node, Expression? scrutinee)
     {
+        if(node is FunctionReferenceExpression or PropertySubpattern or ListPattern or IndexExpression or CloneExpression or ForEachStatement)
+        {
+            implied.Add(node);
+        }
+
         switch(node)
         {
             case AssignmentExpression assignment:

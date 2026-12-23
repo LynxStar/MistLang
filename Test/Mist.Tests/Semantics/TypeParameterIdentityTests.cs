@@ -1,6 +1,7 @@
 // Tier 1 (Unit): the one containment an indeterminate type has.
 
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -25,5 +26,26 @@ public sealed class TypeParameterIdentityTests
         Assert.False(ConversionRelation.IsWithin(built.Type("Int32"), t));
         Assert.True(ConversionRelation.IsWithin(t, UnknownType.Instance));
         Assert.False(ConversionRelation.IsIdentity(t, t));
+    }
+
+    [Fact]
+    public void AParameterAMemberConditionsIsTheParameterItConditions()
+    {
+        var built = new HandBuiltModel();
+        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
+        var t = new TypeParameter("T", 0, box.Scope, box);
+        var u = new TypeParameter("T", 0, new Scope(null), null);
+        var conditioned = new TypeParameter("T", 0, new Scope(box.Scope), box) { EnclosingParameter = t };
+        var elsewhere = new TypeParameter("T", 0, new Scope(box.Scope), box) { EnclosingParameter = t };
+        var contract = new AbstractType("IHas", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Item", 0, contract.Scope, contract);
+
+        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(conditioned, t, built.Interner));
+        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(t, conditioned, built.Interner));
+        Assert.Equal(ConversionKind.Identity, ConversionClassifier.Classify(conditioned, elsewhere, built.Interner));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(conditioned, u, built.Interner));
+        Assert.True(TypeIdentity.Same(conditioned, t));
+        Assert.True(ConversionRelation.IsIdentity(new AssociatedType(conditioned, slot, contract, []), new AssociatedType(t, slot, contract, [])));
+        Assert.False(ConversionRelation.IsIdentity(new AssociatedType(conditioned, slot, contract, []), new AssociatedType(u, slot, contract, [])));
     }
 }

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -126,9 +127,11 @@ internal static partial class ConstructorWitnesses
         return witnesses.Select(Parameter).ToList();
     }
 
-    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
+    public static List<string> Arguments(
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false, TypeSubstitution? enclosing = null)
     {
-        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
+        var substitution = (enclosing ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForParameters(parameters, typeArguments));
+        return Arguments(Of(parameters), substitution, new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
     }
 
     public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null, bool typed = false)
@@ -159,6 +162,50 @@ internal static partial class ConstructorWitnesses
         var signature = (creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
             .Select(TypeNameEmitter.Closed).ToList();
         return ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null);
+    }
+
+    /// <summary>
+    /// A creation restated in a conformer names what fills each slot of its constraint, while a slot with type parameters
+    /// is still held as its bound, so the argument is cast to what the closed constructor takes.
+    /// </summary>
+    public static NewExpression WithFilledInputs(NewExpression creation)
+    {
+        if(creation is not { Type: TypeParameter, IsLeftToCSharp: false, ParameterTypes: { } written } || written.Count != creation.Arguments.Count
+            || written.All(type => TypeSlots.Bound(type) is null))
+        {
+            return creation;
+        }
+
+        var signature = written.Select(TypeNameEmitter.Closed).ToList();
+
+        if(Filled(ClosedProduct(creation.Type), signature) is not { } filled)
+        {
+            return creation;
+        }
+
+        var arguments = creation.Arguments.Select((argument, i) => ReferenceEquals(filled.Inputs[i], signature[i])
+            ? argument : new CastExpression(argument.Node, argument, filled.Inputs[i], [], filled.Inputs[i])).ToList();
+
+        return new NewExpression(creation.Node, creation.Type, arguments, creation.Constructor, creation.Initializer, filled.Inputs)
+        {
+            EmptySpreads = creation.EmptySpreads,
+            ContextTypes = creation.ContextTypes,
+            WrittenRef = creation.WrittenRef,
+            Captures = creation.Captures,
+        };
+    }
+
+    private static (Constructor Constructor, IReadOnlyList<IMistType> Inputs)? Filled(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        var bounds = signature.Select(type => TypeSlots.Bound(type) is { } bound ? TypeNameEmitter.Closed(bound) : null).ToList();
+
+        if(bounds.TrueForAll(bound => bound is null) || AppliedSlotConstraints.Reached(product, signature, bounds, interner: null) is not [var constructor])
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
+        return (constructor, [.. signature.Select((type, i) => bounds[i] is null ? type : closing.Apply(constructor.ParametersList[i].Type, interner: null))]);
     }
 
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
@@ -389,6 +436,7 @@ internal static partial class ConstructorWitnesses
         var supplied = new List<string>();
         var captured = new List<(string Value, string Name)>();
         var hidden = new List<string>();
+        var passed = ArgumentNames(signature, depth);
 
         if(Defaultability.DeclarationOf(product) is { } declaration)
         {
@@ -419,14 +467,22 @@ internal static partial class ConstructorWitnesses
             supplied.AddRange(DefaultWitnesses.ConstructionDefaults(declaration, product, witnessReceiver) ?? []);
             supplied.AddRange(Arguments(RequiredBy(product), substitution, visiting, depth + 1, witnessReceiver, captured));
 
-            if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor
-                && OverloadNames.Marker(constructor) is { } marker)
+            var filled = Filled(product, signature);
+            var inputs = filled?.Inputs ?? signature;
+
+            if((filled?.Constructor ?? ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null)) is { } constructor)
             {
-                hidden.Insert(0, OverloadNames.MarkerArgument(marker));
+                passed = passed.Select((name, i) => GenericReadonlyLoan.Lent(
+                    ReferenceEquals(inputs[i], signature[i]) ? name : $"({TypeNameEmitter.Emit(inputs[i])}){name}",
+                    constructor.ParametersList[i], constructor, inputs[i]));
+                if(OverloadNames.Marker(constructor) is { } marker)
+                {
+                    hidden.Insert(0, OverloadNames.MarkerArgument(marker));
+                }
             }
         }
 
-        supplied.AddRange(ArgumentNames(signature, depth));
+        supplied.AddRange(passed);
         _ = visiting.Remove(key);
         var factory = $"({LambdaParameters(signature, depth)}) => new {TypeNameEmitter.Emit(product)}({string.Join(", ", hidden.Concat(supplied))})";
 
@@ -508,7 +564,7 @@ internal static partial class ConstructorWitnesses
     internal static bool Same(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
     {
         return left.Count == right.Count && left.Zip(right)
-            .All(pair => ConversionRelation.IsIdentity(TypeNameEmitter.Closed(pair.First), TypeNameEmitter.Closed(pair.Second)));
+            .All(pair => ConstructorConstraintSelection.IsSameInput(TypeNameEmitter.Closed(pair.First), TypeNameEmitter.Closed(pair.Second)));
     }
 }
 

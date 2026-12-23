@@ -7,21 +7,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    internal static (string Text, IReadOnlyList<string> Values) FromKey(IMistType product, Func<int, string> item, Func<string> render)
+    internal static (string Text, IReadOnlyList<string> Values) FromKey(IMistType product, Func<int, int, string> item, Func<string> render)
     {
         var enclosing = storedValues;
-        var stored = new Dictionary<IMistType, string>(ReferenceEqualityComparer.Instance);
-        var values = new List<string>();
+        var keyed = KeyedValues(product).DistinctBy(value => value.Argument, ReferenceEqualityComparer.Instance).ToList();
+        var values = keyed.ConvertAll(value => $"({SlotRoutes.Keyword(value.Slot)})({ReadValue(value.Argument, EmissionDiagnostics.Ambient, FactoryCapture)})");
+        storedValues = new Dictionary<IMistType, string>(ReferenceEqualityComparer.Instance);
 
-        foreach(var (slot, argument) in KeyedValues(product))
+        foreach(var (index, value) in keyed.Index())
         {
-            if(stored.TryAdd(argument, item(values.Count)))
-            {
-                values.Add($"({SlotRoutes.Keyword(slot)})({ReadValue(argument, EmissionDiagnostics.Ambient, FactoryCapture)})");
-            }
+            storedValues.Add(value.Argument, item(index, keyed.Count));
         }
-
-        storedValues = stored;
 
         try
         {

@@ -1831,6 +1831,12 @@ small struct of its own, whose equality and hash are those of the witness it is
 read as: a zeroed `Tester<int>` equals `new Tester<int>()`, and the witness is
 still stored as it came, with any stamp it carries.
 
+The same holds for the factory a struct builds or defaults its `T` with. An
+array element is written one only where its C# type does not say which closing
+it is, as in `new Mk<WR<RS<n>>>[1]`. That factory is marked, and a program that
+writes one keeps its structs' factories in a holder that compares a marked
+factory as null, so the element equals every zero of its closing that has none.
+
 `new T[k]` in a generic body starts an ordinary struct from its declared
 default, as definite-assignment Requirement 4.1b asks: `Blank<Pt>()` with
 `X = 5` holds 5, whether or not another closing gives `T` a witness. The

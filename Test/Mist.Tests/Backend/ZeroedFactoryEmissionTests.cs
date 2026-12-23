@@ -106,7 +106,7 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Fact]
-    public void ArrayOfAClosingTheRegistryRefuses_HoldsOneFactoryForEveryElementOfThatClosing()
+    public void ArrayOfAClosingTheRegistryRefuses_HoldsAMarkedFactory()
     {
         var maker = Maker();
         var pen = shapes.Type("Pen");
@@ -115,19 +115,19 @@ public sealed class ZeroedFactoryEmissionTests
         var optional = Close(maker, Construct(holder, Optional(pen)));
         HeldFactories.Reset();
 
-        var emitted = new[] { plain, optional, plain }.Select(element => EmitWithRuntime(Array(element)).Emitted).ToList();
+        var emitted = new[] { plain, optional }.Select(element => EmitWithRuntime(Array(element)).Emitted).ToList();
 
         Assert.StartsWith("MistArray.Stamp(new Probe.Maker<Probe.Holder<Pen>>[2], Probe.Maker<Probe.Holder<Pen>>.__FromParts("
-            + "MistHeldFactory<System.Func<Probe.Holder<Pen>>>.Of(0, static __k => () => new Probe.Holder<Pen>(", emitted[0], StringComparison.Ordinal);
-        Assert.Contains(".Of(1, static __k => ", emitted[1], StringComparison.Ordinal);
-        Assert.Equal(emitted[0], emitted[2]);
+            + "MistHeldFactory.Of<System.Func<Probe.Holder<Pen>>>(() => new Probe.Holder<Pen>(", emitted[0], StringComparison.Ordinal);
+        Assert.Contains("MistHeldFactory.Of<System.Func<Probe.Holder<Pen>>>(", emitted[1], StringComparison.Ordinal);
+        Assert.NotEqual(emitted[0], emitted[1]);
         Assert.True(HeldFactories.Used);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ArrayOfAStructClosedOverARunTimeValue_HoldsAFactoryKeyedByTheValue(bool builds)
+    public void ArrayOfAStructClosedOverARunTimeValue_HoldsAFactoryCarryingTheValue(bool builds)
     {
         var parameter = builds ? Maker() : Keeper();
         var ring = shapes.Type("Ring", isStruct: true);
@@ -141,8 +141,58 @@ public sealed class ZeroedFactoryEmissionTests
 
         var (emitted, _) = EmitWithRuntime(Array(element));
 
-        Assert.Contains(".Of((0, (int)(n)), static __k => () => ", emitted, StringComparison.Ordinal);
-        Assert.Contains(".__CreateDefault(__k.Item2)", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistHeldFactory.Of((int)(n), static __k => (System.Func<", emitted, StringComparison.Ordinal);
+        Assert.Contains(".__CreateDefault(__k)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StructOfAProgramWhoseArraysHoldFactories_ComparesAHeldFactoryAsTheNullOfAnyOtherZero(bool builds)
+    {
+        var parameter = builds ? Maker() : Keeper();
+        var pen = shapes.Type("Pen");
+        _ = Slot((ConcreteType)parameter.DeclaringType!, "Z", shapes.Integer);
+        _ = Close(parameter, builds ? Construct(Holder(), pen) : shapes.String);
+        _ = Close(parameter, builds ? Construct(Holder(), Optional(pen)) : Optional(shapes.String));
+        var factory = builds ? "__construct_T_0" : "__default_T";
+
+        var (emitted, runtime) = EmitDeclaration(parameter);
+
+        Assert.Contains($"private readonly MistHeldFactory<System.Func<T>> {factory}ǀ;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"private readonly System.Func<T> {factory} => {factory}ǀ.Read;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"this.{factory}ǀ = new MistHeldFactory<System.Func<T>>({factory});", emitted, StringComparison.Ordinal);
+        Assert.True(emitted.IndexOf("int Z", StringComparison.Ordinal) < emitted.IndexOf("private readonly MistHeldFactory", StringComparison.Ordinal));
+        Assert.Contains("private T Compared => MistHeldFactory.Marks(Read) ? null : Read;", runtime, StringComparison.Ordinal);
+        Assert.Contains("held && object.Equals(Compared, held.Compared);", runtime, StringComparison.Ordinal);
+        Assert.Contains("GetHashCode() => Compared?.GetHashCode() ?? 0;", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StructClosedOverAValueSlotOfItsWriterAlone_HoldsItsFactoryTheSameWay()
+    {
+        var parameter = Maker();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        using var routes = SlotRoutes.Enter([slot]);
+        _ = Close(parameter, Holding(Construct(ring, slot)));
+
+        var (emitted, _) = EmitDeclaration(parameter);
+
+        Assert.Contains("private readonly MistHeldFactory<System.Func<T>> __construct_T_0ǀ;", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StructOfAProgramWhoseRegistryAnswersEveryClosing_KeepsItsFactoryBare()
+    {
+        var parameter = Maker();
+        _ = Close(parameter, Holding(shapes.Type("Pen")));
+
+        var (emitted, _) = EmitDeclaration(parameter);
+
+        Assert.Contains("private readonly System.Func<T> __construct_T_0;", emitted, StringComparison.Ordinal);
+        Assert.False(HeldFactories.Used);
     }
 
     [Fact]
@@ -497,6 +547,23 @@ public sealed class ZeroedFactoryEmissionTests
         }
 
         return writer.ToString();
+    }
+
+    private (string Emitted, string Runtime) EmitDeclaration(TypeParameter parameter)
+    {
+        var writer = new CSharpWriter();
+        var runtime = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var anyEmitted = false;
+        HeldFactories.Reset();
+
+        using(Entered())
+        {
+            TypeEmitter.Emit((ConcreteType)parameter.DeclaringType!, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics, ref anyEmitted);
+            HeldFactories.Emit(runtime);
+        }
+
+        return (writer.ToString(), runtime.ToString());
     }
 
     private (string Emitted, string Runtime) EmitWithRuntime(Expression expression)

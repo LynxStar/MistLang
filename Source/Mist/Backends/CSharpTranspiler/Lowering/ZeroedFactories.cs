@@ -78,6 +78,8 @@ internal sealed class ZeroedFactories : IDisposable
         current = null;
     }
 
+    public static bool AnyRefused => current is { } entered && (entered.defaults?.RefusesAny == true || entered.factories?.RefusesAny == true);
+
     public static IEnumerable<FactorySupply> Refused(IMistType holder)
     {
         return (current?.defaults?.Refused(holder) ?? []).Concat(current?.factories?.Refused(holder) ?? []);
@@ -131,11 +133,11 @@ internal sealed class ZeroedFactories : IDisposable
         return new[] { current?.factories, current?.defaults, current?.statics, current?.staticDefaults }.OfType<Registry>();
     }
 
-    private static IReadOnlyList<IMistType> Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps)
+    private static (IReadOnlyList<IMistType> Written, IReadOnlyList<IMistType> Closed) Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps)
     {
-        var closed = model.TypeInterner.ConstructedTypes
-            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && keeps(type));
-        return [.. StampInstantiations.Closings(model, [.. closed]).Where(type => !TypeParameterOccurrences.BearsUnknown(type))];
+        IReadOnlyList<IMistType> written = [.. model.TypeInterner.ConstructedTypes
+            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && keeps(type))];
+        return (written, [.. StampInstantiations.Closings(model, written).Where(type => !TypeParameterOccurrences.BearsUnknown(type))]);
     }
 
     private sealed class Registry
@@ -152,22 +154,27 @@ internal sealed class ZeroedFactories : IDisposable
 
         private readonly Lazy<HashSet<string>> refused;
 
+        private readonly Lazy<bool> refusesAny;
+
         private readonly bool owned;
 
         private readonly StaticStorageReach? reach;
 
-        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, IReadOnlyList<IMistType> closings, Func<StaticStorageReach>? reach = null)
+        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, (IReadOnlyList<IMistType> Written, IReadOnlyList<IMistType> Closed) closings, Func<StaticStorageReach>? reach = null)
         {
             this.name = name;
             refuses = reach is null;
             this.supplied = supplied;
-            holders = [.. closings.Where(type => supplied(type).Any())];
+            holders = [.. closings.Closed.Where(type => supplied(type).Any())];
             owned = !refuses && Collides(holders);
             hidden = [.. holders.Where(type => Supplied(type).Any(supply => !StampVisibility.Nameable(supply.Named)))];
             this.reach = owned && ShareAType(holders) ? reach!() : null;
             refused = new Lazy<HashSet<string>>(() => [.. Supplies(holders, nameable: true).Concat(Supplies(hidden, nameable: false))
                 .Where(supply => supply.Factory == supply.Refusal).Select(supply => supply.Delegate)]);
+            refusesAny = new Lazy<bool>(() => holders.Concat(closings.Written).Any(holder => Refused(holder).Any()));
         }
+
+        public bool RefusesAny => refusesAny.Value;
 
         public bool Used { get; private set; }
 

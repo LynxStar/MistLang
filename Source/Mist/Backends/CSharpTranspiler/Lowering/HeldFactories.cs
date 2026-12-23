@@ -1,13 +1,16 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// The construction factories and default witnesses array storage writes into its elements where the runtime type
 /// does not say which closing they build (<see cref="ZeroedFactories.Refused"/>). C# compares the hidden field with
-/// the declared ones, so two elements of one closing must hold one delegate wherever they were made: it is kept
-/// under the factory's own text and the values its closing carries, for as long as some element holds it.
+/// the declared ones, and an element must still equal every zero whose field is null. Such a factory is therefore
+/// marked, on the delegate itself because a body may forward it to another struct, and every struct of a program that
+/// writes one keeps its factories in a holder that compares a marked one as the null it stands for. The holder comes
+/// after the declared fields, because C# hashes a struct by its first field that is not null.
 /// </summary>
 internal static class HeldFactories
 {
@@ -15,91 +18,101 @@ internal static class HeldFactories
 
     private const string Key = "__k";
 
-    [ThreadStatic]
-    private static Dictionary<string, int>? numbers;
-
-    public static bool Used => numbers?.Count > 0;
+    [field: ThreadStatic]
+    public static bool Used { get; private set; }
 
     public static void Reset()
     {
-        numbers = null;
+        Used = false;
+    }
+
+    public static bool Keeps(ConcreteType declaration)
+    {
+        return declaration is StructType && ZeroedFactories.AnyRefused;
+    }
+
+    public static void EmitStorage(IEnumerable<(string Type, string Name)> factories, CSharpWriter writer)
+    {
+        foreach(var (type, name) in factories)
+        {
+            writer.WriteLine($"private readonly {Holder(type)} {Field(name)};");
+            writer.WriteLine($"private readonly {type} {name} => {Field(name)}.Read;");
+        }
+    }
+
+    public static string Assignment(string type, string name)
+    {
+        return $"this.{Field(name)} = new {Holder(type)}({name});";
+    }
+
+    private static string Holder(string type)
+    {
+        Used = true;
+        return $"{TypeNames.Of(TypeName)}<{type}>";
+    }
+
+    private static string Field(string name)
+    {
+        return $"{name}{SlotAnchors.Stored}";
     }
 
     public static string Of(FactorySupply supply)
     {
-        var (text, values) = BodyEmitter.FromKey(supply.Named, index => $"{Key}.Item{index + 2}", supply.Render);
-        numbers ??= new Dictionary<string, int>(StringComparer.Ordinal);
-        var kept = $"{supply.Delegate} {text}";
+        Used = true;
+        var (text, values) = BodyEmitter.FromKey(supply.Named, (index, count) => count == 1 ? Key : $"{Key}.Item{index + 1}", supply.Render);
+        var held = $"{TypeNames.Of(TypeName)}.Of";
 
-        if(!numbers.TryGetValue(kept, out var number))
+        return values.Count switch
         {
-            number = numbers.Count;
-            numbers.Add(kept, number);
-        }
-
-        var key = values.Count == 0 ? $"{number}" : $"({number}, {string.Join(", ", values)})";
-        return $"{TypeNames.Of(TypeName)}<{supply.Delegate}>.Of({key}, static {Key} => {text})";
+            0 => $"{held}<{supply.Delegate}>({text})",
+            1 => $"{held}({values[0]}, static {Key} => ({supply.Delegate})({text}))",
+            _ => $"{held}(({string.Join(", ", values)}), static {Key} => ({supply.Delegate})({text}))",
+        };
     }
 
     public static void Emit(CSharpWriter writer)
     {
-        var dictionary = TypeNames.Of("System.Collections.Generic.Dictionary");
-        var reference = TypeNames.Of("System.WeakReference");
+        var generated = $"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]";
+        var table = $"{TypeNames.Of("System.Runtime.CompilerServices.ConditionalWeakTable")}<object, object>";
 
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"internal static class {TypeName}<T> where T : class");
+        writer.WriteLine(generated);
+        writer.WriteLine($"internal readonly struct {TypeName}<T> where T : class");
         using(writer.Block())
         {
-            writer.WriteLine($"public static T Of<TKey>(TKey key, {TypeNames.Of("System.Func")}<TKey, T> build) where TKey : notnull");
+            writer.WriteLine($"public {TypeName}(T factory)");
             using(writer.Block())
             {
-                writer.WriteLine("lock(Held<TKey>.Factories)");
-                using(writer.Block())
-                {
-                    writer.WriteLine("if(Held<TKey>.Factories.TryGetValue(key, out var held) && held.TryGetTarget(out var factory))");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("return factory;");
-                    }
-
-                    writer.WriteBlankLine();
-                    writer.WriteLine("if(Held<TKey>.Factories.Count >= Held<TKey>.Limit)");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("Held<TKey>.Sweep();");
-                    }
-
-                    writer.WriteBlankLine();
-                    writer.WriteLine("factory = build(key);");
-                    writer.WriteLine($"Held<TKey>.Factories[key] = new {reference}<T>(factory);");
-                    writer.WriteLine("return factory;");
-                }
+                writer.WriteLine("Read = factory;");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("private static class Held<TKey> where TKey : notnull");
+            writer.WriteLine("public T Read { get; }");
+            writer.WriteBlankLine();
+            writer.WriteLine($"private T Compared => {TypeName}.Marks(Read) ? null : Read;");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public override bool Equals(object other) => other is {TypeName}<T> held && object.Equals(Compared, held.Compared);");
+            writer.WriteBlankLine();
+            writer.WriteLine("public override int GetHashCode() => Compared?.GetHashCode() ?? 0;");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine(generated);
+        writer.WriteLine($"internal static class {TypeName}");
+        using(writer.Block())
+        {
+            writer.WriteLine($"private static readonly {table} Marked = new();");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T Of<T>(T factory) where T : class");
             using(writer.Block())
             {
-                writer.WriteLine($"public static readonly {dictionary}<TKey, {reference}<T>> Factories = new();");
-                writer.WriteLine("public static int Limit = 64;");
-                writer.WriteBlankLine();
-                writer.WriteLine("public static void Sweep()");
-                using(writer.Block())
-                {
-                    writer.WriteLine("foreach(var (key, held) in Factories)");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("if(!held.TryGetTarget(out _))");
-                        using(writer.Block())
-                        {
-                            writer.WriteLine("Factories.Remove(key);");
-                        }
-                    }
-
-                    writer.WriteBlankLine();
-                    writer.WriteLine($"Limit = {TypeNames.Of("System.Math")}.Max(64, Factories.Count * 2);");
-                }
+                writer.WriteLine("Marked.TryAdd(factory, null);");
+                writer.WriteLine("return factory;");
             }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static T Of<TKey, T>(TKey key, {TypeNames.Of("System.Func")}<TKey, T> build) where T : class => Of(build(key));");
+            writer.WriteBlankLine();
+            writer.WriteLine("public static bool Marks(object factory) => factory is not null && Marked.TryGetValue(factory, out _);");
         }
     }
 }

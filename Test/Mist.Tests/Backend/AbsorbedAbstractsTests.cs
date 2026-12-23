@@ -605,6 +605,70 @@ public sealed class AbsorbedAbstractsTests
         }
     }
 
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("listed")]
+    [InlineData("qualified")]
+    public void ABodyOfTheBase_KeepsTheDefaultItCallsWhereTheDerivedStructAnswersItsSlot(string answer)
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        CallsThroughThis(root, held);
+        var again = Struct("Again", root, answer == "plain" ? [] : [hold]);
+        _ = Held(again, answer == "qualified" ? hold : null);
+
+        foreach(var type in new[] { again, Struct("Leaf", again) })
+        {
+            var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, held));
+            var text = Emit(type);
+
+            Assert.Equal<StructType>([root], kept.CalledFrom!);
+            Assert.Contains($"int {kept.GeneratedName}()", text, StringComparison.Ordinal);
+            Assert.Contains($"return {kept.GeneratedName}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
+            Assert.DoesNotContain($"int IHold.Held() => this.{kept.GeneratedName}", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyOfTheBase_CallsTheDerivedStructsCopyOfADefaultThroughThis(bool listed)
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        var middle = Struct("Middle", root);
+        CallsThroughThis(middle, held);
+        var leaf = Struct("Leaf", middle, listed ? [hold] : []);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
+
+        Assert.Equal(listed, copy.GeneratedName is null);
+        Assert.Contains($"return this.{copy.GeneratedName ?? held.Name}();", Emit(leaf), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABodyOfTheBase_KeepsTheDefaultOfTheClosingItsCallSelected()
+    {
+        var shape = new QualifiedFixture();
+        var slot = Default(shape.Contract, "Read", new Parameter("value", shape.Contract.TypeParametersList[0]));
+        var root = Struct("Root", null, shape.OfInt, shape.OfText);
+        CallsThroughThis(root, slot, shape.OfText);
+        var leaf = Struct("Leaf", root);
+        _ = DeclarationFragments.Method(leaf, "Read", model.Type("Int32"), shape.Text);
+
+        var kept = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => entry.CalledFrom is not null);
+
+        Assert.True(ContextKeys.Same(shape.OfText, kept.Closing));
+        Assert.Contains($"return this.{kept.GeneratedName}();", Emit(leaf), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ADefaultNoBodyOfTheBaseCalls_IsNotCarriedWhereTheDerivedStructsWithBlockMapsIt()
     {
@@ -698,14 +762,14 @@ public sealed class AbsorbedAbstractsTests
         }
     }
 
-    private static void CallsThroughThis(StructType owner, Method slot)
+    private static void CallsThroughThis(StructType owner, Method slot, IMistType? closing = null)
     {
         var node = HandBuiltModel.Node();
         var through = new MemberAccessExpression(node, new ThisExpression(node, owner), slot.Name, slot.ReturnType, []);
         owner.MethodsList.Add(new Method("Through", slot.ReturnType, [], DeclarationFragments.Public)
         {
             DeclaringType = owner,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], slot.ReturnType, slot, []), slot.ReturnType)),
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], slot.ReturnType, slot, []) { DefaultClosing = closing }, slot.ReturnType)),
         });
     }
 

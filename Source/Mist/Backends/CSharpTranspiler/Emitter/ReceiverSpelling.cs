@@ -50,7 +50,7 @@ internal static class ReceiverSpelling
 
     public static bool Carries => CarriedType is not null;
 
-    public static string Qualifier(MemberType? declaringType, bool isStatic)
+    public static string Qualifier(MemberType? declaringType, bool isStatic, string? name = null)
     {
         if(abstractDefaultReceiver is not null && declaringType is AbstractType && !isStatic)
         {
@@ -65,6 +65,11 @@ internal static class ReceiverSpelling
         if(isStatic && declaringType is not null && UnsafeReach.EnclosingOwner(declaringType) is { } enclosing)
         {
             return TypeNameEmitter.Emit(enclosing) + ".";
+        }
+
+        if(isStatic && declaringType is not null && name is not null && CopyReach.Hides(BodyEmitter.EnclosingType ?? FieldReceiver.Emitting, declaringType, name))
+        {
+            return TypeNameEmitter.Emit(RespelledGroups.OpenOwner(declaringType)) + ".";
         }
 
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))

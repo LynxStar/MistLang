@@ -1,0 +1,103 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// The copies of <c>Outer</c> are unrelated C# types, so a private member one reaches in another is written internal
+/// there, and a bare name that Mist binds past it still means what Mist bound (full-accessibility-model Requirement 7.4).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class CopyReachTests
+{
+    private readonly HandBuiltModel built = new();
+    private readonly CompilationUnit unit = new() { SourcePath = "outer.mist" };
+    private readonly IMistType integer;
+    private readonly ClassType outer;
+
+    public CopyReachTests()
+    {
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        integer = built.Type("Int32");
+        outer = Declared(new ClassType("Outer<>", "Probe", new Scope(null), null, null));
+        _ = DeclarationFragments.Parameter(outer, outer.Scope, "T");
+    }
+
+    [Fact]
+    public void APrivateMethodAnotherCopyReaches_HasANameNoWrittenCallMeans()
+    {
+        var number = new Parameter("x", integer);
+        var hidden = new Method("Pick", integer, [number], Static(Accessibility.Private)) { DeclaringType = outer };
+        var chosen = new Method("Pick", integer, [new Parameter("x", built.Type("Int64"))], Static(Accessibility.Public)) { DeclaringType = outer };
+        var idle = new Method("Idle", integer, [], Static(Accessibility.Private)) { DeclaringType = outer };
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), Closed(built.Type("String"))), "Pick", integer);
+        outer.MethodsList.AddRange([hidden, chosen, idle,
+            Method(outer, "Peek", new InvocationExpression(HandBuiltModel.Node(), reached, [HandBuiltModel.Literal(integer, 1L)], integer, hidden, []))]);
+
+        using var copies = CopyReach.Enter(built.Model, [outer, outer]);
+        using var names = OverloadNames.Enter(built.Model);
+
+        Assert.Equal("Pickǀint", OverloadNames.Of(hidden));
+        Assert.Null(OverloadNames.Of(chosen));
+        Assert.Null(OverloadNames.Of(idle));
+    }
+
+    [Theory]
+    [InlineData("Size", "Host.Size")]
+    [InlineData("Other", "Other")]
+    public void AStaticAroundABody_IsNamedThroughItsTypeWhereAWidenedPropertyWouldHideIt(string name, string written)
+    {
+        var size = Property(outer, "Size", Accessibility.Private);
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), Closed(built.Type("String"))), "Size", integer,
+            member: new PropertyResult(size, outer, []));
+        outer.MethodsList.Add(Method(outer, "Peek", reached));
+        var host = Declared(new ClassType("Host", "Probe", new Scope(null), null, null));
+        var leaf = new ClassType("Leaf", "Probe", new Scope(host.Scope), host, null) { BaseType = Closed(built.Type("String")) };
+        host.NestedTypes.Add(leaf);
+        var ask = Method(leaf, "Ask", new PropertyReferenceExpression(HandBuiltModel.Node(), Property(host, name, Accessibility.Public)));
+        var writer = new CSharpWriter();
+
+        using var copies = CopyReach.Enter(built.Model, [outer, outer]);
+        BodyEmitter.EmitMethodBody(ask, ask.Body!, writer, new DiagnosticBag(), owner: leaf);
+
+        Assert.Contains($"return {written};", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private ConstructedType Closed(IMistType argument)
+    {
+        return built.Interner.GetOrCreateConstructedType(outer, [argument]);
+    }
+
+    private ClassType Declared(ClassType type)
+    {
+        type.Modifiers = DeclarationFragments.Public;
+        unit.Types.Add(type);
+        return type;
+    }
+
+    private Property Property(ConcreteType owner, string name, Accessibility access)
+    {
+        var property = new Property(name, integer, Static(access)) { DeclaringType = owner, Getter = new PropertyAccessor { IsAuto = true } };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private static Method Method(ConcreteType owner, string name, Expression value)
+    {
+        return new Method(name, value.Type, [], DeclarationFragments.Public) { DeclaringType = owner, Body = DeclarationFragments.Returning(value) };
+    }
+
+    private static MemberModifiers Static(Accessibility access)
+    {
+        return new MemberModifiers { Accessibility = access, IsStatic = true };
+    }
+}

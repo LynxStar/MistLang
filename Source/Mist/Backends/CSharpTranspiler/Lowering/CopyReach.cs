@@ -16,8 +16,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The private and protected members some body reaches in another copy of a generic than the one it is emitted in. Mist
 /// admits a member by its declaration, whatever closes it, as C# does for one generic declaration, but the copies of a
 /// generic emitted once per closing or once per width are unrelated C# types, so such a member is written internal
-/// (<see cref="MemberAccessibility"/>). That changes no other call: Mist chooses an overload before it asks whether the
-/// overload is accessible, so no program calls past a private one that C# would now prefer.
+/// (<see cref="MemberAccessibility"/>). A bare name passes over an inherited private member to an overload, or to a
+/// member of a type around the body, and C# would stop at the widened one. So a private method is written under a
+/// generated name (<see cref="OverloadNames"/>), and a static that a widened field or property would hide is named
+/// through its type (<see cref="Hides"/>). Through a receiver Mist refuses the private member it finds, and it refuses a
+/// field or property a base already declares, so nothing else is passed over.
 /// </summary>
 internal sealed class CopyReach : IDisposable
 {
@@ -56,6 +59,36 @@ internal sealed class CopyReach : IDisposable
     public static IEnumerable<object> Members()
     {
         return current?.crossed.Value.Keys ?? (IEnumerable<object>)[];
+    }
+
+    public static bool Hides(IMistType? site, MemberType declaring, string name)
+    {
+        var hiding = Members().Where(member => member is Field or Property && NameOf(member) == name).Select(Declaring).OfType<ClassType>().ToList();
+
+        if(hiding.Count == 0)
+        {
+            return false;
+        }
+
+        for(var place = (site as ConstructedType)?.Definition as MistType ?? site as MistType; place is not null && !UnsafeReach.DerivesFrom(place, declaring); place = place.DeclaringType)
+        {
+            if(hiding.Exists(owner => UnsafeReach.DerivesFrom(place, owner)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool IsRenamed(Method method)
+    {
+        return method is { Modifiers.Accessibility: Accessibility.Private, ImplementedClosing: null } and not (Constructor or Operator or CastOperator);
+    }
+
+    private static string? NameOf(object member)
+    {
+        return (member as Field)?.Name ?? (member as Property)?.Name;
     }
 
     public static MemberType Declaring(object member)

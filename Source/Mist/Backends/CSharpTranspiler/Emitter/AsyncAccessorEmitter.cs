@@ -223,7 +223,7 @@ internal static class AsyncAccessorEmitter
         }
         else
         {
-            receiver = ReceiverSpelling.Qualifier(property!.DeclaringType, property.Modifiers.IsStatic);
+            receiver = ReceiverSpelling.Qualifier(property!.DeclaringType, property.Modifiers.IsStatic, property.Name);
         }
 
         writer.Append(receiver);

@@ -50,7 +50,7 @@ internal sealed class OverloadNames : IDisposable
     {
         var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
 
-        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types, ErasedConstraints.Rechosen(model, types));
+        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types, ErasedConstraints.Rechosen(model, types), CopyReach.Members().OfType<Method>().Where(CopyReach.IsRenamed));
     }
 
     public static IEnumerable<IEnumerable<Method>> Families(IReadOnlyList<MemberType> types, IEnumerable<ExtensionBlock> blocks)
@@ -60,7 +60,8 @@ internal sealed class OverloadNames : IDisposable
             .Concat(blocks.Select(block => (IEnumerable<Method>)block.MethodsList));
     }
 
-    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null, IEnumerable<Method>? rechosen = null)
+    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null, IEnumerable<Method>? rechosen = null,
+        IEnumerable<Method>? widened = null)
     {
         // C# overloads on no nullable annotation, so string and string? coincide.
         using var unannotated = TypeNameEmitter.Oblivious();
@@ -91,6 +92,11 @@ internal sealed class OverloadNames : IDisposable
             {
                 _ = names.TryAdd(method, Named(method));
             }
+        }
+
+        foreach(var method in widened ?? [])
+        {
+            _ = names.TryAdd(method, Named(method));
         }
 
         current = new OverloadNames(names, markers, current);

@@ -20,6 +20,7 @@ internal static class FieldEmitter
     {
         var modifiers = field.Field.Modifiers with { Accessibility = field.Accessibility };
         using var inherited = TypeEmitter.Substituting(field.Path);
+        using var reached = UnsafeReach.Within(field.Field.DeclaringType, field.Field.Initializer);
         Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics, deferInitializer);
     }
 

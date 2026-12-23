@@ -1,7 +1,5 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,7 +12,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Ref-structs Requirement 3.6 refuses even computed properties in non-ref classes and structs;
 /// static properties in a ref struct are refused only when backed by storage. A hole formats its value as an
 /// object, except a span of characters, which is appended as text without leaving the stack, and a ref struct
-/// whose own implicit conversion C# applies first, which formats the result instead. A type slot takes its
+/// whose own implicit conversion C# applies first, which formats the result instead; several with none preferred are
+/// an ambiguous conversion (cast-operators Requirements 7.6 and 13.5). A type slot takes its
 /// filler as a type argument (Requirement 3.7); one with type parameters of its own stands for its bound.
 /// </summary>
 internal static class RefStructPositions
@@ -54,24 +53,14 @@ internal static class RefStructPositions
         return slot.TypeParametersList.Count == 0 && RefStructs.Is(filler) ? ProgramAnalysisDiagnostics.RefStructTypeArgument : null;
     }
 
-    public static MistDiagnostic? Hole(IMistType type)
+    public static MistDiagnostic? Hole(IMistType type, TypeInterner? interner = null)
     {
-        return Boxes(type) && !ConversionRelation.DeclaredOn(Requirement.Unrefined(type)).Any(conversion => conversion.Operator.IsImplicit && !Boxes(conversion.Result))
-            ? ProgramAnalysisDiagnostics.RefStructBoxed
-            : null;
-    }
+        if(!RefStructs.Is(type) || RefStructText.IsCharacters(type) || RefStructText.InHole(type, interner) is not null)
+        {
+            return null;
+        }
 
-    private static bool Boxes(IMistType type)
-    {
-        return RefStructs.Is(type) && !IsText(type);
-    }
-
-    private static bool IsText(IMistType type)
-    {
-        return FrameScopes.IsSpan(type)
-            && Requirement.Unrefined(type) is ConstructedType { TypeArguments: [var element, ..] }
-            && Requirement.Unrefined(element) is MistType { FullyQualifiedName: var name }
-            && name == WellKnownTypes.Char.FullyQualifiedName;
+        return Assignability.JudgeSelection(RefStructText.Rivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
     }
 
     public static (string Position, string Reason) Element(CompositeKind kind)

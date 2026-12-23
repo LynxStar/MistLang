@@ -51,7 +51,7 @@ internal static class TypeParameterConstruction
 
         if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
         {
-            if(FlagsBinder.Retry(ctx, () => Retargeted(parameter, arguments, bound.WrittenRef, argumentList, ctx, context)) is not { } retargeted)
+            if(FlagsBinder.Retry(ctx, () => Retargeted(parameter, bound, ctx, context)) is not { } retargeted)
             {
                 choice.FailureExpression = ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
                 return (bound, choice);
@@ -110,19 +110,18 @@ internal static class TypeParameterConstruction
 
     private static IReadOnlyList<Expression>? Retargeted(
         TypeParameter parameter,
-        IReadOnlyList<Expression> arguments,
-        IReadOnlyList<bool> writtenRef,
-        ArgumentListNode? argumentList,
+        ArgumentBinder.BoundArguments bound,
         BindingContext ctx,
         BuilderContext context)
     {
-        if(argumentList is null || arguments.Any(PriorFailure.Of))
+        var (arguments, writtenRef, _) = bound;
+
+        if(arguments.Any(PriorFailure.Of))
         {
             return null;
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var written = Written(arguments, argumentList);
         var sameLength = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature => signature.Count == arguments.Count);
         var candidates = sameLength
             .ConvertAll(signature => (Signature: signature, Reach: Weakest(signature.Select((target, i) => reachOf(i, target)))))
@@ -178,14 +177,14 @@ internal static class TypeParameterConstruction
         {
             return ConstructorConstraintSelection.Fits(arguments[i], target, context) ? Reach.Proven
                 : writtenRef[i] || arguments[i] is MethodGroupExpression ? Reach.None
-                : ReachOf(written[i], target, ctx, context);
+                : ReachOf(bound.Written[i], target, ctx, context);
         }
 
         Expression boundAgainst(int i, IMistType target)
         {
             return ConstructorConstraintSelection.Fits(arguments[i], target, context)
                 ? entering(i, target)
-                : Trial(written[i], target, ctx, context, keep: true).Bound;
+                : Trial(bound.Written[i], target, ctx, context, keep: true).Bound;
         }
 
         Expression entering(int i, IMistType target)
@@ -203,18 +202,6 @@ internal static class TypeParameterConstruction
     private static bool HoldsArray(Expression value, TypeInterner interner)
     {
         return value is ArrayLiteralExpression || Parts(value, value.Type, interner).Any(part => HoldsArray(part.Value, interner));
-    }
-
-    private static List<ExpressionNode> Written(IReadOnlyList<Expression> arguments, ArgumentListNode argumentList)
-    {
-        var expressions = argumentList.GetAllExpressions();
-        var index = -1;
-
-        return [.. arguments.Select((argument, i) =>
-        {
-            var continuesSpread = i > 0 && ReferenceEquals(argument.Node, arguments[i - 1].Node);
-            return expressions[continuesSpread ? index : ++index];
-        })];
     }
 
     private static Reach ReachOf(ExpressionNode expression, IMistType target, BindingContext ctx, BuilderContext context)

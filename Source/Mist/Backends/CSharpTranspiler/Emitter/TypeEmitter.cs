@@ -460,6 +460,7 @@ internal static partial class TypeEmitter
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownLocationRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
+                    UnknownAccessorRelays.Emit(conformer, writer, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
 

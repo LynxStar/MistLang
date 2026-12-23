@@ -92,6 +92,11 @@ internal sealed partial class ReadonlyAnalyzer
             return !InNestedFunction && ReadonlyStorage.Constructs(field, target, Member);
         }
 
+        public bool IsFixed(Field field, Expression target)
+        {
+            return ReadonlyStorage.IsFixed(field, target, InNestedFunction ? null : Member);
+        }
+
         public bool SetsOutsideConstruction(Property property, Expression target)
         {
             return ReadonlyStorage.SetsOutsideConstruction(property, target, InNestedFunction ? null : Member);

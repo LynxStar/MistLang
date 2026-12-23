@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
             InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
                 => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments),
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
-                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallDefaultReads(getter),
             _ => [],
         });
@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
             InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
                 => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
-                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
             _ => [],
         })).Concat(node is ExtensionPropertyAccessExpression property && ExtensionPropertyCalls.Getter(property) is { } getter
             ? PassedDefaults(getter) : []);
@@ -75,6 +75,13 @@ internal static partial class BodyEmitter
     private static IEnumerable<TypeParameter> Defaults(IEnumerable<ConstructorInput> inputs)
     {
         return inputs.Where(input => input.Factory is null).Select(input => input.Parameter);
+    }
+
+    internal static bool ReadsStoredDefaults(object body, ConcreteType owner)
+    {
+        using var within = new Enclosing(owner);
+        var stored = DefaultWitnesses.Stored(owner);
+        return stored.Count > 0 && BodyWalker.DescendantsAndSelf(body).SelectMany(PassedDefaults).Any(stored.Contains);
     }
 
     internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)
@@ -98,7 +105,7 @@ internal static partial class BodyEmitter
 
     internal static string ReadDefault(TypeParameter parameter)
     {
-        if(SlotReach.Default(parameter) is { } supplied)
+        if((SlotReach.Default(parameter) ?? DefaultWitnesses.InStaticStorage(parameter)) is { } supplied)
         {
             return supplied;
         }

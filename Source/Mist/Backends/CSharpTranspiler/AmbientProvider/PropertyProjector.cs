@@ -112,7 +112,7 @@ internal static class PropertyProjector
         return null;
     }
 
-    private static PropertyAccessor? CreateSetter(PropertyInfo prop)
+    internal static PropertyAccessor? CreateSetter(PropertyInfo prop)
     {
         var setMethod = prop.SetMethod;
         if(!IsVisibleMethod(setMethod))

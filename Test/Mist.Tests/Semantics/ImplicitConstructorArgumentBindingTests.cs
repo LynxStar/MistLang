@@ -176,6 +176,27 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
     }
 
+    [Theory]
+    [InlineData("Int32", false, "MIST0385")]
+    [InlineData("Boolean", false, "MIST0385")]
+    [InlineData("Decimal", false, null)]
+    [InlineData("String", false, null)]
+    [InlineData("Int32", true, null)]
+    public void ArgumentsToAScalar_AreRefusedUnlessANewtypeWrapsIt(string name, bool wrapped, string? expected)
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type(name);
+        type.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        _ = f.Local("value", f.Built.Type("Int32"));
+
+        var (_, choice) = ExpressionBinder.BindConstructorCall(
+            wrapped ? HandBuiltModel.Newtype("Wrapped", type) : type,
+            BindingFragments.Arguments(Value("value")), BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40), f.Binding, f.Builder);
+
+        Assert.Equal(expected is not null, choice.FailureExpression is not null);
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+    }
+
     [Fact]
     public void AConstructorNamedThroughAConstructedBaseUsesItsEnclosingArgument()
     {

@@ -45,6 +45,51 @@ public sealed class ConformanceForwarderEmissionTests
     }
 
     [Theory]
+    [InlineData("mapped", true, "int Probe.IContract.Held { get => this.Kept; init => this.Kept = value; }")]
+    [InlineData("mapped", false, "int Probe.IContract.Held { get => this.Kept; set => this.Kept = value; }")]
+    [InlineData("qualified", true, "int Probe.IContract.Held { get => this.__Held_Thing0; init => this.__Held_Thing0 = value; }")]
+    [InlineData("qualified", false, "int Probe.IContract.Held { get => this.__Held_Thing0; set => this.__Held_Thing0 = value; }")]
+    public void AnInitAnswerIsForwardedToAnInitSlotAsOne(string answer, bool init, string expected)
+    {
+        var integer = built.Type("Int32");
+        var contract = new AbstractType("IContract", "Probe", parentScope: null, declaringType: null, declarationNode: null)
+        {
+            Assembly = new MistAssembly("Clr", MistAssemblyKind.Ambient),
+        };
+        var slot = held("Held", contract);
+        var conformer = new ClassType("Thing", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
+        var source = held(answer == "qualified" ? "Held" : "Kept", conformer, answer == "qualified" ? contract : null);
+        var writer = new CSharpWriter();
+
+        if(answer == "qualified")
+        {
+            conformer.BaseAbstractTypes.Add(contract);
+            PropertyEmitter.Emit(source, emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
+        }
+        else
+        {
+            conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, contract, "Probe", [new PropertyMapping(source, slot, contract)], [], HandBuiltModel.Node()));
+            var emitted = false;
+            ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
+        }
+
+        Assert.Equal(expected, writer.ToString().Split('\n').Select(line => line.Trim()).Last(line => line.Length > 0));
+
+        Property held(string name, MemberType owner, AbstractType? closing = null)
+        {
+            var property = new Property(name, integer, DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                ImplementedClosing = closing,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true, IsInit = init },
+            };
+            owner.PropertiesList.Add(property);
+            return property;
+        }
+    }
+
+    [Theory]
     [InlineData(false, true, "((Probe.ISink<string>)this).Observe(p0)")]
     [InlineData(false, false, "this.Observe(p0)")]
     [InlineData(true, true, "this.Observe(p0)")]

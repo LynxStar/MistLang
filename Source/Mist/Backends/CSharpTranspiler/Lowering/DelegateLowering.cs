@@ -39,6 +39,12 @@ internal static class DelegateLowering
                 : null;
     }
 
+    /// <summary>
+    /// The delegate or function type a value is constructed as on entering a slot, the slot's own or the one constituent
+    /// of its union that has the value's shape, or null where the value enters as it is. A type that remembers its CLR
+    /// delegate is already that delegate in C#, and a lambda or a method group converts by itself, so wrapping either
+    /// would only change the identity of the delegate that arrives.
+    /// </summary>
     public static IMistType? Entered(Expression value, IMistType? slot)
     {
         if(slot is null || value is LambdaExpression or FunctionReferenceExpression)
@@ -60,12 +66,10 @@ internal static class DelegateLowering
 
     private static bool Crosses(IMistType held, IMistType target)
     {
-        return NeedsConstruction(held, target) && !Projects(held, target) && !Projects(target, held);
-    }
-
-    private static bool Projects(IMistType function, IMistType nominal)
-    {
-        return function is FunctionType { ClrDelegateType: { } projected } && projected.FullyQualifiedName == nominal.FullyQualifiedName;
+        return held is not FunctionType { ClrDelegateType: not null }
+            && target is not FunctionType { ClrDelegateType: not null }
+            && NeedsConstruction(held, target)
+            ;
     }
 
     private static bool Holds(IMistType held, IMistType constituent)

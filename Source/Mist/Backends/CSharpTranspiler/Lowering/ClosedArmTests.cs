@@ -29,6 +29,24 @@ internal static class ClosedArmTests
         return Compared(earlier, later) is Answer.Closed;
     }
 
+    /// <summary>
+    /// The present type of the optional a closing collapses the tested union to, where the test asks for its absence.
+    /// Such an optional is a C# nullable, so there is no carrier to hold <c>void</c>.
+    /// </summary>
+    public static IMistType? PresentBeside(TypeTestPattern test)
+    {
+        return test is { Constituent: not null, UnionInput: { } union, Binding: null } && OptionalUnion.IsVoid(test.NarrowedType)
+            ? OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(union)))
+            : null;
+    }
+
+    public static bool ExhaustClosedOptional(IEnumerable<Pattern> earlier)
+    {
+        var tests = earlier.SelectMany(pattern => pattern is DisjunctionPattern any ? any.Operands : [pattern]).OfType<TypeTestPattern>().ToList();
+        return tests.Select(PresentBeside).OfType<IMistType>().FirstOrDefault() is { } present
+            && tests.Exists(test => test.Refinement is null && Holds(TypeNameEmitter.Closed(test.NarrowedType), present));
+    }
+
     private static Answer Compared(Pattern earlier, Pattern later)
     {
         return (earlier, later) switch

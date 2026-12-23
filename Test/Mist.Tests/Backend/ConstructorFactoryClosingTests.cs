@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -41,6 +42,31 @@ public sealed class ConstructorFactoryClosingTests
 
         Assert.Equal(factory, Assert.Single(witness.Factory).Name);
         Assert.Equal(argument, ConstructorConstraintInterfaces.Arguments(witness));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false, "X", "__IConstruct_Probe_dIHeld", "Probe.IHeld arg0")]
+    [InlineData(true, false, "X", "__IConstruct_Probe_dIHeld_lint_g", "Probe.IHeld<int> arg0")]
+    [InlineData(true, false, "Box<X>", "__IConstruct_Probe_dIHeld_lint_g", "Probe.IHeld<int> arg0")]
+    [InlineData(true, true, "X", "__IConstruct_0b", "Probe.IHeld<int> arg0")]
+    [InlineData(true, true, "Box<X>", "__IConstruct_0b", "Probe.IHeld<X> arg0")]
+    public void AFactoryTakesASlotWithTypeParametersAsTheInterfaceSpellsIt(bool isBoundGeneric, bool isOpen, string declared, string name, string parameters)
+    {
+        var integer = built.Type("Int32");
+        var (_, slot, box, bound) = Slotted(isBoundGeneric);
+        var x = new TypeParameter("X", 0, new Scope(null), null);
+        IMistType applied = isOpen ? new TypeParameter("Z", 0, new Scope(null), null) : integer;
+        IMistType taken = declared == "X" ? x : new ConstructedType(box, [x]);
+        IMistType filled = new ConstructedType(box, [integer]);
+
+        var witness = new ConstructorWitness(
+            [new ConstructedType(slot, [applied])], [filled], [taken], Bounds: [isBoundGeneric ? new ConstructedType(bound, [integer]) : bound],
+            Closing: TypeSubstitution.ForParameters([x], [declared == "X" ? filled : integer]));
+
+        Assert.Equal(name, ConstructorConstraintInterfaces.InterfaceName(witness.Signature));
+        Assert.Equal(parameters, ConstructorConstraintInterfaces.Parameters(witness.Factory));
+        Assert.Equal($"({TypeNameEmitter.Emit(taken)})(object)arg0", ConstructorConstraintInterfaces.Arguments(witness));
     }
 
     [Fact]
@@ -136,6 +162,49 @@ public sealed class ConstructorFactoryClosingTests
         conformer.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(owner, [Construct(Lending(), integer)]));
 
         Assert.Contains(Emit(conformer), line => line.StartsWith("return new Probe.Crate<int>(new MistGenericReadonlyLoan<int>(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARestatedDefaultCastsAValueHeldAsItsSlotsBoundToWhatTheClosedConstructorTakes()
+    {
+        var integer = built.Type("Int32");
+        var (owner, slot, box, _) = Slotted(isBoundGeneric: false);
+        var held = new ConstructedType(slot, [integer]);
+        var item = new TypeParameter("A", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new ConstructorConstraint([held]));
+        owner.TypeParametersList.Add(item);
+        var given = new Parameter("given", held);
+        var creation = new NewExpression(HandBuiltModel.Node(), item, [new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("given", held))], null, [], [held]);
+        owner.MethodsList.Add(new Method("Make", item, [given], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, item)),
+        });
+        var conformer = new ClassType("Conformer", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        conformer.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(owner, [Construct(Generic("Crate", "X"), new ConstructedType(box, [integer]))]));
+
+        Assert.Contains("return new Probe.Crate<Probe.Box<int>>(((Probe.Box<int>)(given)));", Emit(conformer));
+    }
+
+    private static (AbstractType Owner, TypeSlot Slot, ClassType Filler, AbstractType Bound) Slotted(bool isBoundGeneric)
+    {
+        var bound = new AbstractType(isBoundGeneric ? "IHeld<>" : "IHeld", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        var box = Generic("Box", "V");
+        var owner = new AbstractType("ISlotted<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var slot = new TypeSlot("Held<>", 0, owner.Scope, owner);
+        var applied = DeclarationFragments.Parameter(slot, owner.Scope, "Y");
+
+        if(isBoundGeneric)
+        {
+            _ = DeclarationFragments.Parameter(bound, bound.Scope, "T");
+        }
+
+        box.BaseAbstractTypes.Add(isBoundGeneric ? new ConstructedType(bound, [box.TypeParametersList[0]]) : bound);
+        slot.ConstraintsList.Add(new TypeConstraint(isBoundGeneric ? new ConstructedType(bound, [applied]) : bound));
+        owner.TypeSlotsList.Add(slot);
+        return (owner, slot, box, bound);
     }
 
     private static ClassType Lending()

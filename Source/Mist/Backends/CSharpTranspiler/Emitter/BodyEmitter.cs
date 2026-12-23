@@ -3048,6 +3048,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedConstruction(newExpression, diagnostics);
+        newExpression = ConstructorWitnesses.WithFilledInputs(newExpression);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var restated = ConstructorWitnesses.Restated(newExpression);

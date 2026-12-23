@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -161,6 +162,48 @@ internal static partial class ConstructorWitnesses
         var signature = (creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
             .Select(TypeNameEmitter.Closed).ToList();
         return ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null);
+    }
+
+    /// <summary>
+    /// A creation restated in a conformer names what fills each slot of its constraint, while a slot with type parameters
+    /// is still held as its bound, so the argument is cast to what the closed constructor takes.
+    /// </summary>
+    public static NewExpression WithFilledInputs(NewExpression creation)
+    {
+        if(creation is not { Type: TypeParameter, IsLeftToCSharp: false, ParameterTypes: { } written } || written.Count != creation.Arguments.Count
+            || written.All(type => TypeSlots.Bound(type) is null))
+        {
+            return creation;
+        }
+
+        var product = ClosedProduct(creation.Type);
+        var inputs = written.Select(TypeNameEmitter.Closed).ToList();
+        var bounds = written.Select(type => TypeSlots.Bound(type) is { } bound ? TypeNameEmitter.Closed(bound) : null).ToList();
+
+        if(AppliedSlotConstraints.Reached(product, inputs, bounds, interner: null) is not [var constructor])
+        {
+            return creation;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
+        var arguments = creation.Arguments.ToList();
+
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            if(bounds[i] is not null)
+            {
+                inputs[i] = closing.Apply(constructor.ParametersList[i].Type, interner: null);
+                arguments[i] = new CastExpression(arguments[i].Node, arguments[i], inputs[i], [], inputs[i]);
+            }
+        }
+
+        return new NewExpression(creation.Node, creation.Type, arguments, creation.Constructor, creation.Initializer, inputs)
+        {
+            EmptySpreads = creation.EmptySpreads,
+            ContextTypes = creation.ContextTypes,
+            WrittenRef = creation.WrittenRef,
+            Captures = creation.Captures,
+        };
     }
 
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(

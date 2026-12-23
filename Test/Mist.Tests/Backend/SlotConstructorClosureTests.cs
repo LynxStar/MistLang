@@ -89,7 +89,7 @@ public sealed class SlotConstructorClosureTests
 
     [Theory]
     [InlineData(false, "__IConstruct_Probe_dIHeld<Word>", "Probe.IHeld")]
-    [InlineData(true, "__IConstruct_0<Word, Probe.IHeld<int>>", "Probe.IHeld<int>")]
+    [InlineData(true, "__IConstruct_0b<Word, Probe.IHeld<int>>", "Probe.IHeld<int>")]
     public void AConstructorConstraintOverASlotWithTypeParametersIsAnsweredThroughTheBoundThatSpellsTheSlot(bool overTheAbstractsParameter, string answered, string input)
     {
         var declared = new AbstractType(overTheAbstractsParameter ? "IHeld<>" : "IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };

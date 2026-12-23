@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -57,7 +58,8 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected));
+            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected,
+                closure.Bounds, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType)));
         }
 
         return map;
@@ -109,30 +111,12 @@ internal sealed class ConstraintClosureMap
 
 /// <param name="Signature">The declaration's, which names the interface.</param>
 /// <param name="Closed">The same signature as a closing use fills it.</param>
-internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null)
+internal sealed record ConstructorWitness(
+    IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null,
+    IReadOnlyList<IMistType>? Bounds = null, TypeSubstitution? Closing = null)
 {
     public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
-        AppliedSlotLifts.Erased(type) is { } bound ? View(Declared[i], SlotLift.Definition(bound))
-            : ConstructorConstraintInterfaces.IsOpen(type) ? Declared[i] : Closed[i])];
-
-    private static IMistType View(IMistType declared, IMistType bound)
-    {
-        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        var pending = new Queue<IMistType>([declared]);
-
-        while(pending.TryDequeue(out var type))
-        {
-            if(ReferenceEquals(SlotLift.Definition(type), bound))
-            {
-                return type;
-            }
-
-            foreach(var wider in seen.Add(SlotLift.Definition(type)) ? ConversionRelation.Bases(type) : [])
-            {
-                pending.Enqueue(wider);
-            }
-        }
-
-        return declared;
-    }
+        !ConstructorConstraintInterfaces.IsOpen(type) ? AppliedSlotLifts.Erased(type) ?? Closed[i]
+            : AppliedSlotLifts.Erased(type) is null || Bounds is null ? Declared[i]
+            : AppliedSlotConstraints.Spelling(Declared[i], Closing ?? TypeSubstitution.Empty, Bounds[i], interner: null) ?? Declared[i])];
 }

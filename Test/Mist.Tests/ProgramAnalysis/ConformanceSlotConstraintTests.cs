@@ -151,6 +151,44 @@ public sealed class ConformanceSlotConstraintTests
     }
 
     [Theory]
+    [InlineData("X", "closed conformer", true)]
+    [InlineData("X", "generic conformer", false)]
+    [InlineData("Box<X>", "generic conformer", true)]
+    [InlineData("X beside Y", "closed conformer", false)]
+    public void AGenericFillerIsAdmittedOnlyWhereItsDefinitionNamesTheBoundOfTheSlotItsConstructorTakes(string taken, string conforming, bool admitted)
+    {
+        var bound = fragment.Abstract("IHeld<>");
+        _ = DeclarationFragments.Parameter(bound, bound.Scope, "T");
+        var box = HandBuiltModel.Class("Box<>");
+        box.BaseAbstractTypes.Add(new ConstructedType(bound, [DeclarationFragments.Parameter(box, box.Scope, "V")]));
+        var made = HandBuiltModel.Class("Made<,>");
+        var x = DeclarationFragments.Parameter(made, made.Scope, "X");
+        var y = DeclarationFragments.Parameter(made, made.Scope, "Y");
+        IMistType[] inputs = taken == "Box<X>" ? [new ConstructedType(box, [x])] : taken == "X" ? [x] : [x, y];
+        made.ConstructorsList.AddRange(inputs.Select(input => new Constructor(made.Name, made, [new Parameter("held", input)], DeclarationFragments.Public) { DeclaringType = made }));
+
+        var slotted = fragment.Abstract("ISlotted<>");
+        var z = DeclarationFragments.Parameter(slotted, slotted.Scope, "Z");
+        var holding = new TypeSlot("Held<>", 0, slotted.Scope, slotted);
+        holding.ConstraintsList.Add(new TypeConstraint(new ConstructedType(bound, [DeclarationFragments.Parameter(holding, slotted.Scope, "S")])));
+        var slot = new TypeSlot("Item", 1, slotted.Scope, slotted);
+        slot.ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [z])]));
+        slotted.TypeSlotsList.AddRange([holding, slot]);
+
+        var isGeneric = conforming == "generic conformer";
+        var conformer = fragment.Class(isGeneric ? "Thing<>" : "Thing");
+        var argument = isGeneric ? DeclarationFragments.Parameter(conformer, conformer.Scope, "Q") : Integer;
+        conformer.BaseAbstractTypes.Add(new ConstructedType(slotted, [argument]));
+        var alias = fragment.Alias("Held<>", box, conformer);
+        alias.AliasedType = new ConstructedType(box, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        _ = fragment.Alias("Item", new ConstructedType(made, [taken == "Box<X>" ? argument : new ConstructedType(box, [argument]), fragment.Built.Type("String")]), conformer);
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+
+        Assert.Equal(admitted ? [] : ["MIST0192"], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData(false, 1, 0)]
     [InlineData(false, 2, 1)]
     [InlineData(true, 1, 0)]

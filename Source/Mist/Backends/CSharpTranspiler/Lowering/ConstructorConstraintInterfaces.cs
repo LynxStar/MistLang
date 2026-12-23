@@ -144,7 +144,8 @@ internal static class ConstructorConstraintInterfaces
     private static string Suffix(IReadOnlyList<IMistType> signature)
     {
         return string.Join("_", signature.Select((type, i) =>
-            IsOpen(type) ? i.ToString(CultureInfo.InvariantCulture) : Identifier(type)));
+            !IsOpen(type) ? Identifier(type)
+                : ReferenceEquals(Spelled(type), type) ? i.ToString(CultureInfo.InvariantCulture) : $"{i.ToString(CultureInfo.InvariantCulture)}b"));
     }
 
     private static IEnumerable<int> OpenPositions(IReadOnlyList<IMistType> signature)

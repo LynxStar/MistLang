@@ -312,7 +312,8 @@ internal sealed class ConstraintClosureRegistry
             foreach(var signature in Parameterized(parameters[i]))
             {
                 var closed = signature.Select(type => closing.Apply(type, interner: null)).ToList();
-                yield return new ConstraintClosure(arguments[i], signature, closed, node);
+                var bounds = signature.Select(type => closing.Apply(TypeSlots.Bound(type) ?? type, interner: null)).ToList();
+                yield return new ConstraintClosure(arguments[i], signature, closed, bounds, node);
             }
         }
     }
@@ -363,8 +364,9 @@ internal sealed record TypeClosing(
 internal sealed record MemberClosing(
     Scope Target, TypeSubstitution Substitution, SyntaxNode Node, Scope? BoundIn = null, bool HasAdaptedStorage = false);
 
+/// <param name="Bounds">The closed signature with each slot that has type parameters as its bound, which is how C# spells one.</param>
 internal sealed record ConstraintClosure(
-    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, SyntaxNode Node);
+    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Bounds, SyntaxNode Node);
 
 /// <param name="Closing">
 /// The whole site's substitution rather than this one pair, because a constraint may name a sibling

@@ -66,7 +66,7 @@ public sealed class SelectedReceiverTests
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("class", @"Taken\((__e\d+) = MistOwnership\.Handed\(__e\d+\.Value\.AsValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
-    [InlineData("struct", @"Lent\(ref (__e\d+), MistOwnership\.Handed\(__e\d+\.Value\.AsValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
+    [InlineData("struct", @"Lent\(ref (__e\d+), MistOwnership\.Handed\(__e\d+\.Value\.StoredValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
     public void TheLoweringRunsTheMemberOnThePropagatedValueItTookFromTheResult(string shape, string call)
     {
         var carrier = f.Call(GetsResult(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear)));

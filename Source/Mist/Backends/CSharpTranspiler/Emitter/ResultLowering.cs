@@ -24,7 +24,7 @@ internal static class ResultLowering
         writer.Append(")");
     }
 
-    public static string Emit(ResultPropagationExpression propagation, UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static (string Text, bool IsLocation) Emit(ResultPropagationExpression propagation, UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var snapshot = BodyEmitter.TemporaryName();
         var result = ResultTypes.Of(TypeNameEmitter.Closed(propagation.Result.Type))!;
@@ -36,6 +36,8 @@ internal static class ResultLowering
             BodyEmitter.EmitStatement(propagation.FailureReturn, writer, diagnostics);
         }
 
-        return ResultPayloads.Read(snapshot, result, ResultCase.Success);
+        return ResultPayloads.Stored(snapshot, result) is { } location
+            ? (location, true)
+            : (ResultPayloads.Read(snapshot, result, ResultCase.Success), false);
     }
 }

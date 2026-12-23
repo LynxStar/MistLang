@@ -53,7 +53,7 @@ internal sealed partial class SignaturePass
         // would be read as that nested body, and the expression that makes it would then stand in no checked body.
         return (member, run) switch
         {
-            (SourceRoot bare, _) => new CheckedBody(bare.Root, [bare.Root], Holder.ReadonlyRef) { Initializes = bare.Initializes },
+            (SourceRoot bare, _) => new CheckedBody(bare.Root, [bare.Root], Holder.ReadonlyRef) { Initializes = bare.Initializes, StoredType = bare.StoredType },
             (Constructor constructor, _) => Rooted(member, [.. constructor.ChainArgumentsList, constructor.Body!], constructor.Body!, constructor.ParametersList),
             (Method method, _) => Rooted(member, [method.Body!], method.Body!, method.ParametersList),
             (Property property, { } ran) => Rooted(member, [ran], ran, []) with { Returns = Result(property.Getter, accessor, property.Type, property.Modifiers.IsRef) },

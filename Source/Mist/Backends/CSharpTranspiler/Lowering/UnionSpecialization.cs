@@ -186,7 +186,7 @@ internal sealed partial class UnionSpecialization
 
     internal static bool GrantsAssemblyAccess(IMistType type)
     {
-        return active?.dependencies?.GrantsAssemblyAccess(type) == true;
+        return UnknownViewAccess.Grants(type) || active?.dependencies?.GrantsAssemblyAccess(type) == true;
     }
 
     public static Accessibility CopyAccessibility(Method method, MemberType? owner, Accessibility declared)
@@ -574,6 +574,8 @@ internal sealed partial class UnionSpecialization
             require(parameter);
         }
 
+        requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
+
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
             _ = requiredTypes.Add(type);
@@ -595,6 +597,11 @@ internal sealed partial class UnionSpecialization
                     {
                         require(constructed, unspelled: true);
                         requireEnclosing(carried.OfCopy(constructed));
+
+                        if(TypeParameterOccurrences.BearsUnknown(constructed) && BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                        {
+                            _ = requiredTypes.Add(reached);
+                        }
                     }
                 }
 

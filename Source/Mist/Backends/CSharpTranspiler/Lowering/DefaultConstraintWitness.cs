@@ -64,7 +64,7 @@ internal static class DefaultConstraintWitness
     /// nobody wrote.
     /// </summary>
     public static List<string?> Arguments(
-        IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<IMistType> typeArguments)
+        IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
     {
         var witnesses = new List<string?>();
 
@@ -80,7 +80,7 @@ internal static class DefaultConstraintWitness
                 : [typeArguments[i]];
 
             witnesses.AddRange(filling.Select(
-                argument => DefaultSynthesis.Expression(argument) is { } value ? $"() => {value}" : null));
+                argument => DefaultSynthesis.Expression(argument) is { } value ? (typed ? $"({DelegateType(TypeNameEmitter.Closed(argument))})(() => {value})" : $"() => {value}") : null));
         }
 
         return witnesses;

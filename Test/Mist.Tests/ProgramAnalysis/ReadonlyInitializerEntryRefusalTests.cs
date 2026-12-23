@@ -92,6 +92,24 @@ public sealed class ReadonlyInitializerEntryRefusalTests
     }
 
     [Theory]
+    [InlineData(true, "MIST0262@38: Cannot assign to readonly field 'Amount' outside a constructor of 'Loose'.")]
+    [InlineData(false, null)]
+    public void AnEntryForAFieldAReadonlyStructInheritsIsRefusedAtTheEntry(bool isReadonly, string? expected)
+    {
+        var loose = HandBuiltModel.Struct("Loose");
+        var amount = new Field("Amount", integer, OwnershipKind.Unrestricted, default) { DeclaringType = loose };
+        loose.FieldsList.Add(amount);
+        var tight = HandBuiltModel.Struct("Tight");
+        tight.BaseType = loose;
+        tight.Modifiers = new MemberModifiers { IsReadonly = isReadonly };
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(37), amount.Name, HandBuiltModel.Literal(integer, 1L, 51), integer, member: new FieldResult(amount, loose, []));
+        var made = new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), tight, [], null, [entry], []));
+        var build = new Method("Build", integer, [], default) { Body = HandBuiltModel.Block(made), DeclaringType = builder };
+
+        Assert.Equal(expected is null ? [] : [expected], Reported(build));
+    }
+
+    [Theory]
     [InlineData("store")]
     [InlineData("add")]
     [InlineData("setter")]

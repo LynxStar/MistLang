@@ -38,5 +38,14 @@ internal sealed class AbstractType(
         }
     } = [];
 
+    public List<(IMistType Closing, Members.Indexer Slot, bool IsAbstract)> NativeIndexerSetterOverridesList
+    {
+        get
+        {
+            Settle(MemberParts.SlotRestatements);
+            return field;
+        }
+    } = [];
+
     IReadOnlyList<ITypeSlot> IAbstractType.TypeSlots => TypeSlotsList;
 }

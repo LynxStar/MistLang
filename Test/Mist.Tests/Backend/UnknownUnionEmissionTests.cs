@@ -3,9 +3,11 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -51,6 +53,75 @@ public sealed class UnknownUnionEmissionTests
         Assert.Equal("holder.Value = (u).Payload", Emit(new AssignmentExpression(HandBuiltModel.Node(), field, source, Unknown)));
         Assert.Equal("return (u).Payload;", Statement(new ReturnStatement(source, Unknown)));
         Assert.Equal("Holder.Accept((u).Payload)", Emit(call));
+    }
+
+    [Fact]
+    public void AnOptionalOfUnknown_HoldsThePayloadAndIsAbsentWhereTheUnionHoldsVoid()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var slot = new LocalVariable("x", new UnionType([Unknown, model.Type("Void")]));
+
+        Assert.Equal("object? x = (u).Payload;", Statement(new LocalDeclarationStatement(slot, Local("u", union))));
+        Assert.Equal("object? x = ((o) is { IsVoid: false } __e1 ? __e1.Payload : null);", Statement(new LocalDeclarationStatement(slot, Local("o", tagged))));
+    }
+
+    [Fact]
+    public void AUnionReadThroughAnOptional_EntersAnOptionalOfItAsThatCarrier()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var wider = new UnionType([.. tagged.Constituents, model.Type("Boolean")]);
+
+        Assert.Equal("Union_Int32_String_Void x = (box?.Value is { } __e1 ? (Union_Int32_String_Void)__e1 : Standard.Void.Instance);", declared(tagged));
+        Assert.Equal("Union_Boolean_Int32_String_Void x = (box?.Value is { } __e1 ? (Union_Boolean_Int32_String_Void)__e1 : Standard.Void.Instance);", declared(wider));
+
+        string declared(UnionType slot)
+        {
+            return Statement(new LocalDeclarationStatement(new LocalVariable("x", slot), ThroughAnOptional(union, tagged)));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "(box?.Value)?.Payload")]
+    [InlineData(true, "((box?.Value) is { IsVoid: false } __e1 ? __e1.Payload : null)")]
+    public void AUnionReadThroughAnOptional_EntersAnOptionalOfUnknownAsItsOwnCarrierHoldsIt(bool holdsVoid, string expected)
+    {
+        var tagged = new UnionType([model.Type("Int32"), model.Type("String"), model.Type("Void")]);
+        var read = ThroughAnOptional(holdsVoid ? tagged : new UnionType([.. tagged.Constituents.Take(2)]), tagged);
+
+        Assert.Equal($"object? x = {expected};", Statement(new LocalDeclarationStatement(new LocalVariable("x", new UnionType([Unknown, model.Type("Void")])), read)));
+    }
+
+    [Fact]
+    public void AUnionReturnedByAnInheritedMethodThroughAnOptional_IsReadAsTheCarrierItsBaseWasClosedWith()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var declaring = HandBuiltModel.Class("Source");
+        var item = new TypeParameter("T", 0, new Scope(null), declaring);
+        declaring.TypeParametersList.Add(item);
+        var closing = new ConstructedType(declaring, [union]);
+        var get = new Method("Get", item, [], new MemberModifiers()) { DeclaringType = declaring };
+        var receiver = Local("derived", new UnionType([HandBuiltModel.Class("Derived", closing), model.Type("Void")]));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, get.Name, tagged, isConditional: true);
+        var call = new InvocationExpression(callee.Node, callee, [], tagged, get, []) { ReceiverPath = [closing] };
+
+        Assert.Equal("object? x = (derived?.Get())?.Payload;", Statement(new LocalDeclarationStatement(new LocalVariable("x", new UnionType([Unknown, model.Type("Void")])), call)));
+        Assert.Equal("Union_Int32_String_Void x = (derived?.Get() is { } __e1 ? (Union_Int32_String_Void)__e1 : Standard.Void.Instance);",
+            Statement(new LocalDeclarationStatement(new LocalVariable("x", tagged), call)));
+    }
+
+    [Theory]
+    [InlineData(true, true, "(__e1 ?? (object)Standard.Void.Instance) is Union_Int32_String_Void k)")]
+    [InlineData(true, false, "(__e1) is Union_Int32_String k)")]
+    [InlineData(false, true, "(__e1) is Union_Int32_String_Void k)")]
+    public void AnAbsentOptionalOfUnknown_IsTheVoidOnlyAUnionThatHoldsVoidAsksFor(bool optional, bool asksVoid, string expected)
+    {
+        IMistType subject = optional ? new UnionType([Unknown, model.Type("Void")]) : Unknown;
+        IMistType[] asked = [model.Type("Int32"), model.Type("String"), model.Type("Void")];
+
+        Assert.EndsWith(expected, Test(Local("x", subject), new UnionType([.. asked.Take(asksVoid ? 3 : 2)]), "k"));
     }
 
     [Fact]
@@ -179,6 +250,14 @@ public sealed class UnknownUnionEmissionTests
             new TypeTestPattern(HandBuiltModel.Node(), type, new LocalVariable(binding, type), constituent), model.Type("Boolean")));
     }
 
+    private MemberAccessExpression ThroughAnOptional(UnionType held, UnionType lifted)
+    {
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("Value", held, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = box };
+        return new MemberAccessExpression(HandBuiltModel.Node(), Local("box", new UnionType([box, model.Type("Void")])), field.Name, lifted,
+            isConditional: true, member: new FieldResult(field, box, []));
+    }
+
     private static string Carrier(UnionType union)
     {
         var writer = new CSharpWriter();
@@ -204,6 +283,7 @@ public sealed class UnknownUnionEmissionTests
 
     private static string Statement(Statement statement)
     {
+        BodyEmitter.ResetTemporaries();
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.EmitStatement(statement, writer, diagnostics);

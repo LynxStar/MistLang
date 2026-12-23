@@ -49,24 +49,24 @@ internal static class NativeSlotOverrides
     {
         foreach(var property in clrType.GetProperties(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            var dot = property.Name.LastIndexOf('.');
-
-            if(dot <= 0 || property.SetMethod is not { IsVirtual: true } setter)
+            if(property.SetMethod is not { IsVirtual: true } setter)
             {
                 continue;
             }
 
-            var owner = Unconstructed(property.Name[..dot]);
-            var name = property.Name[(dot + 1)..];
-
-            foreach(var inherited in clrType.GetInterfaces().Where(inherited => Spelled(inherited) == owner
-                && inherited.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                    .Any(restated => restated.Name == name && restated.PropertyType == property.PropertyType)))
+            foreach(var (owner, accessor) in NativeMethodImplementations.Implemented(setter, resolver.MetadataRows))
             {
+                if(clrType.GetInterfaces().FirstOrDefault(inherited => ClrSignatureKey.Of(inherited) == owner) is not { } inherited
+                    || inherited.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                        .FirstOrDefault(restated => restated.SetMethod?.Name == accessor) is not { } declared)
+                {
+                    continue;
+                }
+
                 var closing = resolver.Resolve(inherited, derived.Scope);
 
                 if(((closing as ConstructedType)?.Definition ?? closing) is AbstractType restated
-                    && restated.PropertiesList.Find(slot => slot.Name == name && !slot.Modifiers.IsStatic) is { } slot)
+                    && restated.PropertiesList.Find(slot => slot.Name == declared.Name && !slot.Modifiers.IsStatic) is { } slot)
                 {
                     derived.NativeSetterOverridesList.Add((closing, slot, setter.IsAbstract));
                 }

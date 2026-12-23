@@ -68,6 +68,54 @@ public interface ITextCell : ICell<int>, ICell<string>
     }
 }
 
+public interface IGauge
+{
+    int Mark { get; set; }
+}
+
+public interface IGauge<T>
+{
+    int Mark { get; set; }
+}
+
+public class Panel<T>
+{
+    public interface IUpper
+    {
+        int Mark { get; set; }
+    }
+
+    public interface ILower
+    {
+        int Mark { get; set; }
+    }
+}
+
+public interface IBoard<T> : IGauge, IGauge<T>, IGauge<T[]>, Panel<int>.IUpper, Panel<int>.ILower
+{
+    int IGauge.Mark
+    {
+        get => 1;
+        set { }
+    }
+
+    int IGauge<T>.Mark
+    {
+        get => 2;
+        set { }
+    }
+
+    abstract int IGauge<T[]>.Mark { get; set; }
+
+    int Panel<int>.IUpper.Mark
+    {
+        get => 3;
+        set { }
+    }
+
+    abstract int Panel<int>.ILower.Mark { get; set; }
+}
+
 public static class Greeters
 {
     public static string Through(IGreeter greeter)

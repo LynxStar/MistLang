@@ -59,6 +59,17 @@ public sealed class ClrDefaultInterfaceProjectionTests(AmbientTypeProviderV2Inte
         Assert.False(isAbstract);
     }
 
+    [Fact]
+    public void ExplicitPropertiesOfLikeNamedInterfaces_AreEachRecordedForTheOneTheyName()
+    {
+        var restated = Interface("IBoard<>").NativeSetterOverridesList;
+
+        Assert.Equal(
+            ["IGauge:False", "IGauge<Array<T, unknown>>:True", "IGauge<T>:False", "Panel<Int32>.ILower:True", "Panel<Int32>.IUpper:False"],
+            restated.Select(each => $"{each.Closing.Name}:{each.IsAbstract}").Order(StringComparer.Ordinal));
+        Assert.All(restated, each => Assert.Equal("Mark", each.Slot.Name));
+    }
+
     private AbstractType Interface(string name)
     {
         return (AbstractType)fixture.Model.TypesByFQN[$"Mist.Tests.InteropFixtures.{name}"];

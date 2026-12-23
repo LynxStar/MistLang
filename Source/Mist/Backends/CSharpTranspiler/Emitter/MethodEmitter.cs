@@ -53,7 +53,7 @@ internal static class MethodEmitter
         var declared = StaticCopyReach.Modifiers(method, owner);
         declared = declared with
         {
-            Accessibility = closing is null ? StructAccessibility.Of(declared.Accessibility, self, method) : Accessibility.Public,
+            Accessibility = MemberAccessibility.Of(closing is null ? declared.Accessibility : Accessibility.Public, self, method),
         };
         if(copy is not null)
         {
@@ -238,7 +238,7 @@ internal static class MethodEmitter
     private static void EmitSlotReceiver(Method method, IMistType receiver, string? hidden, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
+        var accessibility = MemberAccessibility.Of(hidden is null ? method.Modifiers.Accessibility : Accessibility.Public, method.DeclaringType, method);
         if(UnionSpecialization.CopyOf(method) is not null)
         {
             accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);
@@ -341,7 +341,7 @@ internal static class MethodEmitter
         SignatureErasure? erasure = null, Method? completes = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
-        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method, completed: completes is not null);
+        var returnType = erasure?.Returned ?? EmitReturnType(method, completed: completes is not null);
         var declared = Kept(method);
         var name = IdentifierSpelling.Of(method.Name);
 

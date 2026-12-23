@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -176,6 +177,56 @@ public sealed class StructProtectedMemberGrantTests
         Assert.Contains("internal static Account __FromParts(object? p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
         Assert.Contains("private Account(Clr.Converter.Descriptor p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
         Assert.Contains("return new Account((Clr.Converter.Descriptor)p0!, p1, ", code, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("descriptor", false, "Descriptor")]
+    [InlineData("exposing", false, "Note")]
+    [InlineData("holding", false, null)]
+    [InlineData("other", false, null)]
+    [InlineData("descriptor", true, null)]
+    public void AStructIsRefusedWhereItsBaseHoldsATypeItCannotBeGiven(string held, bool isWithinBank, string? refused)
+    {
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        bank.BaseType = converter;
+        note.FieldsList.Add(new Field("source", descriptor, OwnershipKind.Unrestricted, Modifiers(held == "holding" ? Accessibility.Private : Accessibility.Public)) { DeclaringType = note });
+        var account = Account(Accessibility.Public);
+        account.FieldsList.Add(new Field("held", held switch { "descriptor" => descriptor, "other" => other, _ => note }, OwnershipKind.Unrestricted, Modifiers(Accessibility.Private))
+        {
+            DeclaringType = account,
+        });
+        var enclosing = isWithinBank ? bank : null;
+        var savings = Register(new StructType("Savings", "Probe", new Scope(enclosing?.Scope), enclosing, BindingFragments.At<BodyTypeTypeDeclarationNode>(17)) { BaseType = account }, Accessibility.Public);
+        if(isWithinBank)
+        {
+            bank.NestedTypes.Add(savings);
+        }
+        else
+        {
+            self.CompilationUnits[0].Types.Add(savings);
+        }
+
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        if(refused is null)
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+            return;
+        }
+
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0721", refusal.Number.Value);
+        Assert.Equal(17, Assert.IsType<SourceRange>(refusal.Location).Offset);
+        Assert.Equal(["Savings", "Account", refused], refusal.Arguments.Select(argument => Assert.IsType<TypeValue>(argument).Spelling));
     }
 
     [Fact]

@@ -1,3 +1,6 @@
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -31,13 +34,39 @@ public sealed class AmbientExtensionRefReturnTests
         Assert.Equal((isRef, direction), (receiver?.IsRef, receiver?.Direction));
     }
 
-    private static Method Projected(string name)
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AReceiverOfAModuleWithoutRefSafetyRulesIsNotHeldByTheResult(bool withoutRules, bool isScoped)
     {
-        var context = new ConstraintProjectionTestContext(typeof(RefExtensions));
+        var method = Projected(nameof(RefExtensions.Read), withoutRules ? WithoutRules() : typeof(RefExtensions));
+
+        Assert.Equal(isScoped, method.ClrReceiver?.IsScoped);
+    }
+
+    private static Type WithoutRules()
+    {
+        var module = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName("Older"), AssemblyBuilderAccess.Run).DefineDynamicModule("Older");
+        var extension = new CustomAttributeBuilder(typeof(ExtensionAttribute).GetConstructor([])!, []);
+        var holder = module.DefineType("Older.Extensions", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        holder.SetCustomAttribute(extension);
+        var read = holder.DefineMethod(nameof(RefExtensions.Read), MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int).MakeByRefType()]);
+        read.SetCustomAttribute(extension);
+        _ = read.DefineParameter(1, ParameterAttributes.None, "source");
+        var body = read.GetILGenerator();
+        body.Emit(OpCodes.Ldc_I4_0);
+        body.Emit(OpCodes.Ret);
+        return holder.CreateType();
+    }
+
+    private static Method Projected(string name, Type? declaring = null)
+    {
+        declaring ??= typeof(RefExtensions);
+        var context = new ConstraintProjectionTestContext(declaring);
 
         ExtensionProjector.ProjectExtensions(context.ClrTypes, context.Resolver, context.Model);
 
-        return context.Model.GetOrAddNamespace(typeof(RefExtensions).Namespace!).Extensions.Values
+        return context.Model.GetOrAddNamespace(declaring.Namespace!).Extensions.Values
             .SelectMany(blocks => blocks)
             .SelectMany(block => block.MethodsList)
             .Single(method => method.Name == name);
@@ -59,6 +88,11 @@ internal static class RefExtensions
     public static int First(this int[] source)
     {
         return source[0];
+    }
+
+    public static int Read(this ref int source)
+    {
+        return source;
     }
 
     public static ref int ByRef(this ref int source)

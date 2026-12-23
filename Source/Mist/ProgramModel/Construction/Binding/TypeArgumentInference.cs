@@ -541,7 +541,7 @@ internal static class TypeArgumentInference
         }
     }
 
-    private static ConstructedType? Construction(IMistType actual, IMistType definition)
+    internal static ConstructedType? Construction(IMistType actual, IMistType definition)
     {
         var pending = new Queue<IMistType>();
         pending.Enqueue(actual);

@@ -60,12 +60,20 @@ internal static class ParameterEmitter
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
             {
-                var scope = method?.Modifiers.IsRef == true ? "scoped " : "";
+                var scope = method is not null && (method.Modifiers.IsRef || ReachesRefStruct(method)) ? "scoped " : "";
                 parts.Add($"{scope}ref {ConstructionLowering.Runtime()}.State {flag}");
             }
         }
 
         return string.Join(", ", parts);
+    }
+
+    private static bool ReachesRefStruct(Method method)
+    {
+        return RefStructs.Is(TypeNameEmitter.Closed(method.ReturnType))
+            || method.DeclaringType is StructType { IsRef: true }
+            || method.ParametersList.Exists(parameter => parameter.Modifier is { IsRef: true, IsReadonly: false }
+                && RefStructs.Is(TypeNameEmitter.Closed(parameter.Type)));
     }
 
     internal static string SpelledType(Parameter parameter, bool slotDeclaresNullable)

@@ -564,16 +564,6 @@ internal static partial class BodyEmitter
         return statement is ReturnStatement || (statement is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression));
     }
 
-    private static bool Suspends(object node)
-    {
-        return node switch
-        {
-            SwitchArm or IsPatternExpression when LifetimeLowering.Active.AwaitsPatternExit(node) => true,
-            Expression expression => CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null,
-            _ => false,
-        };
-    }
-
     internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated, bool includePatternExits = true)
     {
         return node switch

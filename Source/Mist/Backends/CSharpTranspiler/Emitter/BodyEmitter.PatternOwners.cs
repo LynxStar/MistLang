@@ -256,27 +256,28 @@ internal static partial class BodyEmitter
         return LifetimeLowering.Active.Bound(body).Count > 0;
     }
 
-    internal static void EmitLending(Expression body, CSharpWriter writer, Action emit)
+    internal static void EmitLending(Expression body, CSharpWriter writer, DiagnosticBag diagnostics, Action emit)
     {
         List<(string?, string)> held = [.. LifetimeLowering.Lend(body, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-        EmitWrapped(held, 0, emit, writer);
+        EmitWrapped(held, 0, () => EmitApart(body, emit, writer, diagnostics), writer);
     }
 
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
-        EmitOwning(body, writer,
+        EmitOwning(body, writer, diagnostics,
             () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult));
     }
 
-    internal static void EmitOwning(Expression body, CSharpWriter writer, Action emit)
+    internal static void EmitOwning(Expression body, CSharpWriter writer, DiagnosticBag diagnostics, Action emit)
     {
-        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), emit, writer));
+        EmitLending(body, writer, diagnostics, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), emit, writer));
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator), () => EmitSequenced(iterator, null, writer, diagnostics), writer);
+        EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator),
+            () => EmitApart(iterator, () => EmitSequenced(iterator, null, writer, diagnostics), writer, diagnostics), writer);
     }
 
     private static string? EmitPatternValue(

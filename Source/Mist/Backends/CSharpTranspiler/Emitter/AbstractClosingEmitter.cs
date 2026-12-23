@@ -151,7 +151,7 @@ internal static class AbstractClosingEmitter
 
         foreach(var definition in Reached(concrete, typeRouted))
         {
-            foreach(var group in ConversionClassifier.ClosingsOf(concrete, definition).GroupBy(TypeNameEmitter.Emit, StringComparer.Ordinal))
+            foreach(var group in ConversionClassifier.ClosingsOf(concrete, definition).GroupBy(closing => TypeNameEmitter.Emit(SlotLift.Base(closing, concrete) ?? closing), StringComparer.Ordinal))
             {
                 yield return (group.Key, definition, group.DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList());
             }

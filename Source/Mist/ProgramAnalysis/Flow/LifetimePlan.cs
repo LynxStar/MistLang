@@ -34,6 +34,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
@@ -132,6 +133,27 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
+    /// <summary>
+    /// What is left of a release a whole-body approximation decided: a path that handed a followed parameter on does
+    /// not release it.
+    /// </summary>
+    public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
+    {
+        return approximated is not LifetimeRelease.AtExit || !Follows(owner) ? approximated
+            : !owed.Contains(owner) ? LifetimeRelease.None
+            : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+    }
+
+    public bool Follows(object owner)
+    {
+        return followed.Contains(owner);
+    }
+
+    internal void Follow(object owner)
+    {
+        _ = followed.Add(owner);
+    }
+
     public bool HoldsOperand(Expression operand)
     {
         return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
@@ -145,6 +167,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     public bool NeedsFlag(object owner)
     {
         return replacementFlags.Contains(owner) || ReleaseOf(owner) is LifetimeRelease.Guarded
+            || Narrowed(owner, LifetimeRelease.AtExit) is LifetimeRelease.Guarded
             || scoped.Values.Any(scope => ReferenceEquals(scope.Owner, owner)
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }

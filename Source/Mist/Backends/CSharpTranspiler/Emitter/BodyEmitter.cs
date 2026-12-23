@@ -2760,7 +2760,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
+        AddDynamicMemberTests(property, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)

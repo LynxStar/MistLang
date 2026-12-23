@@ -21,9 +21,8 @@ internal static partial class BodyEmitter
         writer.Append(TypeNameEmitter.EmitAsPatternType(closing));
         var compared = Compared(typeTest.NarrowedType);
         var bindings = new[] { typeTest.Binding, property?.Binding }.OfType<LocalVariable>().ToList();
-        var subpatterns = property?.Subpatterns ?? [];
 
-        if(!compared && typeTest.Refinement is null && bindings.Count == 0 && subpatterns.Count == 0)
+        if(!compared && typeTest.Refinement is null && bindings.Count == 0 && property is not { Subpatterns.Count: > 0 })
         {
             return true;
         }
@@ -49,18 +48,24 @@ internal static partial class BodyEmitter
         }
 
         hoisted.AddRange(bindings.Select(binding => new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is var {LocalNames.Designation(binding)}")));
-        AddDynamicMemberTests(subpatterns, held, hoisted, diagnostics);
+        if(property is not null)
+        {
+            AddDynamicMemberTests(property, held, hoisted, diagnostics);
+        }
+
         return true;
     }
 
     private static void AddDynamicMemberTests(
-        IEnumerable<PropertySubpattern> subpatterns, string bound, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
+        PropertyPattern property, string bound, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
-        foreach(var subpattern in subpatterns)
+        foreach(var subpattern in property.Subpatterns)
         {
             using var subject = Subject(subpattern.MemberType);
             var (text, nested) = RenderPattern(subpattern.Pattern, diagnostics);
-            var read = $"(({TypeNameEmitter.Dynamic}){bound}).{IdentifierSpelling.Of(subpattern.MemberName)}";
+            var member = InstanceSlotReads.Through(property, subpattern) is { Slot: var slot } && SlotRoutes.IsValueRouted(slot)
+                ? SlotRoutes.Hidden(slot) : IdentifierSpelling.Of(subpattern.MemberName);
+            var read = $"(({TypeNameEmitter.Dynamic}){bound}).{member}";
             var type = TypeParameterOccurrences.BearsUnknown(subpattern.MemberType) ? TypeNameEmitter.Dynamic : TypeNameEmitter.EmitUnannotated(subpattern.MemberType);
             hoisted.Add(new HoistedTest(type == TypeNameEmitter.Dynamic ? $"{read} is {text}" : $"({type}){read} is {text}"));
             hoisted.AddRange(nested);

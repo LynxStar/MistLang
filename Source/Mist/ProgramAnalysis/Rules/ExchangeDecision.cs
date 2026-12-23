@@ -8,13 +8,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// What an exchange operator's operands are (ownership-v3 Requirements 8.2 to 8.4), judged from their shape alone. A
-/// property or an indexer is refused even when it returns by reference, and so is a call that does, and a conditional
-/// access, which names no location when its receiver is void: the operand must be named from this scope, so a path is
-/// followed down to the local, parameter, <c>this</c> or type it starts from. Two operands are the same location only
-/// when that follows from their shape: an index is compared only when both are one literal or one local, a ref local is
-/// compared as itself, and a static field is one location per construction of its type. One operand holds another when
-/// the other is reached through a field or an element of it.
+/// What an exchange operator's operands are (ownership-v3 Requirements 8.2 to 8.4), judged from their shape alone. An
+/// operand must be named from this scope, so a property, an indexer or a call is refused even when it returns by
+/// reference, and so is a conditional access, which names no location when its receiver is void. Two operands are the
+/// same location only when that follows from their shape: an index is compared only when both are one literal or one
+/// local, a ref local is compared as itself, and a static field is one location per construction of its type.
 /// </summary>
 internal static class ExchangeDecision
 {

@@ -1,6 +1,5 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -20,24 +19,18 @@ internal static class HeldOperands
     /// <summary>
     /// The operands still held when a later operand can leave the statement. This is narrower than
     /// <see cref="LocalLifetimes.Settled"/>, which also waits for operators and field reads: those never leave, so a
-    /// pure method that writes only them after a propagated payload never drops it.
+    /// pure method that writes only them after a propagated payload never drops it. An initializer entry leaves an
+    /// earlier operand behind only by propagating: that is tested before the object is built, and a throw comes after.
     /// </summary>
     public static IEnumerable<Expression> Exposed(object node)
     {
-        return Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).SelectMany(PurityJudge.ScopeNodes).Any(CanLeave))
+        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(StatementExits.CanLeave))
             .Select(taken => taken.Operands[taken.Index]);
-    }
 
-    private static bool CanLeave(object node)
-    {
-        return node switch
-        {
-            BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } => false,
-            ImplicitConversionExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or CastExpression { Operator.Modifiers.IsIntrinsic: true } => false,
-            CoalesceExpression or FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => false,
-            Expression expression => LocalLifetimes.MayThrow(expression),
-            _ => false,
-        };
+        return node is NewExpression { Initializer: { Count: > 0 } entries }
+            && entries.ToList().FindLastIndex(StatementExits.Propagates) is >= 0 and var last
+            ? exposed.Concat(Taken(node).Select(taken => taken.Operands[taken.Index])).Concat(entries.Take(last).Select(entry => entry.Value))
+            : exposed;
     }
 
     private static IEnumerable<(IReadOnlyList<Expression> Operands, int Index)> Taken(object node)

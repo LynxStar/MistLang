@@ -114,6 +114,15 @@ public sealed class ResultFlowTests
     [InlineData("adds", false)]
     [InlineData("reads a field", false)]
     [InlineData("reads a local", false)]
+    [InlineData("names an enum member", false)]
+    [InlineData("tests a constant", false)]
+    [InlineData("tests a property", true)]
+    [InlineData("switches over constants", false)]
+    [InlineData("switches to an arm that propagates", true)]
+    [InlineData("tests a call", true)]
+    [InlineData("assigns a local", false)]
+    [InlineData("casts to a wider type", false)]
+    [InlineData("takes an enum's default", false)]
     public void APayloadHandedOnWithLaterOperandsEndsInTheScopeWhenOneOfThemCanLeave(string later, bool ends)
     {
         var (resource, drop, payload) = LinearPayload();
@@ -124,18 +133,69 @@ public sealed class ResultFlowTests
             Operator = new Operator(OperatorKind.Plus, shapes.Integer, [], new MemberModifiers { IsIntrinsic = true }),
         };
         var propagated = shapes.Propagate(Calls(Static(resource, "Num", number)), number);
+        var called = Calls(Static(resource, "Same", shapes.Integer));
+        var color = Enum("Color", shapes.Integer);
+        var one = new ComparisonPattern(Node(), shapes.Integer, ComparisonKind.Equal, Literal(shapes.Integer, 1L));
+        var size = new Property("Size", shapes.Integer, new MemberModifiers { IsPure = true }) { DeclaringType = resource, Getter = new PropertyAccessor() };
         Expression[] operands = later switch
         {
             "propagates" => [propagated],
-            "calls" => [Calls(Static(resource, "Same", shapes.Integer))],
+            "calls" => [called],
             "propagates before a last one that adds" => [propagated, sum],
             "adds" => [sum],
+            "names an enum member" => [new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), color), "Red", color, member: new EnumMemberResult(new EnumMember("Red", true, null), color))],
+            "tests a constant" => [new IsPatternExpression(Node(), local, one, shapes.Boolean)],
+            "tests a property" => [new IsPatternExpression(
+                Node(), local, new PropertyPattern(Node(), shapes.Integer, [new PropertySubpattern(Node(), "Size", one, shapes.Integer, new PropertyResult(size, resource, []))]), shapes.Boolean)],
+            "switches over constants" => [Switch(local, Literal(shapes.Integer, 5L))],
+            "switches to an arm that propagates" => [Switch(local, propagated)],
+            "tests a call" => [new IsPatternExpression(Node(), called, one, shapes.Boolean)],
+            "assigns a local" => [new AssignmentExpression(Node(), local, Literal(shapes.Integer, 3L), shapes.Integer)],
+            "casts to a wider type" => [new CastExpression(Node(), local, shapes.Integer, [], shapes.Integer)],
+            "takes an enum's default" => [new DefaultExpression(Node(), color)],
             "reads a field" => [new FieldReferenceExpression(Node(), new Field("Limit", shapes.Integer, default, new MemberModifiers { IsStatic = true }) { DeclaringType = resource })],
             _ => [local],
         };
         var take = Static(resource, "Take", shapes.Void, [Owned(resource), .. operands.Select((_, i) => new Parameter($"n{i}", shapes.Integer))]);
 
         var exits = PurityJudge.ExitDrops(Block(new ExpressionStatement(Calls(take, [payload, .. operands]))), member: null);
+
+        Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    [Theory]
+    [InlineData("argument", "propagates", true)]
+    [InlineData("argument", "switches to an arm that propagates", true)]
+    [InlineData("argument", "calls", false)]
+    [InlineData("argument", "is constant", false)]
+    [InlineData("entry", "propagates", true)]
+    [InlineData("entry", "calls", false)]
+    [InlineData("entry", "is constant", false)]
+    [InlineData("last entry", "propagates", false)]
+    public void APayloadAnObjectTakesEndsInTheScopeWhenALaterInitializerEntryPropagates(string given, string entry, bool ends)
+    {
+        var (resource, drop, payload) = LinearPayload();
+        var box = Class("Box");
+        var constructor = new Constructor("Box", box, given == "argument" ? [Owned(resource)] : [], default) { DeclaringType = box };
+        var held = new Field("Held", resource, default, default) { DeclaringType = box };
+        var number = shapes.Result(shapes.Integer, shapes.Text);
+        var propagated = shapes.Propagate(Calls(Static(resource, "Num", number)), number);
+        var count = new ObjectInitializerAssignment(Node(), "N", entry switch
+        {
+            "propagates" => propagated,
+            "switches to an arm that propagates" => Switch(new LocalReferenceExpression(Node(), new LocalVariable("k", shapes.Integer)), propagated),
+            "calls" => Calls(Static(resource, "Same", shapes.Integer)),
+            _ => Literal(shapes.Integer, 1L),
+        }, shapes.Integer);
+        var holding = new ObjectInitializerAssignment(Node(), "Held", payload, resource, member: new FieldResult(held, box, []));
+        var creation = given switch
+        {
+            "argument" => new NewExpression(Node(), box, [payload], constructor, [count], [resource]),
+            "entry" => new NewExpression(Node(), box, [], constructor, [holding, count], []),
+            _ => new NewExpression(Node(), box, [], constructor, [count, holding], []),
+        };
+
+        var exits = PurityJudge.ExitDrops(Block(new ExpressionStatement(creation)), member: null);
 
         Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
     }
@@ -161,6 +221,13 @@ public sealed class ResultFlowTests
         resource.MethodsList.Add(drop);
         var type = shapes.Result(resource, shapes.Text);
         return (resource, drop, shapes.Propagate(Calls(Static(resource, "Get", type)), type));
+    }
+
+    private SwitchExpression Switch(Expression scrutinee, Expression first)
+    {
+        var one = new ComparisonPattern(Node(), shapes.Integer, ComparisonKind.Equal, Literal(shapes.Integer, 1L));
+        return new SwitchExpression(Node(), scrutinee,
+            [new SwitchArm(Node(), one, null, first), new SwitchArm(Node(), new CatchAllPattern(Node(), shapes.Integer, null), null, Literal(shapes.Integer, 2L))], shapes.Integer);
     }
 
     private static Parameter Owned(ClassType type)

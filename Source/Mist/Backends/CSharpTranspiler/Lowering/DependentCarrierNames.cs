@@ -118,16 +118,31 @@ internal static class DependentCarrierNames
     }
 
     /// <summary>
-    /// C# lets no type declare a member named like its own type parameter or its own value property, and flattening makes a
-    /// base struct's members the derived struct's own, where Mist keeps them the base's.
+    /// C# lets no type declare a member named like its own type parameter or its own value property. A type is given members
+    /// it does not declare, a base struct's by flattening and an abstract's defaults, and in Mist each stays its declarer's.
     /// </summary>
     internal static bool NamesAbsorbedMember(TypeParameter parameter)
     {
-        return parameter is { DeclaringMethod: null, DeclaringType: StructType { BaseType: not null } derived }
-            && DefaultSynthesis.FlattenedAncestors(derived).Exists(link =>
-                link.Ancestor.MethodsList.Exists(method => method.Name == parameter.Name)
-                || link.Ancestor.PropertiesList.Exists(property => property.Name == parameter.Name)
-                || link.Ancestor.FieldsList.Exists(field => field.Name == parameter.Name));
+        return parameter is { DeclaringMethod: null, DeclaringType: ConcreteType type }
+            && (TakesDefault(type.BaseAbstractTypes, parameter.Name)
+                || (type is StructType { BaseType: not null } derived && DefaultSynthesis.FlattenedAncestors(derived).Exists(link =>
+                    link.Ancestor.MethodsList.Exists(method => method.Name == parameter.Name)
+                    || link.Ancestor.PropertiesList.Exists(property => property.Name == parameter.Name)
+                    || link.Ancestor.FieldsList.Exists(field => field.Name == parameter.Name))));
+    }
+
+    private static bool TakesDefault(IReadOnlyList<IMistType> bases, string name)
+    {
+        foreach(var each in bases)
+        {
+            if(((each as ConstructedType)?.Definition ?? each) is AbstractType definition
+                && (definition.MethodsList.Exists(method => method.Body is not null && method.Name == name) || TakesDefault(definition.BaseAbstractTypes, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string DeclaredParameter(TypeParameter parameter)

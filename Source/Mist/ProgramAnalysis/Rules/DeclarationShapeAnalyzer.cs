@@ -29,6 +29,11 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 {
                     Report(context, member.DeclarationNode, ProgramAnalysisDiagnostics.DependentParameterConflictsWithMember, new NameValue(parameter.Name), DiagnosticSnapshot.Type(member));
                 }
+
+                foreach(var named in MembersNamedLikeParameters(member))
+                {
+                    Report(context, named.Node, ProgramAnalysisDiagnostics.TypeParameterConflictsWithMember, new NameValue(named.Name), DiagnosticSnapshot.Type(member));
+                }
             }
 
             switch(type)
@@ -136,6 +141,18 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             if(parameter is { IsDependent: true, IsPack: false } && named.Contains(parameter.Name))
             {
                 yield return parameter;
+            }
+        }
+    }
+
+    public static IEnumerable<(string Name, SyntaxNode? Node)> MembersNamedLikeParameters(MemberType type)
+    {
+        foreach(var parameter in type.TypeParametersList)
+        {
+            if(parameter is { IsDependent: false, IsPack: false }
+                && Members(type).FirstOrDefault(member => member.Name == parameter.Name) is { Name: { } name, Node: var node })
+            {
+                yield return (name, node);
             }
         }
     }

@@ -100,7 +100,7 @@ internal static partial class BodyEmitter
     {
         var render = RenderReached(assignment.Target, diagnostics);
         return UnsafeReach.Assignment(assignment, operand => UnsafeReach.IsAbsorbed && ReferenceEquals(operand, assignment.Value) ? entered() : render(operand),
-            () => ReplayTarget(assignment.Target, diagnostics));
+            () => ReplayTarget(assignment.Target, diagnostics), discarded: IsDiscarded(assignment));
 
         string entered()
         {

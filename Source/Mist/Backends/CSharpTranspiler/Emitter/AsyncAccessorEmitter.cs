@@ -141,7 +141,7 @@ internal static class AsyncAccessorEmitter
     public static bool EmitUse(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var assignment = expression as AssignmentExpression;
-        var target = assignment?.Target ?? expression;
+        var target = WrittenStatic.Of(assignment?.Target ?? expression);
         if(target is IndexExpression { Receiver: ThisExpression } inherited
             && AsyncAccessorReceiver.InheritedIndexerPosition(inherited, ReceiverSpelling.CarriedType ?? BodyEmitter.EnclosingType ?? FieldReceiver.HoldingType) is { } position)
         {

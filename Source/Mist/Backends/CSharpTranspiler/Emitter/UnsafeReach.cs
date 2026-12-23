@@ -258,7 +258,7 @@ internal sealed partial class UnsafeReach : IDisposable
         };
     }
 
-    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay)
+    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay, bool discarded)
     {
         if(current is not { } reach)
         {
@@ -278,7 +278,9 @@ internal sealed partial class UnsafeReach : IDisposable
 
             if(!assignment.IsCoalescing)
             {
-                return $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})";
+                return discarded
+                    ? $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})"
+                    : reach.Assigned(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{set}(__t, __k, __v)", Stored(assignment, render));
             }
 
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
@@ -286,7 +288,7 @@ internal sealed partial class UnsafeReach : IDisposable
             return reach.Coalesced(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", render(assignment.Value));
         }
 
-        var (property, receiverType, renderReceiver) = assignment.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(assignment.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access
@@ -310,13 +312,19 @@ internal sealed partial class UnsafeReach : IDisposable
 
         var target = Leading(property.DeclaringType, property.Modifiers.IsStatic, renderReceiver);
 
-        if(!assignment.IsCoalescing)
+        if(!assignment.IsCoalescing && discarded)
         {
             return $"{setter}({target}, {render(assignment.Value)})";
         }
 
-        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var typedTarget = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : target;
+
+        if(!assignment.IsCoalescing)
+        {
+            return reach.Assigned(InPlace(property), typedTarget, "(object?)null", $"{setter}(__t, __v)", Stored(assignment, render));
+        }
+
+        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
 
         return reach.Coalesced(InPlace(property), typedTarget, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", render(assignment.Value));
     }
@@ -345,7 +353,7 @@ internal sealed partial class UnsafeReach : IDisposable
             return reach.Updated(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", operate("__o"), postfix);
         }
 
-        var (property, receiverType, renderReceiver) = compound.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(compound.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access

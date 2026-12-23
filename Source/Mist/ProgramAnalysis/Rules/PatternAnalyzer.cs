@@ -57,7 +57,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests, bool asks = false)
     {
-        foreach(var (pattern, flowing) in Flatten(root, input, context.Model.TypeInterner))
+        foreach(var (pattern, flowing, isNamed) in Flatten(root, input, context.Model.TypeInterner))
         {
             switch(pattern)
             {
@@ -67,25 +67,25 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                     break;
 
                 case ComparisonPattern comparison:
-                    JudgeComparison(context, comparison, flowing, about);
+                    JudgeComparison(context, comparison, flowing, about, isNamed);
                     break;
             }
         }
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Flatten(
-        Pattern pattern, IMistType input, TypeInterner interner, UnionType? conjunctionInput = null)
+    private static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Flatten(
+        Pattern pattern, IMistType input, TypeInterner interner, UnionType? conjunctionInput = null, IMistType? named = null)
     {
-        yield return (pattern, TestInput(pattern, input, conjunctionInput));
+        yield return named is not null && IsLiteral(pattern) ? (pattern, named, true) : (pattern, TestInput(pattern, input, conjunctionInput), false);
 
         var nested = pattern switch
         {
             TypeTestPattern { Refinement: { } refinement } test
                 when Comparability.Misordered(refinement) is null && Comparability.Mismatched(refinement, interner) is null
                 => Flatten(refinement, test.NarrowedType, interner),
-            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner, conjunctionInput ?? input as UnionType),
-            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner, conjunctionInput)),
-            NegatedPattern negated => Flatten(negated.Operand, input, interner, conjunctionInput),
+            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner, conjunctionInput ?? input as UnionType, named),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner, conjunctionInput, named)),
+            NegatedPattern negated => Flatten(negated.Operand, input, interner, conjunctionInput, named),
             PropertyPattern property
                 => (property.TypeTest is { } typeTest ? Flatten(typeTest, input, interner, conjunctionInput) : [])
                     .Concat(property.Subpatterns.SelectMany(subpattern => Flatten(subpattern.Pattern, subpattern.MemberType, interner))),
@@ -116,23 +116,46 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             : input;
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Conjuncts(
-        ConjunctionPattern conjunction, IMistType input, TypeInterner interner, UnionType? conjunctionInput)
+    private static IEnumerable<(Pattern Pattern, IMistType Input, bool IsNamed)> Conjuncts(
+        ConjunctionPattern conjunction, IMistType input, TypeInterner interner, UnionType? conjunctionInput, IMistType? named)
     {
         var narrowed = input;
 
         foreach(var operand in conjunction.Operands)
         {
-            foreach(var entry in Flatten(operand, narrowed, interner, conjunctionInput))
+            foreach(var entry in Flatten(operand, narrowed, interner, conjunctionInput, narrowed is TypeParameter ? named : null))
             {
                 yield return entry;
             }
+
+            named = Named(operand) ?? named;
 
             if(ConversionRelation.IsWithin(operand.NarrowedType, narrowed))
             {
                 narrowed = operand.NarrowedType;
             }
         }
+    }
+
+    /// <summary>
+    /// The type a test names, which a constant after it in one conjunction is compared at. Over a type parameter the
+    /// input itself stays open, since closing the parameter with a union leaves a later type test answerable, while C#
+    /// converts the constant to the named type whatever the closing is. It is refused only where C# is certain to.
+    /// </summary>
+    private static IMistType? Named(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern { TestsAbsence: false, IsFailed: false, NarrowedType: not UnionType } test => test.NarrowedType,
+            PropertyPattern { TypeTest: { } heading } => Named(heading),
+            ConjunctionPattern every => every.Operands.Select(Named).LastOrDefault(named => named is not null),
+            _ => null,
+        };
+    }
+
+    private static bool IsLiteral(Pattern pattern)
+    {
+        return pattern is ComparisonPattern { Bound: LiteralExpression or UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression } };
     }
 
     private static void Note(ErasedTests tests, IMistType from, IMistType to)
@@ -272,9 +295,9 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             || Possible(input, tested, interner);
     }
 
-    private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about)
+    private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about, bool isNamed)
     {
-        if(ComparisonFinding(comparison, input, context.Model.TypeInterner) is { } descriptor)
+        if(ComparisonFinding(comparison, input, context.Model.TypeInterner, isNamed) is { } descriptor)
         {
             var expressions = descriptor.Number == ProgramAnalysisDiagnostics.PatternNotComparable.Number ? new[] { about } : [about, comparison.Bound];
             var args = descriptor.Number == ProgramAnalysisDiagnostics.PatternNotComparable.Number
@@ -284,7 +307,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner)
+    internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner, bool isNamed = false)
     {
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
@@ -296,7 +319,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return null;
         }
 
-        if(input is UnionType && !isNewtype)
+        if((input is UnionType || isNamed) && !isNewtype)
         {
             return OptionalFinding(comparison, held, interner);
         }

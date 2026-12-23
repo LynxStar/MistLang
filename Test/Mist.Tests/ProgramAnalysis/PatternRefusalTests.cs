@@ -729,6 +729,74 @@ public sealed class PatternRefusalTests
         Assert.Null(PatternAnalyzer.TypeFinding(test, input, model.Interner, asksOnly: true));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("int-then-long", "MIST0197")]
+    [InlineData("int-then-text", "MIST0197")]
+    [InlineData("int-then-not-long", "MIST0197")]
+    [InlineData("int-then-either", "MIST0197")]
+    [InlineData("int-then-above-long", "MIST0197")]
+    [InlineData("text-then-above", "MIST0196")]
+    [InlineData("int-member-then-long", "MIST0197")]
+    [InlineData("long-then-int", null)]
+    [InlineData("unsigned-then-long", null)]
+    [InlineData("comparable-then-int", null)]
+    [InlineData("int-then-read-bound", null)]
+    [InlineData("long-before-int", null)]
+    [InlineData("union-then-text", null)]
+    [InlineData("holder-with-a-long-member", null)]
+    public void AConstantAfterATypeTestOverATypeParameter_IsComparedAtTheTestedType(string shape, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var wide = h.Built.Type("Int64");
+        var holder = HandBuiltModel.Class("Holder");
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Int), "MinValue", h.Int);
+
+        TypeTestPattern test(IMistType type)
+        {
+            return new TypeTestPattern(HandBuiltModel.Node(), type, null);
+        }
+
+        ComparisonPattern compare(object value, ComparisonKind kind = ComparisonKind.Equal)
+        {
+            return h.Compare(open, kind, value is long number ? h.Literal(number, wide) : value);
+        }
+
+        PropertyPattern member(IMistType type, Pattern pattern)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), type, [new PropertySubpattern(HandBuiltModel.Node(), "Raw", pattern, open, new NotFoundResult())]);
+        }
+
+        ConjunctionPattern both(params Pattern[] operands)
+        {
+            return new ConjunctionPattern(HandBuiltModel.Node(), open, operands);
+        }
+
+        var (input, pattern) = shape switch
+        {
+            "int-then-long" => ((IMistType)open, (Pattern)both(test(h.Int), compare(1L))),
+            "int-then-text" => (open, both(test(h.Int), compare("a"))),
+            "int-then-not-long" => (open, both(test(h.Int), new NegatedPattern(HandBuiltModel.Node(), open, compare(1L)))),
+            "int-then-either" => (open, both(test(h.Int), new DisjunctionPattern(HandBuiltModel.Node(), open, [compare(1L), compare(2)]))),
+            "int-then-above-long" => (open, both(test(h.Int), compare(1L, ComparisonKind.GreaterThan))),
+            "text-then-above" => (open, both(test(h.String), compare(3, ComparisonKind.GreaterThan))),
+            "int-member-then-long" => (holder, member(holder, both(test(h.Int), compare(1L)))),
+            "long-then-int" => (open, both(test(wide), compare(1))),
+            "unsigned-then-long" => (open, both(test(h.Built.Type("UInt64")), compare(1L))),
+            "comparable-then-int" => (open, both(test(h.Built.Type("IComparable")), compare(1))),
+            "int-then-read-bound" => (open, both(test(h.Int), h.Compare(open, ComparisonKind.GreaterThan, limit))),
+            "long-before-int" => (open, both(compare(1L), test(h.Int))),
+            "union-then-text" => (open, both(test(new UnionType([h.Int, wide])), compare("a"))),
+            "holder-with-a-long-member" => (open, both(test(holder), member(holder, compare(1L)))),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var findings = h.Built.Analyze(new PatternAnalyzer(), new IsPatternExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(input), pattern, h.Bool));
+
+        Assert.Equal(expected, findings.Select(finding => finding.Number.Value).SingleOrDefault());
+    }
+
     private static (IMistType Input, Pattern[] Earlier, Pattern Later, TypeInterner Interner) RelationalArms(string shape)
     {
         var h = new HandBuiltRefinements();

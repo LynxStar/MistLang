@@ -125,33 +125,38 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("mist-enum-over-int", null, null)]
-    [InlineData("mist-enum-over-string", "MIST0197", null)]
-    [InlineData("mist-enum-over-class", "MIST0197", null)]
-    [InlineData("clr-enum-over-int", "MIST0197", "MIST0197")]
-    [InlineData("clr-enum-over-nested", "MIST0197", "MIST0197")]
-    [InlineData("clr-enum-over-class", "MIST0197", null)]
-    [InlineData("clr-enum-over-converting-class", null, null)]
-    public void AnEnumConstantOverANewtypeIsRefusedOnlyWhereNoOperatorComparesThem(string shape, string? plain, string? optional)
+    [InlineData("mist-enum-over-int", null)]
+    [InlineData("mist-enum-over-widening-class", null)]
+    [InlineData("mist-enum-over-comparing-struct", null)]
+    [InlineData("mist-enum-over-string", "MIST0197")]
+    [InlineData("mist-enum-over-class", "MIST0197")]
+    [InlineData("clr-enum-over-int", "MIST0197")]
+    [InlineData("clr-enum-over-nested", "MIST0197")]
+    [InlineData("clr-enum-over-class", "MIST0197")]
+    [InlineData("clr-enum-over-converting-class", null)]
+    public void AnEnumConstantGetsOneAnswerOverANewtypeAndItsOptional(string shape, string? expected)
     {
         var h = new HandBuiltRefinements();
         var integral = h.Built.Type("Int32");
         integral.Modifiers = integral.Modifiers with { IsIntrinsic = true };
         var constant = HandBuiltModel.Enum("Color", integral);
         constant.Assembly = shape.StartsWith("mist", StringComparison.Ordinal) ? new MistAssembly("Probe", MistAssemblyKind.Self) : MistAssembly.Ambient;
-        var newtype = shape[(shape.LastIndexOf("over-", StringComparison.Ordinal) + 5)..] switch
+        ConcreteType newtype = shape[(shape.LastIndexOf("over-", StringComparison.Ordinal) + 5)..] switch
         {
             "int" => Wrapping(integral),
             "string" => Wrapping(h.Built.Type("String")),
             "nested" => Wrapping(Wrapping(integral), "Outer"),
             "class" => Wrapping(HandBuiltModel.Class("Point")),
+            "widening-class" => Converting(Wrapping(HandBuiltModel.Class("Point")), h.Built.Type("Int64")),
             "converting-class" => Converting(Wrapping(HandBuiltModel.Class("Point")), constant),
+            "comparing-struct" => h.Built.NewtypeComparedWith(constant),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var bound = EnumRefinementModel.Member(constant, "Red", null);
 
-        Assert.Equal(plain, finding(newtype));
-        Assert.Equal(optional, finding(new UnionType([newtype, h.Built.Type("Void")])));
+        Assert.Equal(expected, finding(newtype));
+        Assert.Equal(expected, finding(h.Refine(newtype, ComparisonKind.Equal, 1)));
+        Assert.Equal(expected, finding(new UnionType([newtype, h.Built.Type("Void")])));
 
         string? finding(IMistType input)
         {

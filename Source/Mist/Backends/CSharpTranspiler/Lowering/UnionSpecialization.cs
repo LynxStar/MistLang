@@ -574,6 +574,8 @@ internal sealed partial class UnionSpecialization
             require(parameter);
         }
 
+        requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
+
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
             _ = requiredTypes.Add(type);
@@ -594,6 +596,11 @@ internal sealed partial class UnionSpecialization
                     {
                         require(constructed, ofExtensions: true);
                         requireEnclosing(carried.OfCopy(constructed));
+
+                        if(TypeParameterOccurrences.BearsUnknown(constructed) && BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                        {
+                            _ = requiredTypes.Add(reached);
+                        }
                     }
                 }
 

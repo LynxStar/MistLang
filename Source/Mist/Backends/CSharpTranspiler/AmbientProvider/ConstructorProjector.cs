@@ -37,6 +37,7 @@ internal static class ConstructorProjector
                 NativeParameterDefaults = [.. nativeParameters.Select(parameter => parameter.IsOptional ? parameter.RawDefaultValue : null)],
                 SetsRequiredMembers = ClrAttributes.Contain(
                     ctor.GetCustomAttributesData(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"),
+                ClrHidesAttribute = ClrAttributes.AnyUnreadable(ctor.GetCustomAttributesData()),
             };
             AttributeProjector.Project(ctor, projected.AttributesList, concreteType.Scope, resolver);
             concreteType.ConstructorsList.Add(projected);

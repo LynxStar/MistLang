@@ -20,7 +20,8 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
-        UnitHoisting.InlineArguments? inline = null)
+        UnitHoisting.InlineArguments? inline = null,
+        bool packs = false)
     {
         if(callee?.SourceDeclaration is not null)
         {
@@ -53,6 +54,11 @@ internal static partial class BodyEmitter
             }
 
             Separate(written++, writer);
+            if(packs && collected?.Slot == next)
+            {
+                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+            }
+
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
             var target = parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null;
             if(i == flattened)
@@ -101,6 +107,17 @@ internal static partial class BodyEmitter
                 }
             }
         }
+
+        if(packs && collected is var (first, _))
+        {
+            if(next <= first)
+            {
+                Separate(written, writer);
+                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+            }
+
+            writer.Append("]");
+        }
     }
 
     private static void EmitFilledPack(IReadOnlyList<Expression> arguments, int start, int count, IMistType type, CSharpWriter writer,
@@ -127,12 +144,15 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        var collection = parameterTypes is not null && flattened < parameterTypes.Count ? parameterTypes[flattened] : parameters[flattened].Type;
-
-        return ParamsCollection.ElementOf(collection) is { } element
+        return ParamsCollection.ElementOf(CollectionType(parameters, parameterTypes)) is { } element
             && (arguments.Count != parameters.Count || !ParamsCollection.IsHandedWhole(arguments[flattened].Type))
                 ? (flattened, element)
                 : null;
+    }
+
+    private static IMistType CollectionType(IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType>? parameterTypes)
+    {
+        return parameterTypes?.ElementAtOrDefault(parameters.Count - 1) ?? parameters[^1].Type;
     }
 
     internal static void EmitFilledArgument(

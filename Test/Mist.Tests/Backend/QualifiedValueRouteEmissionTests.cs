@@ -64,7 +64,7 @@ public sealed class QualifiedValueRouteEmissionTests
         Qualify(only, 3);
         using var routes = SlotRoutes.Enter([n]);
 
-        Assert.Equal("__Size_Both0", AbstractDispatch.AnswerName(sized.MethodsList[0], only));
+        Assert.Equal("__Size_Both0", AbstractDispatch.AnswerName(sized.MethodsList[0], only, HandBuiltRefinements.Local(only, "o")));
         Assert.Empty(AbstractDispatch.Values(sized.MethodsList[0], HandBuiltRefinements.Local(only, "o"), enclosing: null, diagnostics: null));
     }
 
@@ -78,7 +78,7 @@ public sealed class QualifiedValueRouteEmissionTests
         var held = slots.Closed(forwarding, slots.Capture(new LocalVariable("k", slots.Int)).Value);
         using var routes = SlotRoutes.Enter([n, capacity]);
 
-        Assert.Equal("__Size_Ring0", AbstractDispatch.AnswerName(sized.MethodsList[0], held));
+        Assert.Equal("__Size_Ring0", AbstractDispatch.AnswerName(sized.MethodsList[0], held, HandBuiltRefinements.Local(held, "o")));
         Assert.Empty(AbstractDispatch.Values(sized.MethodsList[0], HandBuiltRefinements.Local(held, "o"), enclosing: null, diagnostics: null));
     }
 

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -77,6 +78,24 @@ public sealed class NativeDefaultsTests
         derived.NativeSlotOverridesList.Add((other, true));
 
         Assert.True(NativeDefaults.Answer(slot, owner, [derived, owner]));
+    }
+
+    [Theory]
+    [InlineData("String", true)]
+    [InlineData("Int32", false)]
+    public void ASetterRestatedAtOneClosing_SuppliesThatClosingAlone(string argument, bool supplied)
+    {
+        var owner = Interface("ICell<>");
+        var held = new TypeParameter("T", 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(held);
+        var slot = new Property("Held", held, default) { DeclaringType = owner, Setter = new PropertyAccessor() };
+        var derived = Interface("IDerived<>", owner);
+        var passed = new TypeParameter("U", 0, derived.Scope, derived);
+        derived.TypeParametersList.Add(passed);
+        derived.NativeSetterOverridesList.Add((new ConstructedType(owner, [passed]), slot, false));
+        var reaching = TypeSubstitution.ForReceiver(new ConstructedType(derived, [built.Type("String")]));
+
+        Assert.Equal(supplied, NativeDefaults.Sets(slot, owner, new ConstructedType(owner, [built.Type(argument)]), [(derived, reaching)]));
     }
 
     private (AbstractType Owner, Method Slot) Slot(bool hasBody)

@@ -239,6 +239,7 @@ internal sealed class ConformanceBuilder
             DeclaredThisTier = method.DeclaredThisTier,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
+            ClrHidesAttribute = method.ClrHidesAttribute,
         };
 
         closed.EnclosingConditions.AddRange(method.EnclosingConditions);
@@ -267,6 +268,7 @@ internal sealed class ConformanceBuilder
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,
             ClrLeavesNull = parameter.ClrLeavesNull,
+            ClrHidesAttribute = parameter.ClrHidesAttribute,
         };
 
         closed.AttributesList.AddRange(parameter.AttributesList);

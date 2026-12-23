@@ -66,6 +66,26 @@ public sealed class ClosedSwitchArmTests
         Assert.Equal(arms, PackTuplePatterns.Reached(arms));
     }
 
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("String")]
+    public void AParameterClosedWithAnOptional_RepeatsATestOfItsPresentType(string present)
+    {
+        var tested = built.Type(present);
+        var before = new[] { Arm(tested, throughUnion: false), Arm(open, throughUnion: false) };
+        var after = new[] { Arm(open, throughUnion: false), Arm(tested, throughUnion: false) };
+
+        using var closed = Closing(Optional(tested));
+
+        Assert.Equal(before.Take(1), PackTuplePatterns.Reached(before));
+        Assert.Equal(after.Take(1), PackTuplePatterns.Reached(after));
+    }
+
+    private UnionType Optional(IMistType present)
+    {
+        return new UnionType([present, built.Type("Void")]);
+    }
+
     private IDisposable Closing(IMistType argument)
     {
         return TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [argument]));

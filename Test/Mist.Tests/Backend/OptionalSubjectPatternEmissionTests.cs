@@ -1,6 +1,11 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -46,5 +51,32 @@ public sealed class OptionalSubjectPatternEmissionTests
             new TypeTestPattern(HandBuiltModel.Node(), integer, bound, integer), model.Type("Boolean"));
 
         Assert.DoesNotContain("var", PropertyPatternEmissionTests.Emit(test));
+    }
+
+    [Theory]
+    [InlineData("v", false, "(x is int __e1 && (int?)__e1 is var v)")]
+    [InlineData(null, false, "x is int")]
+    [InlineData(null, true, "x is not int")]
+    public void AParameterClosedWithAnOptional_IsTestedAsItsPresentType(string? binding, bool negated, string expected)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        Pattern test = new TypeTestPattern(HandBuiltModel.Node(), open, binding is null ? null : new LocalVariable(binding, open));
+
+        using var copy = Copy(open);
+
+        Assert.Equal(expected, Test(open, negated ? new NegatedPattern(HandBuiltModel.Node(), open, test) : test));
+    }
+
+    private IDisposable Copy(TypeParameter open)
+    {
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null);
+        return TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [new UnionType([integer, model.Type("Void")])]));
+    }
+
+    private string Test(IMistType subject, Pattern pattern)
+    {
+        BodyEmitter.ResetTemporaries();
+        var scrutinee = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", subject));
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, model.Type("Boolean")));
     }
 }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
@@ -36,9 +37,16 @@ internal static class ClosedArmTests
             return false;
         }
 
-        held = ConversionRelation.Unrefined(held);
+        // An absent value answers no test of a parameter, so its present type is all the test still asks for.
+        held = ConversionRelation.Unrefined(TypeNameEmitter.PresentOnly(narrow.NarrowedType) ?? held);
+        asked = OptionalUnion.IsOptional(held) ? asked : Present(asked);
         return SameEntry(wide.Constituent, narrow.Constituent)
             && (ConversionRelation.IsIdentity(held, asked) || ConversionRelation.Inherits(held, asked));
+    }
+
+    private static IMistType Present(IMistType type)
+    {
+        return OptionalUnion.InnerType(BodyEmitter.Unaliased(type)) ?? type;
     }
 
     private static bool SameEntry(IMistType? wide, IMistType? narrow)

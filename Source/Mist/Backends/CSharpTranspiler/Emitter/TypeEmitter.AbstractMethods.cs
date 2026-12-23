@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,13 +23,20 @@ internal static partial class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        var prefix = hides ? "new " : "";
+        var access = MemberAccessibility.Of(Accessibility.Public, method.DeclaringType, method);
+        if(UnionSpecialization.CopyOf(method) is not null)
+        {
+            access = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, access);
+        }
+
+        var hiding = hides ? "new " : "";
+        var prefix = (access == Accessibility.Public ? "" : MemberModifierEmitter.Spell(access)) + hiding;
         if(ConstructionLowering.TracksAbstractDispatch(method))
         {
             var runtime = ConstructionLowering.Runtime();
             var signature = MethodEmitter.EmitSignature(method, diagnostics, out var name,
                 leadingParameter: $"{runtime}.Call {ConstructionLowering.CallParameter}", trackConstruction: true);
-            WriteHeader($"internal {prefix}{signature}", MethodEmitter.ConstraintLines(method), writer);
+            WriteHeader($"internal {hiding}{signature}", MethodEmitter.ConstraintLines(method), writer);
             using(writer.Block())
             {
                 ConstructionDispatch.EmitReferenceLinks(method, writer);
@@ -39,14 +47,8 @@ internal static partial class TypeEmitter
             writer.WriteBlankLine();
             if(ConstructionDispatch.HasConstrainedCalls(method))
             {
-                ConstructionDispatch.EmitConstrainedMethod(method, prefix, writer, diagnostics);
+                ConstructionDispatch.EmitConstrainedMethod(method, hiding, writer, diagnostics);
             }
-        }
-
-        if(UnionSpecialization.CopyOf(method) is not null)
-        {
-            var access = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, Accessibility.Public);
-            prefix = (access == Accessibility.Public ? "" : MemberModifierEmitter.Spell(access)) + prefix;
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
@@ -136,6 +138,13 @@ internal static partial class TypeEmitter
                 writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
             }
         }
+    }
+
+    private static void EmitUnreachedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
     }
 
     private static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry uses, MemberType writer)

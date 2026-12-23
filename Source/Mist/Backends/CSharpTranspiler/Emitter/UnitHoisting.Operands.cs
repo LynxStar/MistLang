@@ -27,7 +27,7 @@ internal static partial class UnitHoisting
             IndexExpression index when BodyEmitter.ReplaysPayload(index.Receiver, [index.Index]) => [new Operand(index.Receiver, Reading: Reading.Location), IndexArgument(index)],
             IndexExpression index when BodyEmitter.HoldsElementFieldAcrossAwait(index)
                 => [new Operand(index.Receiver, Reading: Reading.Location, HoldsReceiver: true), IndexArgument(index)],
-            IndexExpression index => [ElementReceiver(index.Receiver), IndexArgument(index)],
+            IndexExpression index => [ElementReceiver(index), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
             FunctionReferenceExpression { Receiver: { } bound } => [Receiver(bound)],
@@ -51,7 +51,7 @@ internal static partial class UnitHoisting
             ResultConstructionExpression construction => [new Operand(construction.Payload)],
             ResultPropagationExpression propagation => [new Operand(propagation.Operand)],
             AsExpression asExpression => [new Operand(asExpression.Operand)],
-            IsPatternExpression isPattern => [new Operand(isPattern.Scrutinee)],
+            IsPatternExpression isPattern => [new Operand(isPattern.Scrutinee, ResumesSelection: BodyEmitter.ResumesSelectedOptional(isPattern.Scrutinee))],
             CloneExpression clone => [new Operand(clone.Source)],
             SpreadExpression spread => [new Operand(spread.Operand, Reading: Reading.Fixed)],
             SpreadSourceExpression source => [new Operand(source.Operand)],
@@ -66,7 +66,8 @@ internal static partial class UnitHoisting
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],
             SwitchExpression switchExpression =>
-                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression)),
+                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression),
+                    ResumesSelection: BodyEmitter.ResumesSelectedOptional(switchExpression.Scrutinee)),
                     .. switchExpression.Arms.SelectMany(Arm)],
             RangeExpression range => [.. new[] { range.Start, range.End }.OfType<Expression>().Select(bound => new Operand(bound))],
             _ => [],
@@ -247,7 +248,10 @@ internal static partial class UnitHoisting
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression { IsConditional: false } access when BodyEmitter.HoldsReceiverAcrossAwait(access.Receiver, call.Arguments)
                 => [new Operand(access.Receiver, Reading: Reading.Location, HoldsReceiver: true)],
+            MemberAccessExpression access when BodyEmitter.ResumesCalledSelection(call)
+                => [new Operand(access.Receiver, Reading: Reading.Location, HoldsReceiver: true, ResumesSelection: true)],
             MemberAccessExpression { IsConditional: false } access when BodyEmitter.ReplaysPayload(access.Receiver, call.Arguments) => [new Operand(access.Receiver, Reading: Reading.Location)],
+            MemberAccessExpression access when BodyEmitter.LendsCalledReceiver(call) => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [MemberReceiver(access)],
             _ => [new Operand(call.Receiver)],
         };
@@ -377,14 +381,16 @@ internal static partial class UnitHoisting
 
     private static Operand MemberReceiver(MemberAccessExpression access)
     {
-        return !access.IsConditional && (BodyEmitter.LendsHeldSelection(access.Receiver) || BodyEmitter.HeldSelection(access.Receiver) is not null)
+        return (!access.IsConditional && (BodyEmitter.LendsHeldSelection(access.Receiver) || BodyEmitter.HeldSelection(access.Receiver) is not null))
+                || BodyEmitter.LendsPropertyReceiver(access)
             ? new Operand(access.Receiver, Reading: Reading.Location)
             : Receiver(access.Receiver);
     }
 
-    private static Operand ElementReceiver(Expression receiver)
+    private static Operand ElementReceiver(IndexExpression index)
     {
-        return BodyEmitter.LendsHeldElementReceiver(receiver) ? new Operand(receiver, Reading: Reading.Location) : Receiver(receiver);
+        return BodyEmitter.ResumesElementSelection(index) ? new Operand(index.Receiver, Reading: Reading.Location, HoldsReceiver: true, ResumesSelection: true)
+            : BodyEmitter.LendsElementReceiver(index) ? new Operand(index.Receiver, Reading: Reading.Location) : Receiver(index.Receiver);
     }
 
     private static Operand Receiver(Expression receiver)

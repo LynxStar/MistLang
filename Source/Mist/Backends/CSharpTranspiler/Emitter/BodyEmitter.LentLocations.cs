@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false, bool absentable = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -77,6 +77,11 @@ internal static partial class BodyEmitter
             }
 
             return $"await {call};";
+        }
+
+        if(LifetimeLowering.Active.TaskOf(local) is { } held)
+        {
+            return TaskReleases.Held(LocalSlot(local), local.Type, held, !AwaitsReleases, dropsResult, absentable);
         }
 
         return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);
@@ -92,7 +97,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
+        if(!MayBeStruct(receiver) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
         {
             return false;
         }
@@ -111,7 +116,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(receiver);
         var plan = PlanLocation(source);
         if((awaitFollows || !LendsHeldSelection(receiver))
-            && !(lendSelection && plan.MayHoldSource && HasLenderSelection(source) && !ContainsAwait(source)))
+            && !(lendSelection && plan.MayHoldSource && (awaitFollows ? HasLenderSelection(source) : SelectsLocation(source))))
         {
             return false;
         }
@@ -124,13 +129,19 @@ internal static partial class BodyEmitter
 
     internal static bool LendsHeldSelection(Expression receiver)
     {
-        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && SelectsHeldValue(receiver);
+        return MayBeStruct(receiver) && SelectsHeldValue(receiver);
+    }
+
+    private static bool MayBeStruct(Expression receiver)
+    {
+        var type = Requirement.Unrefined(TypeNameEmitter.Closed(receiver.Type));
+        return type is TypeParameter || OwnedTypes.IsValue(type);
     }
 
     internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
     {
-        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
-            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(receiver));
+        return !blockingAwaits && MayBeStruct(receiver) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
+            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(SelectedStruct(receiver) ?? receiver));
     }
 
     internal static bool HoldsElementFieldAcrossAwait(IndexExpression element)
@@ -145,9 +156,16 @@ internal static partial class BodyEmitter
             && (NeedsHeldLocation(receiver) || SelectsHeldValue(receiver));
     }
 
-    private static bool EmitHeldElementReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static bool LendsElementReceiver(IndexExpression index)
     {
-        if(boundParts?.ContainsKey(receiver) == true || !LendsHeldElementReceiver(receiver))
+        return LendsHeldElementReceiver(index.Receiver) || ResumesElementSelection(index)
+            || (LendsSelectedReceiver(index.Receiver, StructWrites.Members(index)) && (!ContainsAwait(index.Index) || ResumesSelection(index)));
+    }
+
+    private static bool EmitLentElementReceiver(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var receiver = index.Receiver;
+        if(boundParts?.ContainsKey(receiver) == true || !LendsElementReceiver(index))
         {
             return false;
         }
@@ -163,10 +181,10 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static string RenderElementReceiver(Expression receiver, DiagnosticBag diagnostics)
+    private static string RenderElementReceiver(IndexExpression index, DiagnosticBag diagnostics)
     {
         var held = new CSharpWriter();
-        return EmitHeldElementReceiver(receiver, held, diagnostics) ? held.ToString() : RenderAt(receiver, PostfixPrecedence, diagnostics);
+        return EmitLentElementReceiver(index, held, diagnostics) ? held.ToString() : RenderAt(index.Receiver, PostfixPrecedence, diagnostics);
     }
 
     private static bool SelectsHeldValue(Expression receiver)
@@ -232,6 +250,7 @@ internal static partial class BodyEmitter
     {
         var location = PlanLocation(source);
         return NeedsPrivateStorage(source, location, acrossAwait)
+            || (acrossAwait && location.Kind == LocationKind.SelectedField && !NeedsResumableSelection(SelectedStruct(source)!))
             ? new LentLocation(LocationKind.Temporary, false)
             : location;
     }
@@ -241,6 +260,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(argument);
         return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null
                 || HeldSelection(source) is not null || NeedsResumableSelection(source)))
+            || (acrossAwait && SelectedStruct(source) is { } selected && NeedsResumableSelection(selected))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 
@@ -274,7 +294,7 @@ internal static partial class BodyEmitter
         return LocationOperand(source) switch
         {
             SwitchExpression choice => SwitchHoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0)
-                || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+                || PackTuplePatterns.Reached(choice).Any(arm => SelectionOwnsScrutinee(arm.Result)),
             CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
             _ => false,
         };
@@ -310,7 +330,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(expression) switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SuspendsWithPayload(arm.Result)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => SuspendsWithPayload(arm.Result)),
             CoalesceExpression coalesce when ReachedField(coalesce, readOnly: false) is { } field =>
                 HoldsValuePayload(field.Receiver) ? ContainsAwait(coalesce.Right) : SuspendsWithPayload(coalesce.Right),
             CoalesceExpression coalesce => ContainsAwait(coalesce.Right) || SuspendsWithPayload(coalesce.Left),
@@ -323,9 +343,11 @@ internal static partial class BodyEmitter
         source = LocationOperand(source);
         var (kind, mayHoldSource) = source switch
         {
-            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
+            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection)
                 .Any(arm => PlanLocation(arm.Result, selection.Type).MayHoldSource)),
             CoalesceExpression coalesce => (LocationKind.Coalesce, CoalesceMayHoldSource(coalesce)),
+            MemberAccessExpression { Receiver: var owner } when SelectedStruct(source) is { } selected
+                && (PlanLocation(selected).MayHoldSource || SelectsHeldValue(selected)) => (LocationKind.SelectedField, PlanLocation(owner).MayHoldSource),
             MemberAccessExpression { IsConditional: false } access when SelectedField(access) is not null
                 => (LocationKind.FieldProjection, MaySelectLender(access.Receiver)),
             AssignmentExpression { IsCoalescing: false } assignment
@@ -441,6 +463,12 @@ internal static partial class BodyEmitter
                 }
 
                 break;
+            case LocationKind.SelectedField:
+                var selected = SelectedStruct(argument)!;
+                var chosen = new CSharpWriter();
+                EmitLocation(selected, chosen, diagnostics, readOnly);
+                writer.Append(RenderSelectedField(argument, selected, $"({chosen})", diagnostics));
+                break;
             case LocationKind.Assignment:
                 EmitAssignedLocation((AssignmentExpression)argument, writer, diagnostics);
                 break;
@@ -466,6 +494,12 @@ internal static partial class BodyEmitter
                 EmitReturnedLoan(call, writer, diagnostics);
                 writer.Append(".ReadonlyNative");
                 break;
+            case LocationKind.Direct when HandedMarks(Operands.Unwrapped(argument)) is { Count: > 0 } marks:
+                var (handed, passing) = readOnly ? ("HandedIn", "in") : ("HandedRef", "ref");
+                writer.Append(string.Concat(marks.Select(_ => $"{TypeNames.Of("MistOwnership")}.{handed}({passing} ")));
+                EmitUnmarked(Operands.Unwrapped(argument), writer, diagnostics);
+                LifetimeLowering.Close(marks, writer);
+                break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));
                 break;
@@ -478,13 +512,19 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> HandedMarks(Expression location)
+    {
+        var marks = LifetimeLowering.MarksAfter(location);
+        return marks.All(mark => mark is { Owned: false, Receiver: null }) ? marks : [];
+    }
+
     internal static IEnumerable<Expression> PrivateLocations(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
         return PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) switch
         {
             LocationKind.Temporary => [source],
-            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms)
+            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice)
                 .SelectMany(arm => PrivateLocations(arm.Result, acrossAwait: false)),
             LocationKind.Coalesce when source is CoalesceExpression coalesce =>
                 ReachedField(coalesce, readOnly: false) is null
@@ -569,6 +609,7 @@ internal static partial class BodyEmitter
         Switch,
         Coalesce,
         FieldProjection,
+        SelectedField,
         Assignment,
         CompoundAssignment,
     }

@@ -117,6 +117,44 @@ public sealed class DelegateInvocationEmissionTests
         Assert.Equal(expected, writer.ToString());
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("func value", "new Fixture.Predicate(handler.Invoke)")]
+    [InlineData("switch over func values", "value switch { var _ => new Fixture.Predicate(handler.Invoke) }")]
+    [InlineData("the delegate itself", "handler")]
+    [InlineData("the delegate a CLR member answers", "handler")]
+    [InlineData("the delegate into a func", "new System.Func<int, int>(handler.Invoke)")]
+    [InlineData("the delegate into what a CLR member takes", "handler")]
+    public void AFunctionValueEntersADelegateSlotThroughItsConstruction(string shape, string expected)
+    {
+        var integer = Type("Int32", "Standard");
+        var predicate = Type("Predicate", "Fixture");
+        predicate.BaseType = Type("MulticastDelegate", "System");
+        predicate.MethodsList.Add(new Method("Invoke", integer, [new Parameter("input", integer)], default));
+        var function = new FunctionType([integer], integer);
+        var remembered = new FunctionType([integer], integer, clrDelegateType: predicate);
+        var handler = Local("handler", shape switch
+        {
+            "func value" or "switch over func values" => function,
+            "the delegate a CLR member answers" => remembered,
+            _ => predicate,
+        });
+        Expression value = shape == "switch over func values"
+            ? new SwitchExpression(null!, Local("value", integer), [new SwitchArm(null!, new CatchAllPattern(null!, integer, null), null, handler)], predicate)
+            : handler;
+        IMistType slot = shape switch
+        {
+            "the delegate into a func" => function,
+            "the delegate into what a CLR member takes" => remembered,
+            _ => predicate,
+        };
+
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitEntering(value, slot, writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
     private static TupleLiteralExpression Tuple(Expression first, Expression second)
     {
         return new TupleLiteralExpression(null!, [first, second], [null, null], new TupleType([first.Type, second.Type]));

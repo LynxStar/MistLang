@@ -57,7 +57,7 @@ internal static class StackSuspensions
 
     private static bool DefaultRefused(StructType type, DiagnosticBag diagnostics)
     {
-        var defaults = DefaultMemberDuplication.For(type, type.MethodsList).Select(restated => restated.Method)
+        var defaults = DefaultMemberDuplication.For(type, type.MethodsList).FindAll(restated => !restated.Unreached).Select(restated => restated.Method)
             .Where(method => AsyncPromotion.EmitsAsync(method) && !AsyncStructReceiver.RequiresLocation(method, type)).Distinct().ToList();
         foreach(var method in defaults)
         {

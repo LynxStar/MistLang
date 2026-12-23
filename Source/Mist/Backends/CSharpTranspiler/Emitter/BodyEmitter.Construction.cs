@@ -631,6 +631,13 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    internal static bool StoresThroughState(Expression target)
+    {
+        return ConstructionLowering.Carries(TypeNameEmitter.Closed(target.Type)) || MayWriteConstructedContents(target) || RebindsCapturedStorage(target)
+            || (AsyncAccessors.Member(target) is Property property
+                && (ConstructionLowering.TracksSetterCall(property) || ConstructionLowering.TracksPropertyStorage(property)));
+    }
+
     private static bool MayWriteConstructedContents(Expression target)
     {
         return target switch

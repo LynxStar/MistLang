@@ -65,7 +65,7 @@ public sealed class ReplacedTaskEmissionTests
     {
         var emitted = EmitSuspending(Declare(held, Started("First")), Run(Assign(held, Started("Recover", Ref(held)))));
 
-        Assert.Contains("t = Recover(t);", emitted, StringComparison.Ordinal);
+        AssertInOrder(emitted, "t = Recover(MistOwnership.Handed", "await t;");
         Assert.DoesNotContain("List<", emitted, StringComparison.Ordinal);
     }
 

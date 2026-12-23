@@ -38,6 +38,11 @@ internal static partial class UnitHoisting
         /// </summary>
         private LateLocation? LocationAfterHeldAwait(Expression expression, List<Operand> operands)
         {
+            if(operands is [{ HoldsReceiver: true, ResumesSelection: true, Expression: var selection }, ..] && BodyEmitter.ReturnedLeaf(selection) is { } leaf)
+            {
+                return IsRefused(leaf) ? null : new LateLocation(leaf, IsWritten: false);
+            }
+
             var target = expression switch
             {
                 AssignmentExpression assignment => assignment.Target,

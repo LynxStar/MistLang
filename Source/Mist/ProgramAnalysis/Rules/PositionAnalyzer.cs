@@ -328,7 +328,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             ListPatternElement element => element.Subpattern?.Node,
             _ => null,
         };
-        storage(source, use: access)?.Report(context, "lent by location", at);
+
+        // C# lends an element of a ReadOnlySpan<T> as a copy, which the callee may change.
+        if(storage(source, use: access) is { } hit && !PositionDecision.IsReadonlySpanElement(hit.At))
+        {
+            hit.Report(context, "lent by location", at);
+        }
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage, Func<bool>? writes = null)

@@ -52,23 +52,66 @@ public sealed class SuspendedReceiverEmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ASelectionBetweenLocalsIsMadeBeforeTheAwaitAndReachedAfterIt(bool coalesced)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ASelectionBetweenLocalsIsMadeBeforeTheAwaitAndReachedAfterIt(bool coalesced, bool ordinary)
     {
         var node = HandBuiltModel.Node();
-        var second = Ref(f.Local("b", ticket));
+        var type = ordinary ? HandBuiltModel.Struct("Pair") : ticket;
+        var second = Ref(f.Local("b", type));
         Expression selection = coalesced
-            ? new CoalesceExpression(node, Ref(f.Local("a", f.Optional(ticket))), second, ticket)
+            ? new CoalesceExpression(node, Ref(f.Local("a", f.Optional(type))), second, type)
             : new SwitchExpression(node, f.Condition(),
             [
-                new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, Ref(f.Local("a", ticket))),
+                new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, Ref(f.Local("a", type))),
                 new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, second),
-            ], ticket);
+            ], type);
 
         var emitted = Emit(Add(selection, awaits: true));
 
         Assert.Matches(@"(?s)^int (\w+) = 0;.*\1 = 1;.*int (\w+) = await pending;\s*return \(\(\1 == 0 \? ref .*\ba\b.* : ref b\)\)\.Add\(\2\);$", emitted);
+    }
+
+    [Fact]
+    public void AnOrdinaryStructAnArmBindsIsCopiedBeforeTheAwait()
+    {
+        var node = HandBuiltModel.Node();
+        var pair = HandBuiltModel.Struct("Pair");
+        var bound = f.Local("bound", pair);
+        var selection = new SwitchExpression(node, Ref(f.Local("a", pair)),
+        [
+            new SwitchArm(node, new CatchAllPattern(node, pair, bound), f.Condition(), Ref(bound)),
+            new SwitchArm(node, new CatchAllPattern(node, pair, null), null, Ref(f.Local("b", pair))),
+        ], pair);
+
+        var emitted = Emit(Add(selection, awaits: true));
+
+        Assert.Matches(@"(?s)\b(\w+) = bound;.*await pending;\s*return \(\(\w+ == 0 \? ref \1 : ref b\)\)\.Add\(\w+\);$", emitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReturnedReferenceASelectionChoosesIsNotReachedAfterTheAwait(bool awaits)
+    {
+        var node = HandBuiltModel.Node();
+        var pair = HandBuiltModel.Struct("Pair");
+        var slot = new Method("Slot", pair, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        var returned = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, pair), [], pair, slot, []);
+        var selection = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, returned),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("b", pair))),
+        ], pair);
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitSequenced(Add(selection, awaits), null, new CSharpWriter(), diagnostics);
+
+        var findings = diagnostics.ToImmutableArray();
+        Assert.Equal(awaits ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
     }
 
     [Theory]
@@ -268,7 +311,7 @@ public sealed class SuspendedReceiverEmissionTests
     private InvocationExpression Add(Expression receiver, params Expression[] arguments)
     {
         var parameters = arguments.Select((_, i) => new Parameter($"n{i}", f.Int32)).ToList();
-        var add = new Method("Add", f.Int32, parameters, default) { DeclaringType = (MemberType)ticket };
+        var add = new Method("Add", f.Int32, parameters, default) { DeclaringType = (MemberType)receiver.Type };
         return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, add.Name, f.Int32), arguments, f.Int32, add,
             [.. parameters.Select(parameter => parameter.Type)]);
     }

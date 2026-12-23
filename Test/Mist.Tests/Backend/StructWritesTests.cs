@@ -78,6 +78,20 @@ public sealed class StructWritesTests
         Assert.Equal(writes, StructWrites.ByGetter(Getter(structure, value)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAbstractMemberMayBeFilledByOneThatWritesItsStruct(bool promises)
+    {
+        var modifiers = new MemberModifiers { IsReadonly = promises };
+        var counter = new AbstractType("ICounter", "Probe", new Scope(null), null, null);
+        var property = new Property("Tick", integer, modifiers) { DeclaringType = counter, Getter = new PropertyAccessor() };
+        var indexer = new Indexer(integer, [new Parameter("at", integer)], modifiers) { DeclaringType = counter, Getter = new PropertyAccessor() };
+
+        Assert.Equal(!promises, StructWrites.ByMember(property));
+        Assert.Equal(!promises, StructWrites.ByMember(indexer));
+    }
+
     private static Field Field(MemberType owner, string name, IMistType type)
     {
         return new Field(name, type, default, default) { DeclaringType = owner };

@@ -108,12 +108,15 @@ internal static partial class BodyEmitter
         {
             switch(pattern)
             {
+                case PropertyPattern property when SameLocationType(type, property.NarrowedType) && RepeatsMember(property) && CellBindings(property).ToList() is { Count: > 0 } repeated:
+                    return RenderBindingLast(repeated, () => RenderLocatedProperties(property, location, type, diagnostics));
                 case PropertyPattern property when SameLocationType(type, property.NarrowedType):
                     return RenderLocatedProperties(property, location, type, diagnostics);
                 case ListPattern list when SameLocationType(type, list.NarrowedType) && (PatternCalls.CountOf(list) is not null || sharedReads?.Forwards(type) == true):
                     return RenderLocatedList(list, location, diagnostics);
                 case ConjunctionPattern conjunction:
-                    return "(" + string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
+                    var bound = ClosingProperties.Any && !RunsGetterBesideInstanceSlot(StructClauses(conjunction, type)) ? StructBindings(conjunction, location, type).ToList() : [];
+                    return RenderBindingLast(bound, () => string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))));
                 case DisjunctionPattern disjunction:
                     return "(" + string.Join(" || ", disjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
                 case NegatedPattern negated:
@@ -125,6 +128,46 @@ internal static partial class BodyEmitter
         return EnumVariantTested(pattern) is { } variant
             ? $"({location} == {Render(variant, diagnostics)})"
             : RenderPatternCondition(pattern, location, diagnostics);
+    }
+
+    private static string RenderBindingLast(List<(LocalVariable Binding, string Location)> late, Func<string> render)
+    {
+        string tests;
+        using(LocalNames.RenamePatternBindings([.. late.Select(bound => (bound.Binding, TemporaryName()))]))
+        {
+            tests = render();
+        }
+
+        return $"({string.Join(" && ", late.Select(bound => $"{bound.Location} is var {LocalNames.Of(bound.Binding)}").Prepend(tests))})";
+    }
+
+    private static bool RepeatsMember(PropertyPattern property)
+    {
+        return property.Subpatterns.DistinctBy(part => part.MemberName).Count() < property.Subpatterns.Count;
+    }
+
+    private static IEnumerable<(LocalVariable Binding, string Location)> StructBindings(Pattern pattern, string location, IMistType type)
+    {
+        var named = TypeNameEmitter.IsValueKind(type) && location.All(letter => char.IsLetterOrDigit(letter) || letter is '_' or '@');
+        return WholeBindings(pattern).Where(binding => named && LocalNames.PatternLocation(binding) is null && SameLocationType(type, binding.Type))
+            .Select(binding => (binding, location)).Concat(CellBindings(pattern));
+    }
+
+    private static IEnumerable<(LocalVariable Binding, string Location)> CellBindings(Pattern pattern)
+    {
+        return PropertyClauses(pattern).SelectMany(clause => clause.Subpatterns)
+            .SelectMany(part => sharedReads?.Of(part) is { InPlace: true } cell ? StructBindings(part.Pattern, cell.Value, part.MemberType) : CellBindings(part.Pattern));
+    }
+
+    private static void EmitBindingLast(Pattern pattern, List<HoistedTest>? hoisted, Action emit)
+    {
+        var late = hoisted is null || (pattern is PropertyPattern property && !RepeatsMember(property)) ? [] : CellBindings(pattern).ToList();
+        using(LocalNames.RenamePatternBindings([.. late.Select(bound => (bound.Binding, TemporaryName()))]))
+        {
+            emit();
+        }
+
+        hoisted?.AddRange(late.Select(bound => new HoistedTest($"{bound.Location} is var {LocalNames.Of(bound.Binding)}")));
     }
 
     private static bool AlwaysHolds(Pattern pattern, IMistType type)

@@ -383,6 +383,22 @@ public sealed class ClosingPropertyEmissionTests
     }
 
     [Fact]
+    public void AConjunctionBindsAStructOnceEveryOperandHasRunItsGetters()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var holder = HandBuiltModel.Struct("Holder");
+        var held = Computed(holder, "Held", At(1));
+        var size = Computed(holder, "Size", slots.Int);
+        var bound = new PropertyPattern(HandBuiltModel.Node(), holder, Of(holder, (held, Members((count, 1)))).Subpatterns, new LocalVariable("v", holder));
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), holder, [bound, Of(holder, (size, Equal(1)))]);
+
+        var emitted = Chosen(holder, both);
+
+        Assert.True(emitted.IndexOf("a is var v", StringComparison.Ordinal) > emitted.IndexOf("a.Size", StringComparison.Ordinal), emitted);
+    }
+
+    [Fact]
     public void AnArmAfterAGuardThatWaitsDoesNotReadARefStruct()
     {
         using var routes = SlotRoutes.Enter([slot]);

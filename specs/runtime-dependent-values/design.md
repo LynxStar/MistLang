@@ -1482,7 +1482,8 @@ it tests; one with a guard, a `switch` run for its effects and one whose result 
 a location test a copy taken before the first arm, so a guard can read or reassign
 the local without changing what later arms test. An arm that binds the local's own
 storage still tests that copy, unless a later arm follows its guard: then each arm
-tests the storage again, as C# does. The exception is a `switch` that C# cannot test as one
+tests the storage again, as C# does. A pattern binds a struct once all of it has
+matched, so the binding holds what every getter wrote. The exception is a `switch` that C# cannot test as one
 decision, as where its result is a location or an arm takes ownership of the value.
 It tests its arms one after another, and each arm reads any property again,
 answered by closing or not. A property that no type answers in two ways stays a

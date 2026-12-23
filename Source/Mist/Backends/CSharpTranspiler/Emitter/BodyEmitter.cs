@@ -2397,8 +2397,8 @@ internal static partial class BodyEmitter
                 break;
 
             case ConjunctionPattern conjunction:
-                EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
-                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
+                EmitBindingLast(conjunction, hoisted, () => EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
+                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics)));
                 break;
 
             case DisjunctionPattern disjunction:
@@ -2407,7 +2407,7 @@ internal static partial class BodyEmitter
                 break;
 
             case PropertyPattern property:
-                EmitPropertyPattern(property, hoisted, writer, diagnostics);
+                EmitBindingLast(property, hoisted, () => EmitPropertyPattern(property, hoisted, writer, diagnostics));
                 break;
 
             case TuplePattern tuple:

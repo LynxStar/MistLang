@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -16,12 +17,14 @@ public sealed class UnknownClosingCopyTests
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType box;
     private readonly ClassType parent;
+    private readonly AbstractType sight = new("ISight<>", "Probe", new Scope(null), null, null);
     private readonly IMistType text;
 
     public UnknownClosingCopyTests()
     {
         box = Generic("Box<>");
         parent = Generic("Base<>");
+        sight.TypeParametersList.Add(new TypeParameter("T", 0, sight.Scope, sight));
         text = slots.Refinements.Built.Type("String");
     }
 
@@ -35,6 +38,10 @@ public sealed class UnknownClosingCopyTests
     [InlineData("view", "derived view", true)]
     [InlineData("unknown", "unknown", false)]
     [InlineData("unknown", "known", false)]
+    [InlineData("abstract", "abstract", false)]
+    [InlineData("objects", "objects", false)]
+    [InlineData("abstracts", "abstracts", false)]
+    [InlineData("views", "views", true)]
     public void ABaseIsCopiedOnlyWhereItsConstructorIsHandedAnObjectItsNominalClosingIsNot(string closing, string argument, bool copied)
     {
         Derived(Named(closing), Chained(parent, parent.TypeParametersList[0]), Named(closing), Named(argument));
@@ -62,13 +69,13 @@ public sealed class UnknownClosingCopyTests
     [InlineData("view", "known", false, true)]
     [InlineData("view", "known", true, true)]
     [InlineData("view", "view", true, true)]
+    [InlineData("abstract", "abstract", false, false)]
+    [InlineData("abstract", "abstract", true, false)]
     public void ATupleIsJudgedByEachElementItHands(string closing, string argument, bool written, bool copied)
     {
         var target = new TupleType([Named(closing), slots.Int]);
         var held = new TupleType([Named(argument), slots.Int]);
-        Expression value = written
-            ? new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltRefinements.Local(held.ElementTypes[0], "k"), HandBuiltModel.Literal(slots.Int, 3L)], [null, null], target)
-            : HandBuiltRefinements.Local(held, "k");
+        Expression value = written ? Pair(held.ElementTypes[0], target) : HandBuiltRefinements.Local(held, "k");
         Derived(Named(closing), Chained(parent, new TupleType([parent.TypeParametersList[0], slots.Int])), target, value);
 
         Assert.Equal(copied, Copied(parent));
@@ -89,6 +96,7 @@ public sealed class UnknownClosingCopyTests
     [Theory]
     [InlineData("view", true)]
     [InlineData("unknown", false)]
+    [InlineData("abstract", false)]
     public void AnArrayLiteralIsAViewWhereItsElementsAre(string element, bool copied)
     {
         var target = slots.Closed(slots.Array, Named(element), slots.Literal(1));
@@ -96,6 +104,23 @@ public sealed class UnknownClosingCopyTests
             new ArrayLiteralExpression(HandBuiltModel.Node(), Named(element), [HandBuiltRefinements.Local(Named("derived"), "k")], target));
 
         Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("view", true, false)]
+    [InlineData("view", false, true)]
+    [InlineData("known", true, true)]
+    public void ABaseWhoseCopiesHaveNoEndStaysGenericWhereCSharpConvertsWhatItIsHanded(string argument, bool written, bool refused)
+    {
+        var target = new TupleType([Named("view"), slots.Int]);
+        var held = new TupleType([Named(argument), slots.Int]);
+        Expression value = written ? Pair(held.ElementTypes[0], target) : HandBuiltRefinements.Local(held, "k");
+        Derived(Named("view"), Chained(parent, new TupleType([parent.TypeParametersList[0], slots.Int])), target, value);
+        _ = slots.Closed(parent, slots.Closed(box, parent.TypeParametersList[0]));
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        Assert.Equal(refused, Copied(parent, diagnostics));
+        Assert.Equal(refused ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(reported => reported.Number));
     }
 
     [Theory]
@@ -113,10 +138,15 @@ public sealed class UnknownClosingCopyTests
         Assert.Equal(unknown, Copied(parent));
     }
 
-    private bool Copied(ClassType type)
+    private bool Copied(ClassType type, DiagnosticBag? diagnostics = null)
     {
-        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics ?? new DiagnosticBag());
         return UnionSpecialization.Specializes(type);
+    }
+
+    private TupleLiteralExpression Pair(IMistType first, TupleType target)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltRefinements.Local(first, "k"), HandBuiltModel.Literal(slots.Int, 3L)], [null, null], target);
     }
 
     private IMistType Named(string name)
@@ -129,6 +159,8 @@ public sealed class UnknownClosingCopyTests
             "derived known" => HandBuiltModel.Class("Y", slots.Closed(box, slots.Int)),
             "derived generic" => Nested(UnknownType.Instance, slots.Int),
             "derived view" => Nested(UnknownType.Instance, UnknownType.Instance),
+            "abstract" => slots.Closed(sight, UnknownType.Instance),
+            "objects" or "abstracts" or "views" => slots.Closed(slots.Array, Named(name switch { "objects" => "unknown", "abstracts" => "abstract", _ => "view" }), slots.Literal(1)),
             _ => UnknownType.Instance,
         };
     }

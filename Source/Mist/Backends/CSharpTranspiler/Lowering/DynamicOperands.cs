@@ -44,6 +44,17 @@ internal static class DynamicOperands
         return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
     }
 
+    public static bool Respells(IMistType type)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return rooted(TypeNameEmitter.Emit(type)) != rooted(TypeNameEmitter.EmitNominal(type));
+
+        static string rooted(string spelled)
+        {
+            return spelled.Replace(TypeNameEmitter.Dynamic, "object", StringComparison.Ordinal);
+        }
+    }
+
     public static string? StaticType(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
     {
         if(!Is(argument) || ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0)

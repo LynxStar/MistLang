@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -142,6 +143,41 @@ public sealed class DropInsertionTests
     public void ADropReturningADroppableValueChains()
     {
         Assert.Equal("(b.Drop()).Drop()", DropInsertion.DropChain("b", Box()));
+    }
+
+    [Theory]
+    [InlineData("class", "(d.Drop()).Drop()")]
+    [InlineData("struct", "(d.Drop()).Drop()")]
+    [InlineData("grandchild", "(d.Drop()).Drop()")]
+    [InlineData("closed base", "(d.Drop()).Drop()")]
+    [InlineData("undroppable result", "d.Drop()")]
+    [InlineData("synthesized below", "d.Drop()")]
+    public void TheValueAnInheritedDropReturnsIsDroppedToo(string shape, string expected)
+    {
+        ConcreteType parent = shape == "struct" ? HandBuiltModel.Struct("Parent") : HandBuiltModel.Class("Parent");
+        ConcreteType derived = shape == "struct" ? HandBuiltModel.Struct("Derived") : HandBuiltModel.Class("Derived");
+        parent.Modifiers = derived.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var element = new TypeParameter("T", 0, new Scope(null), parent);
+        parent.MethodsList.Add(new Method("Drop", shape switch { "closed base" => element, "undroppable result" => f.Int32, _ => f.Token }, [], default) { DeclaringType = parent });
+        derived.BaseType = parent;
+        if(shape == "closed base")
+        {
+            parent.TypeParametersList.Add(element);
+            derived.BaseType = new ConstructedType(parent, [f.Token]);
+        }
+        else if(shape == "synthesized below")
+        {
+            derived.FieldsList.Add(new Field("Held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = derived });
+        }
+        else if(shape == "grandchild")
+        {
+            var middle = derived;
+            derived = HandBuiltModel.Class("Grandchild");
+            derived.Modifiers = middle.Modifiers;
+            derived.BaseType = middle;
+        }
+
+        Assert.Equal(expected, DropInsertion.DropChain("d", derived));
     }
 
     [Fact]

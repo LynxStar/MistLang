@@ -23,7 +23,7 @@ internal static partial class UnitHoisting
                 .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
             MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
-            IndexExpression index => [ElementReceiver(index.Receiver), IndexArgument(index)],
+            IndexExpression index => [ElementReceiver(index), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
             FunctionReferenceExpression { Receiver: { } bound } => [Receiver(bound)],
@@ -370,14 +370,14 @@ internal static partial class UnitHoisting
 
     private static Operand MemberReceiver(MemberAccessExpression access)
     {
-        return !access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver)
+        return (!access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver)) || BodyEmitter.LendsPropertyReceiver(access)
             ? new Operand(access.Receiver, Reading: Reading.Location)
             : Receiver(access.Receiver);
     }
 
-    private static Operand ElementReceiver(Expression receiver)
+    private static Operand ElementReceiver(IndexExpression index)
     {
-        return BodyEmitter.LendsHeldElementReceiver(receiver) ? new Operand(receiver, Reading: Reading.Location) : Receiver(receiver);
+        return BodyEmitter.LendsElementReceiver(index) ? new Operand(index.Receiver, Reading: Reading.Location) : Receiver(index.Receiver);
     }
 
     private static Operand Receiver(Expression receiver)

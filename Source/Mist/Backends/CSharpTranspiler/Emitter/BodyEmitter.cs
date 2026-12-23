@@ -1451,7 +1451,7 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                if(!EmitHeldElementReceiver(elementAccess.Receiver, writer, diagnostics))
+                if(!EmitLentElementReceiver(elementAccess, writer, diagnostics))
                 {
                     using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -3141,7 +3141,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver, awaitFollows))
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver || LendsPropertyReceiver(memberAccess), awaitFollows))
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);

@@ -134,9 +134,16 @@ internal static partial class BodyEmitter
             && (NeedsHeldLocation(receiver) || SelectsHeldValue(receiver));
     }
 
-    private static bool EmitHeldElementReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static bool LendsElementReceiver(IndexExpression index)
     {
-        if(boundParts?.ContainsKey(receiver) == true || !LendsHeldElementReceiver(receiver))
+        return LendsHeldElementReceiver(index.Receiver)
+            || (LendsSelectedReceiver(index.Receiver, StructWrites.Members(index)) && (!ContainsAwait(index.Index) || ResumesSelection(index)));
+    }
+
+    private static bool EmitLentElementReceiver(IndexExpression index, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var receiver = index.Receiver;
+        if(boundParts?.ContainsKey(receiver) == true || !LendsElementReceiver(index))
         {
             return false;
         }
@@ -152,10 +159,10 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static string RenderElementReceiver(Expression receiver, DiagnosticBag diagnostics)
+    private static string RenderElementReceiver(IndexExpression index, DiagnosticBag diagnostics)
     {
         var held = new CSharpWriter();
-        return EmitHeldElementReceiver(receiver, held, diagnostics) ? held.ToString() : RenderAt(receiver, PostfixPrecedence, diagnostics);
+        return EmitLentElementReceiver(index, held, diagnostics) ? held.ToString() : RenderAt(index.Receiver, PostfixPrecedence, diagnostics);
     }
 
     private static bool SelectsHeldValue(Expression receiver)

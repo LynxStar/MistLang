@@ -144,7 +144,7 @@ internal static partial class BodyEmitter
     {
         return (Based(index) is not null || CountsByClosing(index)) && BaseMembers.CountRead(index, index.Receiver) is { } read
             ? RenderAt(read, PostfixPrecedence, diagnostics)
-            : $"{RenderElementReceiver(index.Receiver, diagnostics)}.{IdentifierSpelling.Of(count.Name)}";
+            : $"{RenderElementReceiver(index, diagnostics)}.{IdentifierSpelling.Of(count.Name)}";
     }
 
     private static string CountedOffset(IndexExpression index, Expression? distance, string count, DiagnosticBag diagnostics)

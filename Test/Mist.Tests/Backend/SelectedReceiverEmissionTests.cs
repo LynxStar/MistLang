@@ -37,13 +37,56 @@ public sealed class SelectedReceiverEmissionTests
         Assert.Matches(@"^return MistOwnership\.Lent\(ref held, new \w+\(\), ref owed\)\.Add\(7\);$", Emit(Add(made, Seven)));
     }
 
+    [Theory]
+    [InlineData("linear struct", "[7]")]
+    [InlineData("linear struct", ".Up")]
+    [InlineData("owned struct", "[7]")]
+    [InlineData("owned struct", ".Up")]
+    public void AnAccessorThatMayWriteRunsOnTheSelectedLocal(string shape, string accessor)
+    {
+        var selected = Selected(LendingConventionTests.Type(shape), out var lent);
+
+        Assert.EndsWith($"{lent}{accessor};", Emit(Access(selected, accessor, default)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[7]")]
+    [InlineData(".Up")]
+    public void AReadonlyAccessorReadsTheSelectionByValue(string accessor)
+    {
+        var selected = Selected(LendingConventionTests.Type("owned struct"), out _);
+
+        Assert.DoesNotContain("ref first", Emit(Access(selected, accessor, new MemberModifiers { IsReadonly = true })), StringComparison.Ordinal);
+    }
+
     private LiteralExpression Seven => HandBuiltModel.Literal(f.Int32, 7L);
+
+    private Expression Selected(IMistType type, out string lent)
+    {
+        lent = "(flag is var __e1 && __e1 is var _ && flag ? ref first : ref (__e1 is var _ ? ref second : ref MistOwnership.NoMatchingLocation<" + type.Name + ">())))";
+        return f.Selected("switch", Ref(f.Local("first", type, OwnershipKind.Owned)), Ref(f.Local("second", type, OwnershipKind.Owned)));
+    }
 
     private InvocationExpression Add(Expression receiver, Expression argument)
     {
         var add = new Method("Add", f.Int32, [new Parameter("n", argument.Type)], default) { DeclaringType = receiver.Type as MemberType };
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, add.Name, f.Int32);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [argument], f.Int32, add, [argument.Type]);
+    }
+
+    private Expression Access(Expression receiver, string accessor, MemberModifiers modifiers)
+    {
+        var owner = (MemberType)receiver.Type;
+        if(accessor == ".Up")
+        {
+            var property = new Property("Up", f.Int32, modifiers) { DeclaringType = owner };
+            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, f.Int32, member: new PropertyResult(property, owner, []));
+        }
+
+        return new IndexExpression(HandBuiltModel.Node(), receiver, Seven, f.Int32)
+        {
+            Indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = owner },
+        };
     }
 
     private static string Emit(Expression value)

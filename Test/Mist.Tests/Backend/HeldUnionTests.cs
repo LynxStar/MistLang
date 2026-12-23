@@ -319,16 +319,16 @@ public sealed class HeldUnionTests
     [InlineData(true)]
     public void AnAbsentOptionalOfUnknown_IsVoidToAParameterWhoseClosingCanHoldIt(bool filled)
     {
-        const string Asked = "?? ((object)default(T) is null && typeof(T) != typeof(object) ? null : (object)Standard.Void.Instance)";
+        const string asked = "?? ((object)default(T) is null && typeof(T) != typeof(object) ? null : (object)Standard.Void.Instance)";
         var boxed = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("boxed", new UnionType([UnknownType.Instance, model.Type("Void")])));
         using var witnesses = ClosingWitnesses.Enter(filled ? [open] : []);
         using var held = HeldUnions.Enter(filled ? [open] : [], filled ? [open] : [], unknown: [open]);
         var bound = new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open));
         var unbound = new TypeTestPattern(HandBuiltModel.Node(), open, null);
 
-        Assert.Equal(filled ? $"(boxed is var __e1 && __closing_T.Enter(__e1 {Asked}) is T t && __closing_T.Is(t))" : $"(boxed is var __e1 && (__e1 {Asked}) is T t)", test(bound));
-        Assert.Equal(filled ? $"(boxed is var __e1 && __closing_T.Is(__e1 {Asked}))" : $"(boxed is var __e1 && (__e1 {Asked}) is T)", test(unbound));
-        Assert.Contains($"!((__e1 is var __e2 && {(filled ? "__closing_T.Is" : "")}(__e2 {Asked})", test(Not(unbound)));
+        Assert.Equal(filled ? $"(boxed is var __e1 && __closing_T.Enter(__e1 {asked}) is T t && __closing_T.Is(t))" : $"(boxed is var __e1 && (__e1 {asked}) is T t)", test(bound));
+        Assert.Equal(filled ? $"(boxed is var __e1 && __closing_T.Is(__e1 {asked}))" : $"(boxed is var __e1 && (__e1 {asked}) is T)", test(unbound));
+        Assert.Contains($"!((__e1 is var __e2 && {(filled ? "__closing_T.Is" : "")}(__e2 {asked})", test(Not(unbound)));
 
         using var neither = HeldUnions.Enter([]);
         Assert.DoesNotContain("??", test(bound));

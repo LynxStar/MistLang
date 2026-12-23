@@ -282,6 +282,7 @@ internal sealed class LifetimeOwners
             return expression;
         }
 
+        expression = CloneCalls.Taken(expression);
         if(ResultTransfers.Source(expression) is { } source)
         {
             return OwnerOf(source);

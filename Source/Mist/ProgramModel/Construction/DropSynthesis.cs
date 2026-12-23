@@ -50,11 +50,6 @@ internal static class DropSynthesis
         }
     }
 
-    public static bool SynthesizesInChain(ConcreteType type)
-    {
-        return Synthesizes(type) || Inherits(type);
-    }
-
     public static void MarkSubclassDrops(IReadOnlyList<ConcreteType> types)
     {
         var subclasses = new Dictionary<ConcreteType, List<ConcreteType>>(ReferenceEqualityComparer.Instance);
@@ -81,6 +76,20 @@ internal static class DropSynthesis
         {
             return Declares(subclass) || ReleasesFields(subclass);
         }
+    }
+
+    public static bool SynthesizesInChain(ConcreteType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        for(var current = type; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
+        {
+            if(Synthesizes(current))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool HoldsDrops(ConcreteType type)

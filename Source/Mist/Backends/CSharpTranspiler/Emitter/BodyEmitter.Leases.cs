@@ -124,6 +124,16 @@ internal static partial class BodyEmitter
         }
 
         var locationPlan = default(LentLocation);
+        if(awaitFollows && lease is StructLease.Location or StructLease.ReadonlyLocation && declaration.Initializer is { } stored
+            && SameLocationType(local.Type, stored.Type) && StoredPayloadRoot(LocationOperand(stored)) is not null)
+        {
+            using var hoisted = EmitHoisted(UnitHoisting.Plan(stored, location: true), writer, diagnostics);
+            var payload = RenderBoundLocation(stored, readOnly: false, diagnostics);
+            LocalNames.BindLocationAlias(local, payload);
+            LocalNames.BindReplayedLocation(local, payload);
+            return;
+        }
+
         if(lease is StructLease.Location or StructLease.ReadonlyLocation)
         {
             if(declaration.Initializer is { } source)

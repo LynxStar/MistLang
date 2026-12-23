@@ -445,8 +445,9 @@ internal static partial class BodyEmitter
     /// awaits a call where it stands, so it gets here only with a task it asked for, by the functor or a block, and
     /// <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
-    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var task = EndedValues.Owed(discarded);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
@@ -649,7 +650,7 @@ internal static partial class BodyEmitter
     {
         if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
             && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
+                ?? InheritedStructOperands.Conversion(operand, closed?[position] ?? declared.ParametersList[position].Type)
                 ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
         {
             writer.Append($"(({pinned})");
@@ -1427,6 +1428,10 @@ internal static partial class BodyEmitter
                 EmitReplacingAssignment(assignment, oldOwner, writer, diagnostics);
                 break;
 
+            case AssignmentExpression assignment when UnsafeReach.ConditionalAssignment(assignment, diagnostics) is { } selected:
+                writer.Append(selected);
+                break;
+
             case AssignmentExpression assignment:
                 if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
@@ -1618,7 +1623,7 @@ internal static partial class BodyEmitter
                     ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
                     : OverloadNames.Of(methodRef.Method);
                 writer.Append(
-                    CalleeName(QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing, BodyWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+                    CalleeName(QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
                     + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
                 break;
 
@@ -1752,7 +1757,7 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
-                    ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property, writer: BodyWriter) is { } answering
+                    ?? (QualifiedCall.Name(ImplicitReceiver, propertyRef.Property, writer: ImplicitWriter) is { } answering
                         ? $"{ReceiverSpelling.This}.{answering}"
                         : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
@@ -1901,8 +1906,8 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
-        else if(invocation is { Receiver: MemberAccessExpression lending, DefaultClosing: null }
-            && UnknownLocationRelays.Name(lending.Receiver.Type, invocation.Method) is { } relay)
+        else if(invocation.Receiver is MemberAccessExpression lending
+            && UnknownLocationRelays.Name(invocation) is { } relay)
         {
             EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2821,7 +2826,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
+        AddDynamicMemberTests(property, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)
@@ -2905,6 +2910,8 @@ internal static partial class BodyEmitter
             writer.Append(RegexLowering.Construct(Render(pattern, diagnostics)));
             return;
         }
+
+        RefuseSuspendedConstruction(newExpression, diagnostics);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
@@ -3257,8 +3264,8 @@ internal static partial class BodyEmitter
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(
-                reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : EnclosingType, reference.Method, reference.DefaultClosing,
-                reference.Receiver is null ? BodyWriter : null, reference.Receiver)
+                reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : ImplicitReceiver, reference.Method, reference.DefaultClosing,
+                reference.Receiver is null ? ImplicitWriter : null, reference.Receiver)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

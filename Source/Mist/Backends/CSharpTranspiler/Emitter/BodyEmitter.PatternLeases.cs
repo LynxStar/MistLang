@@ -329,13 +329,26 @@ internal static partial class BodyEmitter
         {
             var copy = storage!.Copy is null ? null : $"{RenderAt(choice.Scrutinee, RelationalPrecedence, diagnostics)} is var {storage.Copy}";
             var selected = string.Join(" && ", new[] { storage.Selection, copy, reads?.Cells(storage.Tested) }.OfType<string>());
+            if(reads is null && ObserveRepeatedReads(choice, storage) is var (observations, tests))
+            {
+                writer.Append($"({string.Join(" && ", new[] { storage.Selection, observations.Declarations(storage.Location) }.OfType<string>())})");
+                return new ObservedStorage(storage, tests);
+            }
+
             writer.Append(selected.Length > 0 ? $"({selected})" : "true");
         }
         else
         {
             var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
+            if(reads is null && !readReceiver && !copyOptional && !retainOptional && !copies && EmitOrderedSubject(choice, storage, writer, diagnostics) is { } ordered)
+            {
+                live = true;
+                return ordered;
+            }
+
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
+            using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
             EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
             writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells(held)} ? {held} : default!)");
         }
@@ -347,8 +360,17 @@ internal static partial class BodyEmitter
         bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false, bool alone = false)
     {
         using var sharing = storage is SharedStorage shared ? shared.Reads.Enter() : null;
-        storage = storage is SharedStorage { Located: var located } ? located : storage;
+        var observed = storage as ObservedStorage;
+        storage = observed?.Located ?? (storage is SharedStorage { Located: var located } ? located : storage);
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
+        if(observed?.Tests.TryGetValue(arm, out var observation) == true)
+        {
+            var test = SwitchObservations.Render(observation, observed.Location, diagnostics);
+            writer.Append($"var _ when {(test == "true" ? "true is var _" : test)}");
+            EmitArmGuard(arm, " && ", includeGuard, emitGuard, forceGuard, writer, diagnostics);
+            return;
+        }
+
         if(storage is not null && (alone ? TestsReceiverItself(arm.Pattern, choice.Scrutinee.Type) : BorrowsTested(arm.Pattern, choice.Scrutinee, storage)))
         {
             var reads = SharedReads.Plan([arm.Pattern], inPlace: true);
@@ -376,6 +398,7 @@ internal static partial class BodyEmitter
         }
 
         var (_, copyBindings, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
+        using var kept = KeepReads(!live && !alone && choice.Arms.Count(other => ObservesMember(other.Pattern)) > 1);
         EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, guardLead, includeGuard,
             copyBindings: !live && (guardLead == " when " ? copyBindings : copyOptional), retainOptional: !live && retainOptional, emitGuard: emitGuard, forceGuard: forceGuard);
     }
@@ -449,9 +472,14 @@ internal static partial class BodyEmitter
             EmitHoistedTests(hoisted, evaluating is null ? " " : " && ", writer, diagnostics);
         }
 
+        EmitArmGuard(arm, hoisted.Count > 0 || evaluating is not null ? " && " : guardLead, includeGuard, emitGuard, forceGuard, writer, diagnostics);
+    }
+
+    private static void EmitArmGuard(
+        SwitchArm arm, string lead, bool includeGuard, Action<string>? emitGuard, bool forceGuard, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         if(includeGuard && (arm.Guard is not null || forceGuard))
         {
-            var lead = hoisted.Count > 0 || evaluating is not null ? " && " : guardLead;
             if(emitGuard is null)
             {
                 EmitSwitchGuard(arm.Guard!, lead, writer, diagnostics);

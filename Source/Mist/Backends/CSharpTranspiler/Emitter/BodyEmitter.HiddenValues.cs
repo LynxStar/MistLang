@@ -69,6 +69,15 @@ internal static partial class BodyEmitter
         return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression), stored).Count > 0;
     }
 
+    internal static bool ReadsOwnFactories(Method method)
+    {
+        using var types = TypeNameEmitter.Unsubstituted();
+        using var factories = ConstructorWitnesses.DeclaredScope();
+
+        return method.Body is { } body && StoredFactoryReads(
+            BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression), ConstructorWitnesses.StaticParameters(method)).Count > 0;
+    }
+
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
         IEnumerable<object> nodes, IReadOnlyList<ConstructorFactoryWitness> stored, StructType? owner = null)
     {

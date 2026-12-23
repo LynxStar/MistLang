@@ -119,13 +119,83 @@ public sealed class OperatorFactoryEmissionTests
             ["__construct_T_0", "__construct_T_1"], ConstructorWitnesses.Names(BodyEmitter.StructFactoryCaptures(body, (StructType)owner)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConversionThatBuildsNothing_AsksNothingOfAStaticInitializer(bool isStruct)
+    {
+        var (owner, parameter) = Generic(isStruct);
+        var self = Construct(owner, parameter);
+        var conversion = Conversion(owner, shapes.Integer, self, Local("kept", self));
+        var holder = shapes.Type("G");
+        var field = new Field("Held", Construct(owner, Constructed(holder)), OwnershipKind.Unrestricted, Static)
+        {
+            DeclaringType = holder,
+            Initializer = Converted(conversion, Construct(owner, holder.TypeParametersList[0])),
+        };
+        var writer = new CSharpWriter();
+
+        FieldEmitter.Emit(field, inReadonlyType: false, writer, new DiagnosticBag());
+
+        Assert.Contains("explicit operator Probe.V<T>(int a)", Emit(conversion), StringComparison.Ordinal);
+        Assert.Contains("Held = ((Probe.V<T>)(7));", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConversionThatBuildsNothing_AsksNothingOfAnAbsorbedStaticMethod()
+    {
+        var (owner, parameter) = Generic(isStruct: false);
+        var source = new AbstractType("Src", "Probe", new Scope(null), null, null);
+        var conversion = Conversion(owner, source, Construct(owner, parameter), Local("kept", Construct(owner, parameter)));
+        var (absorbed, absorbing) = (Constructed(shapes.Type("S", isStruct: true)), Constructed(shapes.Type("D", isStruct: true), "U"));
+        using var restated = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([absorbed], [absorbing]));
+
+        Assert.Contains("__Explicit(Src a)", Emit(conversion), StringComparison.Ordinal);
+        Assert.Equal("Probe.V<U>.__Explicit(7)", BodyEmitter.Render(Converted(conversion, Construct(owner, absorbed)), new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConversionThroughOthers_TakesFactoriesOnlyWhenOneOfThemBuilds(bool builds)
+    {
+        var (owner, parameter) = Generic(isStruct: false);
+        var self = Construct(owner, parameter);
+        var body = HandBuiltModel.Block();
+        var first = Conversion(owner, shapes.Integer, self, body);
+        var second = Conversion(owner, shapes.String, self, HandBuiltModel.Block(Return(Converted(first, self)), Return(builds ? New(self) : Local("kept", self))));
+        body.Statements = [Return(Converted(first, self)), Return(Converted(second, self))];
+
+        foreach(var conversion in new[] { first, second })
+        {
+            Assert.Equal(builds, Emit(conversion).Contains("__Explicit(System.Func<T> __construct_T_0", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void AStaticInitializer_CallsTheMethodAConversionThatBuildsIsDeclaredAs()
+    {
+        var (owner, parameter) = Generic(isStruct: false);
+        var conversion = Conversion(owner, shapes.Integer, Construct(owner, parameter), New(Construct(owner, parameter)));
+        using var initializer = ConstructorWitnesses.NativeScope();
+
+        Assert.Equal(
+            "Probe.V<Pen>.__Explicit(() => new Pen(), (__arg0_0) => new Pen(__arg0_0), 7)",
+            BodyEmitter.Render(Converted(conversion, Construct(owner, shapes.Type("Pen"))), new DiagnosticBag()));
+    }
+
+    private TypeParameter Constructed(ConcreteType owner, string name = "T")
+    {
+        var parameter = Parameter(owner, name);
+        parameter.ConstraintsList.Add(new ConstructorConstraint([]));
+        parameter.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+        return parameter;
+    }
+
     private (ConcreteType Owner, TypeParameter Parameter) Generic(bool isStruct)
     {
         var owner = shapes.Type("V", isStruct);
-        var parameter = Parameter(owner);
-        parameter.ConstraintsList.Add(new ConstructorConstraint([]));
-        parameter.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
-        return (owner, parameter);
+        return (owner, Constructed(owner));
     }
 
     private static NewExpression New(IMistType type, params Expression[] arguments)
@@ -154,10 +224,15 @@ public sealed class OperatorFactoryEmissionTests
 
     private static CastOperator Conversion(ConcreteType owner, IMistType from, IMistType to, Expression result)
     {
+        return Conversion(owner, from, to, HandBuiltModel.Block(Return(result)));
+    }
+
+    private static CastOperator Conversion(ConcreteType owner, IMistType from, IMistType to, Block body)
+    {
         return new CastOperator(to, new Parameter("a", from), false, Static)
         {
             DeclaringType = owner,
-            Body = HandBuiltModel.Block(Return(result)),
+            Body = body,
         };
     }
 

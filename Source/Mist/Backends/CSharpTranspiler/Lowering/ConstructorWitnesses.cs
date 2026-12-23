@@ -26,6 +26,14 @@ internal static partial class ConstructorWitnesses
         return new Scope(enclosing);
     }
 
+    internal static IDisposable DeclaredScope()
+    {
+        var enclosing = new DeclarationScope(native, suppliedAbstractFactories);
+        native = false;
+        suppliedAbstractFactories = null;
+        return enclosing;
+    }
+
     internal static IDisposable? SupplyingAbstractFactories(IReadOnlyList<ConstructorFactoryWitness> factories)
     {
         if(factories.Count == 0)
@@ -387,6 +395,15 @@ internal static partial class ConstructorWitnesses
         public void Dispose()
         {
             native = enclosing;
+        }
+    }
+
+    private sealed class DeclarationScope(bool enclosing, IReadOnlyList<ConstructorFactoryWitness>? supplied) : IDisposable
+    {
+        public void Dispose()
+        {
+            native = enclosing;
+            suppliedAbstractFactories = supplied;
         }
     }
 

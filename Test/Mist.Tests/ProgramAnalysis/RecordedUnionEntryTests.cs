@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -217,22 +218,68 @@ public sealed class RecordedUnionEntryTests
         Assert.Null(Analyzed(Needed(Written(h.Literal(3L), stored), Union(Tuple(small, Union(left, narrow)), Tuple(wide, Union(left, right, narrow))))).Refused);
     }
 
+    [Theory]
+    [InlineData("declared")]
+    [InlineData("optional")]
+    [InlineData("in a union")]
+    [InlineData("as")]
+    [InlineData("foreach")]
+    [InlineData("deconstructed")]
+    [InlineData("operand")]
+    public void AStoredTuplesElementIsRefusedWhereNoPlainConstituentTakesIt(string position)
+    {
+        Assert.Equal("MIST0272", Analyzed(Holding(position, small, h.Built.Type("Single"), h.Built.Type("Decimal"))).Refused);
+        Assert.Null(Analyzed(Holding(position, small, wide)).Refused);
+        Assert.Null(Analyzed(Holding(position, h.String, wide)).Refused);
+    }
+
+    [Theory]
+    [InlineData("Small, Single, Decimal", true, 5L, null)]
+    [InlineData("Small, Single, Decimal", true, 30L, "MIST0272")]
+    [InlineData("Small, BigPos, Single, Decimal", false, 20L, "MIST0272")]
+    public void AStoredTuplesElementIsProvenByTheNarrowingInForceForTheConstituentItsTypeSelects(
+        string slot, bool below, long bound, string? refused)
+    {
+        var tuple = (TupleType)Tuple(h.String, h.Int);
+        var stored = new LocalVariable("t", tuple);
+        var element = new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Read(stored, 1), "Item2", h.Int, member: new FieldResult(tuple.PositionalFields[1], tuple, []));
+        var needed = HandBuiltRefinements.Need(HandBuiltRefinements.Read(stored, 2), Tuple(h.String, Union([.. slot.Split(", ").Select(Named)])));
+        var narrowed = HandBuiltRefinements.If(h.Binary(element, below ? BinaryOperatorKind.LessThan : BinaryOperatorKind.GreaterThan, h.Literal(bound)), needed);
+        var declared = new LocalDeclarationStatement(stored, HandBuiltRefinements.Local(tuple, "given"));
+
+        Assert.Equal(refused, Analyzed(new SourceRoot(HandBuiltModel.Block(declared, narrowed), null, MistAssembly.Synthetic, Member: null)).Refused);
+    }
+
+    private SourceRoot Holding(string position, params IMistType[] constituents)
+    {
+        return Positioned(position, h.Int, Union(constituents));
+    }
+
     private SourceRoot Nesting(string position, params IMistType[] constituents)
     {
         var missing = h.Built.Type("Void");
         var inner = Tuple(h.Int, h.Int, h.Int);
-        var (stored, entered) = (Tuple(h.String, inner), Tuple(h.String, Union(constituents)));
+
+        return position == "optional foreach"
+            ? new SourceRoot(Loop(Union(inner, missing), Union([.. constituents, missing])), null, MistAssembly.Synthetic, Member: null)
+            : Positioned(position, inner, Union(constituents));
+    }
+
+    private SourceRoot Positioned(string position, IMistType held, IMistType slot)
+    {
+        var missing = h.Built.Type("Void");
+        var (stored, entered) = (Tuple(h.String, held), Tuple(h.String, slot));
         var value = HandBuiltRefinements.Local(stored, "t");
 
         return new SourceRoot(position switch
         {
             "declared" => HandBuiltRefinements.Need(value, entered),
-            "literal" => HandBuiltRefinements.Need(Written(h.Literal("a"), HandBuiltRefinements.Local(inner, "n")), Union(entered, wide)),
+            "literal" => HandBuiltRefinements.Need(Written(h.Literal("a"), HandBuiltRefinements.Local(held, "n")), Union(entered, wide)),
             "optional" => HandBuiltRefinements.Need(HandBuiltRefinements.Local(Union(stored, missing), "o"), Union(entered, missing)),
             "in a union" => HandBuiltRefinements.Need(value, Union(entered, wide)),
             "as" => HandBuiltRefinements.Evaluate(Widened(value, entered)),
             "foreach" => Loop(stored, entered),
-            "optional foreach" => Loop(Union(inner, missing), Union([.. constituents, missing])),
             "deconstructed" => new TupleDeconstructionStatement(
                 [new LocalVariable("a", entered), new LocalVariable("b", h.Int)], HandBuiltRefinements.Local(Tuple(stored, h.Int), "p"))
             { HasExplicitTypes = true },

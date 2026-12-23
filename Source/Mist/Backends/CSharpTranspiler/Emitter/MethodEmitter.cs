@@ -398,6 +398,11 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
+    internal static bool HidesParameters(Method method)
+    {
+        return HiddenParameters(method, Kept(method)).Count > 0;
+    }
+
     private static List<string> HiddenParameters(Method method, IReadOnlyList<TypeParameter> declared, StructType? absorbing = null)
     {
         var ownerSlots = absorbing is not null
@@ -430,10 +435,7 @@ internal static class MethodEmitter
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method, IEnumerable<TypeParameter> declared)
     {
-        var constraints = declared.SelectMany(parameter => parameter.ConstraintsList).ToList();
-        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
-            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
-            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+        return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType).Concat(ConstraintEmitter.Types(declared));
     }
 
     internal static Accessibility CopyAccess(Method method, MemberType? owner)

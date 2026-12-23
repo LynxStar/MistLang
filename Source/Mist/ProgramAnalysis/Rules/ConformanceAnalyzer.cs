@@ -211,7 +211,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var inherited = holder is not null && !ReferenceEquals(holder, concrete);
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings),
-                setsOnlyInConstruction: concrete is StructType { IsReadonly: true } && ReadonlyStorage.IsAutomatic(answer)))
+                setsOnlyInConstruction: concrete is StructType { IsReadonly: true }
+                    && (ReadonlyStorage.IsAutomatic(answer) || (ReferenceEquals(answer.DeclaringType, concrete) && ReadonlyStorage.StoresItsValue(answer)))))
             {
                 ReportUnimplemented(
                     context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,

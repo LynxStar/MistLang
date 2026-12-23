@@ -1070,6 +1070,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitViewCopy(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         EmitDirectCore(expression, writer, diagnostics);
         if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
         {
@@ -2359,6 +2364,7 @@ internal static partial class BodyEmitter
         temporaries = 0;
         captureLocals = 0;
         spreadSources = null;
+        ViewedStructs.Reset();
     }
 
     /// <summary>

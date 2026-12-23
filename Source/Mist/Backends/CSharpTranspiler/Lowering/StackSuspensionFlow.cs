@@ -130,7 +130,7 @@ internal sealed class StackSuspensionFlow(
         };
     }
 
-    private static bool Iterates(ForEachStatement loop)
+    public static bool Iterates(ForEachStatement loop)
     {
         return RefStructs.Is(loop.GetEnumerator?.ReturnType ?? loop.Collection.Type);
     }

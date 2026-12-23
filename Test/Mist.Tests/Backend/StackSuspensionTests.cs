@@ -83,6 +83,26 @@ public sealed class StackSuspensionTests
     }
 
     [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public void ARefStructEnumeratorIsRefusedWhereTheLoopAwaitsWithNoOtherStackValue(bool awaits, bool isRef, int expected)
+    {
+        var walk = HandBuiltModel.Struct("Walk");
+        walk.Modifiers = new MemberModifiers { IsRef = isRef };
+        var loop = new ForEachStatement(Local("x", f.Integer), Ref(Local("q", f.Box), 37), HandBuiltModel.Block(awaits ? [Run(Slow())] : []))
+        {
+            GetEnumerator = new Method("GetEnumerator", walk, [], default) { DeclaringType = f.Box },
+        };
+
+        var found = Judge([Run(Slow()), loop]);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'q' across an await: the loop that iterates it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("read after the await", 1)]
     [InlineData("finished before the await", 0)]
     [InlineData("in a lambda that blocks instead", 0)]

@@ -130,6 +130,40 @@ public sealed class SelfCallRouteTests
         Assert.Contains("return FooǀDispatchǀProbe_IBase(__N);", Body(both));
     }
 
+    [Fact]
+    public void AStructsGroupOfItsOwnStaticPassesACopyOfTheSlot()
+    {
+        var box = Box(out var capacity);
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        var lines = Body(box);
+
+        Assert.Contains("var __Nǀcaptured = this.__N;", lines);
+        Assert.Contains(lines, line => line.Contains("Bump(__Nǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnInheritingStructsGroupOfAStaticNamesItsOwnCopy()
+    {
+        var box = Box(out var capacity);
+        var lone = new StructType("Lone", "Probe", new Scope(null), null, null) { Modifiers = Public, BaseType = slots.Closed(box, slots.Literal(3)) };
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        var lines = Body(lone);
+
+        Assert.Contains(lines, line => line.Contains("() => Bump(3)", StringComparison.Ordinal));
+    }
+
+    private StructType Box(out TypeParameter capacity)
+    {
+        var box = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Box<>"), "N", slots.Int);
+        box.Modifiers = Public;
+        capacity = box.TypeParametersList[0];
+        var bump = Declare(box, "Bump", HandBuiltModel.Literal(slots.Int, 1L), isStatic: true);
+        _ = Declare(box, "Raise", new FunctionReferenceExpression(HandBuiltModel.Node(), null, bump, new FunctionType([], slots.Int)));
+        return box;
+    }
+
     private (AbstractType Type, TypeParameter Slot, Method Member) Sized(string name, string member)
     {
         var type = (AbstractType)HandBuiltSlots.Generic(new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public }, "N", slots.Int);

@@ -143,6 +143,11 @@ internal static class RespelledGroups
         {
             target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
         }
+        else if(method is { Modifiers.IsStatic: true, DeclaringType: StructType absorbed } && reference.Receiver is null && SlotRoutes.ValueRouted(absorbed).Count > 0
+            && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is StructType absorber && !ReferenceEquals(absorber, absorbed) && UnsafeReach.DerivesFrom(absorber, absorbed))
+        {
+            target = null;
+        }
 
         var carrier = ExtensionCalls.Carrier(method);
         var throughClosing = false;

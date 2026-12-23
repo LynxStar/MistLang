@@ -117,10 +117,12 @@ internal sealed class SlotReach : IDisposable
                 _ => null,
             })
             .OfType<IMistType>()
+            .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
+            .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
             .SelectMany(type => restated ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
-        if(carried.Count > 0 && nested.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null))
+        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
@@ -131,6 +133,18 @@ internal sealed class SlotReach : IDisposable
         }
 
         return [.. captures];
+    }
+
+    private static bool PassesOwnSlots(object node)
+    {
+        var method = node switch
+        {
+            InvocationExpression { Receiver: MethodReferenceExpression } call => call.Method,
+            FunctionReferenceExpression { Receiver: null } reference => reference.Method,
+            _ => null,
+        };
+
+        return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
     }
 
     private static bool IsSupplied(TypeParameter slot)

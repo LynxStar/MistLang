@@ -1,13 +1,9 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
 
@@ -15,7 +11,8 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// Runtime-dependent-values Requirement 1.2: the value a type is written with is evaluated once, where the type is
-/// written. A closing witness and a default witness that both read it stand in one argument list, the default witness in a lambda.
+/// written. A closing witness and a default witness that both read it stand in one argument list, the default witness
+/// in a lambda.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class HiddenArgumentOrderTests

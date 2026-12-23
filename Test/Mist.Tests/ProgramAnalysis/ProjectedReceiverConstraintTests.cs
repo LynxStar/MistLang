@@ -16,6 +16,8 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ProjectedReceiverConstraintTests
 {
     private readonly HandBuiltModel built = new();
+    private readonly ClassType test = new("Test<>", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+    private readonly ClassType check = new("Check", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
     private readonly AbstractType mark = new("IMark", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
 
     [Theory]
@@ -123,6 +125,80 @@ public sealed class ProjectedReceiverConstraintTests
         Assert.Equal(refused, IsRefused(FrameFragments.Call(method, HandBuiltModel.Literal(receiver), 0)));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("delegate", "delegate", false)]
+    [InlineData("delegate", "other delegate", true)]
+    [InlineData("delegate", "function", true)]
+    [InlineData("optional", "delegate", false)]
+    [InlineData("tuple", "tuple", false)]
+    [InlineData("nested", "nested", false)]
+    [InlineData("projected", "projected", false)]
+    public void ABaseClosedOverADelegateIsTheOneMetadataNames(string held, string required, bool refused)
+    {
+        var sequence = Sequence();
+        var receiver = HandBuiltModel.Class("Row");
+        receiver.BaseAbstractTypes.Add(new ConstructedType(sequence, [Written(held, sequence)]));
+        var method = Extension("none", receiver);
+        method.ClosedBlock!.TypeParametersList[0].ConstraintsList.Add(new TypeConstraint(new ConstructedType(sequence, [Projected(required, sequence)])));
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(method, HandBuiltModel.Literal(receiver), 0)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("delegate", "delegate", false)]
+    [InlineData("delegate", "other delegate", true)]
+    [InlineData("function", "delegate", true)]
+    [InlineData("function", "function", false)]
+    [InlineData("tuple", "tuple", false)]
+    [InlineData("nested", "nested", false)]
+    public void AnExtensionTakingADelegateTakesTheOneMetadataNames(string given, string taken, bool refused)
+    {
+        DeclareDelegateBase();
+        var sequence = Sequence();
+        var receiver = Written(given, sequence);
+        var other = Extension("none", receiver).ClosedBlock!;
+        other.TypeParametersList.Clear();
+        other.ResolvedReceiverType = Projected(taken, sequence);
+        Declare(other.MethodsList[0]);
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("type", receiver), HandBuiltModel.Literal(receiver), 0)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("delegate", "delegate", false)]
+    [InlineData("function", "delegate", true)]
+    [InlineData("tuple", "tuple", false)]
+    [InlineData("delegate", "tuple", true)]
+    [InlineData("callback", "callback", false)]
+    public void AnExtensionTakingAnOpenDelegateTakesItsClosings(string given, string taken, bool refused)
+    {
+        DeclareDelegateBase();
+        var sequence = Sequence();
+        var receiver = Written(given, sequence);
+        var other = Extension("none", receiver).ClosedBlock!;
+        other.ResolvedReceiverType = Shaped(taken, Projection(new ConstructedType(test, [other.TypeParametersList[0]])), sequence);
+        Declare(other.MethodsList[0]);
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("type", receiver), HandBuiltModel.Literal(receiver), 0)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Clr.Row`1", false)]
+    [InlineData("Clr.Other`1", true)]
+    public void ATypeMistDeclaresOverAClrOneIsTheOneMetadataNames(string metadataName, bool refused)
+    {
+        var receiver = new ConstructedType(Row("Standard", "Clr.Row`1"), [built.Type("Int32")]);
+        var other = Extension("none", receiver).ClosedBlock!;
+        other.ResolvedReceiverType = new ConstructedType(Row("Clr", metadataName), [other.TypeParametersList[0]]);
+        Declare(other.MethodsList[0]);
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("type", receiver), HandBuiltModel.Literal(receiver), 0)));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnArrayIsReportedAsHavingNoValueToCreate()
@@ -131,6 +207,56 @@ public sealed class ProjectedReceiverConstraintTests
         var use = FrameFragments.Call(Extension("new", receiver), HandBuiltModel.Literal(receiver), 0);
 
         Assert.Equal(ProgramModelDiagnostics.ClosingHasNoValue.Number, Assert.Single(built.Analyze(new ConstraintAnalyzer(), use)).Number);
+    }
+
+    private void DeclareDelegateBase()
+    {
+        Assert.True(built.Model.RegisterType(new ClassType("MulticastDelegate", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient }));
+    }
+
+    private static ClassType Row(string declaring, string metadataName)
+    {
+        return new ClassType("Row<>", declaring, new Scope(null), null, null) { Assembly = MistAssembly.Ambient, ClrMetadataName = metadataName };
+    }
+
+    private static AbstractType Sequence()
+    {
+        var sequence = new AbstractType("ISeq<>", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence));
+        return sequence;
+    }
+
+    private MistType Written(string shape, AbstractType sequence)
+    {
+        var closed = new ConstructedType(test, [built.Type("Int32")]);
+        return shape == "projected" ? Projection(closed) : Shaped(shape, shape == "function" ? Function() : closed, sequence);
+    }
+
+    private MistType Projected(string shape, AbstractType sequence)
+    {
+        return Shaped(shape, shape == "function" ? Function() : Projection(shape == "other delegate" ? check : new ConstructedType(test, [built.Type("Int32")])), sequence);
+    }
+
+    private MistType Shaped(string shape, MistType held, AbstractType sequence)
+    {
+        return shape switch
+        {
+            "optional" => new UnionType([built.Type("Void"), held]),
+            "tuple" => new TupleType([held, built.Type("Int32")]),
+            "callback" => new FunctionType([held], built.Type("Int32")),
+            "nested" => new ConstructedType(sequence, [new ConstructedType(sequence, [held])]),
+            _ => held,
+        };
+    }
+
+    private FunctionType Function()
+    {
+        return new FunctionType([built.Type("Int32")], built.Type("Boolean"));
+    }
+
+    private FunctionType Projection(IMistType named)
+    {
+        return new FunctionType([built.Type("Int32")], built.Type("Boolean"), clrDelegateType: named);
     }
 
     private bool IsRefused(Expression use, Scope? callSite = null)

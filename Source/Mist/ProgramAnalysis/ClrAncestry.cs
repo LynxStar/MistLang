@@ -10,7 +10,8 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The bases and interfaces the C# compiler finds on a type, which are more than Mist converts it to: an <c>int</c> is an
 /// <c>IComparable</c> only there. Where some of them are not known, as those of an open type parameter are not, since
-/// its closing may have more, <see cref="MayBe"/> answers true.
+/// its closing may have more, <see cref="MayBe"/> answers true. A delegate read from metadata is a function type that
+/// remembers it and one written in Mist is the delegate itself, so what is asked for is always put by the delegate's name.
 /// </summary>
 internal sealed class ClrAncestry
 {
@@ -26,7 +27,7 @@ internal sealed class ClrAncestry
     {
         this.interner = interner;
         this.declared = declared;
-        var pending = new Stack<IMistType>([type]);
+        var pending = new Stack<IMistType>([type, Named(type)]);
 
         while(pending.TryPop(out var next))
         {
@@ -46,6 +47,7 @@ internal sealed class ClrAncestry
             foreach(var above in Above(current))
             {
                 pending.Push(above);
+                pending.Push(Named(above));
             }
 
             if(EmittedType.IsValue(current) && declared.TryGetValue("System.ValueType", out var boxed))
@@ -57,19 +59,42 @@ internal sealed class ClrAncestry
 
     public bool MayBe(IMistType required)
     {
-        required = EmittedType.Stored(required, interner);
+        required = Named(EmittedType.Stored(required, interner));
         return !isComplete || required is TypeParameter || EmittedType.IsRoot(required) || reached.Exists(type => EmittedType.IsSame(type, required, interner)
             || (SharesDefinition(type, required) && ArgumentsMayAgree(type, required)));
     }
 
     public bool MayClose(IMistType open)
     {
-        return MayBe(open) || reached.Exists(type => SharesDefinition(type, open));
+        open = Named(open);
+        return MayBe(open) || reached.Exists(type => SharesDefinition(type, open)
+            || (type, open) is (ITupleType, ITupleType) or (IFunctionType, IFunctionType));
+    }
+
+    private static IMistType Named(IMistType type)
+    {
+        return type switch
+        {
+            FunctionType { ClrDelegateType: { } nominal and not (ErrorType or NotProjectedType) } => Named(nominal),
+            FunctionType function => new FunctionType(
+                AllNamed(function.ParameterTypes), Named(function.ReturnType), function.IsPure, function.ClrDelegateType),
+            ConstructedType constructed => new ConstructedType(constructed.Definition, AllNamed(constructed.TypeArguments),
+                constructed.Enclosing is { } enclosing ? (ConstructedType)Named(enclosing) : null, constructed.ClrNonVectorArrayRank),
+            ITupleType tuple => new TupleType(AllNamed(tuple.ElementTypes)),
+            UnionType union => new UnionType(AllNamed(union.Constituents)),
+            _ => type,
+        };
+    }
+
+    private static IReadOnlyList<IMistType> AllNamed(IReadOnlyList<IMistType> types)
+    {
+        return [.. types.Select(Named)];
     }
 
     private static bool SharesDefinition(IMistType left, IMistType right)
     {
-        return ReferenceEquals(EmittedType.Definition(left), EmittedType.Definition(right));
+        var (first, second) = (EmittedType.Definition(left), EmittedType.Definition(right));
+        return ReferenceEquals(first, second) || (first is DeclaredType one && second is DeclaredType other && DistinctDeclarations.NamesOneType(one, other));
     }
 
     private bool ArgumentsMayAgree(IMistType type, IMistType required)

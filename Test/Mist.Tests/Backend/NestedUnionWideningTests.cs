@@ -205,6 +205,54 @@ public sealed class NestedUnionWideningTests
         AssertStays(!widened, container, copy);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyInsideAWidenedDeclarationGrantsTheProtectedArgumentItExposes(bool widened)
+    {
+        var holder = Declare("Holder", outer, Accessibility.Protected);
+        inner = Declare("Inner<,>", Declare("Within", holder));
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        AddMethod(inner, Parameter(inner, "B"), Accessibility.Public);
+        Widen(widened ? holder : source.Built.Type("Int32"));
+        _ = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(widened, UnionSpecialization.GrantsAssemblyAccess(shown));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, "private protected ")]
+    [InlineData(Accessibility.Internal, "protected ")]
+    public void ACopyThatExposesProtectedTypesOfTwoOwnersIsReachableOnlyInTheAssembly(Accessibility access, string modifier)
+    {
+        root.Modifiers = Public with { Accessibility = access };
+        var near = Declare("Near", middle, Accessibility.Protected);
+        var union = source.Built.Interner.GetOrCreateUnionType([.. inner.TypeParametersList, source.Built.Type("String")]);
+        inner.FieldsList.Add(new Field("Either", union, OwnershipKind.Unrestricted, Public) { DeclaringType = inner });
+        _ = Close(inner, near, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+        using var carriers = UnionCarriers.Enter(source.Built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList());
+        var emitted = Emit(outer);
+
+        Assert.Contains($"    {modifier}class __MistUnion", emitted, StringComparison.Ordinal);
+        Assert.Contains($"    {modifier}readonly struct Union_", emitted, StringComparison.Ordinal);
+        Assert.Contains("protected internal class Near", emitted, StringComparison.Ordinal);
+        Assert.Contains("    protected class Shown", emitted, StringComparison.Ordinal);
+    }
+
+    private static string Emit(ClassType type)
+    {
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        TypeEmitter.Emit(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null, Accessibility access = Accessibility.Public)
     {
         var type = source.Class(name, declaring, access);

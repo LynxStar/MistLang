@@ -57,6 +57,11 @@ internal static class ReceiverSpelling
             return This + ".";
         }
 
+        if(isStatic && declaringType is not null && NestedUnionPlacement.SkippedOwner(declaringType) is { } skipped)
+        {
+            return TypeNameEmitter.Emit(skipped) + ".";
+        }
+
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
             return "";

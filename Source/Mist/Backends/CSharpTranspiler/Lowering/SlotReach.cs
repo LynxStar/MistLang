@@ -443,9 +443,9 @@ internal sealed class SlotReach : IDisposable
         var name = MistType.StripArity(method.Name);
 
         return OfSpecialized(
-            arguments, method.TypeParametersList,
-            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
-            TypeSubstitution.ForMethod(method, arguments),
+            arguments, UnionSpecialization.ParametersOf(method),
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(UnionSpecialization.ParametersOf(method))],
+            UnionSpecialization.Closing(method, arguments),
             $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
     }
 

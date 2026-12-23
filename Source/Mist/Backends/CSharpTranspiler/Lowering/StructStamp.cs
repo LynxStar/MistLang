@@ -12,8 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// own default where the backend synthesizes one, so a declared default is honoured as definite-assignment
 /// Requirement 4.1b asks, and otherwise the struct built from its parts, each part the CLR zero it would have had
 /// with the hidden fields filled in. Built once where the storage is made, with the closing written out in full; a
-/// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp. The element's
-/// hidden fields are what make its stamp differ from the CLR zero the storage would otherwise keep.
+/// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp.
 /// </summary>
 internal static class StructStamp
 {

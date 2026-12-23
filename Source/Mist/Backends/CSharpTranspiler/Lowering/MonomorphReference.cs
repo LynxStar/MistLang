@@ -148,10 +148,8 @@ internal static class MonomorphReference
                 return null;
             }
 
-            // A spread among the elements is this declaration's OWN pack, written through to
-            // another family -- `Inner<TArgs...>` inside `Outer<params TArgs>`. The specialization
-            // in scope is what says how wide it is, so it expands here rather than defeating the
-            // whole reference and falling back to a spelling of the pack's domain.
+            // A spread among the elements is the enclosing declaration's own pack, `Inner<TArgs...>` inside
+            // `Outer<params TArgs>`, so only the specialization in scope says how wide it is.
             if(Expand(pack, out var elements) is not true)
             {
                 return null;

@@ -20,10 +20,9 @@ internal static partial class BodyEmitter
 
     /// <summary>
     /// The target is read after the flags and the value, just before the store, because either may change it or run a
-    /// getter's effects first. C#'s <c>|=</c> and <c>&amp;=</c> read their target before their right side, so they are
-    /// written only where the right side runs nothing. A location is otherwise passed by reference, and a property or
-    /// indexer has its receiver, index, flags and value bound ahead of one read and one write; where an accessor suspends,
-    /// a struct receiver is reached again through its bound parts, since C# holds no reference across an await.
+    /// getter's effects first. C#'s own compound operators read their target before their right side, so they are written
+    /// only where the right side runs nothing. Where an accessor suspends, a struct receiver is reached again through its
+    /// bound parts, since C# holds no reference across an await.
     /// </summary>
     private static string FlagChange(CompoundAssignmentExpression compound, FlagChangeExpression change, DiagnosticBag diagnostics)
     {

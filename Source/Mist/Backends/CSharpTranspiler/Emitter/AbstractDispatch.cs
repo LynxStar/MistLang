@@ -13,19 +13,16 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// A member of a value-routed abstract (runtime-dependent-values design, <em>Identity by value: an abstract at more
-/// than one value, member by member</em>), which may differ by value: it may name the abstract's dependent slot, read
-/// it in a default body, or be answered by different members at different closings. There is one C# interface member
-/// for every closing, so it takes the abstract's slot values as hidden leading parameters, as a value-routed method
-/// does, and a caller passes the values of the closing it calls through. Each implementing type answers every such
-/// member with an explicit implementation that calls, for those values, the member that answers that closing, under
-/// that member's own name, so C# never takes a member for an interface member by matching its name and signature. A
-/// closing the abstract's default answers is dispatched to the type's restated copy of the default where it has one,
-/// and otherwise to the default's non-virtual copy, with the same slot values. A conformer keeps a private copy when
-/// the default needs closed constructor inputs or must keep mutations on the original struct. Every name the backend adds
-/// here, and every name it gives a member the program wrote whose C# parameters coincide with another's, holds a
-/// character Mist's identifiers cannot, so it can collide with no member the program declares or inherits. For an
-/// abstract whose dependent slot stays in the C# type, a member is dispatched here only where a method the type
-/// declares has its C# name and parameters at a closing it does not answer.
+/// than one value, member by member</em>). One C# interface member serves every closing, so it takes the abstract's
+/// slot values as hidden leading parameters. Each implementing type answers it with an explicit implementation that
+/// calls, for those values, the member that answers that closing, so C# never takes a member for an interface member by
+/// matching its name and signature. A closing the abstract's default answers is dispatched to the type's restated copy
+/// of the default where it has one, and otherwise to the default's non-virtual copy, with the same slot values. A
+/// conformer keeps a private copy when the default needs closed constructor inputs or must keep mutations on the
+/// original struct. Every name the backend adds here, and every name it gives a member the program wrote whose C#
+/// parameters coincide with another's, holds a character Mist's identifiers cannot, so it can collide with no member
+/// the program declares or inherits. For an abstract whose dependent slot stays in the C# type, a member is dispatched
+/// here only where a method the type declares has its C# name and parameters at a closing it does not answer.
 /// </summary>
 internal static partial class AbstractDispatch
 {

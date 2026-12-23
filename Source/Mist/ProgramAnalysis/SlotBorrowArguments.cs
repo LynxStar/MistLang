@@ -10,11 +10,9 @@ namespace Mist.ProgramAnalysis;
 internal readonly record struct SlotBorrowSite(Expression Argument, Parameter Parameter, IMistType? ParameterType, bool WrittenRef);
 
 /// <summary>
-/// The arguments a call lends as <c>borrowed ref</c> (ownership-v3 Requirement 7.3 to 7.6): each argument of an invocation, a
-/// construction or a constructor chain whose parameter is written <c>borrowed ref</c>, with the type its position was bound
-/// against and whether the author wrote <c>ref</c>. A location of another type than its parameter's reaches here under the
-/// conversion the binder wraps around it, which <see cref="Location"/> reads through, since that conversion is what
-/// <see cref="TypeDiffers"/> exists to refuse.
+/// The arguments a call, a construction or a constructor chain lends as <c>borrowed ref</c> (ownership-v3 Requirement
+/// 7.3 to 7.6). A location of another type than its parameter's reaches here under the conversion the binder wraps around
+/// it, which <see cref="Location"/> reads through, since that conversion is what <see cref="TypeDiffers"/> exists to refuse.
 /// </summary>
 internal static class SlotBorrowArguments
 {

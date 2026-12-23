@@ -7,9 +7,8 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The tasks a body creates fresh, so their holder owns them (ownership-v3 Requirement 19.1): an async block and an
-/// expression under the <c>async</c> functor make a new task each time they run, and so does a .NET member whose result
-/// <see cref="ClrBoundary.OwnsResult"/> admits.
+/// The tasks a body creates fresh, so their holder owns them (ownership-v3 Requirement 19.1). An async block and the
+/// <c>async</c> functor make a new task each time they run.
 /// </summary>
 internal static class TaskSources
 {

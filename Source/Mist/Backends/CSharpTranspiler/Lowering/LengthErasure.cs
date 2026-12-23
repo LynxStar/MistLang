@@ -34,8 +34,6 @@ internal static class LengthErasure
 
         var element = emit(constructed.TypeArguments[0]);
 
-        // An array has no generic spelling at all: C# writes the element type and brackets, where a
-        // span is an ordinary one-argument generic.
         return ClrSpelling.Spelling(constructed.Definition) is { } clrName
             ? $"{clrName}<{element}>"
             : $"{element}[]"

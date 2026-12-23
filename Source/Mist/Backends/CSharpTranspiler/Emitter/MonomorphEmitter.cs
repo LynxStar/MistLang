@@ -6,13 +6,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// One C# declaration per (variadic family, arity) the program uses.
-/// <para>
-/// MONOMORPHIZATION IS THE TARGET'S REQUIREMENT AND NOT THE LANGUAGE'S. Mist writes a variadic
-/// family once and its arity is unbounded; C# has no pack, so a program that used the family at
-/// two widths needs two declarations. Nothing about this reaches the model, which keeps the pack
-/// symbolic -- what changes is only what is WRITTEN, and only here.
-/// </para>
+/// One C# declaration per variadic family and widths the program uses, for the reason <see cref="MonomorphSet"/>
+/// gives. None of this reaches the model, which keeps the pack symbolic.
 /// <para>
 /// Each is written in its family's namespace or enclosing type, and <see cref="MonomorphReference.Emit"/>
 /// names it qualified by that scope.

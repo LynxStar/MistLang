@@ -50,7 +50,7 @@ internal static class QualifiedCall
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
-                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName
+                ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
 
@@ -61,7 +61,7 @@ internal static class QualifiedCall
                 { Qualified: true } => CallName(within.Member),
                 { Member: Method { DeclaringType: not AbstractType } } => MappedName(within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => IdentifierSpelling.Of(mapped.Name),
-                _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
+                _ => CopyName(StructRestatement(receiver, within.Member, within.Closing)),
             };
         }
 
@@ -232,6 +232,11 @@ internal static class QualifiedCall
         return restatement is not null;
     }
 
+    private static string? CopyName(RestatedDefault? copy)
+    {
+        return copy is { RoutedClosing: true } ? AbstractDispatch.ClosingRestatedName(copy.Method, copy.Closing) : copy?.GeneratedName;
+    }
+
     private static RestatedDefault? StructRestatement(IMistType? receiver, object? selected, IMistType closing)
     {
         if(receiver is null || selected is not Method method)
@@ -287,8 +292,9 @@ internal static class QualifiedCall
         var type = restating!.Value.Type;
 
         // A subclass can reimplement this closing after the restated body is emitted.
-        var dispatchesDefault = throughDefault && type is ClassType && selected is Method method
-            && (method.SourceDeclaration ?? method).Body is not null;
+        var dispatchesDefault = throughDefault && selected is Method method && (method.SourceDeclaration ?? method).Body is not null
+            && (type is ClassType || (AbstractDispatch.Dispatched(method) && QualifiedAnswers.At(type, closing, method) is { Member: Method { DeclaringType: AbstractType } }
+                && Plain(type, method, substitution) is null or { DeclaringType: AbstractType }));
 
         return dispatchesDefault || QualifiedAnswers.Splits(type, QualifiedAnswers.SlotOwner(selected)!)
             || DefaultSlots.CompetingClosings(OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1

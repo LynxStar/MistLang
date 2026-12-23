@@ -101,11 +101,31 @@ public sealed class RespelledOperandEmissionTests
         var wrap = HandBuiltModel.Struct("Wrap");
         var holder = HandBuiltModel.Class("Holder");
         var target = Through(Through(Read("h", holder), holder, "Held", wrap), wrap, "Tagged", held);
-        var negate = new Operator(OperatorKind.Minus, sub, [new Parameter("s", sub)], new MemberModifiers { IsStatic = true, IsAsync = awaits }) { DeclaringType = sub };
-        var value = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, Read("d", sub), sub) { Operator = negate, ParameterTypes = [sub] };
         BodyEmitter.ResetTemporaries();
 
-        Assert.StartsWith(expected, BodyEmitter.Render(Update(target, value, [held, sub]), new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.StartsWith(expected, BodyEmitter.Render(Update(target, Negated(sub, awaits), [held, sub]), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "(new MistIndexLocation<Wrap>(ref h.Place().Held) switch")]
+    [InlineData(true, "(new MistIndexLocation<Wrap>(ref h[0].Held) switch")]
+    public void ATargetInAStructAReferenceReaches_KeepsItsLocationAndIsRefusedWhereTheValueAwaits(bool isIndexed, string expected)
+    {
+        var held = Closed("x");
+        var sub = HandBuiltModel.Class("Sub", Closed("p"));
+        var (wrap, deep) = (HandBuiltModel.Struct("Wrap"), HandBuiltModel.Struct("Deep"));
+        var holder = HandBuiltModel.Class("Holder");
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsRef = true };
+        var place = new Method("Place", deep, [], modifiers) { DeclaringType = holder };
+        Expression reached = isIndexed
+            ? new IndexExpression(HandBuiltModel.Node(), Read("h", holder), HandBuiltModel.Literal(model.Type("Int32"), 0L), deep) { Indexer = new Indexer(deep, [new Parameter("i", model.Type("Int32"))], modifiers) { DeclaringType = holder } }
+            : new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Read("h", holder), place.Name, deep), [], deep, place, []);
+        var target = Through(Through(reached, deep, "Held", wrap), wrap, "Tagged", held);
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        Assert.StartsWith(expected, BodyEmitter.Render(Update(target, Negated(sub, awaits: true), [held, sub]), diagnostics), StringComparison.Ordinal);
+        Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
     }
 
     [Theory]
@@ -130,6 +150,12 @@ public sealed class RespelledOperandEmissionTests
         {
             ParameterTypes = parameters,
         };
+    }
+
+    private static UnaryExpression Negated(ClassType operand, bool awaits)
+    {
+        var negate = new Operator(OperatorKind.Minus, operand, [new Parameter("s", operand)], new MemberModifiers { IsStatic = true, IsAsync = awaits }) { DeclaringType = operand };
+        return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, Read("d", operand), operand) { Operator = negate, ParameterTypes = [operand] };
     }
 
     private static MemberAccessExpression Through(Expression receiver, ConcreteType owner, string name, IMistType type)

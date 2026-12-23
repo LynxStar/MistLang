@@ -174,7 +174,9 @@ internal static partial class BodyEmitter
             return $"(new {carrier}(ref {source}) switch {{ var {boundTarget} => {CarriedUpdate(compound, location, diagnostics)} }})";
         }
 
-        var parts = !blockingAwaits && ContainsAwait(compound.Value) ? PartsAcrossAwait(compound.Target) : BoundParts(compound.Target);
+        var parts = !blockingAwaits && ContainsAwait(compound.Value) && UnitHoisting.WrittenLocation(compound.Target) is null
+            ? PartsAcrossAwait(compound.Target)
+            : BoundParts(compound.Target);
         return WithBoundParts(compound.Target, [.. parts], diagnostics,
             () => CarriedUpdate(compound, Target(compound, diagnostics), diagnostics));
     }
@@ -302,7 +304,7 @@ internal static partial class BodyEmitter
     private static IEnumerable<Expression> PartsAcrossAwait(Expression target)
     {
         var receiver = ReceiverOf(target);
-        return BoundParts(target).SelectMany(part => ReferenceEquals(part, receiver) && CarriesReceiver(part) && !ReturnsLocation(part)
+        return BoundParts(target).SelectMany(part => ReferenceEquals(part, receiver) && CarriesReceiver(part)
             ? PartsAcrossAwait(part).Where(selector => selector is not TypeReferenceExpression)
             : [part]);
     }

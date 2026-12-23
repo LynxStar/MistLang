@@ -173,6 +173,45 @@ public sealed class ConformanceInitAccessorTests
         Assert.Equal("member.mist", finding.Location.Path);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("nothing", 1)]
+    [InlineData("a native base", 0)]
+    [InlineData("a native base below the indexer's", 0)]
+    [InlineData("the slot", 0)]
+    [InlineData("a derived interface", 0)]
+    [InlineData("a derived interface, withdrawn", 1)]
+    public void AnInheritedInitIndexerLeavesASetSlotToWhateverElseSuppliesIt(string supplier, int refusals)
+    {
+        var contract = fragment.Abstract("IContract");
+        var slot = Indexer(contract, new PropertyAccessor { HasNativeBody = supplier == "the slot" }, at: null);
+        contract.IndexersList.Add(slot);
+        var root = Type("class", "Root", native: true);
+        var parent = Type("class", "Base", native: true);
+        parent.BaseType = root;
+        var thing = fragment.Class("Thing");
+        thing.BaseType = parent;
+        thing.BaseAbstractTypes.Add(contract);
+        var holder = supplier == "a native base below the indexer's" ? root : parent;
+        holder.IndexersList.Add(Indexer(holder, new PropertyAccessor { IsInit = true }, at: null));
+
+        if(supplier.StartsWith("a native base"))
+        {
+            parent.BaseAbstractTypes.Add(contract);
+        }
+        else if(supplier.StartsWith("a derived interface"))
+        {
+            var derived = fragment.Abstract("IDerived");
+            derived.BaseAbstractTypes.Add(contract);
+            derived.NativeIndexerSetterOverridesList.Add((contract, slot, supplier.EndsWith("withdrawn")));
+            thing.BaseAbstractTypes.Add(derived);
+        }
+
+        var findings = fragment.Run(new ConformanceAnalyzer()).Where(finding => finding.Number.Value == "MIST0188");
+
+        Assert.Equal(refusals, findings.Count());
+    }
+
     private ConcreteType Type(string kind, string name, bool native)
     {
         ConcreteType type = kind == "class" ? fragment.Class(name) : fragment.Struct(name);

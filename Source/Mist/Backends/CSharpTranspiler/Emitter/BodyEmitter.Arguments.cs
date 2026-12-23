@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null,
-        bool packs = false,
+        bool packs = false, IReadOnlySet<int>? exact = null, Expression? receiver = null,
         bool initializes = false)
     {
         if(callee?.SourceDeclaration is not null)
@@ -42,7 +42,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var collection = collected is not var (gathering, gathers) ? null
+            : exact?.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
+            : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
+        var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;
         var written = 0;
         for(var i = 0; i < count; i++)
@@ -54,9 +58,9 @@ internal static partial class BodyEmitter
             }
 
             Separate(written++, writer);
-            if(packs && collected?.Slot == next)
+            if(collection is not null && collected?.Slot == next)
             {
-                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+                writer.Append($"({collection})[");
             }
 
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
@@ -101,7 +105,10 @@ internal static partial class BodyEmitter
                 var reference = (trackedReference || projected) && (passing is "ref " or "in ")
                     && SameLocationType(argument.Type, closedTarget ?? parameter!.Type)
                     ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics) : null;
-                EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference);
+                var cast = target is not null && exact?.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
+                writer.Append(cast is null ? "" : $"(({cast})(");
+                EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference, dispatched && cast is null);
+                writer.Append(cast is null ? "" : "))");
                 if(trackedReference && !stateInCall)
                 {
                     var location = LocationOperand(argument);
@@ -113,12 +120,12 @@ internal static partial class BodyEmitter
             writer.Append(bound is null ? "" : ")");
         }
 
-        if(packs && collected is var (first, _))
+        if(collection is not null && collected is var (first, _))
         {
             if(next <= first)
             {
                 Separate(written, writer);
-                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+                writer.Append($"({collection})[");
             }
 
             writer.Append("]");
@@ -162,7 +169,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitFilledArgument(
         IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
-        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee, string? reference = null)
+        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee, string? reference = null, bool dispatched = false)
     {
         var argument = arguments[index];
         var keyword = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
@@ -189,7 +196,7 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+                EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index, dispatched);
             }
         }
     }
@@ -256,7 +263,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitArgument(
         Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics,
-        Method? callee, IReadOnlyList<Expression>? arguments = null, int index = 0)
+        Method? callee, IReadOnlyList<Expression>? arguments = null, int index = 0, bool dispatched = false)
     {
         if((UnitHoisting.EnteredArgument(argument) ?? UnitHoisting.EnteredArgument(LocationOperand(argument))) is { } entered)
         {
@@ -357,10 +364,11 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(parameter is not null
-            && OverloadPinning.CastForArgument(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
+        if((closedTarget ?? parameter?.Type) is { } slot
+            && ((parameter is null ? null : OverloadPinning.CastForArgument(argument, parameter, slot, callee))
+                ?? (dispatched && (parameter is null || !UnknownEntries.IsClosed(parameter.Type, slot)) ? OverloadPinning.CastForBinder(argument, slot) : null)) is { } pinned)
         {
-            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, pinned, writer, diagnostics);
+            EmitPinnedArgument(argument, slot, pinned, writer, diagnostics);
             return;
         }
 

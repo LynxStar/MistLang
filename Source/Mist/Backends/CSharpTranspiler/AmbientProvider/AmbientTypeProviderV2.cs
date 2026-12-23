@@ -71,11 +71,13 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         NameIntrinsicRuntimeTypes(programModel);
         NameIntrinsicsByClrName(programModel, wellKnownTypes);
 
-        var (shells, clrTypes) = CreateShells(wellKnownTypes);
+        var metadata = new ClrMetadataRows();
+        var upFront = UpFrontAssemblies.Of(LoadedAssemblies, metadataContext, metadata);
+        var (shells, clrTypes) = CreateShells(wellKnownTypes, metadata, upFront);
 
         resolver = new AmbientTypeResolver(
-            shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName));
-        ProjectTypes(shells, clrTypes, resolver, wellKnownTypes);
+            shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
+        ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
 
         // This loop is the single funnel for every projected shell, nested types included, so it is
         // where they are attributed to the ambient assembly. Well-known types are absent from 'shells'
@@ -88,13 +90,13 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             _ = programModel.RegisterType(shell);
         }
 
-        foreach(var type in shells.Values.OfType<MemberType>())
+        foreach(var type in RangeSlices.Reaching(shells, clrTypes, metadata))
         {
             RangeIndexerProjector.Project(type, wellKnownTypes["System.Range"], wellKnownTypes["System.Int32"], programModel.TypeInterner);
         }
 
         // Runs after every type is registered so receiver types resolve.
-        ExtensionProjector.ProjectExtensions(clrTypes, resolver, programModel);
+        ExtensionProjector.ProjectExtensions(clrTypes, resolver, programModel, upFront);
     }
 
     /// <inheritdoc />
@@ -171,7 +173,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
     }
 
     private (Dictionary<string, DeclaredType> Shells, Dictionary<string, Type> ClrTypes) CreateShells(
-        Dictionary<string, IMistType> wellKnownTypes)
+        Dictionary<string, IMistType> wellKnownTypes, ClrMetadataRows metadata, IReadOnlySet<Assembly> upFront)
     {
         var shells = new Dictionary<string, DeclaredType>();
         var clrTypes = new Dictionary<string, Type>();
@@ -212,10 +214,11 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                 }
 
                 var shell = TypeProjector.CreateShell(clrType, ns);
+                SettleUpFront(shell, clrType, upFront);
                 shells[fqn] = shell;
                 clrTypes[fqn] = clrType;
 
-                CreateNestedShells(clrType, shell, fqn, ns, wellKnownTypes, shells, clrTypes);
+                CreateNestedShells(clrType, shell, fqn, ns, wellKnownTypes, shells, clrTypes, metadata, upFront);
             }
         }
 
@@ -234,8 +237,15 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         string namespaceName,
         Dictionary<string, IMistType> wellKnownTypes,
         Dictionary<string, DeclaredType> shells,
-        Dictionary<string, Type> clrTypes)
+        Dictionary<string, Type> clrTypes,
+        ClrMetadataRows metadata,
+        IReadOnlySet<Assembly> upFront)
     {
+        if(!metadata.DeclaresNestedTypes(declaringClrType))
+        {
+            return;
+        }
+
         var nestedTypes = declaringClrType.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic);
 
         foreach(var nestedClrType in nestedTypes)
@@ -247,6 +257,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
             var nestedShell = TypeProjector.CreateShell(
                 nestedClrType, namespaceName, declaringShell, declaringShell.Scope);
+            SettleUpFront(nestedShell, nestedClrType, upFront);
 
             // Matches the key AmbientTypeResolver.BuildFQN spells.
             var nestedClrFqn = $"{declaringClrFqn}.{nestedClrType.Name}";
@@ -267,7 +278,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             // The declaring type's scope reads NestedTypes back out, so this is the only record needed.
             declaringShell.NestedTypes.Add(nestedShell);
 
-            CreateNestedShells(nestedClrType, nestedShell, nestedClrFqn, namespaceName, wellKnownTypes, shells, clrTypes);
+            CreateNestedShells(nestedClrType, nestedShell, nestedClrFqn, namespaceName, wellKnownTypes, shells, clrTypes, metadata, upFront);
         }
     }
 
@@ -275,35 +286,23 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         Dictionary<string, DeclaredType> shells,
         Dictionary<string, Type> clrTypes,
         AmbientTypeResolver resolver,
-        Dictionary<string, IMistType> wellKnownTypes)
+        Dictionary<string, IMistType> wellKnownTypes,
+        IReadOnlySet<Assembly>? upFront = null)
     {
         AmbientTypeAvailability.Prepare(shells, clrTypes, wellKnownTypes, resolver);
 
         foreach(var (fqn, clrType) in clrTypes)
         {
-            var shell = shells[fqn];
-
-            switch(shell)
+            switch(shells[fqn])
             {
                 case EnumType enumType:
                     EnumProjector.Project(enumType, clrType, resolver);
                     break;
 
                 case MemberType memberType:
-                    BaseTypeProjector.Project(shell, clrType, resolver);
-                    PropertyProjector.Project(memberType, clrType, resolver);
-                    IndexerProjector.Project(memberType, clrType, resolver);
-                    MethodProjector.Project(memberType, clrType, resolver);
-                    OperatorProjector.Project(memberType, clrType, resolver);
-                    AttributeProjector.Project(clrType, memberType.AttributesList, memberType.Scope, resolver);
-                    SentinelAttributes.ApplyTypeAttributes(clrType, memberType.AttributesList);
-
-                    if(shell is ConcreteType concreteType)
-                    {
-                        FieldProjector.Project(concreteType, clrType, resolver);
-                        ConstructorProjector.Project(concreteType, clrType, resolver);
-                    }
-
+                    BaseTypeProjector.Project(memberType, clrType, resolver);
+                    memberType.Owe(new ProjectedMembers(clrType, resolver), MemberParts.Declarations | MemberParts.Attributes);
+                    SettleUpFront(memberType, clrType, upFront);
                     break;
             }
         }
@@ -313,13 +312,23 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             switch(shells[fqn])
             {
                 case AbstractType derived:
-                    NativeSlotOverrides.Project(derived, clrType, resolver);
+                    derived.Owe(MemberParts.SlotRestatements);
+                    SettleUpFront(derived, clrType, upFront);
                     break;
 
                 case ConcreteType concreteType:
                     DisposableDetector.Apply(concreteType);
+                    SettleUpFront(concreteType, clrType, upFront);
                     break;
             }
+        }
+    }
+
+    private static void SettleUpFront(DeclaredType shell, Type clrType, IReadOnlySet<Assembly>? upFront)
+    {
+        if(shell is MemberType memberType && upFront?.Contains(clrType.Assembly) == true)
+        {
+            memberType.Settle(MemberParts.All);
         }
     }
 }

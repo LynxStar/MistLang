@@ -183,7 +183,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         {
             extensionProperties = new Dictionary<Property, ExtensionBlock>(ReferenceEqualityComparer.Instance);
 
-            foreach(var declaring in model.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks))
+            foreach(var declaring in model.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
             {
                 foreach(var declared in declaring.PropertiesList)
                 {

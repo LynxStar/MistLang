@@ -431,13 +431,19 @@ internal sealed partial class UnionSpecialization
         var methodOwners = new Dictionary<TypeParameter, Method>();
         var requiredMethods = new HashSet<Method>();
 
+        // A projected type nothing has read declares no method a body calls, so it has none to specialize.
+        var read = model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations).ToList();
+
         foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
         {
             foreach(var parameter in type.TypeParametersList)
             {
                 _ = typeOwners.TryAdd(parameter, type);
             }
+        }
 
+        foreach(var type in read)
+        {
             foreach(var method in type.MethodsList.Concat(type.OperatorsList))
             {
                 if(method.TypeParametersList.Count > 0 && NeedsAssociatedStorageSpecialization(method))
@@ -473,7 +479,7 @@ internal sealed partial class UnionSpecialization
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>();
-        foreach(var op in model.TypesByFQN.Values.OfType<MemberType>().SelectMany(type => type.OperatorsList)
+        foreach(var op in read.SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
         {
             _ = requiredMethods.Add(op);
@@ -517,7 +523,7 @@ internal sealed partial class UnionSpecialization
             require(parameter);
         }
 
-        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>().Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
+        foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
             _ = requiredTypes.Add(type);
         }

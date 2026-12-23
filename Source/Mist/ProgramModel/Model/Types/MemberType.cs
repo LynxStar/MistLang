@@ -13,6 +13,9 @@ namespace Mist.ProgramModel.Model.Types;
 /// </summary>
 internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParameters, IMethodHost, IHasAttributes
 {
+    private MemberSupply? supply;
+    private MemberParts owed;
+
     protected MemberType(
         string name,
         string namespaceName,
@@ -36,29 +39,112 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     public bool IsReadonly => Modifiers.IsReadonly;
 
-    public List<AttributeData> AttributesList { get; } = [];
+    public List<AttributeData> AttributesList
+    {
+        get
+        {
+            Settle(MemberParts.Attributes);
+            return field;
+        }
+    } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
 
     public List<MistType> BaseAbstractTypes { get; } = [];
 
-    public List<Method> MethodsList { get; } = [];
+    public List<Method> MethodsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<Property> PropertiesList { get; } = [];
+    public List<Property> PropertiesList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<Indexer> IndexersList { get; } = [];
+    public List<Indexer> IndexersList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
     // This slot is language-visible, but has no CLR accessor to emit, override, or implement.
     public Indexer? ProjectedRangeIndexer { get; set; }
 
     // CLR declarations can reserve names even when their members cannot be projected into Mist.
-    public HashSet<string> UnprojectedMemberNames { get; } = new(StringComparer.Ordinal);
+    public HashSet<string> UnprojectedMemberNames
+    {
+        get
+        {
+            Settle(MemberParts.Names);
+            return field;
+        }
+    } = new(StringComparer.Ordinal);
 
-    public List<WithholdingFrame> WithheldMembers { get; } = [];
+    public List<WithholdingFrame> WithheldMembers
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<Operator> OperatorsList { get; } = [];
+    public List<Operator> OperatorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public List<CastOperator> CastOperatorsList { get; } = [];
+    public List<CastOperator> CastOperatorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
+
+    internal bool OwesDeclarations => (owed & MemberParts.Declarations) != 0;
+
+    internal void Owe(MemberSupply source, MemberParts parts)
+    {
+        supply = source;
+        Owe(parts);
+    }
+
+    internal void Owe(MemberParts parts)
+    {
+        owed |= parts;
+    }
+
+    /// <summary>
+    /// A part stops being owed before it is supplied, so a supply that reads what it is filling sees it as far as
+    /// it has got.
+    /// </summary>
+    internal void Settle(MemberParts parts)
+    {
+        while((owed & parts) is var due and not MemberParts.None)
+        {
+            var next = (MemberParts)((int)due & -(int)due);
+            owed &= ~next;
+            supply!.Supply(this, next);
+        }
+    }
 
     /// <summary>
     /// Constructors, operators and cast operators derive from <see cref="Method"/> but are kept in

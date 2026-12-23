@@ -36,21 +36,16 @@ internal static class TypeProjector
 
         shell.ClrMetadataName = clrType.FullName;
 
-        if(shell is ConcreteType concreteType)
+        if(shell is StructType structure)
         {
-            concreteType.HasRequiredMembers = HasRequiredMembers(clrType);
-            if(concreteType is StructType)
-            {
-                concreteType.ImportedStorage = new StorageLayout(false, []);
-            }
+            structure.ImportedStorage = new StorageLayout(false, []);
         }
 
         if(shell is MemberType memberType)
         {
-            var declarations = clrType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
-            memberType.UnprojectedMemberNames.UnionWith(declarations
-                .Where(member => member is not PropertyInfo property || IndexerProjector.IsIndexer(property) is not true)
-                .Select(member => MistType.StripArity(NameFormatTranslator.ClrNameToMistName(member.Name))));
+            memberType.Owe(
+                new ProjectedMembers(clrType, resolver: null),
+                memberType is ConcreteType ? MemberParts.Names | MemberParts.Requirements : MemberParts.Names);
 
             var isStaticClass = clrType.IsAbstract && clrType.IsSealed;
 
@@ -69,7 +64,16 @@ internal static class TypeProjector
         return shell;
     }
 
-    private static bool HasRequiredMembers(Type clrType)
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    public static void NameDeclarations(MemberType memberType, Type clrType)
+    {
+        var declarations = clrType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        memberType.UnprojectedMemberNames.UnionWith(declarations
+            .Where(member => member is not PropertyInfo property || IndexerProjector.IsIndexer(property) is not true)
+            .Select(member => MistType.StripArity(NameFormatTranslator.ClrNameToMistName(member.Name))));
+    }
+
+    public static bool HasRequiredMembers(Type clrType)
     {
         for(var type = clrType; type is not null; type = type.BaseType)
         {

@@ -46,7 +46,15 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
-    internal bool HasRequiredMembers { get; set; }
+    internal bool HasRequiredMembers
+    {
+        get
+        {
+            Settle(MemberParts.Requirements);
+            return field;
+        }
+        set;
+    }
 
     /// <summary>
     /// An explicit or synthesized Drop(), or IDisposable.
@@ -56,17 +64,47 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     /// <summary>
     /// Drop comes from IDisposable, so the emitter calls .Dispose() rather than .Drop().
     /// </summary>
-    public bool IsDisposableDrop { get; internal set; }
+    public bool IsDisposableDrop
+    {
+        get
+        {
+            Settle(MemberParts.DropKind);
+            return field;
+        }
+        internal set;
+    }
 
     public bool IsOwned => Modifiers.IsOwned;
 
     public SubstructuralDiscipline Discipline => Modifiers.Discipline;
 
-    public List<Field> FieldsList { get; } = [];
+    public List<Field> FieldsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
-    public StorageLayout? ImportedStorage { get; internal set; }
+    public StorageLayout? ImportedStorage
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+        internal set;
+    }
 
-    public List<Constructor> ConstructorsList { get; } = [];
+    public List<Constructor> ConstructorsList
+    {
+        get
+        {
+            Settle(MemberParts.Declarations);
+            return field;
+        }
+    } = [];
 
     public DefaultBlock? DefaultBlock { get; internal set; }
 

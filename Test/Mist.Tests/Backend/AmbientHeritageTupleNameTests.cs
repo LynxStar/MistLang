@@ -101,6 +101,11 @@ public sealed class AmbientHeritageTupleNameTests
 
         context.Project();
 
+        foreach(var shell in context.Shells.Values.OfType<MemberType>())
+        {
+            shell.Settle(MemberParts.All);
+        }
+
         return context;
     }
 

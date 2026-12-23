@@ -57,11 +57,19 @@ internal static class TypeMemberLookup
             if(reach.FirstVisit)
             {
                 AddTypeNames(reach.Type, request, reach.Depth, reach.Path, candidates);
-                AddState(reach.Type, request, reach.Depth, reach.Path, candidates);
             }
 
-            var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
-            AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
+            // No member answers a request for a type, so one is no reason to project any.
+            if(request.Visibility != MemberVisibility.None || reach.Type is not MemberType { OwesDeclarations: true })
+            {
+                if(reach.FirstVisit)
+                {
+                    AddState(reach.Type, request, reach.Depth, reach.Path, candidates);
+                }
+
+                var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
+                AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
+            }
 
             EnqueueBases(reach, queue, seen, closings, request.ResolveBase);
         }

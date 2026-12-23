@@ -17,20 +17,31 @@ internal static class ExtensionProjector
     /// <summary>
     /// Each extension method gets its own <see cref="ExtensionBlock"/> because generic extension methods
     /// resolve their receiver to distinct type instances, each method's TSource being a unique TypeParameter.
+    /// A namespace waits for its first lookup unless a class in it comes from one of <paramref name="upFront"/>.
     /// </summary>
     public static void ProjectExtensions(
         Dictionary<string, Type> clrTypes,
         AmbientTypeResolver resolver,
-        ProgramModelType programModel)
+        ProgramModelType programModel,
+        IReadOnlySet<Assembly>? upFront = null)
     {
-        foreach(var (_, clrType) in clrTypes)
+        // Static class in CLR = abstract + sealed.
+        foreach(var declaring in clrTypes.Values.Where(clrType => clrType.IsAbstract && clrType.IsSealed)
+            .GroupBy(clrType => clrType.Namespace ?? ""))
         {
-            if(!IsExtensionClass(clrType))
+            var ns = programModel.GetOrAddNamespace(declaring.Key);
+            ns.DeferExtensions(() =>
             {
-                continue;
-            }
+                foreach(var extensionClass in declaring.Where(HasExtensionAttribute))
+                {
+                    ScanExtensionClass(extensionClass, resolver, programModel);
+                }
+            });
 
-            ScanExtensionClass(clrType, resolver, programModel);
+            if(upFront is not null && declaring.Any(clrType => upFront.Contains(clrType.Assembly)))
+            {
+                _ = ns.Extensions;
+            }
         }
     }
 
@@ -329,17 +340,6 @@ internal static class ExtensionProjector
         }
 
         return false;
-    }
-
-    private static bool IsExtensionClass(Type clrType)
-    {
-        // Static class in CLR = abstract + sealed.
-        if(!clrType.IsAbstract || !clrType.IsSealed)
-        {
-            return false;
-        }
-
-        return HasExtensionAttribute(clrType);
     }
 
     /// <summary>

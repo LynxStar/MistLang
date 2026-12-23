@@ -143,7 +143,7 @@ internal sealed partial class SlotRoutes : IDisposable
     {
         var methods = new List<Method>();
 
-        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
+        foreach(var type in model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations))
         {
             methods.AddRange(type.MethodsList);
 
@@ -667,7 +667,7 @@ internal sealed partial class SlotRoutes : IDisposable
                 yield return generic;
             }
 
-            if(type is MemberType member)
+            if(type is MemberType { OwesDeclarations: false } member)
             {
                 foreach(var method in member.MethodsList)
                 {

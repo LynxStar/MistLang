@@ -25,20 +25,22 @@ internal static class DisposableDetector
         {
             concreteType.HasDrop = true;
             concreteType.IsDisposableDrop = true;
-            return;
         }
-
-        var lineage = OwnedTypes.Declarations(concreteType).ToList();
-        if(lineage.Exists(ImplementsIDisposable))
+        else if(OwnedTypes.Declarations(concreteType).Any(ImplementsIDisposable))
         {
             concreteType.HasDrop = true;
-            concreteType.IsDisposableDrop = !lineage.Exists(DeclaresDrop);
+            concreteType.Owe(MemberParts.DropKind);
         }
+    }
+
+    public static bool DropsByDisposing(ConcreteType concreteType)
+    {
+        return !OwnedTypes.Declarations(concreteType).Any(DeclaresDrop);
     }
 
     private static bool DeclaresDrop(ConcreteType concreteType)
     {
-        return concreteType.MethodsList.Exists(method => OwnedTypes.IsDrop(method)
+        return !concreteType.Assembly.HasMistSource && concreteType.MethodsList.Exists(method => OwnedTypes.IsDrop(method)
             && method.Modifiers.Accessibility == Accessibility.Public);
     }
 

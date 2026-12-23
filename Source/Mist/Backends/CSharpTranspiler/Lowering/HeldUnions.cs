@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>MistUnion.Held</c>, which answers that object and leaves any other value as it is. A test of the subject's own
 /// type holds for the value as it stands, and a bare constant is not a type test, so neither is redirected. Closings
 /// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
-/// the C# it would without this, except where one copy's optional closing makes a test C# refuses. An <c>unknown</c>
+/// the C# it would without this, except where one copy's closing makes a test C# refuses. An <c>unknown</c>
 /// so holds the object and never the carrier, so a test that binds it as the parameter, or heads a property pattern
 /// with it, asks the closing's witness to enter the union again.
 /// </summary>
@@ -311,21 +311,27 @@ internal sealed class HeldUnions : IDisposable
         };
     }
 
-    // C# refuses to test an optional for a type it can never hold, so the copy a closing gives one asks its boxed value.
+    // C# refuses to test a value for a type it can never hold, so the copy that closes a parameter with one asks its boxed value.
     private static bool IsForeign(IMistType asked, IMistType subject)
     {
-        if(OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject))) is not { } inner)
-        {
-            return false;
-        }
-
-        var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(inner)));
+        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject));
+        var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(held) ?? held)));
         var tested = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)));
-        return IsConcrete(present) && (IsConcrete(tested) || tested is AbstractType { DeclarationNode: not null })
+        return IsConcrete(present) && (IsConcrete(tested) || IsDeclaredAbstract(tested))
             && !(present is ITupleType && tested is ITupleType)
             && tested.FullyQualifiedName is not ("System.ValueType" or "System.Enum")
-            && !PatternAnalyzer.HeldValueMightMatch(present, tested)
+            && (IsSealedText(present, tested) || !PatternAnalyzer.HeldValueMightMatch(present, tested))
             && TypeNameEmitter.EmitAsPatternType(present) != TypeNameEmitter.EmitAsPatternType(tested);
+    }
+
+    private static bool IsSealedText(IMistType present, IMistType tested)
+    {
+        return present.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && IsDeclaredAbstract(tested) && !ConversionRelation.Inherits(present, tested);
+    }
+
+    private static bool IsDeclaredAbstract(IMistType type)
+    {
+        return type is AbstractType { DeclarationNode: not null } or ConstructedType { Definition: AbstractType { DeclarationNode: not null } };
     }
 
     private static bool IsConcrete(IMistType type)

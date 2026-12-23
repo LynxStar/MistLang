@@ -52,7 +52,7 @@ internal static partial class BodyEmitter
                 case SwitchExpression choice:
                     var arms = new Dictionary<SwitchArm, LenderPlan>(ReferenceEqualityComparer.Instance);
                     var stableSubject = stack || HasAsyncPatternSource(choice);
-                    foreach(var arm in PackTuplePatterns.Reached(choice.Arms))
+                    foreach(var arm in PackTuplePatterns.Reached(choice))
                     {
                         var armBindings = stableSubject
                             ? new HashSet<LocalVariable>(bindings.Concat(LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false)
@@ -117,7 +117,7 @@ internal static partial class BodyEmitter
     {
         return AsyncLoanOperand(source) switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => MaySelectLender(arm.Result)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => MaySelectLender(arm.Result)),
             CoalesceExpression choice => MaySelectLender(choice.Left) || MaySelectLender(choice.Right),
             MemberAccessExpression access when SelectedField(access) is not null => true,
             var operand => LendingConvention.Located(TypeNameEmitter.Closed(operand.Type)) && PlanLocation(operand).MayHoldSource,

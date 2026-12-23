@@ -40,7 +40,7 @@ public sealed partial class NominalBasePropertyPatternTests
         using var routes = SlotRoutes.Enter(routed ? root.TypeParametersList : []);
         using var bases = SlotBases.Enter([root], []);
 
-        Assert.Equal(expected, BaseMembers.PatternForwarder(pattern, read));
+        Assert.Equal(expected, BaseMembers.PatternForwarder(SlotBases.Matched(pattern), read.Member));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed partial class NominalBasePropertyPatternTests
         using var bases = SlotBases.Enter(ModelWithTest(subject, property).Model);
 
         Assert.Same(field, Assert.Single(SlotBases.Forwards(derived)).Member);
-        Assert.Equal("ǀRef_Inherited", BaseMembers.PatternForwarder(property, read));
+        Assert.Equal("ǀRef_Inherited", BaseMembers.PatternForwarder(SlotBases.Matched(property), read.Member));
     }
 
     [Theory]

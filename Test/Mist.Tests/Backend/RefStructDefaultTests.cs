@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -106,6 +107,27 @@ public sealed class RefStructDefaultTests
 
         Assert.Equal(isRef ? [taken] : [], restated.Where(entry => entry is { Unreached: true, Explicit: true }).Select(entry => entry.Method));
         Assert.Equal(isRef ? 1 : 0, restated.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultARefStructsWithBlockMapsIsCopiedOnlyWhereTheProgramCallsItByName(bool called)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var contract = fragment.Abstract("IHold");
+        var held = QualifiedFixture.Default(contract, "Held", integer);
+        var structure = Structure(isRef: true);
+        structure.BaseType = new StructType("Root", "Probe", null, null, null) { BaseAbstractTypes = { contract } };
+        var own = DeclarationFragments.Method(structure, "Own", integer);
+        structure.ConformancesList.Add(new ConformanceDeclaration(structure, contract, "Probe", [new MethodMapping(own, held, contract)], [], HandBuiltModel.Node()));
+        object[] calls = called ? [new MethodReferenceExpression(HandBuiltModel.Node(), held)] : [];
+        using var named = NamedDefaults.Enter(calls.Select(call => new SourceRoot(call, structure, MistAssembly.Synthetic, Member: null)));
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(called ? [held] : [], restated.Select(entry => entry.Method));
     }
 
     [Fact]

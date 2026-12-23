@@ -68,7 +68,7 @@ internal static class InheritedDefaultBridges
             for(var index = 0; index < owner.ConformancesList.Count; index++)
             {
                 var conformance = owner.ConformancesList[index];
-                if(!reached.Add(conformance.AbstractType.FullyQualifiedName))
+                if(!reached.Add(conformance.AbstractType.FullyQualifiedName) && ReferenceEquals(owner, type))
                 {
                     continue;
                 }
@@ -151,15 +151,8 @@ internal static class InheritedDefaultBridges
                     var relay = RelayName(owner.Type, index, slot);
                     switch(mapping)
                     {
-                        case MethodMapping method when ConformanceEmitter.IsDeclared(method):
-                            foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
-                            {
-                                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                                var target = arguments is null ? ConformanceEmitter.SlotName(method) : UnionSpecialization.Copied(method.TargetName, arguments);
-                                EmitMapping(type, method, arguments, $"{interfaceName}.{target}",
-                                    UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
-                            }
-
+                        case MethodMapping method:
+                            EmitMapped(type, method, interfaceName, relay, writer, diagnostics, ref anyEmitted);
                             break;
 
                         case PropertyMapping property when !ClosingProperties.IsKeyed(property.Target):
@@ -169,6 +162,38 @@ internal static class InheritedDefaultBridges
                     }
                 }
             }
+        }
+    }
+
+    public static void EmitInheritedMapping(
+        ClassType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type).Skip(1))
+        {
+            var index = owner.ConformancesList.FindIndex(conformance => conformance.Mappings.Contains(mapping));
+            if(index >= 0)
+            {
+                using var closed = TypeNameEmitter.Substituting(substitution);
+                EmitMapped(type, mapping, interfaceName, RelayName(owner, index, owner.ConformancesList[index].Mappings.ToList().IndexOf(mapping)),
+                    writer, diagnostics, ref anyEmitted);
+                return;
+            }
+        }
+    }
+
+    private static void EmitMapped(
+        ClassType type, MethodMapping mapping, string interfaceName, string relay, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        if(!ConformanceEmitter.IsDeclared(mapping))
+        {
+            return;
+        }
+
+        foreach(var arguments in UnionSpecialization.CopiesOf(mapping.DeclaredSlot, mapping.Source))
+        {
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            var target = arguments is null ? ConformanceEmitter.SlotName(mapping) : UnionSpecialization.Copied(mapping.TargetName, arguments);
+            EmitMapping(type, mapping, arguments, $"{interfaceName}.{target}", UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
         }
     }
 

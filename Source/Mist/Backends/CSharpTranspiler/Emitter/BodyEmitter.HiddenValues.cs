@@ -88,7 +88,7 @@ internal static partial class BodyEmitter
         var nodes = BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression).ToList();
 
         return (factories.Count > 0 && StoredFactoryReads(nodes, factories).Count > 0 ? HiddenKinds.Factories : HiddenKinds.None)
-            | (defaults.Count > 0 && nodes.SelectMany(PassedDefaults).Any(defaults.Contains) ? HiddenKinds.Defaults : HiddenKinds.None);
+            | (defaults.Count > 0 && nodes.SelectMany(node => Defaults(HiddenInputs(node))).Any(defaults.Contains) ? HiddenKinds.Defaults : HiddenKinds.None);
     }
 
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
@@ -115,7 +115,20 @@ internal static partial class BodyEmitter
             DefaultExpression value => ConstructorWitnesses.DefaultInputs(value.Type),
             ArrayCreationExpression storage => StructStamp.FactoryInputs(storage.ElementType),
             StackallocExpression storage => StructStamp.FactoryInputs(storage.ElementType),
-            _ => CallFactoryInputs(node),
+            _ => CallFactoryInputs(node).Concat(CallDefaultInputs(node)),
+        };
+    }
+
+    private static IEnumerable<ConstructorInput> CallDefaultInputs(object node)
+    {
+        return node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallDefaultInputs(getter),
+            _ => [],
         };
     }
 

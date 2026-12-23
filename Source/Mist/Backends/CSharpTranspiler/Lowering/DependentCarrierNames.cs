@@ -115,21 +115,36 @@ internal static class DependentCarrierNames
         }
 
         // A nested declaration must still be able to spell its enclosing construction after shadowing a parameter.
-        var spelled = shadowed || NamesAbsorbedMember(parameter) ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+        var spelled = shadowed || (!parameter.IsDependent && NamesAbsorbedMember(parameter)) ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
         return parameter.DeclaringMethod is not null && writerNames?.Contains(spelled) == true ? IdentifierSpelling.Generated(spelled, "own") : spelled;
     }
 
     /// <summary>
-    /// C# lets no type declare a member named like its own type parameter, and flattening makes a base struct's members
-    /// the derived struct's own, where Mist keeps them the base's.
+    /// C# lets no type declare a member named like its own type parameter or its own value property. A type is given members
+    /// it does not declare, a base struct's by flattening and an abstract's defaults, and in Mist each stays its declarer's.
     /// </summary>
     internal static bool NamesAbsorbedMember(TypeParameter parameter)
     {
-        return parameter is { DeclaringMethod: null, IsDependent: false, DeclaringType: StructType { BaseType: not null } derived }
-            && DefaultSynthesis.FlattenedAncestors(derived).Exists(link =>
-                link.Ancestor.MethodsList.Exists(method => method.Name == parameter.Name)
-                || link.Ancestor.PropertiesList.Exists(property => property.Name == parameter.Name)
-                || link.Ancestor.FieldsList.Exists(field => field.Name == parameter.Name));
+        return parameter is { DeclaringMethod: null, DeclaringType: ConcreteType type }
+            && (TakesDefault(type.BaseAbstractTypes, parameter.Name)
+                || (type is StructType { BaseType: not null } derived && DefaultSynthesis.FlattenedAncestors(derived).Exists(link =>
+                    link.Ancestor.MethodsList.Exists(method => method.Name == parameter.Name)
+                    || link.Ancestor.PropertiesList.Exists(property => property.Name == parameter.Name)
+                    || link.Ancestor.FieldsList.Exists(field => field.Name == parameter.Name))));
+    }
+
+    private static bool TakesDefault(IReadOnlyList<IMistType> bases, string name)
+    {
+        foreach(var each in bases)
+        {
+            if(((each as ConstructedType)?.Definition ?? each) is AbstractType definition
+                && (definition.MethodsList.Exists(method => method.Body is not null && method.Name == name) || TakesDefault(definition.BaseAbstractTypes, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static string DeclaredParameter(TypeParameter parameter)
@@ -186,8 +201,13 @@ internal static class DependentCarrierNames
     public static string? ValueProperty(TypeParameter parameter)
     {
         return parameter is { ValueProperty: not null, Domain: { } domain } && Keyword(domain) is { } keyword && ValueRead(parameter) is { } read
-            ? $"public static {keyword} {IdentifierSpelling.Of(parameter.Name)} => {read};"
+            ? $"public static {keyword} {ValuePropertyName(parameter)} => {read};"
             : null;
+    }
+
+    public static string ValuePropertyName(TypeParameter parameter)
+    {
+        return NamesAbsorbedMember(parameter) ? IdentifierSpelling.Generated(parameter.Name, "value") : IdentifierSpelling.Of(parameter.Name);
     }
 
     public static string? Witness(IMistType domain)

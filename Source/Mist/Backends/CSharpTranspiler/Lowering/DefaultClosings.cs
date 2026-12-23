@@ -201,7 +201,7 @@ internal sealed class DefaultClosings
 
             if(!isWritten)
             {
-                shallower.TryAdd(fill.Owner, new int[nesting + 1]);
+                _ = shallower.TryAdd(fill.Owner, new int[nesting + 1]);
                 shallower[fill.Owner][depth]++;
             }
         }

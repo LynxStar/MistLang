@@ -1,6 +1,9 @@
 using Mist.ProgramAnalysis.Handling;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 using static Mist.Tests.Helpers.HandlingFragments;
@@ -23,6 +26,76 @@ public sealed class HeldFunctionWorkTests
         var (calls, asked) = Asked(shape, Functions);
 
         Assert.InRange(asked, calls, 10 * Functions * calls);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(80)]
+    public void WorkGrowsWithTheFunctionsHandedOverAndNotWithTheOnesHandedOverBefore(int count)
+    {
+        var place = OwnedSlotFragments.Hold(f.Host, "Place", f.Box);
+        var refresh = f.Define(f.Host, "Refresh", f.Void, isStatic: false, [], _ => []);
+        var runs = new FunctionType([], f.Void);
+        var take = f.Define(f.Host, "Take", f.Void, isStatic: true, [runs], _ => []);
+        var handed = Enumerable.Range(0, count).Select(_ => Do(Calling(take, new LambdaExpression(Node(), [], null, Block(
+            Set(Static(place), New(f.Box)), Do(On(new ThisExpression(Node(), f.Host), refresh))), isStatic: false, runs))));
+        var asked = 0;
+        var member = new Method("Read", f.Void, [], default) { DeclaringType = f.Host, Body = Block([.. handed]) };
+
+        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+
+        Assert.InRange(asked, count, 40 * count);
+
+        HandlingSignature? signatureOf(CalledMember called)
+        {
+            asked += ReferenceEquals(called.Member, refresh) ? 1 : 0;
+            return HandlingSignature.Nothing;
+        }
+    }
+
+    [Fact]
+    public void WorkDoesNotGrowWithTheSetsOfFunctionsThatFunctionsHandToOneAnother()
+    {
+        var place = OwnedSlotFragments.Hold(f.Host, "Place", f.Box);
+        var runs = new FunctionType([], f.Void);
+        var take = f.Define(f.Host, "Take", f.Void, isStatic: true, [runs], _ => []);
+        var given = Enumerable.Range(0, Functions).Select(index => new Parameter($"run{index}", runs, default)).ToList();
+        var functions = given.ConvertAll(parameter => new Method($"F{parameter.Name}", f.Void, [parameter], default) { Body = Block() });
+
+        for(var i = 0; i < Functions; i++)
+        {
+            var own = new LocalVariable(given[i].Name, runs) { Parameter = given[i] };
+            var next = functions[(i + 1) % Functions];
+            functions[i].Body!.Statements = Block(Do(Calling(take, Use(own))), new IfStatement(f.Number(1), Block(Do(Calling(next, Changing(Run(own)))), Do(Calling(next, Use(own)))), null)).Statements;
+        }
+
+        var asked = 0;
+        var member = new Method("Read", f.Void, [], default)
+        {
+            DeclaringType = f.Host,
+            Body = Block([.. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0], Changing()))]),
+        };
+
+        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+
+        Assert.InRange(asked, Functions, 20_000);
+
+        Expression Changing(params Statement[] also)
+        {
+            return new LambdaExpression(Node(), [], null, Block([Set(Static(place), New(f.Box)), .. also]), isStatic: false, runs);
+        }
+
+        Statement Run(LocalVariable function)
+        {
+            return Do(new InvocationExpression(Node(), Use(function), [], f.Void, null, []));
+        }
+
+        HandlingSignature? signatureOf(CalledMember called)
+        {
+            asked += called.LocalFunction is null ? 0 : 1;
+            Assert.True(asked < 100_000, "The functions are followed for every set of functions they are handed.");
+            return HandlingSignature.Nothing;
+        }
     }
 
     private (int Calls, int Asked) Asked(string shape, int count)

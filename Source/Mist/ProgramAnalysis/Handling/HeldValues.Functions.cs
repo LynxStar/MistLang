@@ -30,6 +30,7 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, FunctionSlot> functions = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> renamed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, HandedFunction> handedOver = new(ReferenceEqualityComparer.Instance);
     private RunAt? here;
     private bool isLive;
     private bool isRunningOthers;
@@ -214,16 +215,64 @@ internal sealed partial class HeldValues
         }
 
         isRunningOthers = true;
+        var seen = Known(Seen(state));
 
         foreach(var held in HeldBy(state, HandedOver))
         {
-            state = held.Source is Expression function ? Either(state, Ran(state, function, InPlace, [], run: null))
+            state = held.Source is Expression function ? MayLeave(state, function, seen)
                 : ReferenceEquals(held.Source, Held.Anything) ? state.SetItems(state.Keys.OfType<FieldSlot>().Select(slot => KeyValuePair.Create((LocalVariable)slot, Held.Nothing)))
                 : state;
         }
 
         isRunningOthers = false;
         return state;
+    }
+
+    private Holdings MayLeave(Holdings state, Expression function, Holdings seen)
+    {
+        if(!handedOver.TryGetValue(function, out var handed))
+        {
+            handed = handedOver[function] = Handed(function);
+        }
+
+        if(IsAwaited(state) || (handed.Left is null && !written.ContainsKey(handed.Function)))
+        {
+            return state;
+        }
+
+        if((handed.Left ?? LeftBy(new FunctionRun(handed.Function, IsLive: false, IsRunningOthers: true, null), seen)) is not { } left)
+        {
+            return Awaited;
+        }
+
+        var narrowed = state;
+
+        foreach(var (place, moved) in left.Moves)
+        {
+            var slot = SlotOf(place);
+            var known = HeldBy(state, slot);
+            var kept = known.IsEmpty ? known : known.Intersect(moved.SelectMany(held => Moved(state, handed.Called, held)));
+            narrowed = kept.Count == known.Count && state.ContainsKey(slot) ? narrowed : narrowed.SetItem(slot, kept);
+        }
+
+        return LetGoOf(narrowed, left.LetGo);
+    }
+
+    private HandedFunction Handed(Expression function)
+    {
+        if(function is not FunctionReferenceExpression group)
+        {
+            return new HandedFunction(function, InPlace, null);
+        }
+
+        if(CalledMember.ClosedAt(group, null).First() is { LocalFunction: { } local } named)
+        {
+            return new HandedFunction(local, named, null);
+        }
+
+        var left = ImpliedCalls(group).FirstOrDefault() is { } called ? RunImplied(Holdings.Empty, called with { Context = [] }) : MayRun(Holdings.Empty);
+
+        return new HandedFunction(function, InPlace, new Leaving(left.Keys.OfType<FieldSlot>().ToDictionary(slot => slot.Name, slot => HeldBy(left, slot)), HeldBy(left, HandedOver)));
     }
 
     private Holdings Either(Holdings state, Holdings ran)
@@ -306,6 +355,8 @@ internal sealed partial class HeldValues
     {
         return functions.TryGetValue(named, out var slot) ? slot : functions[named] = new FunctionSlot(named);
     }
+
+    private sealed record HandedFunction(object Function, CalledMember Called, Leaving? Left);
 
     private sealed class FunctionSlot(object named) : LocalVariable("", ErrorType.Instance)
     {

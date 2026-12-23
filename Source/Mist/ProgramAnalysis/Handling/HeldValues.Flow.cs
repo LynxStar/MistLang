@@ -123,10 +123,20 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     {
         return ReferenceEquals(left, right) || IsAwaited(right) ? left
             : IsAwaited(left) ? right
-            : left.Keys.Union(right.Keys).Aggregate(left, (joined, local) => joined.SetItem(local, HeldBy(left, local).Union(HeldBy(right, local))));
+            : left.Keys.Union(right.Keys).Where(local => !IsUnchanged(left, right, local)).Aggregate(left, (joined, local) => joined.SetItem(local, HeldBy(left, local).Union(HeldBy(right, local))));
+    }
+
+    private static bool IsUnchanged(Holdings left, Holdings right, LocalVariable local)
+    {
+        return !IsSource(local) && left.TryGetValue(local, out var held) && right.TryGetValue(local, out var other) && ReferenceEquals(held, other);
     }
 
     public bool Same(Holdings left, Holdings right)
+    {
+        return AreSame(left, right);
+    }
+
+    private static bool AreSame(Holdings left, Holdings right)
     {
         return ReferenceEquals(left, right)
             || (left.Count == right.Count && left.All(entry => right.TryGetValue(entry.Key, out var held) && held.SetEquals(entry.Value)));

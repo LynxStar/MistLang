@@ -103,9 +103,21 @@ internal sealed class RefinedType : MistType, IRefinedType
     public IEnumerable<(TypeParameter Parameter, IMistType Argument, IMistType Slot)> SlotsApartFrom(RefinedType other)
     {
         return ReferenceEquals(Declaration, other.Declaration)
-            ? Closing.Where(pair => other.Closing.TryGetValue(pair.Key, out var slot) && !string.Equals(pair.Value.FullyQualifiedName, slot.FullyQualifiedName, StringComparison.Ordinal))
-                .Select(pair => (pair.Key, pair.Value, other.Closing[pair.Key]))
+            ? Closing.Keys.Union(other.Closing.Keys).Select(parameter => (Parameter: parameter, Argument: SlotOf(parameter), Slot: other.SlotOf(parameter)))
+                .Where(pair => !IsOneSlot(pair.Argument, pair.Slot))
             : [];
+    }
+
+    private IMistType SlotOf(TypeParameter parameter)
+    {
+        return Closing.TryGetValue(parameter, out var argument) ? argument : parameter;
+    }
+
+    private static bool IsOneSlot(IMistType argument, IMistType slot)
+    {
+        return ReferenceEquals(argument, slot)
+            || (argument is not TypeParameter && slot is not TypeParameter
+                && string.Equals(argument.FullyQualifiedName, slot.FullyQualifiedName, StringComparison.Ordinal));
     }
 
     private static string Anonymous(IMistType baseType, SyntaxNode predicateNode)

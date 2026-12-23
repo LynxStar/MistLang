@@ -33,8 +33,15 @@ internal static partial class SlotIdentity
 
             if(proof is not Proven)
             {
+                var (held, required) = (SingleValue(left), SingleValue(right));
+                var refuted = proof as Refuted;
+                var values = new[] { held, required }.OfType<Value>()
+                    .Concat(refuted?.FailingCase.Facts.SelectMany(fact => fact.Term.Variables) ?? []).Distinct().ToArray();
+                var names = HeldNames.ForSlot(state.Bindings, values, required, []);
+
                 return new UnprovenSlot(
-                    Spelled(state, fitting.Held), Spelled(state, target), Shown(state, argument, parameter, null), Shown(state, slot, parameter, null), proof);
+                    Spelled(state, fitting.Held), Spelled(state, target), Spelling(held, Shown(state, argument, parameter, null), names),
+                    Spelling(required, Shown(state, slot, parameter, null), names), refuted is not null && names.Count > 0 ? refuted with { Names = names } : proof);
             }
         }
 

@@ -109,6 +109,47 @@ public sealed class RefinementClosingIdentityTests
         Assert.NotNull(Judge(nested, source, Holding("class", slots.Literal(3))));
     }
 
+    [Theory]
+    [InlineData("class")]
+    [InlineData("nested class")]
+    [InlineData("tuple")]
+    [InlineData("union")]
+    [InlineData("function")]
+    public void TwoParametersOfOneNameFitOnlyWhereTheyHoldOneValue(string shape)
+    {
+        var shadowing = slots.Dependent(open.Name);
+        var source = Holding(shape, shadowing);
+        var target = Holding(shape, open);
+        var held = new Value(slots.Int, open.Name, HandBuiltModel.Node());
+        var apart = FactState.Empty with { Bindings = Bindings.Empty.Set(open, held).Set(shadowing, new Value(slots.Int, open.Name, HandBuiltModel.Node())) };
+        var one = FactState.Empty with { Bindings = Bindings.Empty.Set(open, held).Set(shadowing, held) };
+
+        Assert.True(SlotIdentity.Owes(source, target));
+        Assert.Equal(("earlier value of M", "M"), (Judge(apart, source, target)?.Left, Judge(apart, source, target)?.Right));
+        Assert.Null(Judge(one, source, target));
+    }
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("nested class")]
+    [InlineData("tuple")]
+    [InlineData("union")]
+    [InlineData("function")]
+    public void AnOpenRefinementFitsAClosedOneOnlyWhereTheFactsProveIt(string shape)
+    {
+        var closed = Holding(shape, slots.Literal(3));
+        var own = Holding(shape, bound);
+        var value = new Value(slots.Int, bound.Name, HandBuiltModel.Node());
+        var bindings = FactState.Empty with { Bindings = Bindings.Empty.Set(bound, value) };
+        var proven = bindings with { Bag = bindings.Bag.Add(new Fact(new Term(value).Subtract(new Term(3)), Relation.Equal)) };
+
+        Assert.NotNull(Judge(bindings, closed, own));
+        Assert.NotNull(Judge(bindings, own, closed));
+        Assert.Null(Judge(proven, closed, own));
+        Assert.Null(Judge(proven, own, closed));
+        Assert.False(SlotIdentity.Owes(own, Holding(shape, bound)));
+    }
+
     [Fact]
     public void ARefinementStandingAlone_IsLeftToTheProver()
     {

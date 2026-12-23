@@ -23,7 +23,6 @@ public sealed class ApartCloneEmissionTests
     private readonly Field made;
     private readonly Method bump;
 
-    // Holder<T> is emitted per instantiation, holds `private static int made`, `private static int Bump()` and `private static int other`.
     public ApartCloneEmissionTests()
     {
         var integer = copies.Built.Type("Int32");
@@ -75,29 +74,74 @@ public sealed class ApartCloneEmissionTests
         Assert.Contains(".Bump()", emitted, StringComparison.Ordinal);
     }
 
-    // type Far = new Holder<argument>.Kin, whose Count reads `made` and calls `Bump()`.
+    [Theory]
+    [InlineData(Accessibility.Private, "internal class Hidden")]
+    [InlineData(Accessibility.Protected, "protected internal class Hidden")]
+    public void AStaticOfATypeNestedInTheGeneric_IsEmittedBesideAnEquallyReachableTypeWhoseOwnMembersKeepTheirs(Accessibility access, string expected)
+    {
+        var integer = copies.Built.Type("Int32");
+        var middle = copies.Declare("Middle", copies.Holder, Accessibility.Public);
+        var hidden = copies.Declare("Hidden", middle, access);
+        hidden.MethodsList.Add(new Method("Self", hidden, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = hidden,
+            Body = Block(new ReturnStatement(new ThisExpression(Node(), hidden), hidden)),
+        });
+        var held = new Field("held", hidden, OwnershipKind.Unrestricted, PrivateStatic with { Accessibility = access }) { DeclaringType = middle };
+        middle.FieldsList.Add(held);
+        var holder = copies.Built.Interner.GetOrCreateConstructedType(copies.Holder, [integer]);
+        var closing = copies.Built.Interner.GetOrCreateConstructedType(middle, [], holder);
+        var closed = copies.Built.Interner.GetOrCreateConstructedType(hidden, [], holder);
+        Declare(middle, closing, new ExpressionStatement(Read(held, closing, closed)));
+
+        var emitted = Emit(copies.Built.Type("Boolean"));
+
+        Assert.Contains($"\n        {expected}", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("internal static Probe.Holder__Standard_Boolean.Middle.Hidden held;", emitted, StringComparison.Ordinal);
+        Assert.Contains("public Probe.Holder__Standard_Boolean.Middle.Hidden Self()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHiddenTypeOnlyTheCloneNames_IsEmittedForTheAssembly()
+    {
+        var hidden = copies.Declare("Hidden", copies.Holder, Accessibility.Private);
+        var unnamed = copies.Declare("Unnamed", copies.Holder, Accessibility.Private);
+        var closing = copies.Built.Interner.GetOrCreateConstructedType(copies.Holder, [copies.Built.Type("Int32")]);
+        var closed = copies.Built.Interner.GetOrCreateConstructedType(hidden, [], closing);
+        Declare(copies.Holder, closing, new ExpressionStatement(new TypeLiteralExpression(Node(), closed, copies.Built.Type("Type"))));
+
+        var emitted = Emit(copies.Built.Type("Boolean"));
+
+        Assert.Contains("internal class Hidden", emitted, StringComparison.Ordinal);
+        Assert.Contains($"private class {unnamed.Name}", emitted, StringComparison.Ordinal);
+    }
+
+    private static FieldReferenceExpression Read(Field field, ConstructedType closing, IMistType type)
+    {
+        return new FieldReferenceExpression(Node(), field, type)
+        {
+            Through = new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), closing), field.Name, type, member: new FieldResult(field, field.DeclaringType!, [])),
+        };
+    }
+
     private void DeclareClone(IMistType argument)
     {
         var integer = copies.Built.Type("Int32");
         var closing = copies.Built.Interner.GetOrCreateConstructedType(copies.Holder, [argument]);
-        var kin = copies.Declare("Kin", copies.Holder, Accessibility.Public);
-        var scope = new CloneScope(copies.Holder.Scope, kin, copies.Holder.Scope) { Enclosing = closing };
-        var far = new ClassType("Far", "Probe", scope, copies.Holder, null) { Assembly = kin.Assembly, Modifiers = kin.Modifiers, CloneSource = kin };
-        scope.Clone = far;
-        copies.Holder.NestedTypes.Add(far);
-        _ = copies.Built.Model.RegisterType(far);
+        var call = new InvocationExpression(
+            Node(), new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), closing), "Bump", integer), [], integer, bump, null);
+        Declare(copies.Holder, closing, new ExpressionStatement(call), new ExpressionStatement(Read(made, closing, integer)));
+    }
 
-        var receiver = new TypeReferenceExpression(Node(), closing);
-        var read = new FieldReferenceExpression(Node(), made, integer)
-        {
-            Through = new MemberAccessExpression(Node(), receiver, "made", integer, member: new FieldResult(made, copies.Holder, [])),
-        };
-        var call = new InvocationExpression(Node(), new MemberAccessExpression(Node(), receiver, "Bump", integer), [], integer, bump, null);
-        far.MethodsList.Add(new Method("Count", integer, [], kin.Modifiers)
-        {
-            DeclaringType = far,
-            Body = Block(new ExpressionStatement(call), new ReturnStatement(read, integer)),
-        });
+    private void Declare(ClassType around, ConstructedType closing, params Statement[] body)
+    {
+        var kin = copies.Declare("Kin", around, Accessibility.Public);
+        var scope = new CloneScope(around.Scope, kin, around.Scope) { Enclosing = closing };
+        var far = new ClassType("Far", "Probe", scope, around, null) { Assembly = kin.Assembly, Modifiers = kin.Modifiers, CloneSource = kin };
+        scope.Clone = far;
+        around.NestedTypes.Add(far);
+        _ = copies.Built.Model.RegisterType(far);
+        far.MethodsList.Add(new Method("Count", copies.Built.Type("Void"), [], kin.Modifiers) { DeclaringType = far, Body = Block(body) });
     }
 
     private string Emit(IMistType argument)

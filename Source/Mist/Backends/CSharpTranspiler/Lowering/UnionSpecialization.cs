@@ -96,7 +96,7 @@ internal sealed partial class UnionSpecialization
         active = plan;
         try
         {
-            plan.apart.UnionWith(plan.types.Count == 0 ? [] : ReachedApart(model));
+            plan.FindApart(model);
             plan.dependencies = plan.Place(model);
             plan.dependencies.ReportConfinedStructs(diagnostics);
         }
@@ -190,7 +190,8 @@ internal sealed partial class UnionSpecialization
 
     public static bool Admits(IMistType signature, Accessibility access, MemberType owner)
     {
-        var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance : (IMistType)owner;
+        var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance
+            : TypeSubstitution.ForReceiver(current).Apply(owner, interner: null);
         return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
     }
 

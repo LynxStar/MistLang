@@ -1,6 +1,4 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -13,36 +11,36 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed partial class UnionSpecialization
 {
     private readonly HashSet<object> apart = new(ReferenceEqualityComparer.Instance);
+    private readonly List<ConcreteType> clones = [];
 
     public static Accessibility StorageAccessibility(object member, Accessibility declared)
     {
         return declared is Accessibility.Private or Accessibility.Protected && active?.apart.Contains(member) == true ? Accessibility.Internal : declared;
     }
 
-    internal static IEnumerable<IMistType> SignaturesReachedApart()
+    internal static IReadOnlyCollection<object> ReachedApart()
     {
-        return (active?.apart ?? []).SelectMany(member => InstancesOf(Declaring(member)).Select(TypeSubstitution.ForReceiver)
-            .SelectMany(closing => NestedUnionDependencies.Written(member).Select(type => closing.Apply(type, interner: null))));
+        return active?.apart ?? [];
     }
 
-    private static MemberType Declaring(object member)
+    internal static IReadOnlyCollection<ConcreteType> ClonesApart()
     {
-        return (member switch
+        return active?.clones ?? [];
+    }
+
+    private void FindApart(ProgramModelClass model)
+    {
+        if(types.Count == 0)
         {
-            Field field => field.DeclaringType,
-            Property property => property.DeclaringType,
-            _ => ((Method)member).DeclaringType,
-        })!;
-    }
+            return;
+        }
 
-    private static IEnumerable<object> ReachedApart(ProgramModelClass model)
-    {
-        return model.TypesByFQN.Values.OfType<ConcreteType>()
-            .Where(type => type.Scope.Parent is CloneScope { Enclosing: not null } && IsWithinSpecialized(type))
-            .SelectMany(SourceBodies.OfMembers)
+        clones.AddRange(model.TypesByFQN.Values.OfType<ConcreteType>()
+            .Where(type => type.Scope.Parent is CloneScope { Enclosing: not null } && IsWithinSpecialized(type)));
+        apart.UnionWith(clones.SelectMany(SourceBodies.OfMembers)
             .SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root))
             .Select(StaticMember)
-            .OfType<object>();
+            .OfType<object>());
     }
 
     private static bool IsWithinSpecialized(MistType type)

@@ -9,10 +9,10 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// </summary>
 internal static class ConjunctionConstants
 {
-    public static IReadOnlyList<Pattern> Narrowed(IReadOnlyList<Pattern> operands, Func<IMistType, bool> narrows)
+    public static IReadOnlyList<Pattern> Narrowed(IReadOnlyList<Pattern> operands, Func<IMistType, bool> narrows, Func<ComparisonPattern, bool> retypes)
     {
         return [.. operands.Select((operand, i) => operands.Take(i).Select(Tested).LastOrDefault(tested => tested is not null) is { } tested
-            && narrows(tested) ? Against(operand, tested) : operand)];
+            && narrows(tested) ? Against(operand, tested, retypes) : operand)];
     }
 
     private static IMistType? Tested(Pattern pattern)
@@ -26,15 +26,22 @@ internal static class ConjunctionConstants
         };
     }
 
-    private static Pattern Against(Pattern pattern, IMistType named)
+    private static Pattern Against(Pattern pattern, IMistType named, Func<ComparisonPattern, bool> retypes)
     {
         return pattern switch
         {
-            ComparisonPattern constant => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound),
-            NegatedPattern negated => new NegatedPattern(negated.Node, negated.NarrowedType, Against(negated.Operand, named)),
-            ConjunctionPattern every => new ConjunctionPattern(every.Node, every.NarrowedType, [.. every.Operands.Select(operand => Against(operand, named))]),
-            DisjunctionPattern any => new DisjunctionPattern(any.Node, any.NarrowedType, [.. any.Operands.Select(operand => Against(operand, named))]),
+            ComparisonPattern constant when retypes(constant) => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound),
+            NegatedPattern negated when Against(negated.Operand, named, retypes) is var operand && !ReferenceEquals(operand, negated.Operand)
+                => new NegatedPattern(negated.Node, negated.NarrowedType, operand),
+            ConjunctionPattern every when Against(every.Operands, named, retypes) is { } operands => new ConjunctionPattern(every.Node, every.NarrowedType, operands) { UnionInput = every.UnionInput },
+            DisjunctionPattern any when Against(any.Operands, named, retypes) is { } operands => new DisjunctionPattern(any.Node, any.NarrowedType, operands),
             _ => pattern,
         };
+    }
+
+    private static List<Pattern>? Against(IReadOnlyList<Pattern> operands, IMistType named, Func<ComparisonPattern, bool> retypes)
+    {
+        var read = operands.Select(operand => Against(operand, named, retypes)).ToList();
+        return read.SequenceEqual(operands, ReferenceEqualityComparer.Instance) ? null : read;
     }
 }

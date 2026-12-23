@@ -16,28 +16,17 @@ internal static class ConformanceEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
-        var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
-
-        var own = type.ConformancesList.Where(conformance => reached.Add(TypeNameEmitter.Emit(conformance.AbstractType))).SelectMany(conformance => conformance.Mappings);
-
-        foreach(var mapping in own.Concat(AbsorbedAbstracts.InheritedMappings(type)))
+        foreach(var mapping in Written(type))
         {
-            if((mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
-                || (mapping is PropertyMapping keyed && ClosingProperties.IsKeyed(keyed.Target)))
-            {
-                continue;
-            }
-
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(mapping.Declarer, type) ?? mapping.Declarer);
 
             switch(mapping)
             {
-                case MethodMapping method when IsDeclared(method):
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                case MethodMapping method:
+                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                     {
-                        using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitMethod(type, method, interfaceName, writer, diagnostics);
+                        EmitMethod(type, method, arguments, interfaceName, writer, diagnostics);
                     }
 
                     break;
@@ -50,8 +39,18 @@ internal static class ConformanceEmitter
         }
     }
 
+    /// <summary>The mappings the type answers with an explicit member of its own, rather than through a dispatcher.</summary>
+    public static IEnumerable<MemberMapping> Written(ConcreteType type)
+    {
+        var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
+        return type.ConformancesList.Where(conformance => reached.Add(TypeNameEmitter.Emit(conformance.AbstractType))).SelectMany(conformance => conformance.Mappings)
+            .Concat(AbsorbedAbstracts.InheritedMappings(type))
+            .Where(mapping => mapping is MethodMapping method ? !AbstractDispatch.Dispatches(type, method) && IsDeclared(method)
+                : mapping is not PropertyMapping property || !ClosingProperties.IsKeyed(property.Target));
+    }
+
     private static void EmitMethod(
-        ConcreteType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
+        ConcreteType type, MethodMapping mapping, IReadOnlyList<IMistType>? copied, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
         if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics) || SlotBridgeEmitter.RefusesNarrowed(type, mapping, diagnostics))
@@ -59,9 +58,10 @@ internal static class ConformanceEmitter
             return;
         }
 
-        var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var name = $"{interfaceName}.{SlotName(mapping)}";
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
+        using var copy = TypeEmitter.Copying(contract, mapping.Source, copied);
+        var typeParams = MethodEmitter.ForwardingTypeArguments(contract, mapping.Source);
+        var name = $"{interfaceName}.{(copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,

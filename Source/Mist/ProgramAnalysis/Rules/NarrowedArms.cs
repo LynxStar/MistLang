@@ -220,7 +220,7 @@ internal static class NarrowedArms
         {
             var operands = new List<Pattern?>();
 
-            foreach(var operand in ConjunctionConstants.Narrowed(conjunction.Operands, tested => tested is not TypeParameter))
+            foreach(var operand in ConjunctionConstants.Narrowed(conjunction.Operands, tested => tested is not TypeParameter, _ => true))
             {
                 operands.Add(Read(operand, constituent));
                 constituent = Head(operand) is null ? constituent : null;

@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -86,6 +87,97 @@ public sealed class ConstraintSlotBridgeEmissionTests
         Assert.Equal(expected, Bridge(picker));
     }
 
+    [Theory]
+    [InlineData("class", "string Probe.IPicker.Pick<T>(T value) => ((Picker)this).Pick<T>(value);")]
+    [InlineData("IShow", "")]
+    public void AnInheritedAnswerBehindAnOverloadApartInItsConstraint_IsReachedThroughTheClassThatDeclaresIt(string nearer, string expected)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add((AbstractType)slot.DeclaringType!);
+        _ = Generic(derived, "V", nearer);
+
+        Assert.Equal(expected, Bridge(derived));
+    }
+
+    [Theory]
+    [InlineData("class", true)]
+    [InlineData("IShow", false)]
+    public void AnInheritedMappingBehindAnOverloadApartInItsConstraint_KeepsTheSlotOfAClassThatListsTheAbstractAgain(string nearer, bool bridged)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var contract = (AbstractType)slot.DeclaringType!;
+        picker.BaseAbstractTypes.Clear();
+        var other = Generic(picker, "W", "IShow", name: "Other");
+        picker.ConformancesList.Add(new ConformanceDeclaration(picker, contract, "Probe", [new MethodMapping(other, slot, contract)], [], HandBuiltModel.Node()));
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add(contract);
+        _ = Generic(derived, "V", nearer);
+        var relays = new CSharpWriter();
+        var any = false;
+        InheritedDefaultBridges.EmitRelays(picker, relays, new DiagnosticBag(), ref any);
+        var relay = relays.ToString().Split('<')[0].Split(' ')[^1];
+
+        Assert.True(InheritedDefaultBridges.IsRelay(relay));
+        Assert.Equal(bridged ? $"string Probe.IPicker.Pick<T>(T value) => this.{relay}<T>(value);" : "", Bridge(derived));
+    }
+
+    [Theory]
+    [InlineData("class", true)]
+    [InlineData("IShow", false)]
+    public void AnInheritedQualifiedMemberBehindAnOverloadApartInItsConstraint_KeepsTheSlotOfAClassThatListsTheAbstractAgain(string nearer, bool bridged)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var contract = (AbstractType)slot.DeclaringType!;
+        var qualified = Generic(picker, "W", "", Accessibility.Private, closing: contract);
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add(contract);
+        _ = Generic(derived, "V", nearer);
+
+        Assert.Equal(bridged ? $"string Probe.IPicker.Pick<T>(T value) => this.{QualifiedCall.HiddenName(qualified)}<T>(value);" : "", Bridge(derived));
+    }
+
+    [Theory]
+    [InlineData("class", Accessibility.Public, "((Probe.IPicker)this).Pick<Probe.IShow>", "((Probe.IPicker)this).Pick<Probe.IShow>")]
+    [InlineData("class", Accessibility.Private, "((Probe.IPicker)this).Pick<Probe.IShow>", "((Probe.IPicker)this).Pick<Probe.IShow>")]
+    [InlineData("", Accessibility.Public, "Pick<Probe.IShow>", "this.Pick<Probe.IShow>")]
+    [InlineData("IShow", Accessibility.Public, "Pick<Probe.IShow>", "this.Pick<Probe.IShow>")]
+    public void ACallInAClassesCopyOfADefault_GoesThroughTheClosingWhereAnOverloadHidesTheInheritedAnswer(
+        string nearer, Accessibility access, string bare, string onThis)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var contract = (AbstractType)slot.DeclaringType!;
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add(contract);
+        _ = Generic(derived, "V", nearer, access);
+        var self = new ThisExpression(HandBuiltModel.Node(), contract);
+
+        Assert.Contains($"return {bare}(value);",
+            Copy(derived, slot, new MethodReferenceExpression(HandBuiltModel.Node(), slot, [shown])), StringComparison.Ordinal);
+        Assert.Contains($"return {onThis}(value);",
+            Copy(derived, slot, new MemberAccessExpression(HandBuiltModel.Node(), self, slot.Name, slot.ReturnType, [shown])), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, "")]
+    [InlineData(false, true, "")]
+    [InlineData(true, false, "")]
+    [InlineData(true, true, "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
+    public void ASlotAMappingAnswers_IsBridgedOnlyOnAStructThatListsTheAbstractAgain(bool isStruct, bool listed, string expected)
+    {
+        var contract = new AbstractType("IPicker", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var slot = Generic(contract, "T", "class");
+        ConcreteType mapping = isStruct ? HandBuiltModel.Struct("Picker") : HandBuiltModel.Class("Picker");
+        _ = Generic(mapping, "U", "");
+        var other = DeclarationFragments.Method(mapping, "Other", built.Type("String"));
+        mapping.ConformancesList.Add(new ConformanceDeclaration(mapping, contract, "Probe", [new MethodMapping(other, slot, contract)], [], HandBuiltModel.Node()));
+        ConcreteType deriving = isStruct ? HandBuiltModel.Struct("Deriving") : HandBuiltModel.Class("Deriving");
+        deriving.BaseType = mapping;
+        deriving.BaseAbstractTypes.Add(contract);
+
+        Assert.Equal(expected, Bridge(listed ? deriving : mapping));
+    }
+
     [Fact]
     public void AnInterfaceSlotDeclaresItsMethodTypeParametersConstraints()
     {
@@ -107,13 +199,15 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return (slot, picker);
     }
 
-    private Method Generic(MemberType owner, string name, string constraints)
+    private Method Generic(MemberType owner, string typeParameter, string constraints, Accessibility access = Accessibility.Public, string name = "Pick",
+        AbstractType? closing = null)
     {
-        var parameter = new TypeParameter(name, 0, new Scope(owner.Scope), declaringType: null);
-        var method = new Method("Pick", built.Type("String"), [new Parameter("value", parameter)], Public)
+        var parameter = new TypeParameter(typeParameter, 0, new Scope(owner.Scope), declaringType: null);
+        var method = new Method(name, built.Type("String"), [new Parameter("value", parameter)], Public with { Accessibility = access })
         {
             DeclaringType = owner,
             DeclarationNode = HandBuiltModel.Node(),
+            ImplementedClosing = closing,
         };
         method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);
@@ -134,7 +228,28 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return method;
     }
 
-    private string Bridge(ClassType picker)
+    private string Copy(ClassType derived, Method slot, Expression callee)
+    {
+        var value = new Parameter("value", shown);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee,
+            [new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(value.Name, shown))], slot.ReturnType, slot, [shown]);
+        var caller = new Method("Call", slot.ReturnType, [value], Public)
+        {
+            DeclaringType = slot.DeclaringType,
+            Body = DeclarationFragments.Returning(call),
+        };
+        var writer = new CSharpWriter();
+
+        using(AsyncPromotion.Enter(built.Model))
+        using(QualifiedCall.Restating(derived, caller, []))
+        {
+            TypeEmitter.EmitRestatedDefault(caller, writer, new DiagnosticBag(), owner: derived);
+        }
+
+        return writer.ToString();
+    }
+
+    private string Bridge(ConcreteType picker)
     {
         var writer = new CSharpWriter();
         var any = false;

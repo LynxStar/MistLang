@@ -23,7 +23,7 @@ internal static class InheritedDefaultBridges
             switch(mapping)
             {
                 case MethodMapping method:
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
@@ -151,15 +151,8 @@ internal static class InheritedDefaultBridges
                     var relay = RelayName(owner.Type, index, slot);
                     switch(mapping)
                     {
-                        case MethodMapping method when ConformanceEmitter.IsDeclared(method):
-                            foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
-                            {
-                                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                                var target = arguments is null ? ConformanceEmitter.SlotName(method) : UnionSpecialization.Copied(method.TargetName, arguments);
-                                EmitMapping(type, method, arguments, $"{interfaceName}.{target}",
-                                    UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
-                            }
-
+                        case MethodMapping method:
+                            EmitMapped(type, method, interfaceName, relay, writer, diagnostics, ref anyEmitted);
                             break;
 
                         case PropertyMapping property when !ClosingProperties.IsKeyed(property.Target):
@@ -172,10 +165,52 @@ internal static class InheritedDefaultBridges
         }
     }
 
+    public static void EmitInheritedMapping(
+        ClassType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type).Skip(1))
+        {
+            var index = owner.ConformancesList.FindIndex(conformance => conformance.Mappings.Contains(mapping));
+            if(index >= 0)
+            {
+                using var closed = TypeNameEmitter.Substituting(substitution);
+                EmitMapped(type, mapping, interfaceName, RelayName(owner, index, owner.ConformancesList[index].Mappings.ToList().IndexOf(mapping)),
+                    writer, diagnostics, ref anyEmitted);
+                return;
+            }
+        }
+    }
+
+    private static void EmitMapped(
+        ClassType type, MethodMapping mapping, string interfaceName, string relay, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        if(!ConformanceEmitter.IsDeclared(mapping))
+        {
+            return;
+        }
+
+        foreach(var arguments in UnionSpecialization.CopiesOf(mapping.DeclaredSlot, mapping.Source))
+        {
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            var target = arguments is null ? ConformanceEmitter.SlotName(mapping) : UnionSpecialization.Copied(mapping.TargetName, arguments);
+            EmitMapping(type, mapping, arguments, $"{interfaceName}.{target}", UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
+        }
+    }
+
     private static string RelayName(ConcreteType owner, int conformance, int mapping)
     {
         var identity = Convert.ToHexStringLower(Encoding.UTF8.GetBytes(owner.FullyQualifiedName));
         return IdentifierSpelling.Generated(RelayPrefix, $"{identity}_{conformance}_{mapping}");
+    }
+
+    private static string RelayVisibility(ConcreteType type, Method slot)
+    {
+        if(type is StructType || UnionSpecialization.CopyOf(slot) is null)
+        {
+            return RelayVisibility(type, MethodEmitter.SignatureTypes(slot));
+        }
+
+        return MethodEmitter.CopyAccess(slot, type) == Accessibility.Public ? "protected " : "private protected ";
     }
 
     private static string RelayVisibility(ConcreteType type, IEnumerable<IMistType> signature)
@@ -197,8 +232,8 @@ internal static class InheritedDefaultBridges
     private static void EmitMapping(ConcreteType type, MethodMapping mapping, IReadOnlyList<IMistType>? arguments, string name, string target,
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay)
     {
-        using var copy = TypeEmitter.Copying(mapping.Target, mapping.Source, arguments);
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
+        using var copy = TypeEmitter.Copying(slot, mapping.Source, arguments);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
             isRelay ? mapping.Dispatch : null);
@@ -208,7 +243,7 @@ internal static class InheritedDefaultBridges
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
-        var visibility = isRelay ? RelayVisibility(type, MethodEmitter.SignatureTypes(slot)) : "";
+        var visibility = isRelay ? RelayVisibility(type, slot) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);

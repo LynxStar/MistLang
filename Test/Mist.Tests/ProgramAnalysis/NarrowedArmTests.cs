@@ -31,6 +31,8 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-inside-a-comparison")]
     [InlineData("unknown-constant-twice")]
     [InlineData("long-constant-after-an-int-of-its-value")]
+    [InlineData("open-parameter-constant-twice")]
+    [InlineData("optional-long-constant-after-an-int-of-its-value")]
     [InlineData("tuple-property-after-its-whole-constituent")]
     [InlineData("tuple-property-after-a-base-test")]
     [InlineData("tuple-property-after-a-disjunction-holding-it")]
@@ -71,6 +73,9 @@ public sealed class NarrowedArmTests
     [InlineData("nested-open-member-constant-after-the-negation-of-a-type-or-another-value")]
     [InlineData("tuple-open-member-constant-after-the-negation-of-a-type-or-another-value")]
     [InlineData("unknown-int-constant-after-a-long-of-its-value")]
+    [InlineData("open-parameter-int-constant-after-a-long-of-its-value")]
+    [InlineData("optional-parameter-int-constant-after-a-long-of-its-value")]
+    [InlineData("union-int-constant-after-a-long-of-its-value")]
     [InlineData("tuple-property-beside-a-narrower-position")]
     [InlineData("tuple-property-after-another-value")]
     [InlineData("tuple-property-after-a-sibling")]
@@ -125,6 +130,16 @@ public sealed class NarrowedArmTests
         ComparisonPattern equal(object value)
         {
             return h.Compare(unknown, ComparisonKind.Equal, value);
+        }
+
+        ComparisonPattern constant(IMistType input, object value)
+        {
+            return h.Compare(input, ComparisonKind.Equal, value is long ? h.Literal(value, h.Built.Type("Int64")) : value);
+        }
+
+        UnionType optional(IMistType present)
+        {
+            return new UnionType([present, h.Built.Type("Void")]);
         }
 
         TuplePattern pair(IMistType second, params Pattern[] elements)
@@ -230,6 +245,11 @@ public sealed class NarrowedArmTests
             "unknown-constant-twice" => (unknown, [equal(h.Literal(1L, wide))], equal(h.Literal(1L, wide))),
             "unknown-int-constant-after-a-long-of-its-value" => (unknown, [equal(h.Literal(1L, wide))], equal(1)),
             "long-constant-after-an-int-of-its-value" => (wide, [h.Compare(wide, ComparisonKind.Equal, 1)], h.Compare(wide, ComparisonKind.Equal, h.Literal(1L, wide))),
+            "open-parameter-constant-twice" => (open, [constant(open, 1L)], constant(open, 1L)),
+            "open-parameter-int-constant-after-a-long-of-its-value" => (open, [constant(open, 1L)], constant(open, 1)),
+            "optional-parameter-int-constant-after-a-long-of-its-value" => (optional(open), [constant(optional(open), 1L)], constant(optional(open), 1)),
+            "union-int-constant-after-a-long-of-its-value" => (new UnionType([integer, wide]), [constant(new UnionType([integer, wide]), 1L)], constant(new UnionType([integer, wide]), 1)),
+            "optional-long-constant-after-an-int-of-its-value" => (optional(wide), [constant(optional(wide), 1)], constant(optional(wide), 1L)),
             "tuple-property-after-its-whole-constituent" => (petPair, [pair(integer, test(dog, dog), whole)], pair(integer, three(dog, dog), one)),
             "tuple-property-after-a-base-test" => (animalPair, [pair(integer, test(dog), whole)], pair(integer, three(dog), one)),
             "tuple-property-after-a-disjunction-holding-it"

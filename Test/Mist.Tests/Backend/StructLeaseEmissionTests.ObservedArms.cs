@@ -1,0 +1,147 @@
+using System.Text.RegularExpressions;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CloneFragments;
+
+namespace Mist.Tests.Backend;
+
+public sealed partial class StructLeaseEmissionTests
+{
+    [Fact]
+    public void ASwitchUsedAsAValueReusesTheReadOfAnArmWhoseGuardFailed()
+    {
+        var structure = Affine();
+        var source = HandBuiltModel.Class("Source");
+        var held = new Property("Held", source, Public) { DeclaringType = structure };
+        var next = Next(source);
+        var whole = Whole(structure);
+        var choice = Choose(Ref(new LocalVariable("lender", structure)),
+            Arm(path(null), Number(1), Ref(new LocalVariable("ready", model.Type("Boolean")))), Arm(path(whole), Peek(whole)), Fallback(structure, Number(3)));
+
+        var code = EmitValue(choice);
+
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = \w+\.(?<member>Held|Next)\)");
+        Assert.Equal(["Held", "Next", "Held", "Next"], reads.Select(read => read.Groups["member"].Value));
+        Assert.Equal(reads.Take(2).Select(read => read.Value), reads.Skip(2).Select(read => read.Value));
+        Assert.Contains("&& ready => 1, ", code, StringComparison.Ordinal);
+        Assert.Contains(" => Peek(ref lender), var _ when true is var _ => 3, ", code, StringComparison.Ordinal);
+
+        PropertyPattern path(LocalVariable? binding)
+        {
+            return Tests(structure, held, Tests(source, next, Equal(1)), binding);
+        }
+    }
+
+    [Theory]
+    [InlineData("", false, ".Held.Next")]
+    [InlineData("", true, ".Held.Next")]
+    public void ASwitchOverAClassFieldReadsATestedPropertyOnceForAllItsArms(string carrier, bool located, string read)
+    {
+        var (structure, next) = Computed(Number(1));
+        var whole = Whole(structure);
+        var choice = FieldChoice(structure, carrier, whole, next, located ? Ref(whole) : Peek(whole),
+            located ? Ref(new LocalVariable("other", structure)) : Number(3));
+
+        var code = located
+            ? Emitted(new ExpressionStatement(Call(Bump(structure), null, 0, choice)))
+            : EmitValue(choice);
+
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = __e\d+(?<read>[\w.()]*\.Next)\)");
+        Assert.Equal([read, read], reads.Select(found => found.Groups["read"].Value));
+        _ = Assert.Single(reads.Select(found => found.Value).Distinct());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AGetterThatWritesItsStructRunsOnTheCopyEachArmTests(bool writes)
+    {
+        var structure = Affine();
+        var count = IntegerField(structure);
+        var next = Computed(structure, HandBuiltModel.Block(Write(new ThisExpression(HandBuiltModel.Node(), structure), count), Return(Number(1))));
+        var whole = Whole(structure);
+        next = writes ? next : Computed(structure, HandBuiltModel.Block(Return(Access(new ThisExpression(HandBuiltModel.Node(), structure), count))));
+
+        var code = EmitValue(FieldChoice(structure, "", whole, next, Peek(whole), Number(3)));
+
+        Assert.Equal(writes, code.Contains(".Held is { Next: 1 }", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFieldNoGuardCanChangeKeepsOneNativeTestForEachArm()
+    {
+        var structure = Affine();
+        var whole = Whole(structure);
+        var held = new Property("Count", model.Type("Int32"), Public) { DeclaringType = structure, Getter = new PropertyAccessor { IsAuto = true } };
+
+        var code = EmitValue(FieldChoice(structure, "", whole, held, Peek(whole), Number(3)));
+
+        Assert.Contains(".Held is { Count: 2 } => 3, ", code, StringComparison.Ordinal);
+        Assert.Contains(".Held is { Count: 1 } => Peek(", code, StringComparison.Ordinal);
+    }
+
+    private SwitchExpression FieldChoice(StructType structure, string carrier, LocalVariable whole, Property next, Expression matched, Expression other)
+    {
+        IMistType held = carrier switch
+        {
+            "optional" => new UnionType([structure, model.Type("Void")]),
+            "union" => new UnionType([structure, model.Type("String")]),
+            _ => structure,
+        };
+        var holder = HandBuiltModel.Class("Holder");
+        var field = new Field("Held", held, default, Public) { DeclaringType = holder };
+        return Choose(Access(Ref(new LocalVariable("holder", holder)), field), Arm(tested(2, null), other), Arm(tested(1, whole), matched), Fallback(held, other));
+
+        PropertyPattern tested(int value, LocalVariable? binding)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), structure, Tests(structure, next, Equal(value)).Subpatterns, binding,
+                carrier == "union" ? new TypeTestPattern(HandBuiltModel.Node(), structure, null, structure) { UnionInput = (UnionType)held } : null);
+        }
+    }
+
+    private (StructType Structure, Property Next) Computed(Expression value)
+    {
+        var structure = Affine();
+        return (structure, Computed(structure, HandBuiltModel.Block(Return(value))));
+    }
+
+    private Property Computed(StructType structure, Block body)
+    {
+        return new Property("Next", model.Type("Int32"), Public) { DeclaringType = structure, Getter = new PropertyAccessor { Body = body } };
+    }
+
+    private static LocalVariable Whole(StructType structure)
+    {
+        return new LocalVariable("whole", structure) { Ownership = OwnershipKind.Borrowed };
+    }
+
+    private LiteralExpression Number(int value)
+    {
+        return HandBuiltModel.Literal(model.Type("Int32"), value);
+    }
+
+    private InvocationExpression Peek(LocalVariable whole)
+    {
+        return Call(Static("Peek", model.Type("Int32"), Borrowed("value", whole.Type)), null, 0, Ref(whole));
+    }
+
+    private static string EmitValue(SwitchExpression choice)
+    {
+        return Emitted(new LocalDeclarationStatement(new LocalVariable("result", choice.Type), choice));
+    }
+
+    private static string Emitted(Statement statement)
+    {
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(statement), LocalTiers.Declared);
+        Assert.Empty(diagnostics);
+        return code;
+    }
+}

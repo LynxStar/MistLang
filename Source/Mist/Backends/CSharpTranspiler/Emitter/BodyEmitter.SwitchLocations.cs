@@ -98,7 +98,7 @@ internal static partial class BodyEmitter
 
         storage = copies ? storage! with { Copy = subject } : storage;
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
-        var observed = ObserveArmTests(selection, arms, storage);
+        var observed = ObserveArmTests(selection, arms, storage, live ? HeldType(selection, storage) : selection.Scrutinee.Type);
 
         for(var i = 0; i < arms.Length; i++)
         {
@@ -276,7 +276,7 @@ internal static partial class BodyEmitter
     }
 
     private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveArmTests(
-        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage)
+        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage, IMistType held)
     {
         if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || arms.Any(arm => TestsReceiverItself(arm.Pattern, selection.Scrutinee.Type)))
         {
@@ -289,7 +289,7 @@ internal static partial class BodyEmitter
         {
             var bindings = RequiredArmBindings(arm, LifetimeLowering.Active).Materialized;
             bindings.ExceptWith(StoredBindings(selection, arm, storage));
-            if(reads.Plan(arm, selection.Scrutinee.Type, bindings) is not { } test)
+            if(reads.Plan(arm, held, bindings) is not { } test)
             {
                 return null;
             }

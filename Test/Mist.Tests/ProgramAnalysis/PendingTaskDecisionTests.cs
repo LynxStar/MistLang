@@ -10,9 +10,6 @@ using static Mist.Tests.Helpers.PendingTaskFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// Where a task an expression yields is held until it completes (ownership-v3 Requirement 12.2, <see cref="TaskHomes"/>).
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class PendingTaskDecisionTests
 {

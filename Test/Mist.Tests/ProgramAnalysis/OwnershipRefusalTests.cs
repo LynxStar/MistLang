@@ -1,5 +1,3 @@
-// Tier 2 (Functional): ownership, lease, escape, discipline, tier and readonly rules judge hand-built fragments.
-
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;

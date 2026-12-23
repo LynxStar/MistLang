@@ -131,7 +131,6 @@ public sealed partial class MistPrettyPrinter
 
     private string EmitRefinableTypeExpression(RefinableTypeExpressionNode node)
     {
-        // Union when there are PIPE-separated continuations; otherwise a single (optionally refined) type.
         if(node.RefinableSingleTypeExprs.Length > 0)
         {
             var parts = new List<string>
@@ -335,7 +334,6 @@ public sealed partial class MistPrettyPrinter
         var name = slotDecl.Name.Lexeme;
         var typeParams = EmitTypeParameterList(slotDecl.TypeParams);
 
-        // Group0 is the optional `: constraints` clause.
         if(slotDecl.Group0 is { } group && group.Constraints is not null)
         {
             var constraints = EmitConstraintList(group.Constraints);

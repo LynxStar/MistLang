@@ -268,11 +268,6 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal([Released(x), Released(y)], [plan.ReleaseAt(outer), plan.ReleaseAt(inner)]);
     }
 
-    /// <summary>
-    /// The scope's finally releases what its binding still holds on whichever exit is taken, a throw
-    /// included: unconditionally when it is held on every exit, not at all when it was handed on before
-    /// every exit, and under the binding's flag when it is held on some exits and not others.
-    /// </summary>
     [Theory]
     [InlineData("kept", "AtExit")]
     [InlineData("handed-on", "None")]
@@ -301,7 +296,6 @@ public sealed class ResourceTransferPlanTests
         Assert.True(plan.NeedsFlag(x));
     }
 
-    /// <summary>A fresh affine value bound by a with whose body ends it handed on, kept, or either.</summary>
     private (LocalVariable Binding, WithBlockStatement Scope, LifetimePlan Plan) AffineScope(string body)
     {
         var x = Bound("x");

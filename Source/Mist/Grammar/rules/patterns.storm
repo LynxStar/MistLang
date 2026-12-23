@@ -1,5 +1,4 @@
 // ─── Parser Rules — Lambda Expressions ──────────────────────────────────────
-// The block-bodied alternative comes first so a `{` body parses as a Block, not through Expression.
 
 rule LambdaExpression
     = modifiers:LambdaModifier* params:LambdaParameterList SUCH_THAT body:Block       as BlockLambda

@@ -10,11 +10,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="ReadonlyInference"/> infers for an unmarked member from the effects of a compound or
-/// increment write and of an inserted whole-type clone (readonly-contexts Requirement 10.6, amended by
-/// purity Requirement 11). It is asked without a purity oracle, as the emitter asks it before spelling
-/// C# <c>readonly</c> on a struct member, so a wrong "readonly" here is a struct member Roslyn rejects or
-/// a caller admitted into a readonly context.
+/// Inference is asked without a purity oracle, as the emitter asks it before spelling C# <c>readonly</c> on a struct
+/// member, so a wrong "readonly" here is a struct member Roslyn rejects or a caller admitted into a readonly context
+/// (readonly-contexts Requirement 10.6, amended by purity Requirement 11).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyInferenceEffectTests

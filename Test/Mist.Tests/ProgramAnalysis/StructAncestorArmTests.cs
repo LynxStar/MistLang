@@ -12,7 +12,6 @@ namespace Mist.Tests.ProgramAnalysis;
 /// <summary>
 /// A test of a struct the value's own struct inherits passes every value, as a test of its own type does
 /// (struct-inheritance Requirement 4), so an arm after an unrefined one is unreachable (switch-expressions Requirement 7.1).
-/// A class test, a test of another closing and an ancestor test that checks a member leave the later arm reachable.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class StructAncestorArmTests

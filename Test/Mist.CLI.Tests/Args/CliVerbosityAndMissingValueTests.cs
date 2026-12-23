@@ -3,9 +3,8 @@ using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Tests.Args;
 
-// The contract is book/src/tooling/cli-usage.md: --verbose/-v and --quiet/-q are mutually
-// exclusive, and --backend, --output and --bin each take a value. No test names a project folder,
-// so the parser resolves the current directory and never asks the file system about a path.
+// The contract is book/src/tooling/cli-usage.md. No test names a project folder, so the parser never
+// asks the file system about a path.
 [Trait("Tier", "1")]
 public sealed class CliVerbosityAndMissingValueTests
 {

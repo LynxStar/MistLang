@@ -4,9 +4,7 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
-// What the builder reads back after a successful build: the TargetPath MSBuild reports, the managed
-// files beside it and the runtimeconfig. The output lives in one private temp directory per test;
-// dotnet itself is the run seam, so no process starts.
+// dotnet itself is the builder's run seam, so no process starts.
 [Trait("Tier", "2")]
 public sealed class CSharpProjectBuilderOutputTests : IDisposable
 {
@@ -72,7 +70,6 @@ public sealed class CSharpProjectBuilderOutputTests : IDisposable
         Assert.Null(assembly.RuntimeConfigPath);
     }
 
-    // {target} is a built output that exists; {missing} names one that does not.
     [Theory]
     [InlineData(1, false, "{target}", "")]
     [InlineData(0, true, "{target}", "")]
@@ -167,7 +164,6 @@ public sealed class CSharpProjectBuilderOutputTests : IDisposable
         }
     }
 
-    // Every build succeeds; every TargetPath query succeeds and prints what the callback returns.
     private Func<DotnetInvocation, DotnetOutcome> Run(Func<DotnetInvocation, string> targetPath)
     {
         return invocation => Record(invocation, invocation.Arguments.StartsWith("build ", StringComparison.Ordinal)

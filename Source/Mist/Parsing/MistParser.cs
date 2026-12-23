@@ -35,7 +35,7 @@ public sealed partial class MistParser : IParser
         }
 
         // The PEG parser backtracks out of a failed `stackalloc T[n]` alternative and keeps only a
-        // generic MIST0122, so a token scan reports the missing or empty size.
+        // generic MIST0123, so a token scan reports the missing or empty size.
         DetectStackallocSizeErrors(tokens, diagnostics);
 
         DetectRemovedInterfaceKeyword(tokens, diagnostics);

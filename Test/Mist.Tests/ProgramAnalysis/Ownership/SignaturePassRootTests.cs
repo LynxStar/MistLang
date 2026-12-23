@@ -26,7 +26,6 @@ public sealed class SignaturePassRootTests
         changing = [new ContextRead(s.N.Conn, Holder.Borrowed)];
     }
 
-    // The program's bodies list a chain argument as a root whose member is its constructor, as they list its block.
     [Fact]
     public void AChainArgumentIsARootOfItsConstructorAndNoBodyOfItsOwn()
     {

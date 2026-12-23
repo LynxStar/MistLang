@@ -14,9 +14,8 @@ public sealed class UsesTableCallTaskReportDecisionTests
 
     private readonly UsesFragments u = new();
 
-    // ownership-v3 Requirement 9.4: `x == void` is a Read, but an operator a program declares is a
-    // call, judged by the Tier each of its parameters writes. A declared `==` or `!=` is that call,
-    // never the built-in comparison's Read.
+    // ownership-v3 Requirement 21.4 makes `x == void` a Read, but an operator a program declares is a call, judged by
+    // the Tier each of its parameters writes.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -37,9 +36,6 @@ public sealed class UsesTableCallTaskReportDecisionTests
         Assert.Equal([compare.ParametersList[0], compare.ParametersList[1]], made.Uses.Select(use => use.For));
     }
 
-    // A conversion whose target type failed to resolve has already been reported where it failed, so the
-    // ownership check holds its indeterminate-type guard and does not add a second complaint that an
-    // owned value was handed to an ordinary type. The same conversion into an ordinary type is refused.
     [Fact]
     public void AnOwnedValueConvertedIntoATypeThatFailedToResolveIsNotRefusedAsShared()
     {
@@ -59,8 +55,6 @@ public sealed class UsesTableCallTaskReportDecisionTests
         Assert.Equal([RowReason.Shared], UsesFragments.Refused(u.At(ordinary)));
     }
 
-    // A clone is a call of the Clone() the source's type runs, and a class that declares none runs the one
-    // it inherits, so the clone uses its source at the level that inherited Clone() states.
     [Fact]
     public void ACloneOfATypeThatInheritsItsCloneUsesTheSourceAtTheInheritedClonesLevel()
     {

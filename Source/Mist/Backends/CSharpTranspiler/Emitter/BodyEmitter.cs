@@ -439,7 +439,7 @@ internal static partial class BodyEmitter
         if(scope is ExpressionStatement statement && EndedValues.Discard(task) is not DiscardedLifetime.Scope)
         {
             held = TemporaryName();
-            type = ConditionalLowering.DeclareStarted((CoalesceExpression)Operands.Unwrapped(task), name, writer);
+            type = ConditionalLowering.DeclareStarted(Operands.Unwrapped(task), name, writer);
             EmitStatement(statement, writer, diagnostics);
         }
         else

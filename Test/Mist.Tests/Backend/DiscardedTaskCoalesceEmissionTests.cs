@@ -7,7 +7,7 @@ using static Mist.Tests.Helpers.LifetimeFragments;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A discarded <c>??</c> in an async context awaits, as its block exits, the task it started
+/// A discarded <c>??</c> or switch in an async context awaits, as its block exits, the task it started
 /// (structured-concurrency 6.1), and leaves one held elsewhere to its holder.
 /// </summary>
 [Trait("Tier", "2")]
@@ -41,9 +41,29 @@ public sealed class DiscardedTaskCoalesceEmissionTests
         Assert.DoesNotContain("Complete(", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyTheStartingArmOfASwitchFillsTheSlotAwaitedAtScopeExit(bool nested)
+    {
+        var kept = Ref(f.Local("kept", f.Task));
+        var started = Started("Wait", f.Task);
+        var emitted = Discarding(f.Selected("switch", kept, nested ? f.Selected("switch", started, kept) : started));
+
+        Assert.Contains("System.Threading.Tasks.Task<int>? __e1 = null;", emitted, StringComparison.Ordinal);
+        Assert.Contains("__e1 = Wait();", emitted, StringComparison.Ordinal);
+        Assert.Equal(nested ? 2 : 1, emitted.Split("_ = kept;").Length - 1);
+        Assert.Contains("if (__e1 is { } __e2) { await __e2; }", emitted, StringComparison.Ordinal);
+    }
+
     private string Discarding(Expression left, Expression right)
     {
-        return Emitted(HandBuiltModel.Block(Run(new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Task)), Run(f.Call(f.Risky))));
+        return Discarding(new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Task));
+    }
+
+    private string Discarding(Expression choice)
+    {
+        return Emitted(HandBuiltModel.Block(Run(choice), Run(f.Call(f.Risky))));
     }
 
     private InvocationExpression Started(string name, IMistType type)

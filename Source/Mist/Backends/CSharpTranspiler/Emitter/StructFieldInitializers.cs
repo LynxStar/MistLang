@@ -41,7 +41,7 @@ internal static class StructFieldInitializers
                 : null;
             using var reached = UnsafeReach.Within(DefaultWitnesses.Declaring(slot), initializer);
             using var stamps = BodyEmitter.RegisterStamps(initializer, writer);
-            StatementHost.EmitInPlace(initializer, writer, () => BodyEmitter.EmitSequenced(
+            StatementHost.EmitInPlace(initializer, writer, diagnostics, () => BodyEmitter.EmitSequenced(
                 initializer, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics, slot: slot.Type, construction: flag));
         }
     }

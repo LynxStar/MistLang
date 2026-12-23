@@ -165,6 +165,23 @@ internal static class ReadonlyStorage
         return property is { Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false }, Modifiers.IsStatic: false };
     }
 
+    public static bool StoresItsValue(Property property)
+    {
+        return property is { Setter: { IsInit: false } setter, Modifiers.IsStatic: false }
+            && (setter.IsAuto || new object?[] { setter.Body, setter.ExpressionBody }.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf)
+                .SelectMany(Written).Any(target => Operands.Unwrapped(target) is BackingFieldReferenceExpression));
+    }
+
+    private static IEnumerable<Expression> Written(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => [assignment.Target],
+            CompoundAssignmentExpression compound => [compound.Target],
+            _ => Exchanges.Written(node),
+        };
+    }
+
     public static bool InheritsReadonly(IMistType? holder, MemberType? declaring)
     {
         return holder is not null && PurityJudge.DefinitionOf(holder) is StructType { IsReadonly: true } inheriting

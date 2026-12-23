@@ -94,9 +94,16 @@ internal sealed class ClosingProperties : IDisposable
             }
         }
 
+        var split = AbstractClosingEmitter.Answered(type).Where(each => each.Closings.Count > 1).ToList();
+
+        if(split.Count == 0)
+        {
+            yield break;
+        }
+
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
-        foreach(var (_, definition, closings) in AbstractClosingEmitter.Answered(type).Where(each => each.Closings.Count > 1))
+        foreach(var (_, definition, closings) in split)
         {
             foreach(var property in definition.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {
@@ -234,20 +241,10 @@ internal sealed class ClosingProperties : IDisposable
 
     private static PropertyMapping? Mapping(ConcreteType type, Property property, ConstructedType closing)
     {
-        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(type))
-        {
-            var mapping = owner.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
-                .FirstOrDefault(mapping => mapping.TargetName == property.Name && ContextKeys.Same(chain.Apply(mapping.Declarer, interner: null), closing));
-            var named = owner.BaseAbstractTypes.Concat(owner.ConformancesList.Select(conformance => conformance.AbstractType));
-
-            if(mapping is not null || ConformanceAnalyzer.ReachedTypes(named.Select(root => chain.Apply(root, interner: null)), interner: null, owner, chain)
-                .Any(each => ContextKeys.Same(each.Type, closing)))
-            {
-                return mapping;
-            }
-        }
-
-        return null;
+        return QualifiedAnswers.Qualifying(type, closing, property, TypeSubstitution.ForReceiver(closing), interner: null, writer: null)
+            .SelectMany(link => link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
+                .Where(mapping => mapping.TargetName == property.Name && ContextKeys.Same(link.Chain.Apply(mapping.Declarer, interner: null), closing)))
+            .FirstOrDefault();
     }
 
     private static string Chosen(Property property, List<(string Admitted, Property? Member)> answers, Func<Property, string, string> use)

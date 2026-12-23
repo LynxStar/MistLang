@@ -28,7 +28,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A public restatement exposes one default on the concrete type. When the type reaches competing
 /// defaults, interface dispatch ordinarily uses each interface body directly. A public restatement
 /// inherited from a base class would implicitly implement a newly listed C# interface, so that
-/// closing needs an explicit body to protect its own default. C# also puts the member every type inherits from
+/// closing needs an explicit body to protect its own default. It would also answer a closing the class maps again in a
+/// <c>with</c> block, calling the base's members, so the class restates that default too. C# also puts the member every type inherits from
 /// <c>object</c> ahead of a default with its signature, so a closing that no public restatement answers forwards
 /// such a default explicitly to the body its interface keeps (<see cref="KeepsBody"/>).
 /// </para>
@@ -53,7 +54,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class DefaultMemberDuplication
 {
     [ThreadStatic]
-    private static RestatedDefault? writing;
+    private static (ConcreteType Type, RestatedDefault Entry)? writing;
+
+    public static (ConcreteType Type, RestatedDefault Entry)? Written => writing;
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
@@ -65,6 +68,7 @@ internal static class DefaultMemberDuplication
         var restated = new List<RestatedDefault>();
         var decided = new List<RestatedDefault>();
         var tied = new List<RestatedDefault>();
+        var mapped = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
         var isRefStruct = type is StructType { IsRef: true };
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
@@ -101,22 +105,44 @@ internal static class DefaultMemberDuplication
             foreach(var method in abstractType.MethodsList)
             {
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
-                    || (throughWith && type is StructType && !isRefStruct && !YieldsToObject(method, substitution))
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
-                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
-                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                        && !ReferenceEquals(answer.SourceDeclaration ?? answer, method)))
                 {
+                    continue;
+                }
+
+                if(QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                {
+                    if(type is StructType { BaseType: not null } qualifying && !throughWith
+                        && AncestorsCalling(qualifying, closing, method, substitution) is { Count: > 0 } ancestors)
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: ancestors));
+                    }
+
                     continue;
                 }
 
                 if(mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
-                    if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                    if(!throughWith && !split && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
+                        && AncestorsCalling((StructType)type, closing, method, substitution) is { } callers
+                        && (callers.Count > 0 || NamedDefaults.Includes((StructType)type, method)))
                     {
-                        restated.Add(new RestatedDefault(method, path, closing,
-                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
+                        if(!AbstractDispatch.Dispatched(method))
+                        {
+                            var yields = HidesObjectMember(method, substitution);
+                            if(!yields || callers.Count > 0)
+                            {
+                                restated.Add(new RestatedDefault(method, path, closing,
+                                    GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers, YieldsByName: yields));
+                            }
+                        }
+                        else if(first && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1)
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing, CalledFrom: callers));
+                        }
                     }
 
                     continue;
@@ -124,7 +150,17 @@ internal static class DefaultMemberDuplication
 
                 if(throughWith && isRefStruct)
                 {
-                    restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Unreached: true));
+                    if(!AnswersInterface(type, closing, method, substitution, restated))
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Unreached: true));
+                    }
+
+                    continue;
+                }
+
+                if(throughWith && type is StructType && !YieldsToObject(method, substitution))
+                {
+                    mapped.Add(new RestatedDefault(method, path, closing, Explicit: true));
                     continue;
                 }
 
@@ -134,13 +170,13 @@ internal static class DefaultMemberDuplication
                     var needsStorage = !isRefStruct && method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
                     restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage,
-                        AnswersClosing: (isRefStruct || HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method, closing)) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                        AnswersClosing: (isRefStruct || HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method, closing)) && !AnswersInterface(type, closing, method, substitution, restated)));
                     continue;
                 }
 
                 if(AbstractDispatch.Dispatched(method))
                 {
-                    if(first && !throughWith && !split
+                    if(first && !split && (!throughWith || reimplements(method, closing))
                         && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1
                         && !Filled(type, abstractType, method))
                     {
@@ -150,8 +186,8 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!throughWith && !split
-                    && (Contested(type, method) || (first && Releases(method, path))))
+                if(!split && (Contested(type, method) || (first && Releases(method, path)))
+                    && (!throughWith || reimplements(method, closing)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing, RoutedClosing: true));
                     continue;
@@ -159,7 +195,7 @@ internal static class DefaultMemberDuplication
 
                 // A cast to the closing would box a struct and lose mutations of its receiver.
                 var selectedClosing = type is StructType ? closing : null;
-                if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
+                if(split || (throughWith && !reimplements(method, closing)) || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
                     if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)
                             || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
@@ -167,7 +203,7 @@ internal static class DefaultMemberDuplication
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
-                            AnswersClosing: !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                            AnswersClosing: !AnswersInterface(type, closing, method, substitution, restated)));
                         continue;
                     }
 
@@ -186,7 +222,7 @@ internal static class DefaultMemberDuplication
                         {
                             decided.Add(new RestatedDefault(method, path, closing,
                                 GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
-                                AnswersClosing: !QualifiedAnswers.AnsweredByWith(type, closing) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                                AnswersClosing: !QualifiedAnswers.AnsweredByWith(type, closing) && !AnswersInterface(type, closing, method, substitution, restated)));
                             restated.Add(decided[^1]);
                             continue;
                         }
@@ -195,15 +231,16 @@ internal static class DefaultMemberDuplication
                     if(includeExplicit)
                     {
                         var inheritedConflict = type is ClassType && (inherited ??= InheritedDefaults(type)).Exists(each =>
-                            !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
+                            !each.Default.RoutedClosing && !AbstractDispatch.Dispatched(each.Default.Method)
+                            && !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
+                        if(inheritedConflict || (split && reimplements(method, closing)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }
                         else if(YieldsToObject(method, substitution) && type is not StructType { IsRef: true }
-                            && !AnswersInterface(type, closing, method, substitution, declared, restated))
+                            && !AnswersInterface(type, closing, method, substitution, restated))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Forwarded: true));
                         }
@@ -224,11 +261,11 @@ internal static class DefaultMemberDuplication
                     restated.Add(new RestatedDefault(method, path, closing,
                         GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
                         AnswersClosing: hidesObjectMember || isRefStruct || (ReceiverDefaults.RunOn(type, method, closing) && !QualifiedAnswers.AnsweredByWith(type, closing)
-                            && !AnswersInterface(type, closing, method, substitution, declared, restated))));
+                            && !AnswersInterface(type, closing, method, substitution, restated))));
                 }
                 else if(ClaimsRestatement(type, method, substitution, declared, restated))
                 {
-                    if(isRefStruct && !AnswersInterface(type, closing, method, substitution, declared, restated))
+                    if(isRefStruct && !AnswersInterface(type, closing, method, substitution, restated))
                     {
                         restated.Add(method.Modifiers.IsAsync && IsUnreached(type, method, substitution, declared)
                             ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)
@@ -263,10 +300,40 @@ internal static class DefaultMemberDuplication
         }
 
         restated.AddRange(called.Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }));
+        if(type is StructType receiving && (tied.Count > 0 || mapped.Count > 0))
+        {
+            List<RestatedDefault> kept = [.. tied, .. mapped];
+            var running = SelfRunDefaults.Among(receiving, kept).FindAll(entry => !called.Contains(entry));
+            var roots = running.FindAll(mapped.Contains).Concat(tied.Count == 0 ? [] : restated.FindAll(entry => entry is { Explicit: false, NeedsAsyncStorage: false }));
+            foreach(var entry in roots.SelectMany(root => CalledOnThis(type, root, [.. kept, .. restated])).Distinct().Where(running.Contains).ToList())
+            {
+                var answered = AnswersInterface(type, entry.Closing, entry.Method, Closing(type, entry), restated);
+                if(entry.Explicit && answered)
+                {
+                    continue;
+                }
+
+                var self = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex}");
+                restated.Add(entry.Explicit ? entry with { SelfName = self } : entry with
+                {
+                    SelfName = self,
+                    GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex}"),
+                    AnswersClosing = !answered,
+                });
+                splitDefaultIndex++;
+            }
+        }
+
         return restated;
+
+        bool reimplements(Method method, IMistType closing)
+        {
+            return type is ClassType && includeExplicit && (inherited ??= InheritedDefaults(type)).Exists(each =>
+                ReferenceEquals(each.Default.Method, method) && ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing));
+        }
     }
 
-    private static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
+    internal static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
     {
         var called = new List<RestatedDefault> { root };
         for(var i = 0; i < called.Count; i++)
@@ -304,31 +371,28 @@ internal static class DefaultMemberDuplication
     }
 
     /// <summary>
-    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves. Struct
-    /// inheritance overrides nothing, so those bodies keep the default where the struct's closing runs the mapped member.
+    /// The ancestors above every <c>with</c> block or qualified member that answers the slot whose bodies call its default on
+    /// themselves, or null where none of them has the default as a member. Struct inheritance overrides nothing and an
+    /// answer covers only its closing, so those bodies, and a call by name on a struct whose <c>with</c> block maps the slot,
+    /// keep the default where the closing runs that answer.
     /// </summary>
-    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot)
+    private static List<StructType>? AncestorsCalling(StructType derived, IMistType closing, Method slot, TypeSubstitution substitution)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(derived).ToList();
         var mapper = chain.FindLastIndex(link => link.Type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))));
+            mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
+            || link.Type.MethodsList.Exists(member => member.Name == slot.Name && member.ImplementedClosing is { } named
+                && ContextKeys.Same(link.Substitution.Apply(named, interner: null), closing)
+                && SlotSignatures.Answers(slot, member, substitution, link.Substitution, interner: null)));
         var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
 
-        return [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
+        return lister <= mapper ? null : [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
             .Where(ancestor => SourceBodies.OfMembers(ancestor).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node => CallsOnSelf(node, slot))))];
     }
 
     private static bool CallsOnSelf(object node, Method slot)
     {
-        var (called, receiver) = node switch
-        {
-            MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
-            FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
-            InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
-            _ => (null, null),
-        };
-
-        return called is not null && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
+        return NamedDefaults.Call(node) is var (called, receiver) && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
     }
 
     public static bool KeepsBody(Method method)
@@ -359,16 +423,22 @@ internal static class DefaultMemberDuplication
 
     /// <summary>
     /// Closings that differ only in reference nullability are one C# interface, which takes one explicit answer to a member.
+    /// Only an answer written on the type counts: a derived struct writes none for a closing it withholds or answers otherwise.
     /// </summary>
-    private static bool AnswersInterface(ConcreteType type, IMistType closing, Method method, TypeSubstitution substitution,
-        IReadOnlyList<Method> declared, List<RestatedDefault> restated)
+    private static bool AnswersInterface(ConcreteType type, IMistType closing, Method method, TypeSubstitution substitution, List<RestatedDefault> restated)
     {
+        var mappings = ConformanceEmitter.Written(type).OfType<MethodMapping>().ToList();
         using var unannotated = TypeNameEmitter.Oblivious();
         var spelled = spell(closing);
 
-        return restated.Exists(entry => (entry.AnswersClosing || entry.Explicit) && ReferenceEquals(entry.Method, method) && spell(entry.Closing) == spelled)
-            || declared.Any(member => member.ImplementedClosing is { } named && spell(named) == spelled
-                && InterfaceHiding.SameMethodSignature(method, substitution, member, TypeSubstitution.Empty));
+        return restated.Exists(entry => (entry.AnswersClosing || entry.Explicit) && ReferenceEquals(entry.Method, method)
+                && spell(entry.Closing) == spelled && InheritedAbstracts.Holds(type, entry.Closing))
+            || mappings.Exists(mapping =>
+                ReferenceEquals(mapping.DeclaredSlot.SourceDeclaration ?? mapping.DeclaredSlot, method) && spell(mapping.Declarer) == spelled)
+            || ConformanceAnalyzer.ReceiverChain(type).Take(type is StructType ? int.MaxValue : 1).Any(link => link.Type.MethodsList.Exists(member =>
+                member.Name == method.Name && member.ImplementedClosing is { } named && link.Substitution.Apply(named, interner: null) is var reached
+                && spell(reached) == spelled && InterfaceHiding.SameMethodSignature(method, substitution, member, link.Substitution)
+                && AbsorbedAbstracts.Implements(type, reached, member)));
 
         string spell(IMistType each)
         {
@@ -437,13 +507,13 @@ internal static class DefaultMemberDuplication
 
     public static IMistType? ReachedByWritten(AbstractType definition)
     {
-        return writing is { } current ? Reaching(current, definition) : null;
+        return writing is { } current ? Reaching(current.Entry, definition) : null;
     }
 
-    public static IDisposable Writing(RestatedDefault entry)
+    public static IDisposable Writing(ConcreteType type, RestatedDefault entry)
     {
         var outer = writing;
-        writing = entry;
+        writing = (type, entry);
         return new WritingScope(outer);
     }
 
@@ -539,10 +609,10 @@ internal static class DefaultMemberDuplication
     private static List<(RestatedDefault, TypeSubstitution)> InheritedDefaults(ConcreteType type)
     {
         return ConformanceAnalyzer.ReceiverChain(type).Skip(1).SelectMany(link =>
-            Select(link.Type, link.Type.MethodsList, includeExplicit: false).Where(entry => !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry =>
+            Select(link.Type, link.Type.MethodsList, includeExplicit: false).Select(entry =>
                 (entry, link.Substitution.ThroughPath(entry.Path, interner: null)))).ToList();
     }
-    private sealed class WritingScope(RestatedDefault? outer) : IDisposable
+    private sealed class WritingScope((ConcreteType, RestatedDefault)? outer) : IDisposable
     {
         public void Dispose()
         {
@@ -559,5 +629,5 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Forwarded = false, bool Unreached = false,
-    IReadOnlyList<StructType>? CalledFrom = null);
+    bool AnswersClosing = false, bool Forwarded = false, bool Unreached = false, string? SelfName = null,
+    IReadOnlyList<StructType>? CalledFrom = null, bool YieldsByName = false);

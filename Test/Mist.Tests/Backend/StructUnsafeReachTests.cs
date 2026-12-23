@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -86,6 +87,8 @@ public sealed class StructUnsafeReachTests
     {
         var bump = PrivateMethod("Bump", model.Type("Void"));
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("maybe", Optional(tree)), "Bump", model.Type("Void"), isConditional: true);
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [bump] = MemberSignature.Nothing with { Readonly = true } },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
 
         var emitted = Emit(new InvocationExpression(HandBuiltModel.Node(5), callee, [], model.Type("Void"), bump, null)).Emitted;
 

@@ -215,7 +215,7 @@ internal static partial class BodyEmitter
     private static bool EntersSpelled(Expression value, IMistType target)
     {
         return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
-            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null
+            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null || UnionEntry.Present(optional.Type, target, "") is not null
             : SlotPredicates.EnteringTuple(value, target) is not null;
     }
 
@@ -272,6 +272,31 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"new {TypeNameEmitter.Emit(nominal)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
+        return true;
+    }
+
+    private static bool EmitDelegateEntry(
+        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, Action<CSharpWriter>? held = null)
+    {
+        if(DelegateLowering.Entered(value, slot) is not { } entered)
+        {
+            return false;
+        }
+
+        var factory = UnionEntry.Factory(entered, slot);
+        writer.Append($"{(factory is null ? "" : $"{factory}(")}new {TypeNameEmitter.EmitUnannotated(entered)}(");
+        if(held is null)
+        {
+            writer.Append(RenderAt(value, PostfixPrecedence, diagnostics));
+        }
+        else
+        {
+            writer.Append("(");
+            held(writer);
+            writer.Append(")");
+        }
+
+        writer.Append(factory is null ? ".Invoke)" : ".Invoke))");
         return true;
     }
 
@@ -388,9 +413,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!keepsDelegate && DelegateLowering.CrossesEntering(value, slot))
+        if(!keepsDelegate && EmitDelegateEntry(value, slot, writer, diagnostics))
         {
-            writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
             return;
         }
 

@@ -119,6 +119,21 @@ public sealed class SpelledUnionEntryTests
     }
 
     [Fact]
+    public void AnOptionalConvertedToAUnionOfNoRefinementEntersAsItsPresentValueOrAsVoid()
+    {
+        var missing = h.Built.Type("Void");
+        var union = Union(h.String, h.Built.Type("Int64"), missing);
+        var optional = HandBuiltRefinements.Local(Union(h.Int, missing), "q");
+        var converted = new AsExpression(HandBuiltModel.Node(), optional, union, AsConversionKind.Widening, null, union);
+        var cast = new CastExpression(HandBuiltModel.Node(), optional, union, [], union);
+
+        foreach(var value in new Expression[] { converted, cast })
+        {
+            Assert.Matches(@"^\(\((\w+)\)\(\(q is \{ \} (\w+) \? \(\1\)\(\2\) : \S+\.Instance\)\)\)$", Entering(value, null));
+        }
+    }
+
+    [Fact]
     public void AnOptionalElementIsReadAsItsPresentValueOrAsVoid()
     {
         var missing = h.Built.Type("Void");

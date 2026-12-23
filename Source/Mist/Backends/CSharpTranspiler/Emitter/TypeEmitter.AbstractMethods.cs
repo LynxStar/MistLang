@@ -69,14 +69,33 @@ internal static partial class TypeEmitter
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false,
+        StoredDefaults.Entry? stored = null)
     {
+        if(stored is { Member.Modifiers.IsAsync: false })
+        {
+            EmitSlot(method, writer, diagnostics, prefix, name, owner, constraints, abstractSignature);
+            writer.WriteBlankLine();
+        }
+
+        var receiver = stored is null ? null : RespelledGroups.OpenOwner(stored.Receiver);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
         List<string> lines;
         using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
         {
-            signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+            if(stored is not null)
+            {
+                if(stored.Member.Modifiers.IsAsync)
+                {
+                    MethodEmitter.EmitCopyingForm(method, receiver!, name, prefix, fills: false, writer, diagnostics, stored.Member);
+                }
+
+                prefix += "static ";
+            }
+
+            signature = MethodEmitter.EmitSignature(method, diagnostics, name,
+                leadingParameter: stored is null ? null : $"{BodyEmitter.AsyncReceiverLoanType(receiver!, stored.Member)} {ReceiverSpelling.Carrier}");
             lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
         }
 
@@ -97,6 +116,7 @@ internal static partial class TypeEmitter
 
         using(writer.Block())
         using(BodyEmitter.Releasing(released))
+        using(stored is null ? null : ReceiverSpelling.Enter(receiver!, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(stored.Member)))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
@@ -136,6 +156,45 @@ internal static partial class TypeEmitter
             {
                 writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
             }
+        }
+    }
+
+    private static void EmitSelfRunDefault(RestatedDefault entry, ConcreteType owner,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var method = entry.Method;
+        var closing = TypeNameEmitter.Emit(SlotLift.Base(entry.Closing, owner) ?? entry.Closing);
+        var arguments = MethodEmitter.ForwardingArguments(method);
+        var call = entry.SelfName + AsyncSlotReceiver.WithReceiver(TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner)), MethodEmitter.ForwardingTypeArguments(method))
+            + $"(ref this{(arguments.Length == 0 ? "" : ", ")}{arguments});";
+        if(entry.GeneratedName is { } generated)
+        {
+            if(entry.AnswersClosing)
+            {
+                EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
+            }
+
+            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
+        }
+        else
+        {
+            using var slot = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
+            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{closing}.{OverloadNames.Spelled(method)}"));
+        }
+
+        writer.WriteLine($"    => {call}");
+        writer.WriteBlankLine();
+
+        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var self = SelfRunDefaults.Self.Name;
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, entry.SelfName,
+            leadingParameter: $"ref {self} {ReceiverSpelling.Carrier}", leadingTypeParameter: self);
+        WriteHeader($"private static {signature}", [$"where {self} : {closing}", .. MethodEmitter.ConstraintLines(method, released)], writer);
+        using(writer.Block())
+        using(BodyEmitter.Releasing(released))
+        using(ReceiverSpelling.Enter(SelfRunDefaults.Self, qualifiesEveryMember: true))
+        {
+            EmitDefaultBody(method, writer, diagnostics);
         }
     }
 

@@ -43,6 +43,9 @@ internal static partial class OverloadResolution
     /// <param name="erasesLengths">
     /// False for a caller that leaves an unresolved choice to C#, which reads every sized array without its length.
     /// </param>
+    /// <param name="judgesLone">
+    /// True for a caller that binds nothing to the answer, so that no later check sees whether the arguments suit a lone candidate.
+    /// </param>
     public static OverloadChoice<T> Select<T>(
         IReadOnlyList<T> candidates,
         IReadOnlyList<Expression> arguments,
@@ -57,7 +60,8 @@ internal static partial class OverloadResolution
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
         ISlotInference? slots = null,
         IMistType? sourceReceiver = null,
-        bool erasesLengths = true)
+        bool erasesLengths = true,
+        bool judgesLone = false)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -125,7 +129,8 @@ internal static partial class OverloadResolution
             }
         }
 
-        var inapplicable = closed.Where(candidate => candidate.Method is Method method && !AdmitsConstraintOverload(method, candidate.Substitution, interner)).ToList();
+        var inapplicable = closed.Where(candidate => candidate.Method is Method method
+            && BreaksOverload(method, candidate.Substitution, closed.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner)).ToList();
         if(inapplicable.Count > 0)
         {
             closed = [.. closed.Except(inapplicable)];
@@ -142,7 +147,7 @@ internal static partial class OverloadResolution
             return new OverloadChoice<T> { Selected = null, Uninferred = open, UninferredConflict = openConflict };
         }
 
-        if(closed.Count == 1)
+        if(closed.Count == 1 && !judgesLone)
         {
             return Winner(closed[0]);
         }
@@ -200,6 +205,15 @@ internal static partial class OverloadResolution
     internal static bool AdmitsConstraintOverload(Method method, TypeSubstitution substitution, TypeInterner interner)
     {
         return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner);
+    }
+
+    internal static bool BreaksOverload(
+        Method method, TypeSubstitution substitution, IEnumerable<(IOverload Method, TypeSubstitution Substitution)> candidates, TypeInterner interner)
+    {
+        return !AdmitsConstraintOverload(method, substitution, interner)
+            || (candidates.Any(rival => InheritedConditions.SetApart(method, rival.Method)
+                    && OverloadSignature.Of(method, substitution, interner) == OverloadSignature.Of(rival.Method, rival.Substitution, interner))
+                && !AdmitsConstraints(method, substitution, interner));
     }
 
     private static bool AdmitsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
@@ -262,7 +276,8 @@ internal static partial class OverloadResolution
                 hidden = i != j
                     && keys[i] == keys[j]
                     && ((closed[i].Method.DeclaringType is AbstractType && Derives(closed[j].Method.DeclaringType, closed[i].Method.DeclaringType))
-                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType))
+                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !InheritedConditions.SetApart(closed[i].Method, closed[j].Method))
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
                             && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
@@ -504,6 +519,7 @@ internal static partial class OverloadResolution
     private static bool TakeDistinctDeclarations(IOverload left, IOverload right)
     {
         return left.ParametersList.Zip(right.ParametersList).Any(pair => DistinctDeclarations.Among(pair.First.Type, pair.Second.Type))
+            || InheritedConditions.SetApart(left, right)
             || (OverloadFailure.SpellsConditions(left) && !OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right)));
     }
 

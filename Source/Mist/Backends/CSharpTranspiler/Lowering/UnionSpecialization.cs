@@ -181,6 +181,11 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
     }
 
+    public static bool CanName(IMistType type, MistType owner)
+    {
+        return active?.dependencies?.CanName(TypeNameEmitter.Closed(type), owner, current) != false;
+    }
+
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
     {
         if(active is not { } plan)

@@ -172,6 +172,22 @@ internal static partial class ConstructorWitnesses
         return (product, signature, forwarded);
     }
 
+    /// <summary>
+    /// A static method a derived struct restates keeps the factory parameters of the struct declaring it, while its body
+    /// names the derived struct's type parameters. One that no parameter builds is left to the C# constraint.
+    /// </summary>
+    public static IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> RestatedSources(
+        StructType absorbing, ConcreteType declaring, ConstructedType closing)
+    {
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        var passed = Stored(declaring).Select(witness => (Witness: Bind(witness, substitution).Forwarded, Source: Name(witness)))
+            .Where(factory => factory.Witness is not null).Select(factory => (factory.Witness!, factory.Source)).ToList();
+        var native = Stored(absorbing).Where(own => !ClosingWitnesses.IsFactored(own.Parameter))
+            .Select(own => (own, $"({Native(own.Parameter, own.Signature, 0)})"));
+
+        return [.. passed, .. native];
+    }
+
     private static IMistType Built(IMistType product)
     {
         return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner) : product;

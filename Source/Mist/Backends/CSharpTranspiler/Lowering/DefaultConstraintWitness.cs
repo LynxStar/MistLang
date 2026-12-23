@@ -50,7 +50,7 @@ internal static class DefaultConstraintWitness
 
     public static string Parameter(TypeParameter parameter)
     {
-        return $"{TypeNames.Of("System.Func")}<{DependentCarrierNames.Parameter(parameter)}> {Name(parameter)}";
+        return $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(parameter)}> {Name(parameter)}";
     }
 
     /// <summary>

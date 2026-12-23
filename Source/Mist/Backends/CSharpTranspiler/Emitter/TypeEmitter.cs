@@ -605,7 +605,7 @@ internal static partial class TypeEmitter
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
         var holder = StaticHolders.AbsorbingHolder(method, type);
-        using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
+        using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder, method);
         using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));
 
         if(type is AbstractType abstractType)

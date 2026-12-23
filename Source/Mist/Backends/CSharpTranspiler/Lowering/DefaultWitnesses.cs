@@ -62,6 +62,14 @@ internal static partial class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
+    public static IReadOnlyList<(TypeParameter Parameter, string Source)> RestatedSources(ConcreteType declaring, ConstructedType closing)
+    {
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        return [.. Stored(declaring)
+            .Select(parameter => (Passed: TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)) as TypeParameter, Source: DefaultConstraintWitness.Name(parameter)))
+            .Where(witness => witness.Passed is not null).Select(witness => (witness.Passed!, witness.Source))];
+    }
+
     internal static IEnumerable<TypeParameter> CallInputParameters(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
     {
         var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed

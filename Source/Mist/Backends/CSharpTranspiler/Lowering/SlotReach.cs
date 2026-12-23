@@ -238,13 +238,14 @@ internal sealed class SlotReach : IDisposable
         }
 
         var carried = SlotRoutes.Carried(declaring);
+        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
+        var (factories, defaults) = Restated(declaring, (StructType)absorbing, closing);
 
-        if(carried.Count == 0)
+        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0)
         {
             return null;
         }
 
-        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
         foreach(var slot in carried)
@@ -260,17 +261,26 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        foreach(var own in SlotRoutes.Carried(absorbing))
+        foreach(var own in carried.Count == 0 ? [] : SlotRoutes.Carried(absorbing))
         {
             _ = sources.TryAdd(own, null);
         }
 
         return new SlotReach(
             sources, every: false,
-            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
+            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with",
+            factories, defaults);
     }
 
-    public static IDisposable OfAbsorbingHolder(StructType holder)
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(TypeParameter, string)> Defaults) Restated(
+        MemberType declaring, StructType absorbing, ConstructedType? closing)
+    {
+        return declaring is StructType ancestor && closing is not null
+            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing))
+            : ([], []);
+    }
+
+    public static IDisposable OfAbsorbingHolder(StructType holder, Method? absorbed = null)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
@@ -279,8 +289,11 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
+        var (factories, defaults) = absorbed?.DeclaringType is MemberType declaring
+            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], []);
+
         return new SlotReach(sources, every: false, "the static method of the absorbing struct",
-            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory)))]);
+            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults);
     }
 
     public static string? Factory(ConstructorFactoryWitness witness)

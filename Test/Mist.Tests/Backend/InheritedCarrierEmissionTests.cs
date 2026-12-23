@@ -1,0 +1,149 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class InheritedCarrierEmissionTests
+{
+    private readonly HandBuiltModel built = new();
+
+    [Theory]
+    [InlineData(Accessibility.Public)]
+    [InlineData(Accessibility.Internal)]
+    public void ACarrierOfAProtectedDotNetTypeIsDeclaredInEachMistClassThatEntersItsHierarchy(Accessibility access)
+    {
+        var (native, part) = DeclareNative();
+        var (entry, leaf, other) = (Declare("Entry"), Declare("Leaf"), Declare("Other"));
+        (entry.BaseType, leaf.BaseType, other.BaseType) = (native, entry, native);
+        entry.Modifiers = Public with { Accessibility = access };
+        var union = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([part, built.Type("String")]));
+        foreach(var type in new[] { entry, leaf })
+        {
+            type.FieldsList.Add(new Field("Held", union, OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Protected }) { DeclaringType = type });
+        }
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        using var names = UnionCarrierNames.Disambiguating([union]);
+        using var carriers = UnionCarriers.Enter([union], [entry, leaf, other]);
+        var (inEntry, inLeaf) = (Emit(entry, diagnostics), Emit(leaf, diagnostics));
+
+        Assert.Contains("\n    protected readonly struct Union_Part_String", inEntry.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("struct Union_Part_String", Emit(other, diagnostics), StringComparison.Ordinal);
+        Assert.DoesNotContain("struct Union_Part_String", inLeaf, StringComparison.Ordinal);
+        Assert.Contains("protected Union_Part_String Held;", inEntry, StringComparison.Ordinal);
+        Assert.Contains("protected Union_Part_String Held;", inLeaf, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Public, "protected")]
+    [InlineData(Accessibility.Public, Accessibility.Internal, "private protected")]
+    [InlineData(Accessibility.Internal, Accessibility.Internal, "protected")]
+    public void ACarrierOfAProtectedDotNetTypeReachesEveryDerivedClassItsOtherPartsAllow(Accessibility access, Accessibility other, string spelled)
+    {
+        var (native, part) = DeclareNative();
+        var (entry, held) = (Declare("Entry"), Declare("Held"));
+        entry.BaseType = native;
+        entry.Modifiers = Public with { Accessibility = access };
+        held.Modifiers = Public with { Accessibility = other };
+
+        var emitted = EmitCarriers([[part, held]], [entry], entry);
+
+        Assert.Contains($"\n    {spelled} readonly struct Union_Held_Part", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACarrierConfinedToTheAssemblyDeclaresTheConversionToAWiderOne()
+    {
+        var (native, part) = DeclareNative();
+        var (entry, root, held) = (Declare("Entry"), Declare("Root"), Declare("Held"));
+        (entry.BaseType, held.BaseType) = (native, root);
+        held.Modifiers = Public with { Accessibility = Accessibility.Internal };
+
+        var emitted = EmitCarriers([[part, held], [part, root]], [entry], entry);
+
+        var narrow = emitted.IndexOf("struct Union_Held_Part", StringComparison.Ordinal);
+        var wide = emitted.IndexOf("struct Union_Part_Root", StringComparison.Ordinal);
+        var conversion = emitted.IndexOf("implicit operator Union_Part_Root(Union_Held_Part value)", StringComparison.Ordinal);
+        Assert.InRange(conversion, narrow, wide);
+        Assert.Equal(conversion, emitted.LastIndexOf("implicit operator Union_Part_Root(Union_Held_Part value)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private, false)]
+    [InlineData(Accessibility.Public, true)]
+    public void AClassConfinedToAnotherHolderUsesTheCarrierAroundIt(Accessibility access, bool declares)
+    {
+        var (native, part) = DeclareNative();
+        var entry = Declare("Entry");
+        var inner = Declare("Inner", entry);
+        (entry.BaseType, inner.BaseType) = (native, native);
+        inner.Modifiers = Public with { Accessibility = access };
+
+        var emitted = EmitCarriers([[part, built.Type("String")]], [entry, inner], entry);
+
+        Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
+        Assert.Equal(declares, emitted.Contains("\n        protected readonly struct Union_Part_String", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACarrierThatAlsoNamesAPrivateTypeIsDeclaredOnlyWhereBothAreInReach()
+    {
+        var (native, part) = DeclareNative();
+        var outer = Declare("Outer");
+        var (hidden, entry, other) = (Declare("Hidden", outer), Declare("Entry", outer), Declare("Other"));
+        hidden.Modifiers = Public with { Accessibility = Accessibility.Private };
+        (entry.BaseType, other.BaseType) = (native, native);
+
+        var emitted = EmitCarriers([[part, hidden]], [entry, other], outer, other);
+
+        Assert.Contains("\n        private readonly struct Union_Hidden_Part", emitted, StringComparison.Ordinal);
+        Assert.Equal(emitted.IndexOf("struct Union_Hidden_Part", StringComparison.Ordinal), emitted.LastIndexOf("struct Union_Hidden_Part", StringComparison.Ordinal));
+    }
+
+    private (ClassType Native, ClassType Part) DeclareNative()
+    {
+        var native = Declare("Native");
+        var part = Declare("Part", native);
+        part.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        native.Assembly = part.Assembly = new MistAssembly("Framework", MistAssemblyKind.Ambient);
+        return (native, part);
+    }
+
+    private string EmitCarriers(IEnumerable<IMistType[]> unions, ClassType[] entries, params ClassType[] emitted)
+    {
+        var held = unions.Select(parts => Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType(parts))).ToList();
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        using var names = UnionCarrierNames.Disambiguating(held);
+        using var carriers = UnionCarriers.Enter(held, entries);
+        return string.Concat(emitted.Select(type => Emit(type, diagnostics))).ReplaceLineEndings("\n");
+    }
+
+    private ClassType Declare(string name, ClassType? declaring = null)
+    {
+        var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };
+        declaring?.NestedTypes.Add(type);
+        _ = built.Model.RegisterType(type);
+        return type;
+    }
+
+    private static string Emit(ClassType type, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        TypeEmitter.Emit(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+}

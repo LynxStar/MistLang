@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -69,5 +71,23 @@ public sealed class CopyVisibilityTests
         method.TypeParametersList.Add(parameter);
 
         Assert.Equal(expected, CopyVisibility.Admits(holder, method, [held]));
+    }
+
+    [Theory]
+    [InlineData(MistAssemblyKind.Self, Accessibility.Internal, true)]
+    [InlineData(MistAssemblyKind.Self, Accessibility.Private, true)]
+    [InlineData(MistAssemblyKind.Ambient, Accessibility.Public, true)]
+    [InlineData(MistAssemblyKind.Ambient, Accessibility.Protected, false)]
+    public void ACopyIsAdmittedInTheAssemblyUnlessItNamesARestrictedTypeNothingCanWiden(MistAssemblyKind kind, Accessibility access, bool expected)
+    {
+        var fragments = new DeclarationFragments();
+        var held = fragments.Class("Held", fragments.Class("Outer"), access);
+        held.Assembly = new MistAssembly("Probe", kind);
+        var holder = fragments.Class("Holder");
+        var parameter = new TypeParameter("T", 0, holder.Scope, null);
+        var method = DeclarationFragments.Method(holder, "Run", parameter, parameter);
+        method.TypeParametersList.Add(parameter);
+
+        Assert.Equal(expected, CopyVisibility.AdmitsInAssembly(holder, method, [held]));
     }
 }

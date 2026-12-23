@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -20,7 +21,8 @@ public sealed class UnknownEntryTests
     public UnknownEntryTests()
     {
         box = shape.Fragment.Class("Box");
-        element = DeclarationFragments.Parameter(box, box.Scope, "T");
+        element = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(element);
     }
 
     [Fact]
@@ -128,6 +130,27 @@ public sealed class UnknownEntryTests
         Assert.Equal("view.Make()", Entering(Answered(DeclarationFragments.Method(box, "Make", made), made), UnknownType.Instance));
     }
 
+    [Fact]
+    public void AnAnsweredTupleHandedToAMemberOfTheObjectsOwnClosingIsPassedAsItIs()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var answered = Answered(DeclarationFragments.Method(box, "Make", made), made);
+
+        Assert.Equal("view.Take(view.Make())", Render(Call(Take(new TupleType([element, shape.Integer])), answered)));
+        Assert.Contains("MistUnknown.Enter<dynamic, ", Render(Call(Take(made), answered)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAnsweredTupleStoredInAMemberOfTheObjectsOwnClosingIsPassedAsItIs()
+    {
+        var made = new TupleType([UnknownType.Instance, shape.Integer]);
+        var stored = new Property("Pair", new TupleType([element, shape.Integer]), default) { DeclaringType = box };
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", new ConstructedType(box, [UnknownType.Instance])), "Pair", made, member: new PropertyResult(stored, box, []));
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, Answered(DeclarationFragments.Method(box, "Make", made), made), made);
+
+        Assert.Equal("view.Pair = view.Make()", Render(assignment));
+    }
+
     private InvocationExpression Answered(Method make, IMistType made)
     {
         var view = Local("view", new ConstructedType(box, [UnknownType.Instance]));
@@ -187,9 +210,9 @@ public sealed class UnknownEntryTests
         return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
     }
 
-    private static string Render(InvocationExpression call)
+    private static string Render(Expression value)
     {
-        return BodyEmitter.Render(call, new DiagnosticBag());
+        return BodyEmitter.Render(value, new DiagnosticBag());
     }
 
     private string Emit()

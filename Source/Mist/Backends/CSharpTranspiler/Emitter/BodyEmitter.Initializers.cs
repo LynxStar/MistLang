@@ -269,6 +269,7 @@ internal static partial class BodyEmitter
             }
             else
             {
+                HandWhole(entry.Value, StoredType(entry.Member));
                 EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics);
             }
         });

@@ -4,6 +4,8 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -172,9 +174,68 @@ internal static partial class BodyEmitter
         writer.Append(relay.IsExact ? ")" : "");
     }
 
+    [ThreadStatic]
+    private static HashSet<Expression>? handedWhole;
+
+    internal static void ForgetWhole()
+    {
+        handedWhole = null;
+    }
+
+    /// <summary>
+    /// Notes whether a value is handed to a member of a generic emitted once. C# types that member with the closing its object was made with,
+    /// and a tuple that object answered already has the type, where one rebuilt as its caller spells it does not.
+    /// </summary>
+    private static void HandWhole(Expression value, IMistType? written)
+    {
+        if(!UnknownEntries.IsTuple(value.Type))
+        {
+            return;
+        }
+
+        var nominal = written is not null
+            && TypeParameterReach.Carried(written).Any(parameter => TypeParameterReach.Declared(parameter).DeclaringType is MemberType declaring && !UnionSpecialization.Specializes(declaring));
+        handedWhole ??= new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        _ = nominal ? handedWhole.Add(value) : handedWhole.Remove(value);
+    }
+
+    private static void HandWhole(Expression expression)
+    {
+        if(expression is AssignmentExpression assignment)
+        {
+            HandWhole(assignment.Value, StoredType(assignment.Target));
+        }
+        else if(expression is IndexExpression { Indexer: { } indexer } index)
+        {
+            HandWhole(index.Index, indexer.ParametersList[0].Type);
+        }
+    }
+
+    private static IMistType? StoredType(Expression target)
+    {
+        return target switch
+        {
+            FieldReferenceExpression reference => reference.Field.Type,
+            PropertyReferenceExpression reference => reference.Property.Type,
+            IndexExpression index => index.Indexer?.Type,
+            MemberAccessExpression access => StoredType(access.Member),
+            _ => null,
+        };
+    }
+
+    private static IMistType? StoredType(LookupResult? member)
+    {
+        return member switch
+        {
+            FieldResult { Field: { } field } => field.Type,
+            PropertyResult { Property: { } property } => property.Type,
+            _ => null,
+        };
+    }
+
     private static bool ReadsTupleAtRunTime(Expression value, IMistType? slot)
     {
-        return value is not SwitchExpression && slot is not null && UnknownEntries.IsTuple(slot) && DynamicOperands.Is(value);
+        return value is not SwitchExpression && handedWhole?.Contains(value) != true && slot is not null && UnknownEntries.IsTuple(slot) && DynamicOperands.Is(value);
     }
 
     private static bool EmitTypedForBinder(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

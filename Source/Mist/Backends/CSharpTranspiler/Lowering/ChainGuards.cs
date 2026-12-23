@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -12,17 +14,35 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The constructors a chain clause reaches while it still holds a value to end. C# runs nothing of the
 /// chaining constructor when the chained one throws, so each of these is also written with a hidden last
 /// parameter carrying that end, which it runs where its own body or a constructor it chains to throws. That
-/// overload is never more accessible than the original, whose parameter types need be no wider than it is. A base
-/// from outside the program, and one C# must be passed hidden arguments of its own for, stay unguarded.
+/// overload is never more accessible than the original, whose parameter types need be no wider than it is. A field
+/// initializer runs ahead of that body and can read no parameter, so the clause also leaves the end on the thread
+/// for exactly as many initializers as the constructed type guards. A static constructor would run between the two,
+/// so it is made to run first. A base from outside the program stays unguarded.
+/// <para>
+/// A constructor that owns a parameter has the same gap ahead of its own initializers, so it is reached through one
+/// more overload, which can name the parameter and leaves its end on the thread the same way.
+/// </para>
 /// </summary>
 internal sealed class ChainGuards : IDisposable
 {
     public const string Ends = "ǀends";
+    private const string Entered = "ǀentered";
 
     [ThreadStatic]
     private static HashSet<Constructor>? guarded;
 
+    [ThreadStatic]
+    private static HashSet<Constructor>? owning;
+
+    [ThreadStatic]
+    private static Dictionary<ConcreteType, HashSet<object>>? initializers;
+
+    [ThreadStatic]
+    private static HashSet<object>? initializing;
+
     private readonly HashSet<Constructor>? outer = guarded;
+    private readonly HashSet<Constructor>? outerOwning = owning;
+    private readonly Dictionary<ConcreteType, HashSet<object>>? outerInitializers = initializers;
 
     public static string Type
     {
@@ -33,12 +53,14 @@ internal sealed class ChainGuards : IDisposable
         }
     }
 
-    public static IDisposable Enter(IEnumerable<ConcreteType> types)
+    public static IDisposable Enter(IEnumerable<ConcreteType> declared)
     {
+        var types = declared.ToList();
         var scope = new ChainGuards();
         var found = new HashSet<Constructor>(ReferenceEqualityComparer.Instance);
         var reached = new Stack<Constructor>(types.SelectMany(type => type.ConstructorsList)
-            .Where(constructor => KeepsClause(constructor) && Holds(constructor)).Select(Next).OfType<Constructor>());
+            .Where(constructor => !constructor.Modifiers.IsStatic && !AsyncConstruction.Applies(constructor) && Holds(constructor))
+            .Select(Next).OfType<Constructor>());
 
         while(reached.TryPop(out var constructor))
         {
@@ -49,7 +71,61 @@ internal sealed class ChainGuards : IDisposable
         }
 
         guarded = found;
+        owning = types.SelectMany(type => type.ConstructorsList).Where(OwnsAheadOfInitializers).ToHashSet<Constructor>(ReferenceEqualityComparer.Instance);
+        initializers = new Dictionary<ConcreteType, HashSet<object>>(ReferenceEqualityComparer.Instance);
+        foreach(var type in found.Where(RunsInitializers).Concat(owning).Select(constructor => constructor.DeclaringType).OfType<ConcreteType>())
+        {
+            _ = initializers.TryAdd(type, ThrowingInitializers(type));
+        }
+
         return scope;
+    }
+
+    public static IDisposable Initializing(ConcreteType? type)
+    {
+        var scope = new InitializerScope(initializing);
+        initializing = type is null ? null : initializers?.GetValueOrDefault(type);
+        return scope;
+    }
+
+    public static string? InitializerCall(object storage, string type)
+    {
+        return initializing?.Contains(storage) == true ? $"{Type}.Initialized<{type}>(() => " : null;
+    }
+
+    public static string Entering(string ends, Constructor chained, IMistType? constructedBase)
+    {
+        var count = owning?.Contains(chained) == true ? 0 : Count(chained);
+        var prepares = constructedBase is not null && (chained.DeclaringType as ConcreteType)?.ConstructorsList
+            .Exists(constructor => constructor.Modifiers.IsStatic && !StaticHolders.IsHeld(constructor)) == true;
+
+        return prepares
+            ? $"{ends}.Entering({count}, () => {TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.Emit(constructedBase!)}).TypeHandle))"
+            : count > 0 ? $"{ends}.Entering({count})" : ends;
+    }
+
+    public static IEnumerable<(string Name, string Passed, string Accessibility)> Overloads(Constructor constructor)
+    {
+        if(Guards(constructor))
+        {
+            yield return (Ends, $"default({Type})", Accessibility(constructor));
+        }
+
+        if(owning?.Contains(constructor) == true)
+        {
+            yield return (Entered, $"{ChainOperands.EndsAtEntry(constructor)}.Entering({Count(constructor)})", "private ");
+        }
+    }
+
+    public static bool InitializersMayThrow(ConcreteType type)
+    {
+        return DefaultSynthesis.FlattenedAssignments(type).Exists(assignment => MayThrow(assignment.Storage));
+    }
+
+    public static bool DefersThrowing(ConcreteType type, bool every)
+    {
+        return DefaultSynthesis.FlattenedAssignments(type).Exists(assignment => MayThrow(assignment.Storage)
+            && (every || DefaultWitnesses.Deferred(assignment.Storage.Initializer!, DefaultWitnesses.Declaring(assignment.Storage))));
     }
 
     public static bool Guards(Constructor? constructor)
@@ -70,6 +146,37 @@ internal sealed class ChainGuards : IDisposable
     public void Dispose()
     {
         guarded = outer;
+        owning = outerOwning;
+        initializers = outerInitializers;
+    }
+
+    private static bool RunsInitializers(Constructor constructor)
+    {
+        return constructor.ChainKind != ConstructorChainKind.This;
+    }
+
+    private static int Count(Constructor constructor)
+    {
+        return RunsInitializers(constructor) && constructor.DeclaringType is ConcreteType type ? initializers?.GetValueOrDefault(type)?.Count ?? 0 : 0;
+    }
+
+    private static bool OwnsAheadOfInitializers(Constructor constructor)
+    {
+        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false } type }
+            && RunsInitializers(constructor) && !AsyncConstruction.Applies(constructor) && !StructFieldInitializers.Deferred(type)
+            && ThrowingInitializers(type).Count > 0 && ChainOperands.OwedAtEntry(constructor).Any();
+    }
+
+    private static bool MayThrow(InstanceStorage slot)
+    {
+        return slot.Initializer is { } initializer && LocalLifetimes.ArgumentMayThrow(initializer);
+    }
+
+    private static HashSet<object> ThrowingInitializers(ConcreteType type)
+    {
+        return DefaultSynthesis.FlattenedAssignments(type).Select(assignment => assignment.Storage)
+            .Where(slot => MayThrow(slot) && !DefaultWitnesses.Deferred(slot.Initializer!, DefaultWitnesses.Declaring(slot)))
+            .Select(slot => (object?)slot.Field ?? slot.Property).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance);
     }
 
     private static bool KeepsClause(Constructor constructor)
@@ -96,10 +203,16 @@ internal sealed class ChainGuards : IDisposable
 
     private static bool CanGuard(Constructor constructor)
     {
-        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true } declaring }
-            && !constructor.ParametersList.Exists(parameter => parameter.IsFlattened)
-            && !AsyncConstruction.Applies(constructor) && !ConstructionLowering.TracksConstructor(constructor) && OverloadNames.Marker(constructor) is null
-            && DefaultWitnesses.Stored(declaring).Count == 0 && ConstructorWitnesses.Stored(declaring).Count == 0 && SlotRoutes.Carried(declaring).Count == 0
-            && !ContextKeyWitnesses.Parameters(constructor).Any();
+        return constructor is { Body: not null, Modifiers.IsStatic: false, DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true } }
+            && !AsyncConstruction.Applies(constructor)
+            && (constructor.DeclaringType is ClassType || !ConstructionLowering.TracksConstructor(constructor));
+    }
+
+    private sealed class InitializerScope(HashSet<object>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            initializing = outer;
+        }
     }
 }

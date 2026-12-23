@@ -170,7 +170,7 @@ internal static partial class MatchedSpaces
 
                 for(var j = 0; j < set.Suffix; j++)
                 {
-                    widened[1 + prefix + j] = from.At(box, 1 + set.Prefix + j);
+                    widened[1 + prefix + suffix - set.Suffix + j] = from.At(box, 1 + set.Prefix + j);
                 }
 
                 tail.Add(widened);
@@ -247,7 +247,7 @@ internal static partial class MatchedSpaces
 
         private static ValueAlgebra<object> LengthDomain(int threshold)
         {
-            var domain = Admitted.AtLeast(threshold);
+            var domain = Admitted.Between(threshold, int.MaxValue);
 
             return new ValueAlgebra<Admitted>(
                 domain, Admitted.Nothing,

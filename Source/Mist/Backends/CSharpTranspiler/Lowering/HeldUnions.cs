@@ -15,33 +15,40 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The type parameters a body tests a value of and some closing fills with a union that has a carrier. One C#
-/// generic serves every closing, so its test meets the carrier where type-unions 8.5 asks about the object the
-/// union holds; a test of such a value goes through <c>MistUnion.Held</c>, which answers that object and leaves any
-/// other value as it is. A test of the subject's own type holds for the value as it stands, and a bare constant is
-/// not a type test, so neither is redirected. Closings are followed through forwarding and slot answers, and a
-/// program that closes no tested parameter with a union emits the C# it would without this, except where one copy's
-/// optional closing makes a test C# refuses.
+/// The type parameters a body tests a value of, or converts one of to <c>unknown</c>, and some closing fills with a
+/// union that has a carrier. One C# generic serves every closing, so the test meets the carrier, and the conversion
+/// boxes it for a later test to meet, where type-unions 8.5 asks about the object the union holds; both go through
+/// <c>MistUnion.Held</c>, which answers that object and leaves any other value as it is. A test of the subject's own
+/// type holds for the value as it stands, and a bare constant is not a type test, so neither is redirected. Closings
+/// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
+/// the C# it would without this, except where one copy's optional closing makes a test C# refuses. An <c>unknown</c>
+/// so holds the object and never the carrier, so a test that binds it as the parameter, or heads a property pattern
+/// with it, asks the closing's witness to enter the union again.
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
     internal const string Runtime = "MistUnion";
 
     [ThreadStatic]
-    private static HashSet<TypeParameter>? tested;
+    private static HashSet<TypeParameter>? opened;
+
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? bound;
 
     [ThreadStatic]
     private static HashSet<TypeParameter>? filled;
 
-    private readonly (HashSet<TypeParameter>? Tested, HashSet<TypeParameter>? Filled) previous;
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled) previous;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> closed)
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed)
     {
-        previous = (tested, filled);
-        (tested, filled) = (parameters, closed);
+        previous = (opened, bound, filled);
+        (opened, bound, filled) = (parameters, rebound, closed);
     }
 
-    public static bool Used => tested is { Count: > 0 } || Enters;
+    public static bool Used => opened is { Count: > 0 } || Enters;
+
+    public static bool Reenters => bound is { Count: > 0 };
 
     public static bool Enters => UnknownLocationRelays.Lent.Any(IsFilled);
 
@@ -52,14 +59,29 @@ internal sealed class HeldUnions : IDisposable
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var filled = Filled(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
 
-        return new HeldUnions(filled.Count == 0 ? [] : roots.SelectMany(BodyWalker.DescendantsAndSelf).SelectMany(Subjects)
-            .Select(Parameter).OfType<TypeParameter>().Where(filled.Contains).ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance), filled);
+        if(filled.Count == 0)
+        {
+            return Enter([]);
+        }
+
+        var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
+        var targets = nodes.SelectMany(node => ValueTargets.Of(node, model.TypeInterner))
+            .Concat(SourceTypes.Of(model).SelectMany(type => ValueTargets.Declared(type, model.TypeInterner)))
+            .Concat(SourceTypes.ExtensionsOf(model).SelectMany(ValueTargets.Getters))
+            .Select(target => (target.From, target.To));
+        var boxed = nodes.SelectMany(Subjects).Select(Parameter)
+            .Concat(targets.Concat(nodes.SelectMany(Conversions)).SelectMany(pair => Boxed(pair.From, pair.To)))
+            .OfType<TypeParameter>().Where(filled.Contains);
+        var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
+            .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
+
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled);
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null)
     {
-        var filled = new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
-        return new HeldUnions(filled, filled);
+        var closed = Set(parameters);
+        return new HeldUnions(closed, Set(rebound ?? []), closed);
     }
 
     public static bool IsFilled(IMistType type)
@@ -94,7 +116,31 @@ internal sealed class HeldUnions : IDisposable
 
     public static bool IsTested(IMistType? subject)
     {
-        return Parameter(subject) is { } parameter && tested?.Contains(parameter) == true;
+        return Parameter(subject) is { } parameter && opened?.Contains(parameter) == true;
+    }
+
+    public static bool Boxes(IMistType from)
+    {
+        return Stored(from) is { } parameter && opened?.Contains(parameter) == true;
+    }
+
+    public static IEnumerable<TypeParameter> Boxed(IMistType from, IMistType to)
+    {
+        if(BodyEmitter.Unaliased(to) is UnknownType)
+        {
+            return Stored(BodyEmitter.Unaliased(from)) is { } parameter ? [parameter] : [];
+        }
+
+        return TypeNameEmitter.TupleSlots(from) is { } held && TypeNameEmitter.TupleSlots(to) is { } slots
+            ? held.Zip(slots).SelectMany(pair => Boxed(pair.First, pair.Second))
+            : [];
+    }
+
+    public static TypeParameter? Entered(Pattern test, IMistType? subject)
+    {
+        return subject is not null && BodyEmitter.Unaliased(subject) is UnknownType && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
+            ? parameter
+            : null;
     }
 
     public static bool Tests(Pattern pattern, IMistType? subject)
@@ -123,6 +169,11 @@ internal sealed class HeldUnions : IDisposable
         var closed = asked is null ? null : BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked));
         var itself = closed is TypeParameter || (closed is not null && UnknownUnions.Carrier(closed) is not null);
         return $"{TypeNames.Of(Runtime)}.Held{(itself ? $"<{TypeNameEmitter.EmitUnannotated(closed!)}>" : "")}({value})";
+    }
+
+    public static string Held(string value)
+    {
+        return $"{TypeNames.Of(Runtime)}.Held({value})";
     }
 
     public static void Emit(CSharpWriter writer)
@@ -156,7 +207,12 @@ internal sealed class HeldUnions : IDisposable
 
     public void Dispose()
     {
-        (tested, filled) = previous;
+        (opened, bound, filled) = previous;
+    }
+
+    private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)
+    {
+        return new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
     }
 
     private static bool HoldsCarrier(IMistType argument, HashSet<TypeParameter> filled)
@@ -183,6 +239,29 @@ internal sealed class HeldUnions : IDisposable
             TuplePattern tuple => TypeNameEmitter.TupleSlots(tuple.TestedType ?? tuple.Constituent ?? tuple.NarrowedType) ?? [],
             _ => [],
         };
+    }
+
+    private static IEnumerable<(IMistType From, IMistType To)> Conversions(object node)
+    {
+        return node switch
+        {
+            ImplicitConversionExpression conversion => [(conversion.Operand.Type, conversion.ParameterType ?? conversion.TargetType)],
+            CastExpression cast => [(cast.Operand.Type, cast.ParameterType ?? cast.Type)],
+            AsExpression conversion => [(conversion.Operand.Type, conversion.TargetType)],
+            _ => [],
+        };
+    }
+
+    private static TypeParameter? Rebuilt(Pattern test)
+    {
+        return test is TypeTestPattern { Binding: not null } or PropertyPattern && Asked(test) is { } asked
+            ? BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)) as TypeParameter
+            : null;
+    }
+
+    private static TypeParameter? Stored(IMistType type)
+    {
+        return Parameter(OptionalUnion.InnerType(type) is { } present ? BodyEmitter.Unaliased(present) : type);
     }
 
     private static TypeParameter? Parameter(IMistType? type)

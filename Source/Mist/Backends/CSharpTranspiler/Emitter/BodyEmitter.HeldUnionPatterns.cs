@@ -49,4 +49,21 @@ internal static partial class BodyEmitter
         hoisted.Add(new HoistedTest(RenderPatternCondition(tested, held, diagnostics)));
         return true;
     }
+
+    private static bool EmitEnteredUnion(Pattern test, List<HoistedTest>? hoisted, CSharpWriter writer, Action<List<HoistedTest>, CSharpWriter> emitTest)
+    {
+        if(hoisted is null || HeldUnions.Entered(test, matchedSubject) is not { } parameter)
+        {
+            return false;
+        }
+
+        var value = TemporaryName();
+        var entered = new CSharpWriter();
+        var tests = new List<HoistedTest>();
+        writer.Append($"var {value}");
+        emitTest(tests, entered);
+        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Enter({value}) is {entered}"));
+        hoisted.AddRange(tests);
+        return true;
+    }
 }

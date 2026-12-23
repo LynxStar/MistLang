@@ -19,7 +19,7 @@ public sealed class ExtensionSpecializationTests
     public void ClosedSignature_PreservesTheCanonicalDeclarationWithoutReattachingItsBody()
     {
         var fixture = new Fixture();
-        var parameter = new Parameter("value", fixture.T);
+        var parameter = new Parameter("value", fixture.T) { ClrHidesAttribute = true };
         var local = new LocalVariable("value", fixture.T) { Parameter = parameter };
         var body = HandBuiltModel.Block(new ReturnStatement(
             new LocalReferenceExpression(HandBuiltModel.Node(), local), fixture.T));
@@ -30,10 +30,13 @@ public sealed class ExtensionSpecializationTests
             DeclaringBlock = fixture.Block,
             DeclarationNode = HandBuiltModel.Node(17),
             ClrReceiver = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
+            ClrHidesAttribute = true,
         };
 
         var closed = fixture.Close(declaration, fixture.Integer);
 
+        Assert.True(closed.ClrHidesAttribute);
+        Assert.True(closed.ParametersList[0].ClrHidesAttribute);
         Assert.Same(declaration, closed.SourceDeclaration);
         Assert.Same(body, closed.SourceDeclaration!.Body);
         Assert.Null(closed.Body);

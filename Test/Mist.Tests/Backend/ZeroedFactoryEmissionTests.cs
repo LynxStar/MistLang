@@ -134,6 +134,70 @@ public sealed class ZeroedFactoryEmissionTests
             writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DefaultOfATypeParameter_ReplacesAWitnessAZeroedStructLeftNull()
+    {
+        var parameter = Keeper();
+        _ = Close(parameter, shapes.String);
+
+        var (emitted, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.StartsWith("(__default_T ?? MistDefaultFactory<System.Func<T>>.Supplied ?? (() => default(T) ?? throw ", emitted, StringComparison.Ordinal);
+        Assert.EndsWith("))()", emitted, StringComparison.Ordinal);
+        Assert.Contains("return (System.Func<string>)(() => \"\");", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("class MistFactory", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultInAProgramWhoseStructsKeepNoWitness_CallsTheWitnessAlone()
+    {
+        _ = shapes.Box(isStruct: true);
+        var held = Parameter(shapes.Type("Holder"), defaultConstrained: true);
+
+        Assert.Equal("__default_T()", Emit(new DefaultExpression(HandBuiltModel.Node(), held)));
+    }
+
+    [Fact]
+    public void ArrayOfAStructKeepingAWitness_StaysZeroSoItsElementsEqualAnotherArrays()
+    {
+        var keeper = Keeper().DeclaringType!;
+
+        Assert.Equal("new Probe.Keeper<Pen>[2]", Emit(Array(Construct(keeper, shapes.Type("Pen")))));
+    }
+
+    [Fact]
+    public void DefaultsTheRuntimeTypeDoesNotTellApart_AreRefusedRatherThanGuessed()
+    {
+        var parameter = Keeper();
+        _ = Close(parameter, shapes.String);
+        _ = Close(parameter, new UnionType([shapes.String, new StructType("Void", "Standard", new Scope(null), null, null)]));
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        _ = Assert.Single(runtime.Split('\n'), line => line.Contains("typeof(System.Func<", StringComparison.Ordinal));
+        Assert.Contains("() => throw new System.InvalidOperationException(", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultClosedOverARunTimeValue_IsRefusedWhereTheValueCannotBeNamed()
+    {
+        var parameter = Keeper();
+        var ring = shapes.Type("Ring", isStruct: true);
+        ring.TypeParametersList.Add(new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer });
+        var capture = new SlotCapture("n", shapes.Integer, shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 5L), 0);
+        _ = Close(parameter, Construct(ring, capture.Value));
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        var supplied = Assert.Single(runtime.Split('\n'), line => line.Contains("return (System.Func<", StringComparison.Ordinal));
+        Assert.Contains("(() => throw new System.InvalidOperationException(", supplied, StringComparison.Ordinal);
+    }
+
+    private TypeParameter Keeper()
+    {
+        return Parameter(shapes.Type("Keeper", isStruct: true), defaultConstrained: true);
+    }
+
     private TypeParameter Maker(params IMistType[] signature)
     {
         var parameter = Parameter(shapes.Type("Maker", isStruct: true));

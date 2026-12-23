@@ -169,6 +169,35 @@ internal static partial class DefaultWitnesses
             : $"() => {value} ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"A semantic default witness is required when the CLR default is null.\")";
     }
 
+    public static string Callable(TypeParameter parameter)
+    {
+        var witness = BodyEmitter.ReadDefault(parameter);
+        return ZeroedFactories.DefaultsPossible
+            ? $"({witness} ?? {ZeroedFactories.ReadDefault(DefaultConstraintWitness.DelegateType(parameter))}({CompatibilityArgument(parameter)}))" : witness;
+    }
+
+    public static IEnumerable<FactorySupply> Supplies(IMistType holder)
+    {
+        if(Defaultability.DeclarationOf(holder) is not { } declaration)
+        {
+            yield break;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(holder as ConstructedType);
+
+        foreach(var parameter in Stored(declaration))
+        {
+            var product = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closing.Apply(parameter, interner: null)));
+
+            if(DefaultSynthesis.Expression(product) is { } value)
+            {
+                var refusal = $"() => throw new {TypeNames.Of("System.InvalidOperationException")}(\"A zero-filled struct does not say which closing of {TypeNameEmitter.Emit(product)} it defaults.\")";
+                yield return new FactorySupply(product, DefaultConstraintWitness.DelegateType(product),
+                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal);
+            }
+        }
+    }
+
     public static List<string> Parameters(ConcreteType declaration)
     {
         return Of(declaration).Select(DefaultConstraintWitness.Parameter).ToList();

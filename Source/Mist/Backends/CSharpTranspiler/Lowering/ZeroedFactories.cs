@@ -9,36 +9,44 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The construction factories of a struct C# zero-filled, an array element's among them. The hidden field stays null,
-/// because C# compares it with the declared fields and filling it would make equal elements differ. A null can be
-/// forwarded to any body, so each <c>new T(...)</c> replaces it as it calls: with the C# constraint, or first with a
-/// registered factory where some closing's product takes hidden values that constraint cannot supply. The runtime type
-/// is all a zeroed struct says of its closing, so products it does not tell apart are refused rather than guessed.
+/// The construction factories and default witnesses of a struct C# zero-filled, an array element's among them. The hidden
+/// field stays null, because C# compares it with the declared fields and filling it would make equal elements differ. A
+/// null can be forwarded to any body, so each <c>new T(...)</c> and each <c>default</c> of a <c>T</c> replaces it as it
+/// calls: with what C# itself can supply, or first with a registered delegate where some closing's product needs one.
+/// The runtime type is all a zeroed struct says of its closing, so products it does not tell apart are refused rather
+/// than guessed.
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
 {
-    private const string Holder = "MistFactory";
-
     [ThreadStatic]
     private static ZeroedFactories? current;
 
-    private readonly IReadOnlyList<IMistType> holders;
+    private readonly Registry? factories;
 
-    private bool used;
+    private readonly Registry? defaults;
 
-    private ZeroedFactories(IReadOnlyList<IMistType> holders)
+    private ZeroedFactories(Registry? factories, Registry? defaults)
     {
-        this.holders = holders;
+        this.factories = factories;
+        this.defaults = defaults;
     }
 
-    public static bool Possible => current is not null;
+    public static bool Possible => current?.factories is not null;
 
-    public static bool Used => current?.used == true;
+    public static bool DefaultsPossible => current?.defaults is not null;
+
+    public static bool Used => Registries().Any(registry => registry.Used);
 
     public static IDisposable? Enter(ProgramModelClass model)
     {
-        current = SourceTypes.Of(model).OfType<StructType>().Any(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
-            ? new ZeroedFactories(Holders(model)) : null;
+        var structs = SourceTypes.Of(model).OfType<StructType>().ToList();
+        var factories = structs.Exists(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
+            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => ConstructorWitnesses.RequiredBy(type).Count > 0)) : null;
+        var keeping = structs.Where(declaration => DefaultWitnesses.Stored(declaration).Count > 0).ToHashSet(ReferenceEqualityComparer.Instance);
+        var defaults = keeping.Count > 0
+            ? new Registry("MistDefaultFactory", DefaultWitnesses.Supplies, Holders(model, type => keeping.Contains(type.Definition))) : null;
+
+        current = factories is null && defaults is null ? null : new ZeroedFactories(factories, defaults);
         return current;
     }
 
@@ -49,83 +57,136 @@ internal sealed class ZeroedFactories : IDisposable
 
     public static string Read(string factory)
     {
-        if(current is not { holders.Count: > 0 })
-        {
-            return "";
-        }
+        return current?.factories?.Read(factory) ?? "";
+    }
 
-        current.used = true;
-        return $"{TypeNames.Of(Holder)}<{factory}>.Supplied ?? ";
+    public static string ReadDefault(string witness)
+    {
+        return current?.defaults?.Read(witness) ?? "";
     }
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
     {
-        if(current is null || Supplies(nameable: false) is not { Count: > 0 } supplies)
-        {
-            return [];
-        }
-
-        var mentioned = StampVisibility.Mentioned(body);
-        var registrations = supplies.Where(supply => StampVisibility.Registers(body, mentioned, enclosing, supply.Named))
-            .Select(supply => $"{TypeNames.Of(Holder)}<{supply.Delegate}>.Ensure({supply.Factory});")
-            .ToList();
-        current.used |= registrations.Count > 0;
-        return registrations;
+        return Registries().SelectMany(registry => registry.Registrations(body, enclosing));
     }
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"internal static class {Holder}<T> where T : class");
-        using(writer.Block())
+        foreach(var (index, registry) in Registries().Where(registry => registry.Used).Index())
         {
-            writer.WriteLine($"public static T Supplied {{ get; private set; }} = {Holder}.Of(typeof(T)) as T;");
-            writer.WriteBlankLine();
-            writer.WriteLine("public static void Ensure(T factory)");
-            using(writer.Block())
+            if(index > 0)
             {
-                writer.WriteLine("Supplied ??= factory;");
+                writer.WriteBlankLine();
             }
-        }
 
-        writer.WriteBlankLine();
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"internal static class {Holder}");
-        using(writer.Block())
-        {
-            writer.WriteLine($"public static object Of({TypeNames.Of("System.Type")} type)");
-            using(writer.Block())
-            {
-                foreach(var supply in Supplies(nameable: true))
-                {
-                    writer.WriteLine($"if(type == typeof({supply.Delegate}))");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine($"return ({supply.Delegate})({supply.Factory});");
-                    }
-
-                    writer.WriteBlankLine();
-                }
-
-                writer.WriteLine("return null;");
-            }
+            registry.Emit(writer);
         }
     }
 
-    private static List<FactorySupply> Supplies(bool nameable)
+    private static IEnumerable<Registry> Registries()
     {
-        using var unannotated = TypeNameEmitter.Oblivious();
-        return [.. (current?.holders ?? []).SelectMany(ConstructorWitnesses.Supplies)
-            .Where(supply => StampVisibility.Nameable(supply.Named) == nameable)
-            .GroupBy(supply => supply.Delegate, StringComparer.Ordinal)
-            .Select(same => same.All(supply => supply.Factory == same.First().Factory) ? same.First() : same.First() with { Factory = same.First().Refusal })];
+        return new[] { current?.factories, current?.defaults }.OfType<Registry>();
     }
 
-    private static IReadOnlyList<IMistType> Holders(ProgramModelClass model)
+    private static IReadOnlyList<IMistType> Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps)
     {
         var closed = model.TypeInterner.ConstructedTypes
-            .Where(type => type.Definition is StructType && !TypeParameterOccurrences.BearsUnknown(type) && ConstructorWitnesses.RequiredBy(type).Count > 0);
-        return [.. StampInstantiations.Closings(model, [.. closed])
-            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && ConstructorWitnesses.Supplies(type).Any())];
+            .Where(type => type.Definition is StructType && !TypeParameterOccurrences.BearsUnknown(type) && keeps(type));
+        return [.. StampInstantiations.Closings(model, [.. closed]).Where(type => !TypeParameterOccurrences.BearsUnknown(type))];
+    }
+
+    private sealed class Registry
+    {
+        private readonly string name;
+
+        private readonly Func<IMistType, IEnumerable<FactorySupply>> supplied;
+
+        private readonly IReadOnlyList<IMistType> holders;
+
+        private readonly IReadOnlyList<IMistType> hidden;
+
+        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, IReadOnlyList<IMistType> closings)
+        {
+            this.name = name;
+            this.supplied = supplied;
+            holders = [.. closings.Where(type => supplied(type).Any())];
+            hidden = [.. holders.Where(type => supplied(type).Any(supply => !StampVisibility.Nameable(supply.Named)))];
+        }
+
+        public bool Used { get; private set; }
+
+        public string Read(string factory)
+        {
+            if(holders.Count == 0)
+            {
+                return "";
+            }
+
+            Used = true;
+            return $"{TypeNames.Of(name)}<{factory}>.Supplied ?? ";
+        }
+
+        public IEnumerable<string> Registrations(object body, IMistType? enclosing)
+        {
+            if(hidden.Count == 0)
+            {
+                return [];
+            }
+
+            var mentioned = StampVisibility.Mentioned(body);
+            var registrations = Supplies(hidden, nameable: false).Where(supply => StampVisibility.Registers(body, mentioned, enclosing, supply.Named))
+                .Select(supply => $"{TypeNames.Of(name)}<{supply.Delegate}>.Ensure({supply.Factory});")
+                .ToList();
+            Used |= registrations.Count > 0;
+            return registrations;
+        }
+
+        public void Emit(CSharpWriter writer)
+        {
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+            writer.WriteLine($"internal static class {name}<T> where T : class");
+            using(writer.Block())
+            {
+                writer.WriteLine($"public static T Supplied {{ get; private set; }} = {name}.Of(typeof(T)) as T;");
+                writer.WriteBlankLine();
+                writer.WriteLine("public static void Ensure(T factory)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("Supplied ??= factory;");
+                }
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+            writer.WriteLine($"internal static class {name}");
+            using(writer.Block())
+            {
+                writer.WriteLine($"public static object Of({TypeNames.Of("System.Type")} type)");
+                using(writer.Block())
+                {
+                    foreach(var supply in Supplies(holders, nameable: true))
+                    {
+                        writer.WriteLine($"if(type == typeof({supply.Delegate}))");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine($"return ({supply.Delegate})({supply.Factory});");
+                        }
+
+                        writer.WriteBlankLine();
+                    }
+
+                    writer.WriteLine("return null;");
+                }
+            }
+        }
+
+        private List<FactorySupply> Supplies(IReadOnlyList<IMistType> from, bool nameable)
+        {
+            using var unannotated = TypeNameEmitter.Oblivious();
+            return [.. from.SelectMany(supplied)
+                .Where(supply => StampVisibility.Nameable(supply.Named) == nameable)
+                .GroupBy(supply => supply.Delegate, StringComparer.Ordinal)
+                .Select(same => same.All(supply => supply.Factory == same.First().Factory) ? same.First() : same.First() with { Factory = same.First().Refusal })];
+        }
     }
 }

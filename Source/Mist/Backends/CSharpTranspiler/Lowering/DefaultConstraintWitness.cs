@@ -50,7 +50,12 @@ internal static class DefaultConstraintWitness
 
     public static string Parameter(TypeParameter parameter)
     {
-        return $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(parameter)}> {Name(parameter)}";
+        return $"{DelegateType(parameter)} {Name(parameter)}";
+    }
+
+    public static string DelegateType(IMistType product)
+    {
+        return $"{TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(product)}>";
     }
 
     /// <summary>

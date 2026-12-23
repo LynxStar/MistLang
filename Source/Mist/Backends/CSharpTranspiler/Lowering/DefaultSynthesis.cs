@@ -54,7 +54,7 @@ internal static class DefaultSynthesis
 
         if(type is TypeParameter parameter && DefaultWitnesses.IsWitnessed(parameter))
         {
-            return $"{BodyEmitter.ReadDefault(parameter)}()";
+            return $"{DefaultWitnesses.Callable(parameter)}()";
         }
 
         if(DeclarationWithDefault(type) is { } declaration)

@@ -153,6 +153,8 @@ public sealed class EnumVariantPatternEmissionTests
         var points = over("Points", point);
         var (wallet, extent) = (HandBuiltModel.Class("Wallet"), HandBuiltModel.Struct("Extent"));
         (wallet.CloneSourceType, extent.CloneSourceType, wallet.Assembly, extent.Assembly) = (money, size, direction.Assembly, direction.Assembly);
+        wallet.CastOperatorsList.Add(new CastOperator(money, new Parameter("value", wallet), isImplicit: true, new MemberModifiers { IsStatic = true }) { CopiesClone = true });
+        extent.CastOperatorsList.Add(new CastOperator(size, new Parameter("value", extent), isImplicit: true, new MemberModifiers { IsStatic = true }) { CopiesClone = true });
         wallet.BaseAbstractTypes.Add(contract);
         var wallets = over("Wallets", wallet);
         var declared = new IMistType[] { contract, point, nearer, size, money, points, over("MorePoints", points), over("Sizes", size), over("Monies", money),

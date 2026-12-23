@@ -218,7 +218,7 @@ internal static partial class BodyEmitter
     private static bool EntersSpelled(Expression value, IMistType target)
     {
         return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
-            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null
+            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null || UnionEntry.Present(optional.Type, target, "") is not null
             : SlotPredicates.EnteringTuple(value, target) is not null;
     }
 

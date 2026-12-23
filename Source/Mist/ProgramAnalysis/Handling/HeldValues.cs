@@ -365,6 +365,7 @@ internal sealed partial class HeldValues
             }, node switch
             {
                 WithBlockStatement block when ReferenceEquals(child, block.Body) => new Ambient(block.KeyType, block.Value, null, ambient),
+                LambdaExpression lambda => new Ambient(null, null, null, ambient) { Lambda = lambda },
                 LocalFunctionStatement function => Clauses(function.Function, new Ambient(null, null, null, ambient, function.Function)),
                 _ => ambient,
             });

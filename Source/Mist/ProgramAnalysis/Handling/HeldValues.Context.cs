@@ -17,6 +17,9 @@ internal sealed partial class HeldValues
     private readonly Dictionary<LocalVariable, Expression> initial = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> reassigned = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<LambdaExpression, LocalVariable> namedBy = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<InvocationExpression>> runs = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, int> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> sharedPlaces = new(StringComparer.Ordinal);
 
     public bool HasContext { get; private set; }
@@ -114,27 +117,39 @@ internal sealed partial class HeldValues
         };
     }
 
-    private static IEnumerable<HandedContext> Taken(CalledMember called, IEnumerable<object> taken, Ambient? innermost)
+    private IEnumerable<HandedContext> Taken(CalledMember called, IEnumerable<object> taken, Ambient? innermost)
     {
         foreach(var source in taken)
         {
             var key = called.Closing.Apply(source is ContextBinding clause ? clause.ContextType : ((AmbientValue)source).Key, interner: null);
-            var ambient = innermost;
 
-            while(ambient is { Key: { } offered } && !ContextKeys.Same(offered, key))
+            foreach(var ambient in Offering(innermost, key, []))
             {
-                ambient = ambient.Outer;
-            }
-
-            if(ambient is { Key: not null })
-            {
-                yield return new HandedContext(source, key, ambient.Value, ambient.Clause);
-            }
-            else if(!ContextKeys.IsOpen(key))
-            {
-                yield return new HandedContext(source, key, null, new AmbientValue(key, ambient?.Function));
+                if(ambient is { Key: not null })
+                {
+                    yield return new HandedContext(source, key, ambient.Value, ambient.Clause);
+                }
+                else if(!ContextKeys.IsOpen(key))
+                {
+                    yield return new HandedContext(source, key, null, new AmbientValue(key, ambient?.Function));
+                }
             }
         }
+    }
+
+    private IEnumerable<Ambient?> Offering(Ambient? ambient, IMistType key, HashSet<LambdaExpression> visited)
+    {
+        while(ambient is not null && (ambient.Key is { } offered ? !ContextKeys.Same(offered, key) : ambient.Lambda is not null))
+        {
+            if(ambient.Lambda is { } lambda && namedBy.TryGetValue(lambda, out var name) && runs.GetValueOrDefault(name, []) is var sites && uses.GetValueOrDefault(name) == sites.Count)
+            {
+                return visited.Add(lambda) ? sites.SelectMany(site => Offering(ambientAt.GetValueOrDefault(site), key, visited)) : [];
+            }
+
+            ambient = ambient.Outer;
+        }
+
+        return [ambient];
     }
 
     private static Ambient? Clauses(Method method, Ambient? outer)
@@ -163,6 +178,14 @@ internal sealed partial class HeldValues
 
         switch(node)
         {
+            case InvocationExpression { Method: null } call when Operands.Unwrapped(call.Receiver) is LocalReferenceExpression { Local: var run }:
+                runs[run] = [.. runs.GetValueOrDefault(run, []), call];
+                break;
+
+            case LocalReferenceExpression { Local: { IsClauseBound: false } used }:
+                uses[used] = uses.GetValueOrDefault(used) + 1;
+                break;
+
             case LocalReferenceExpression { Local: { IsClauseBound: true } local }:
                 while(ambient is not null && ambient.Clause?.Identifier != local.Name)
                 {
@@ -186,6 +209,12 @@ internal sealed partial class HeldValues
 
             case LocalDeclarationStatement { Local: { IsRef: false } declared, Initializer: { } initializer }:
                 initial[declared] = initializer;
+
+                if(Operands.Unwrapped(initializer) is LambdaExpression lambda)
+                {
+                    namedBy[lambda] = declared;
+                }
+
                 break;
 
             case WithBlockStatement { Binding: { } bound } block:
@@ -217,5 +246,8 @@ internal sealed partial class HeldValues
         }
     }
 
-    private sealed record Ambient(IMistType? Key, Expression? Value, ContextBinding? Clause, Ambient? Outer, Method? Function = null);
+    private sealed record Ambient(IMistType? Key, Expression? Value, ContextBinding? Clause, Ambient? Outer, Method? Function = null)
+    {
+        public LambdaExpression? Lambda { get; init; }
+    }
 }

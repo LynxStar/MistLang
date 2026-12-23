@@ -60,6 +60,8 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("changed through a local function declared outside", "MIST0711")]
     [InlineData("handed back through a method with no clause and changed", "MIST0710")]
     [InlineData("kept by a chained constructor and changed", "MIST0710")]
+    [InlineData("changed by a lambda called in the block", "MIST0711")]
+    [InlineData("changed by a lambda handed on", "MIST0711")]
     public void CalleeMayNotMisuseAReadonlyValueAWithBlockOffers(string shape, string expected)
     {
         var refusal = Assert.Single(f.Refusals(f.Box, box => Offered(shape, box)));
@@ -92,6 +94,7 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("hidden by a block in the method between")]
     [InlineData("hidden by a block around the local function's call")]
     [InlineData("changed outside the block, beside a local function")]
+    [InlineData("hidden by a block around the lambda's call")]
     [InlineData("kept by a chained constructor beside what is changed")]
     public void ReadonlyValueAWithBlockOffersMayBeRead(string shape)
     {
@@ -204,6 +207,11 @@ public sealed class ReadonlyAmbientValueTests
             Setter = new PropertyAccessor { Body = Block(Do(Calling(change))) },
         };
         var built = Named("built", f.Shelf);
+        var runs = new FunctionType([], f.Void);
+        var go = Named("go", runs);
+        var lambda = Let(go, new LambdaExpression(Node(), [], null, Block(Do(Calling(change))), isStatic: false, runs));
+        var called = Do(new InvocationExpression(Node(), Use(go), [], f.Void, null, []));
+        var take = f.Define(f.Host, "Take", f.Void, isStatic: true, [runs], _ => []);
         var keptByBase = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
         var keeping = Taking(f.Building(f.Holder, [], _ => [Set(Static(f.Kept), Use(given)), Set(Static(keptByBase), New(f.Box))]));
 
@@ -220,6 +228,9 @@ public sealed class ReadonlyAmbientValueTests
             "changed through a local function declared outside" => [new LocalFunctionStatement(function, []), With(box, Do(Calling(function)))],
             "handed back through a method with no clause and changed" => [With(box, Do(f.Clearing(Calling(f.Define(f.Host, "Hand", f.Box, isStatic: true, [], _ => [Give(Calling(fetch))])))))],
             "kept by a chained constructor and changed" => [With(box, Let(built, New(Chained(f.Shelf, keeping))), Do(f.Clearing(Field(Use(built), f.Kept))))],
+            "changed by a lambda called in the block" => [lambda, With(box, called)],
+            "changed by a lambda handed on" => [With(box, lambda, Do(Calling(take, Use(go))), With(New(f.Box), called))],
+            "hidden by a block around the lambda's call" => [With(box, lambda, With(New(f.Box), called))],
             "only read through a method with no clause" => [With(box, Do(Calling(f.Define(f.Host, "Reads", f.Void, isStatic: true, [], _ => [Do(Calling(show))]))))],
             "hidden by a block in the method between" => [With(box, Do(Calling(f.Define(f.Host, "Hides", f.Void, isStatic: true, [], _ => [With(New(f.Box), Do(Calling(change)))]))))],
             "hidden by a block around the local function's call" => [With(box, new LocalFunctionStatement(function, []), With(New(f.Box), Do(Calling(function))))],

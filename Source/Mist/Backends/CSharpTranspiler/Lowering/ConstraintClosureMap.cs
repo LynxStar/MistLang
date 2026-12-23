@@ -51,6 +51,11 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
+            if(ConstructorConstraintInterfaces.IsConfined(closure.Signature))
+            {
+                continue;
+            }
+
             map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed));
         }
 

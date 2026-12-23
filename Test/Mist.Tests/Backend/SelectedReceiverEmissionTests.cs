@@ -98,6 +98,7 @@ public sealed class SelectedReceiverEmissionTests
     [InlineData("linear struct", "[]", true)]
     [InlineData("linear struct", ".Add", true)]
     [InlineData("linear struct", "[]", false)]
+    [InlineData("owned struct", "[]", false)]
     public void AMemberWhoseArgumentAwaitsRunsOnTheLocalSelectedBeforeIt(string shape, string member, bool ofField)
     {
         var selected = Selected(LendingConventionTests.Type(shape), out _);

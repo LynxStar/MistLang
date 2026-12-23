@@ -81,11 +81,24 @@ internal static partial class BodyEmitter
             && LendsSelectedReceiver(access.Receiver, [property]);
     }
 
+    internal static bool ResumesElementSelection(IndexExpression index)
+    {
+        var source = LocationOperand(index.Receiver);
+        return !blockingAwaits && ContainsAwait(index.Index) && source is SwitchExpression or CoalesceExpression
+            && LendingConvention.AllowsPrivateCopy(source.Type) && (!SelectionOwnsScrutinee(source) || YieldsHeldBinding(source))
+            && !ReplaysElementReceiver(source, index) && LendsSelectedReceiver(source, StructWrites.Members(index));
+    }
+
+    private static bool ReplaysElementReceiver(Expression source, IndexExpression index)
+    {
+        return !blockingAwaits && !ContainsAwait(source) && !OwnsPatterns(source)
+            && PlanResumablePayload(source, TypeNameEmitter.Closed(source.Type), [index.Index]) is not null;
+    }
+
     private static bool ResumesSelection(IndexExpression index)
     {
         var source = LocationOperand(index.Receiver);
-        return NeedsResumableSelection(SelectedStruct(source) ?? source) || ReplaysSelectedField(index)
-            || (!blockingAwaits && !ContainsAwait(source) && !OwnsPatterns(source) && PlanResumablePayload(source, TypeNameEmitter.Closed(source.Type), [index.Index]) is not null);
+        return NeedsResumableSelection(SelectedStruct(source) ?? source) || ReplaysElementReceiver(source, index) || ReplaysSelectedField(index);
     }
 
     internal static bool ReplaysSelectedField(IndexExpression index)

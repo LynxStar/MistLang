@@ -387,7 +387,8 @@ internal static partial class UnitHoisting
 
     private static Operand ElementReceiver(IndexExpression index)
     {
-        return BodyEmitter.LendsElementReceiver(index) ? new Operand(index.Receiver, Reading: Reading.Location) : Receiver(index.Receiver);
+        return BodyEmitter.ResumesElementSelection(index) ? new Operand(index.Receiver, Reading: Reading.Location, HoldsReceiver: true, ResumesSelection: true)
+            : BodyEmitter.LendsElementReceiver(index) ? new Operand(index.Receiver, Reading: Reading.Location) : Receiver(index.Receiver);
     }
 
     private static Operand Receiver(Expression receiver)

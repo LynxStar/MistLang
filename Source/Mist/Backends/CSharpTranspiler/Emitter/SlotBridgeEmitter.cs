@@ -198,7 +198,7 @@ internal static class SlotBridgeEmitter
         var (type, reached, _, substitution, fillers, bridged) = closing;
         if(!UnionSpecialization.Specializes(slot) || Answer(closing, slot) is not { Member: { ImplementedClosing: null } source }
             || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-            || ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is not null
+            || AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source)
             || !ImplementsImplicitly(type, slot, source, substitution, ConformanceAnswers.SourceClosing(source, fillers, type)))
         {
             return;

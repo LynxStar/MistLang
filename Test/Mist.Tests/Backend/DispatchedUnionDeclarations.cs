@@ -151,7 +151,7 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
-    public StructType StructDerivingFrom(StructType parent, string name)
+    public StructType StructDerivingFrom(StructType? parent, string name)
     {
         var type = Struct(name);
         type.Assembly = assembly;
@@ -186,6 +186,15 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
+    public StructType MappingStruct(string name)
+    {
+        var type = StructDerivingFrom(null, name);
+        _ = Run(type, writesUnion: false, Returning(Literal(integer, 7L)));
+        var other = Run(type, writesUnion: false, Returning(Literal(integer, 8L)), name: "Go");
+        type.ConformancesList.Add(new ConformanceDeclaration(type, Contract, "Probe", [new MethodMapping(other, Slot, Contract)], [], Node()));
+        return type;
+    }
+
     public ClassType MappingOntoClosed(string name, IMistType called, bool lent)
     {
         var contract = new AbstractType("IKeyed<>", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public };
@@ -210,11 +219,11 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
-    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false, IMistType? closing = null)
+    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false, IMistType? closing = null, string name = "Run")
     {
         var parameter = new TypeParameter("T", 0, owner.Scope, null);
         var union = writesUnion ? built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]) : null;
-        var method = new Method("Run", integer, [new Parameter("value", inBody || union is null ? parameter : union)], Public)
+        var method = new Method(name, integer, [new Parameter("value", inBody || union is null ? parameter : union)], Public)
         {
             DeclaringType = owner,
             Body = body,

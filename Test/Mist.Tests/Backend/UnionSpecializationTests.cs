@@ -268,6 +268,27 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false, "Go")]
+    [InlineData(true, "Run")]
+    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgain(bool listed, string answer)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking"), "Deriving");
+        if(listed)
+        {
+            conformer.BaseAbstractTypes.Add(declarations.Contract);
+        }
+
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+
+        var bridge = Assert.Single(Lines(declarations.Emit(conformer)), line => line.StartsWith("int Probe.IRun.Run__Probe_Hidden(", StringComparison.Ordinal));
+
+        Assert.Contains($"=> this.{answer}", bridge, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

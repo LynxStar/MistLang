@@ -164,6 +164,8 @@ internal static class ConstraintEntailment
             (INamedTupleType named, _) => Same(named.Underlying, right),
             (_, INamedTupleType named) => Same(left, named.Underlying),
             (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index,
+            (AssociatedType first, AssociatedType second) => ReferenceEquals(first.Receiver, second.Receiver)
+                && ReferenceEquals(first.Slot, second.Slot) && SameAll(first.Arguments, second.Arguments),
             (TypeParameter, _) or (_, TypeParameter) => false,
             (UnknownType, UnknownType) => true,
             (ConstructedType first, ConstructedType second) => Same(first.Definition, second.Definition)

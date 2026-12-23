@@ -336,6 +336,34 @@ public sealed class ConstraintEntailmentTests
         Assert.Equal(sameParameter ? null : RefusedConstructor, Judge(closing, required));
     }
 
+    [Theory]
+    [InlineData(true, true, null)]
+    [InlineData(true, false, RefusedConstructor)]
+    [InlineData(false, true, null)]
+    [InlineData(false, false, Refused)]
+    public void ASlotOffersItsConstraintOverTheSiblingReadThroughTheSameReceiver(bool constructs, bool sameReceiver, string? expected)
+    {
+        var pair = Abstract("IPair");
+        var key = new TypeSlot("Key", 0, pair.Scope, pair);
+        var made = new TypeSlot("Made", 1, pair.Scope, pair);
+        pair.TypeSlotsList.AddRange([key, made]);
+        var keyed = Abstract("IKeyed<>");
+        _ = DeclarationFragments.Parameter(keyed, keyed.Scope, "Value");
+        made.ConstraintsList.Add(over(key));
+        var receiver = Parameter("T");
+        var parameter = Parameter("Y");
+        var sibling = Parameter("X", 1);
+        var closing = Closing(parameter, new AssociatedType(receiver, made, pair, []),
+            TypeSubstitution.Empty.With(sibling, new AssociatedType(sameReceiver ? receiver : Parameter("T"), key, pair, [])));
+
+        Assert.Equal(expected, Judge(closing, over(sibling)));
+
+        TypeParameterConstraint over(TypeParameter named)
+        {
+            return constructs ? new ConstructorConstraint([named]) : new TypeConstraint(built.Interner.GetOrCreateConstructedType(keyed, [named]));
+        }
+    }
+
     [Fact]
     public void FailedRequirementIsSilent()
     {

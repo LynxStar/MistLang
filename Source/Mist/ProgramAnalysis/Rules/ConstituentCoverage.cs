@@ -38,8 +38,11 @@ internal static class ConstituentCoverage
             case ComparisonPattern comparison:
                 return !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner) ? ConstituentReach.Read : ConstituentReach.None;
 
-            case TuplePattern { IsFailed: false } when OptionalUnion.IsVoid(constituent):
+            case TuplePattern { IsFailed: false } or ListPattern { IsFailed: false } when OptionalUnion.IsVoid(constituent):
                 return ConstituentReach.None;
+
+            case PropertyPattern { IsFailed: false } property when OptionalUnion.IsVoid(constituent):
+                return property.TypeTest is { } tested && Of(tested, constituent, interner) == ConstituentReach.Whole ? ConstituentReach.Read : ConstituentReach.None;
 
             case ConjunctionPattern conjunction:
                 {

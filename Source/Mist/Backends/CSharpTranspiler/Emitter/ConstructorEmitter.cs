@@ -133,11 +133,12 @@ internal static class ConstructorEmitter
         }
 
         var guarded = ChainGuards.Guards(constructor);
-        if(guarded)
+        var handed = new[] { construction, marker is null ? null : OverloadNames.MarkerArgument(marker) }.OfType<string>()
+            .Concat(hidden.Select(part => part[(part.LastIndexOf(' ') + 1)..])).Concat(passed).ToList();
+        var own = parts.Count - 1;
+        foreach(var (added, value, accessibility) in ChainGuards.Overloads(constructor))
         {
-            var supplied = new[] { construction, marker is null ? null : OverloadNames.MarkerArgument(marker) }.OfType<string>().Concat(hidden.Select(part => part[(part.LastIndexOf(' ') + 1)..]))
-                .Concat(passed).Append($"default({ChainGuards.Type})");
-            writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", supplied)})");
+            writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", handed.Append(value))})");
             using(writer.Block())
             {
             }
@@ -145,17 +146,19 @@ internal static class ConstructorEmitter
             writer.WriteBlankLine();
             if(constructor.ParametersList is [.., { IsFlattened: true }])
             {
-                parts[^1] = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor, collects: false);
+                parts[own] = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor, collects: false);
             }
 
-            parts.Add($"{ChainGuards.Type} {ChainGuards.Ends}");
-            modifiers = ChainGuards.Accessibility(constructor);
+            parts.Add($"{ChainGuards.Type} {added}");
+            handed.Add(added);
+            modifiers = accessibility;
         }
 
         writer.Write($"{modifiers}{name}({string.Join(", ", parts)})");
 
         var hosted = new List<StatementHost.Hosted>();
         List<ChainOperands.Captured> captured = [];
+        List<ChainOperands.Owed>? heldAtBody = null;
 
         if(!loweredToCall && constructor.ChainKind != ConstructorChainKind.None)
         {
@@ -232,6 +235,7 @@ internal static class ConstructorEmitter
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
+            heldAtBody = [.. ChainOperands.OwedAtCall(constructor, held?.AtBody, clauseFlags).Where(ChainOperands.Endable)];
             var ends = ChainGuards.Guards(chain) ? ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags) : null;
             var passes = BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList)
                 || (ends is not null && chain!.ParametersList is [.., { IsFlattened: true }]);
@@ -286,14 +290,19 @@ internal static class ConstructorEmitter
         {
             if(concrete is not null && !constructor.Modifiers.IsStatic && constructor.ChainKind != ConstructorChainKind.This)
             {
-                if(deferInstanceInitializers)
+                var owed = ChainGuards.DefersThrowing(concrete, deferInstanceInitializers)
+                    ? heldAtBody ?? [.. ChainOperands.OwedAtEntry(constructor)] : [];
+                ChainOperands.EmitAbandoned([], owed, writer, () =>
                 {
-                    StructFieldInitializers.Emit(concrete, state, writer, diagnostics);
-                }
+                    if(deferInstanceInitializers)
+                    {
+                        StructFieldInitializers.Emit(concrete, state, writer, diagnostics);
+                    }
 
-                ValueRouteEmitter.EmitAssignments(concrete, writer);
-                DefaultWitnesses.EmitAssignments(concrete, writer);
-                DefaultWitnesses.EmitInitializers(concrete, writer, diagnostics);
+                    ValueRouteEmitter.EmitAssignments(concrete, writer);
+                    DefaultWitnesses.EmitAssignments(concrete, writer);
+                    DefaultWitnesses.EmitInitializers(concrete, writer, diagnostics);
+                });
             }
 
             if(loweredToCall)

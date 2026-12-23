@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -142,6 +143,56 @@ public sealed class YieldedArmOwnerTests
         var called = emitted.IndexOf("Sink.Touch(ref (__e4 == 0 ? ref __e2 : ref fallback), ", StringComparison.Ordinal);
         var released = emitted.IndexOf("__e2.Drop();", StringComparison.Ordinal);
         Assert.True(held >= 0 && held < awaitedAt && awaitedAt < called && called < released, emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, OwnershipKind.Borrowed)]
+    [InlineData(false, OwnershipKind.Borrowed)]
+    [InlineData(true, OwnershipKind.Owned)]
+    [InlineData(false, OwnershipKind.Owned)]
+    public void AnArmOwnsWhatItNamesByATypeThatInheritsItsDrop(bool moves, OwnershipKind tier)
+    {
+        var (call, arm, yielded) = Derived(moves, tier);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([Run(call)]));
+
+        Assert.NotNull(plan.Taken(arm));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(yielded.Local));
+        Assert.Equal(tier == OwnershipKind.Borrowed, LentValues.Of(call).Any(lent => ReferenceEquals(lent.Value, yielded)));
+        Assert.Equal(tier == OwnershipKind.Owned, plan.HoldsOperand(yielded));
+        Assert.True(PatternBindings.BindsScrutinee(arm));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheLoweringReleasesAYieldedBindingThatInheritsItsDropOnceAfterTheCall(bool moves)
+    {
+        var emitted = Emitted(HandBuiltModel.Block([Run(Derived(moves, OwnershipKind.Borrowed).Call)]));
+
+        var held = emitted.IndexOf("MistOwnership.Taken(__e1 = derived, ref __e2)", StringComparison.Ordinal);
+        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
+        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < called && called < released, emitted);
+        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
+        Assert.DoesNotContain("derived.Drop()", emitted, StringComparison.Ordinal);
+    }
+
+    private (InvocationExpression Call, SwitchArm Arm, LocalReferenceExpression Yielded) Derived(bool moves, OwnershipKind tier)
+    {
+        var derived = f.Inheriting(isStruct: false);
+        var parent = ((ConcreteType)derived).BaseType!;
+        var make = new Method("Make", parent, [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        var yielded = Ref(f.Local("derived", derived, moves ? OwnershipKind.Owned : OwnershipKind.Unrestricted));
+        var other = f.Local("other", parent);
+        var arm = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), derived, yielded.Local) { MovesScrutinee = moves },
+            null, new ImplicitConversionExpression(HandBuiltModel.Node(), yielded, parent, []));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), f.Call(make),
+            [arm, new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), parent, other), null, Ref(other))], parent);
+        var touch = new Method("Touch", f.Void, [Owned("g", parent, tier), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        return (f.Call(touch, choice, f.Call(f.Risky)), arm, yielded);
     }
 
     private (InvocationExpression Call, Expression Yielded, LocalVariable Binding, Block Body) Lending(

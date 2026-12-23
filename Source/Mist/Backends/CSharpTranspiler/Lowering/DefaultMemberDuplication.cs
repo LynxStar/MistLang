@@ -98,7 +98,8 @@ internal static class DefaultMemberDuplication
                 {
                     var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
-                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage));
+                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage,
+                        AnswersClosing: HidesObjectMember(method, substitution) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
                     continue;
                 }
 
@@ -125,6 +126,14 @@ internal static class DefaultMemberDuplication
                 var selectedClosing = type is StructType ? closing : null;
                 if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
+                    if(type is StructType && HidesObjectMember(method, substitution) && !QualifiedAnswers.AnsweredByWith(type, closing))
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
+                            AnswersClosing: !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                        continue;
+                    }
+
                     if(includeExplicit)
                     {
                         var inheritedConflict = type is ClassType && (inherited ??= InheritedDefaults(type)).Exists(each =>
@@ -189,6 +198,25 @@ internal static class DefaultMemberDuplication
         return method.TypeParametersList.Count == 0 && ((method.Name, method.ParametersList.Count) is ("ToString" or "GetHashCode" or "GetType", 0)
             || ((method.Name, method.ParametersList.Count) is ("Equals", 1)
                 && TypeNameEmitter.EmitUnannotated(substitution.Apply(method.ParametersList[0].Type, interner: null)) == "object"));
+    }
+
+    /// <summary>
+    /// Closings that differ only in reference nullability are one C# interface, which takes one explicit answer to a member.
+    /// </summary>
+    private static bool AnswersInterface(ConcreteType type, IMistType closing, Method method, TypeSubstitution substitution,
+        IReadOnlyList<Method> declared, List<RestatedDefault> restated)
+    {
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spelled = spell(closing);
+
+        return restated.Exists(entry => entry.AnswersClosing && ReferenceEquals(entry.Method, method) && spell(entry.Closing) == spelled)
+            || declared.Any(member => member.ImplementedClosing is { } named && spell(named) == spelled
+                && InterfaceHiding.SameMethodSignature(method, substitution, member, TypeSubstitution.Empty));
+
+        string spell(IMistType each)
+        {
+            return TypeNameEmitter.Emit(SlotLift.Base(each, type) ?? each);
+        }
     }
 
     private static bool ClaimsRestatement(

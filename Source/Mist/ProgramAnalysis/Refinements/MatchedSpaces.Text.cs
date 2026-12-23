@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Refinements;
 
@@ -25,11 +26,32 @@ internal static partial class MatchedSpaces
             {
                 ComparisonPattern => constants.Read(pattern) is { } constant ? [[constant, null]] : null,
                 TypeTestPattern test => Tests(test, structure) ? MatchedValues.Tested(test, self) : null,
-                PropertyPattern { IsFailed: false, Subpatterns.Count: 0, TypeTest: { } test } => Tests(test, structure) ? MatchedValues.Tested(test, self) : null,
+                PropertyPattern { IsFailed: false } property => Read(property, structure, boxes, self),
                 _ => shape.Read(pattern) is not { } part ? null : shape.IsEmpty(part) ? [] : [[null, part]],
             }).Erased();
 
         return nullable && IsReference(structure) ? WithNull(space) : space;
+    }
+
+    private static IReadOnlyList<object?[]>? Read(PropertyPattern property, IMistType structure, Boxes boxes, ValueAlgebra<IReadOnlyList<object?[]>> self)
+    {
+        var tested = property.TypeTest is not { } test ? self.Everything : Tests(test, structure) ? MatchedValues.Tested(test, self) : null;
+        var lengths = Admitted.AtLeast(0);
+
+        foreach(var subpattern in property.Subpatterns)
+        {
+            if(subpattern is not { IsMemberFailed: false, Member: PropertyResult { Property: { Name: "Length", Modifiers.IsIntrinsic: true } } }
+                || MatchedValues.Admits(subpattern.Pattern, subpattern.MemberType) is not { } admitted)
+            {
+                return null;
+            }
+
+            lengths = lengths.And(admitted);
+        }
+
+        return tested is null ? null
+            : lengths.Intervals.IsEmpty ? []
+            : boxes.Meet(tested, [[null, new Sequences(0, 0, [], [[lengths]])]]);
     }
 
     private static ValueAlgebra<object> Constants()

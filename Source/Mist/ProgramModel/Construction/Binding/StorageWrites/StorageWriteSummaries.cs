@@ -158,6 +158,11 @@ internal sealed class StorageWriteSummaries
                     root.Chained!, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
             }
 
+            if(root.Defaulted is { } defaulted)
+            {
+                reader.DefaultOf(defaulted, effect);
+            }
+
             if(root.Root is { } body)
             {
                 reader.Collect(body, root.Owner, effect);

@@ -34,6 +34,7 @@ internal static class EnumEmitter
         using(writer.Block())
         {
             var inlined = EnumMemberInlining.Of(type);
+            var demand = EnumMemberDemand.Of(type, inlined);
 
             // A variant with no value was reported during construction, so the compilation is
             // already failing and Roslyn is never reached. Skipped rather than written as a
@@ -41,10 +42,28 @@ internal static class EnumEmitter
             // the variant. Declared(type) keeps every other walk consistent with this one.
             foreach(var member in EnumMemberOrder.Of(type, inlined).Where(member => member.Value is not null))
             {
-                writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {EnumMemberSpelling.Of(type, member.Name)} = new {IdentifierSpelling.Of(type.Name)}(");
-                BodyEmitter.EmitEnumValue(member.Value!, type.UnderlyingType, inlined, writer, diagnostics);
-                writer.Append(");");
+                writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {EnumMemberSpelling.Of(type, member.Name)} = ");
+                if(demand is not null)
+                {
+                    writer.Append($"{EnumDemandEmitter.Call(type, member)};");
+                }
+                else
+                {
+                    writer.Append($"new {IdentifierSpelling.Of(type.Name)}(");
+                    BodyEmitter.EmitEnumValue(member.Value!, type.UnderlyingType, inlined, demand, writer, diagnostics);
+                    writer.Append(");");
+                }
+
                 writer.AppendLine();
+            }
+
+            if(demand is not null)
+            {
+                foreach(var member in Declared(type))
+                {
+                    writer.WriteBlankLine();
+                    EnumDemandEmitter.Emit(type, member, inlined, demand, writer, diagnostics);
+                }
             }
 
             writer.WriteBlankLine();

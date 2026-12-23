@@ -24,6 +24,8 @@ internal static partial class UnitHoisting
         public string Name => Location is InvocationExpression call
             ? call.Method?.Name ?? "the called value"
             : StorageLocations.ReturnedReference(Location) ?? "this reference";
+
+        public string Reason => $"{(IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first";
     }
 
     private sealed partial class Planner

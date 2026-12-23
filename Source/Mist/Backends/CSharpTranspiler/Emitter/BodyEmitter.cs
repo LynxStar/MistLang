@@ -1021,6 +1021,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedReceiver(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
         if(!blockingAwaits && UnsafeReach.SuspendsWithinAccess(expression))

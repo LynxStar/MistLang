@@ -115,6 +115,65 @@ public sealed class SuspendedReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData("call", "struct", true, true)]
+    [InlineData("call on a field", "struct", true, true)]
+    [InlineData("index", "struct", true, true)]
+    [InlineData("setter", "struct", true, true)]
+    [InlineData("compound setter", "struct", true, true)]
+    [InlineData("indexer setter", "struct", true, true)]
+    [InlineData("call", "struct", false, false)]
+    [InlineData("setter", "struct", false, false)]
+    [InlineData("call", "type parameter", true, true)]
+    [InlineData("call", "readonly struct", true, false)]
+    [InlineData("call", "class", true, false)]
+    [InlineData("setter", "class", true, false)]
+    [InlineData("call on a field", "class", true, false)]
+    [InlineData("extension call", "struct", true, false)]
+    public void AMemberOfAReturnedStructIsNotReachedAfterAnAwait(string form, string kind, bool awaits, bool refused)
+    {
+        var node = HandBuiltModel.Node();
+        var pair = HandBuiltModel.Struct("Pair");
+        MemberType holder = kind == "class" ? HandBuiltModel.Class("Pair") : pair;
+        pair.Modifiers = new MemberModifiers { IsReadonly = kind == "readonly struct" };
+        IMistType held = kind == "type parameter" ? new TypeParameter("T", 0, new Scope(null), null) : holder;
+        var inner = form == "call on a field" ? HandBuiltModel.Struct("Inner") : holder;
+        var slot = new Method("Slot", held, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        Expression returned = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, held), [], held, slot, []);
+        var receiver = ReferenceEquals(inner, holder) ? returned
+            : new MemberAccessExpression(node, returned, "Part", inner, member: new FieldResult(new Field("Part", inner, default, default) { DeclaringType = holder }, holder, []));
+        Expression value = awaits ? Drop(f.Local("pending", f.ValueTaskOf(f.Int32))) : HandBuiltModel.Literal(f.Int32, 7L);
+        var add = new Method("Add", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = inner };
+        if(form == "extension call")
+        {
+            add = new Method("Add", f.Int32, [new Parameter("n", f.Int32)], default)
+            {
+                DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = inner },
+            };
+        }
+
+        var accessor = new PropertyAccessor { IsAuto = true };
+        var count = new Property("Count", f.Int32, default) { DeclaringType = inner, Getter = accessor, Setter = accessor };
+        var property = new MemberAccessExpression(node, receiver, count.Name, f.Int32, member: new PropertyResult(count, inner, []));
+        var indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], default) { DeclaringType = inner, Getter = accessor, Setter = accessor };
+        Expression use = form switch
+        {
+            "index" => new IndexExpression(node, receiver, value, f.Int32) { Indexer = indexer },
+            "setter" => new AssignmentExpression(node, property, value, f.Int32),
+            "compound setter" => new CompoundAssignmentExpression(node, property, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None),
+            "indexer setter" => new AssignmentExpression(node, new IndexExpression(node, receiver, HandBuiltModel.Literal(f.Int32, 0L), f.Int32) { Indexer = indexer }, value, f.Int32),
+            _ => new InvocationExpression(node, new MemberAccessExpression(node, receiver, add.Name, f.Int32), [value], f.Int32, add, [f.Int32]),
+        };
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(use, null, new CSharpWriter(), diagnostics);
+
+        var findings = diagnostics.ToImmutableArray();
+        Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("assigned", true)]
     [InlineData("compounded", true)]
     [InlineData("coalesced", true)]

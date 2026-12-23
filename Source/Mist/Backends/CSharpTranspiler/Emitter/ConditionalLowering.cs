@@ -55,6 +55,7 @@ internal static class ConditionalLowering
         }
 
         BodyEmitter.RefuseSuspendedWrite(expression, diagnostics, lowered: true);
+        BodyEmitter.RefuseSuspendedReceiver(expression, diagnostics, lowered: true);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {

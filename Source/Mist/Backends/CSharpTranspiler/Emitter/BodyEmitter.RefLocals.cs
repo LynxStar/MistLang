@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,6 +11,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -123,6 +125,61 @@ internal static partial class BodyEmitter
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
                 new NameValue(name), new EnumValue("the value written through the reference it returns awaits; store that value in a local first"));
         }
+    }
+
+    internal static void RefuseSuspendedReceiver(Expression expression, DiagnosticBag diagnostics, bool lowered = false)
+    {
+        var (receiver, arguments, value) = expression switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false, Receiver: var called }, Method: { DeclaringBlock: null, Modifiers.IsStatic: false } } call
+                => (called, call.Arguments, null),
+            IndexExpression read => (read.Receiver, [read.Index], null),
+            AssignmentExpression assignment => SetOn(assignment.Target, assignment.Value),
+            CompoundAssignmentExpression compound => SetOn(compound.Target, compound.Value),
+            _ => default((Expression?, IReadOnlyList<Expression>, Expression?)),
+        };
+        if(blockingAwaits || receiver is null || !IsWritableStruct(receiver.Type) || ReturnedStorage(receiver) is not { } returned)
+        {
+            return;
+        }
+
+        var written = value is not null && UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null);
+        if(written || arguments.Any(argument => UnitHoisting.AwaitsInPlace(argument)))
+        {
+            var late = new UnitHoisting.LateLocation(returned, written);
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, returned.Node, null, new NameValue(late.Name), new EnumValue(late.Reason));
+        }
+    }
+
+    private static (Expression? Receiver, IReadOnlyList<Expression> Arguments, Expression? Value) SetOn(Expression target, Expression value)
+    {
+        return target switch
+        {
+            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property.Modifiers: { IsRef: false, IsStatic: false } } } access => (access.Receiver, [], value),
+            IndexExpression { Indexer.Modifiers.IsRef: false } index => (index.Receiver, [index.Index], value),
+            _ => (null, [], null),
+        };
+    }
+
+    // C# carries a receiver a call returned by reference over an await as a copy, and only where its struct is readonly.
+    private static bool IsWritableStruct(IMistType type)
+    {
+        return Requirement.Unrefined(TypeNameEmitter.Closed(type)) switch
+        {
+            IQualifiedType qualified => IsWritableStruct(qualified.ReferentType),
+            ConstructedType { Definition: StructType definition } => !definition.IsReadonly,
+            StructType declared => !declared.IsReadonly,
+            TypeParameter parameter => !TypeNameEmitter.IsHeldByReference(parameter),
+            _ => false,
+        };
+    }
+
+    private static Expression? ReturnedStorage(Expression holder)
+    {
+        return UnitHoisting.Substitution(holder) is not null || UnitHoisting.IsRefused(holder) || TypeNameEmitter.IsHeldByReference(TypeNameEmitter.Closed(holder.Type)) ? null
+            : ReturnsLocation(holder) ? holder
+            : holder is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false } } read ? ReturnedStorage(read.Receiver)
+            : null;
     }
 
     private static bool HasRebind(IEnumerable<object> following, LocalVariable local)

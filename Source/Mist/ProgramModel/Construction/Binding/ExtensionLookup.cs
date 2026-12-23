@@ -73,24 +73,17 @@ internal static class ExtensionLookup
         }
 
         var winners = MostSpecific(applicable, programModel.TypeInterner);
-        var methods = new List<Method>();
-
-        foreach(var block in winners)
-        {
-            foreach(var method in block.MethodsList)
-            {
-                if(method.Name == memberName && Permits(visibility, method.Modifiers.IsStatic))
-                {
-                    methods.Add(closures.TryGetValue(block, out var arguments)
-                        ? ExtensionSpecialization.Close(method, block, arguments, programModel.TypeInterner)
-                        : method);
-                }
-            }
-        }
+        var methods = methodsOf(winners);
 
         if(methods.Count > 0)
         {
-            return new MethodGroupResult(WithoutOutranked(methods, EnclosingNamespaces(callSite), programModel.TypeInterner));
+            var enclosing = EnclosingNamespaces(callSite);
+            var beaten = methodsOf(applicable.Except(winners));
+            var lessSpecific = beaten.Count == 0
+                ? beaten
+                : WithoutOutranked([.. methods, .. beaten], enclosing, programModel.TypeInterner).FindAll(beaten.Contains);
+
+            return new MethodGroupResult(WithoutOutranked(methods, enclosing, programModel.TypeInterner), LessSpecific: lessSpecific);
         }
 
         // Answered only where the caller can RECLASSIFY the access into a call to the carrier's
@@ -127,6 +120,15 @@ internal static class ExtensionLookup
         }
 
         return new NotFoundResult();
+
+        List<Method> methodsOf(IEnumerable<ExtensionBlock> blocks)
+        {
+            return [.. blocks.SelectMany(block => block.MethodsList
+                .Where(method => method.Name == memberName && Permits(visibility, method.Modifiers.IsStatic))
+                .Select(method => closures.TryGetValue(block, out var arguments)
+                    ? ExtensionSpecialization.Close(method, block, arguments, programModel.TypeInterner)
+                    : method))];
+        }
     }
 
     private static List<Method> WithoutOutranked(List<Method> methods, HashSet<string> enclosing, TypeInterner interner)

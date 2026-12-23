@@ -222,6 +222,21 @@ internal static partial class PostfixBinder
             return BindFunctionInvocation(node, receiver, arguments, ctx, context, captures ?? []);
         }
 
+        return ExtensionFallback.Bind(
+            node, group, arguments, ctx, context, answering => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, ctx, context, isImplicit, captures));
+    }
+
+    private static Expression BindMethodInvocation(
+        Storm.Runtime.SyntaxNode node,
+        Expression receiver,
+        MethodGroupExpression group,
+        ArgumentListNode? arguments,
+        IReadOnlyList<IMistType>? typeArguments,
+        BindingContext ctx,
+        BuilderContext context,
+        bool isImplicit,
+        IReadOnlyList<SlotCapture>? captures)
+    {
         if(group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
         {
             var retained = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths).Arguments;
@@ -412,6 +427,7 @@ internal static partial class PostfixBinder
                 node, receiver, memberName, group.Methods, constructed, isConditional: true)
             {
                 Paths = group.Paths,
+                LessSpecific = group.LessSpecific ?? [],
                 BoundReceiverType = projected,
             };
         }
@@ -450,7 +466,12 @@ internal static partial class PostfixBinder
         {
             var (owned, slots) = ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner);
             var (paths, constrained) = ReceiverSlots.Own(receiver, group.Paths, context.ProgramModel.TypeInterner);
-            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = paths, ReceiverCaptures = [.. slots, .. constrained] };
+            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned)
+            {
+                Paths = paths,
+                LessSpecific = group.LessSpecific ?? [],
+                ReceiverCaptures = [.. slots, .. constrained],
+            };
         }
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)

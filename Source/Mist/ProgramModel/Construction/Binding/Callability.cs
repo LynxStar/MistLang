@@ -58,6 +58,7 @@ internal static class Callability
                 access.Node, access.Receiver, access.MemberName, group.Methods, constructed, access.IsConditional)
             {
                 Paths = group.Paths,
+                LessSpecific = group.LessSpecific ?? [],
             }
             : null;
     }

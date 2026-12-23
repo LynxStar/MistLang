@@ -114,7 +114,7 @@ internal static class ExtensionRanking
         return ReferenceEquals(receiver, pattern) || ConversionRelation.IsIdentity(receiver, pattern);
     }
 
-    private static bool Admits(ExtensionBlock block, TypeSubstitution closing, TypeInterner interner)
+    internal static bool Admits(ExtensionBlock block, TypeSubstitution closing, TypeInterner interner)
     {
         return block.TypeParametersList.TrueForAll(parameter =>
         {

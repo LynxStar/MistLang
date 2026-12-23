@@ -108,20 +108,20 @@ internal static class MethodGroupConversion
             return Receiver(group, candidate, interner);
         }
 
-        Dictionary<Method, Match> closedBy(bool proof)
+        Dictionary<Method, Match> closedBy(IReadOnlyList<Method> candidates, bool proof)
         {
-            return group.Candidates
+            return candidates
                 .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
                 .OfType<Match>()
                 .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
                 .ToDictionary(match => match.Method);
         }
 
-        var closed = closedBy(proof: false);
+        var closed = new Dictionary<Method, Match>();
 
-        if(closed.Count == 0)
+        foreach(var (candidates, proof) in new[] { (group.Candidates, false), (group.Candidates, true), (group.LessSpecific, false), (group.LessSpecific, true) })
         {
-            closed = closedBy(proof: true);
+            closed = closed.Count == 0 ? closedBy(candidates, proof) : closed;
         }
 
         var matches = ExtensionRanking.MostSpecific(

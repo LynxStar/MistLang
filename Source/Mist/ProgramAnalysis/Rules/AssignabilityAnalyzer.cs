@@ -155,10 +155,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
     {
         var interner = context.Model.TypeInterner;
-        var descriptor = target.RequiresIdentity ? Assignability.JudgeByReference(target.From, target.To)
-            : target.Value is { } value
-            ? Assignability.Judge(value, target.To, interner) ?? Assignability.Boxing(value.Type, target.To, interner)
-            : Assignability.Judge(target.From, target.To, interner) ?? Assignability.Boxing(target.From, target.To, interner);
+        var descriptor = Assignability.Judge(target, interner);
 
         if(descriptor is null && target.AbstractParameter is { } declared)
         {

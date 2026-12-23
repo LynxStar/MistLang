@@ -107,6 +107,7 @@ internal static partial class TypeEmitter
         using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
+        using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
             var concrete = type as ConcreteType;

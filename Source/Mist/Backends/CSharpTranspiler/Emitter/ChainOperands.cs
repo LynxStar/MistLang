@@ -119,12 +119,7 @@ internal static class ChainOperands
 
     public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
     {
-        var owed = constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
-                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
-            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
-            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
-            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
-            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)))
+        var owed = OwedAtCall(constructor, held, flags)
             .Where(owned => !RefStructs.Is(owned.Parameter.Type) && !ConstructionLowering.Carries(owned.Parameter.Type));
         var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed])
             .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
@@ -140,6 +135,16 @@ internal static class ChainOperands
         }
 
         return $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+    }
+
+    public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
+    {
+        return constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
+                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
+            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
+            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
+            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)));
     }
 
     public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit, bool guarded = false)

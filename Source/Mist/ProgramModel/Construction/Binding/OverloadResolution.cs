@@ -67,7 +67,7 @@ internal static partial class OverloadResolution
             var substitution = paths is { } reached && reached.TryGetValue(candidate, out var path)
                 ? TypeSubstitution.ForPath(receiver, path, interner)
                 : receiverSubstitution;
-            return substitution.WithAssociatedTypes(sourceReceiver, interner);
+            return substitution.WithAssociatedTypes(sourceReceiver, candidate, interner);
         }
 
         var byArity = new List<T>();

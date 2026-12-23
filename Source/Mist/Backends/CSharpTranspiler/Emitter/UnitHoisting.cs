@@ -34,7 +34,8 @@ internal static partial class UnitHoisting
     private static Block? body;
 
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null,
+        bool Suspends = false, bool Refused = false)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -52,6 +53,13 @@ internal static partial class UnitHoisting
     public static string? Substitution(Expression expression)
     {
         return ReplacementOf(expression)?.Value;
+    }
+
+    internal static bool AwaitsInPlace(Expression value, IEnumerable<Step>? ahead = null)
+    {
+        var evaluated = (substitutions?.Keys ?? Enumerable.Empty<Expression>()).Where(expression => ReplacementOf(expression) is { Suspends: false })
+            .Concat((ahead ?? []).Where(step => step.Kind != StepKind.Defer).Select(step => step.Expression));
+        return BodyEmitter.ContainsAwait(value, evaluated.ToHashSet<Expression>(ReferenceEqualityComparer.Instance));
     }
 
     internal static string? EnteredArgument(Expression expression)
@@ -115,7 +123,7 @@ internal static partial class UnitHoisting
             _ = planner.Visit(root, isValue: !discarded, reading, inlineClones);
         }
 
-        return new Hoisting(planner.Steps, planner.Unplaced);
+        return new Hoisting(planner.Steps, planner.Unplaced, planner.ReachedLate);
     }
 
     public static Hoisting Plan(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<EmptySpread>? emptySpreads = null)
@@ -123,7 +131,7 @@ internal static partial class UnitHoisting
         var planner = new Planner(null, branchTaken: false);
         var operands = Arguments(arguments, parameters, conditional: false, emptySpreads: emptySpreads).ToList();
         _ = planner.VisitAll(operands, cloneBoundary: ArgumentCloneBoundary(operands, 0, operands.Count));
-        return new Hoisting(planner.Steps, planner.Unplaced);
+        return new Hoisting(planner.Steps, planner.Unplaced, planner.ReachedLate);
     }
 
     public static Hoisting PlanConditionalArguments(InvocationExpression present)
@@ -132,7 +140,7 @@ internal static partial class UnitHoisting
         var operands = CallArguments(present).ToList();
         _ = planner.VisitAll(operands, owner: present, suspensionIndex: operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression)),
             captureAll: true);
-        return new Hoisting(planner.Steps, planner.Unplaced);
+        return new Hoisting(planner.Steps, planner.Unplaced, planner.ReachedLate);
     }
 
     private static bool YieldsNothing(InvocationExpression call)
@@ -169,13 +177,6 @@ internal static partial class UnitHoisting
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
             || (!inlineClones && (PlaceDeferral(operands, expression) >= 0 || DefersOnItsPath(expression, operands)))
             || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings, inlineSpreads));
-    }
-
-    private static bool HasSuspendingConditionalCall(Expression expression)
-    {
-        return Substitution(expression) is null
-            && (SuspendsFlagChange(expression) || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
-                || Operands(expression).Any(operand => HasSuspendingConditionalCall(operand.Expression)));
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
@@ -295,7 +296,7 @@ internal static partial class UnitHoisting
         return first < 0 ? operands.Count : first;
     }
 
-    private sealed partial class Planner(Expression? root, bool branchTaken)
+    private sealed partial class Planner(Expression? root, bool branchTaken, Dictionary<Expression, bool>? suspendingReceivers = null)
     {
         private readonly HashSet<Expression> spilled = new(ReferenceEqualityComparer.Instance);
 
@@ -351,12 +352,24 @@ internal static partial class UnitHoisting
             var suspension = SuspensionIndex(operands, expression);
             var replaysPattern = suspension >= 0 && ReplaysPattern(expression, operands);
             if(!sequencesConditionalArguments && suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
-                && !(replaysPattern && CanInlinePatternReplay(expression, root))
+                && operands is not [{ HoldsReceiver: true }, ..] && !(replaysPattern && CanInlinePatternReplay(expression, root))
                 && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : replaysPattern))
             {
                 // A nested call can follow effects that have no operand, such as construction before an initializer.
                 Steps.Add(new Step(expression, StepKind.Defer));
                 return false;
+            }
+
+            var late = spillAwait ? null : LocationAfterHeldAwait(expression, operands);
+            if(late is not null && expression is InvocationExpression extended && BodyEmitter.CopiesExtensionReceiver(extended))
+            {
+                operands[0] = operands[0] with { Reading = Reading.Value };
+                late = LocationAfterHeldAwait(expression, operands);
+            }
+
+            if(late is not null)
+            {
+                ReachedLate.Add(late);
             }
 
             var slotCall = expression is InvocationExpression invocation && BodyEmitter.SlotBindingPrefix(invocation) is { } prefix
@@ -844,7 +857,7 @@ internal static partial class UnitHoisting
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
         Expression? ResumableLocation = null, bool CaptureValue = false, ArgumentBinding? Loan = null, bool CopiesOnEntry = false,
         bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false,
-        IndexExpression? Counted = null)
+        IndexExpression? Counted = null, bool HoldsReceiver = false)
     {
         public bool WrapsLoan => Loan is not null;
     }
@@ -858,7 +871,7 @@ internal static partial class UnitHoisting
         }
     }
 
-    internal sealed class Hoisting(IReadOnlyList<Step> steps, IReadOnlyList<Unplaced> unplaced) : IDisposable
+    internal sealed class Hoisting(IReadOnlyList<Step> steps, IReadOnlyList<Unplaced> unplaced, IReadOnlyList<LateLocation>? reachedLate = null) : IDisposable
     {
         private readonly List<(Expression Expression, Replacement? Previous)> bound = [];
 
@@ -866,7 +879,9 @@ internal static partial class UnitHoisting
 
         public IReadOnlyList<Unplaced> Unplaced { get; } = unplaced;
 
-        public bool IsEmpty => Steps.Count == 0 && Unplaced.Count == 0;
+        public IReadOnlyList<LateLocation> ReachedLate { get; } = reachedLate ?? [];
+
+        public bool IsEmpty => Steps.Count == 0 && Unplaced.Count == 0 && ReachedLate.Count == 0;
 
         public bool Consumes(Expression root)
         {
@@ -875,9 +890,9 @@ internal static partial class UnitHoisting
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,
-            string? selectedRelease = null, string? construction = null)
+            string? selectedRelease = null, string? construction = null, bool suspends = false)
         {
-            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction));
+            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction, Suspends: suspends));
         }
 
         public void BindPosition(Expression index, string text)
@@ -893,6 +908,11 @@ internal static partial class UnitHoisting
         public void BindCarriedRoot(Expression lender, string name)
         {
             Bind(lender, (substitutions?.GetValueOrDefault(lender) ?? default) with { CarriedRoot = name });
+        }
+
+        public void BindRefused(Expression location)
+        {
+            Bind(location, (substitutions?.GetValueOrDefault(location) ?? default) with { Refused = true });
         }
 
         public void Bind(Expression expression, Func<string> render)

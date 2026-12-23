@@ -79,7 +79,7 @@ internal sealed class InheritanceCycleAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static SyntaxNode? Site(MemberType owner, MistType inherited)
+    internal static SyntaxNode? Site(MemberType owner, MistType inherited)
     {
         if(owner.DeclarationNode is BodyTypeTypeDeclarationNode { TypeBody.BaseList: { } bases })
         {

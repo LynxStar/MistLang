@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
@@ -75,6 +76,19 @@ internal static partial class BodyEmitter
     {
         return ContainsAwait(root) ? [] : LentValues.HeldWithin([root])
             .Where(operand => RefStructs.Is(operand.Type) && LifetimeLowering.Active.HoldsOperand(operand));
+    }
+
+    internal static IEnumerable<Expression> StackOnlyArguments(LocalDeclarationStatement declaration, bool kept = false)
+    {
+        return declaration.Initializer is not { } initializer || blockingAwaits || !ContainsAwait(initializer)
+            ? [] : LentValues.ArgumentTemporaries(initializer)
+                .Where(lent => RefStructs.Is(lent.Value.Type) && KeepsLoan(declaration.Local, lent.Taker) == kept).Select(lent => lent.Value);
+    }
+
+    private static bool KeepsLoan(LocalVariable local, Expression taker)
+    {
+        return local.IsRef || LifetimeLowering.Active.Tiers.IsLoan(local) || local.Ownership is OwnershipKind.Borrowed or OwnershipKind.Frozen
+            || (RefStructs.Is(local.Type) && RefStructs.Is(taker.Type));
     }
 
     private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits)

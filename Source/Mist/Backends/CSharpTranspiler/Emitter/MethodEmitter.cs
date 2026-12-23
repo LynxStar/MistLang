@@ -137,9 +137,27 @@ internal static class MethodEmitter
             }
         }
 
+        var promoted = closing is null ? null : PromotedSlot(method, closing);
+        if(promoted is { Slot: var awaited } && self is ConcreteType completer)
+        {
+            EmitCompletedForm(completer, method, awaited, hidden!, copy, receiver is null && emitReadonly, writer, diagnostics);
+        }
+
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
             && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {
+            if(self is ConcreteType promoting && promoted is var (completed, closedBy))
+            {
+                if(!AsyncLentLocations.RefusesSlot(completed, method, diagnostics))
+                {
+                    using var completing = TypeEmitter.Copying(completed, method, copy);
+                    var separated = true;
+                    SlotBridgeBody.EmitForwarder(promoting, completed, method, ClosingName(closing, method.DeclaringType), closedBy, [], writer, diagnostics, ref separated);
+                }
+
+                return;
+            }
+
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
             var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(method.Name, copy)}";
@@ -149,6 +167,31 @@ internal static class MethodEmitter
             var call = $"this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments})";
             writer.WriteLine($"{bridge} => {GenericReadonlyLoan.ForwardedResult(slot, method, call)};");
         }
+    }
+
+    private static (Method Slot, TypeSubstitution Substitution)? PromotedSlot(Method method, IMistType closing)
+    {
+        if(!AsyncPromotion.IsPromoted(method) || SlotLift.Definition(closing) is not AbstractType definition)
+        {
+            return null;
+        }
+
+        var substitution = TupleNameBridgeEmitter.Closing(method.DeclaringType!, definition, TypeSubstitution.ForReceiver(closing as ConstructedType));
+        return definition.MethodsList.Find(slot => slot.Name == method.Name && slot.Modifiers is { IsStatic: false, IsAsync: false }
+            && SlotSignatures.Answers(slot, method, substitution, TypeSubstitution.Empty, interner: null)) is { } answered
+            ? (answered, substitution) : null;
+    }
+
+    private static void EmitCompletedForm(
+        ConcreteType owner, Method method, Method slot, string hidden, IReadOnlyList<IMistType>? copy, bool isReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        _ = EmitSignature(method, diagnostics, out var callName, hidden);
+        var signature = EmitSignature(method, diagnostics, out _, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy), completes: slot);
+        var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
+            .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(slot, parameter, method, index)));
+        writer.WriteBlankLine();
+        SlotBridgeBody.Emit(owner, method, writer, string.Join(" ", ConstraintLines(method).Prepend($"public {(isReadonly ? "readonly " : "")}{signature}")),
+            callName, string.Join(", ", arguments));
     }
 
     private static void EmitConstructionForwarder(Method method, string callName, CSharpWriter writer)
@@ -289,10 +332,10 @@ internal static class MethodEmitter
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
         bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null,
-        SignatureErasure? erasure = null)
+        SignatureErasure? erasure = null, Method? completes = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
-        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method);
+        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method, completed: completes is not null);
         var declared = Kept(method);
         var name = IdentifierSpelling.Of(method.Name);
 
@@ -323,7 +366,7 @@ internal static class MethodEmitter
 
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var parts = HiddenParameters(method, declared, absorbing);
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction, erased: erasure?.Parameters);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: completes ?? method, trackConstruction: trackConstruction, erased: erasure?.Parameters);
 
         if(receiver is not null)
         {
@@ -417,6 +460,11 @@ internal static class MethodEmitter
         return IsCopy(method) ? [.. Declared(method).Where(SlotRoutes.IsValueRouted)] : Declared(method);
     }
 
+    private static bool IsKept(Method method, TypeParameter parameter)
+    {
+        return !IsCopy(method) || SlotRoutes.IsValueRouted(parameter);
+    }
+
     internal static (Method Slot, TypeSubstitution? Substitution) Contract(Method member, IMistType declarer)
     {
         if(declarer is ConstructedType { Definition: AbstractType contract } closing)
@@ -479,7 +527,7 @@ internal static class MethodEmitter
 
         for(var i = 0; i < declared.Count && i < answering.Count; i++)
         {
-            if(DefaultConstraintWitness.Constrains(answering[i]))
+            if(DefaultConstraintWitness.Constrains(answering[i]) && IsKept(answer ?? slot, answering[i]))
             {
                 arguments.Add(DefaultConstraintWitness.Name(declared[i]));
             }
@@ -489,7 +537,7 @@ internal static class MethodEmitter
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters(answering, [.. declared])))
         {
-            foreach(var required in ConstructorWitnesses.Of(answering))
+            foreach(var required in ConstructorWitnesses.Of(answering).Where(witness => IsKept(answer ?? slot, witness.Parameter)))
             {
                 var position = answering.IndexOf(required.Parameter);
                 var signature = Spelled(required.Signature, TypeSubstitution.Empty);
@@ -588,9 +636,9 @@ internal static class MethodEmitter
         return string.Join(",", signature.Select(type => TypeNameEmitter.Emit(substitution.Apply(type, interner: null))));
     }
 
-    internal static string EmitReturnType(Method method)
+    internal static string EmitReturnType(Method method, bool completed = false)
     {
-        var emitted = AsyncPromotion.IsPromoted(method)
+        var emitted = !completed && AsyncPromotion.IsPromoted(method)
             ? AsyncPromotion.WrapReturn(method.ReturnType)
             : method.ReturnType
             ;

@@ -56,10 +56,22 @@ internal static class OperatorMethods
 
         return signature is not null
             && (distinct
+                || IsCopied(declaring)
                 || IsConfined(op)
                 || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
-                || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+                || LacksSlot(op, declaring));
+    }
+
+    private static bool LacksSlot(Method op, MemberType declaring)
+    {
+        using var declared = TypeNameEmitter.Unsubstituted();
+        return SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null);
+    }
+
+    private static bool IsCopied(MemberType declaring)
+    {
+        return UnionSpecialization.Specializes(declaring) && declaring.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter));
     }
 
     /// <summary>
@@ -298,7 +310,7 @@ internal static class OperatorMethods
 
     private static bool IsDeclaring(IMistType type, MemberType declaring)
     {
-        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(type) ?? type)) switch
+        return BodyEmitter.Unaliased(OptionalUnion.InnerType(type) ?? type) switch
         {
             ConstructedType constructed => ReferenceEquals(constructed.Definition, declaring)
                 && constructed.TypeArguments.Count == declaring.TypeParametersList.Count

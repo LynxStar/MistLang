@@ -160,6 +160,21 @@ internal sealed class AnalysisContext(
         diagnostics.ReportAtNodeTyped(descriptor, at, analyzerId, args);
     }
 
+    /// <summary>
+    /// A newtype's scope holds its source's declaration and its own, so <see cref="Report"/> drops a finding at a with
+    /// block written for the newtype. Only a finding that leaves the block without a valid C# implementation is made here.
+    /// </summary>
+    public void ReportAtConformance(MistDiagnostic descriptor, ConformanceDeclaration conformance, params ReadOnlySpan<SlotValue> args)
+    {
+        if(scope.Boundary is not null && !Types.Contains(conformance.ConformingType))
+        {
+            return;
+        }
+
+        _ = reported.Add(conformance.DeclarationNode);
+        diagnostics.ReportAtNodeTyped(descriptor, conformance.DeclarationNode, analyzerId, args);
+    }
+
     public bool HasReported(SyntaxNode at)
     {
         return reported.Contains(at);

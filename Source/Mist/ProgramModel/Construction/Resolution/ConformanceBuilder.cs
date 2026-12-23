@@ -126,7 +126,7 @@ internal sealed class ConformanceBuilder
         var targetName = mapping.TargetName.Lexeme;
         var sourceName = mapping.SourceName.Lexeme;
 
-        var slots = FindSlots(named, targetName);
+        var slots = FindSlots(conformer, named, targetName);
 
         if(slots.Count == 0)
         {
@@ -198,12 +198,17 @@ internal sealed class ConformanceBuilder
         return mappings;
     }
 
-    private List<Slot> FindSlots(IMistType named, string name)
+    private List<Slot> FindSlots(ConcreteType conformer, IMistType named, string name)
     {
         var slots = new List<Slot>();
+        var interner = context.ProgramModel.TypeInterner;
+        var reached = AbstractInheritance.Reached([named], interner).ToList();
+        var fillers = TypeSlots.Closing(conformer, reached.Select(each => each.Definition));
 
-        foreach(var (declarer, definition, substitution) in AbstractInheritance.Reached([named], context.ProgramModel.TypeInterner))
+        foreach(var (declarer, definition, closing) in reached)
         {
+            var substitution = closing.Extend(fillers);
+
             foreach(var method in definition.MethodsList.Where(method => method.Name == name))
             {
                 slots.Add(new Slot(declarer, Close(method, substitution), null, method));

@@ -9,6 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
+    private static string Unspelled => signing ? Emit(UnknownType.Instance) : Dynamic;
+
     /// <summary>
     /// A creation, a default and a static member need a class to name where every other position takes <c>dynamic</c>. A
     /// closing that holds <c>unknown</c> keeps for its arguments the spelling a generic that is not copied is given for them.
@@ -55,7 +57,7 @@ internal static partial class TypeNameEmitter
 
         if((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed))
         {
-            return Dynamic;
+            return Unspelled;
         }
 
         if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
@@ -266,7 +268,7 @@ internal static partial class TypeNameEmitter
 
         var outer = named ? EmitNamed(enclosing) : Emit(enclosing);
 
-        if(outer == Dynamic)
+        if(outer == Unspelled)
         {
             return outer;
         }

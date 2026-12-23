@@ -81,6 +81,66 @@ public sealed class PackWidthGrowthTests
         Assert.Equal(["1_1", "2_0"], discovered.Methods.WidthsOf(method).Select(widths => string.Join("_", widths)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWidthCalledThroughAnAbstract_IsAskedOfTheMemberThatAnswersTheSlot(bool inherited)
+    {
+        var (slot, answer) = Answered(inherited);
+        built.Model.VariadicUses.Record(slot, [Pack(built.Type("Int32"), built.Type("Int32"))]);
+
+        var discovered = MonomorphSet.Discover(built.Model);
+
+        Assert.Null(discovered.Growth);
+        Assert.Equal([2], Assert.Single(discovered.Methods.WidthsOf(answer)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnswerThatWidensItsOwnSlot_IsRefusedUnlessADefaultAnswersTheRest(bool defaulted)
+    {
+        var (slot, answer) = Answered(inherited: false, defaulted);
+        var integer = built.Type("Int32");
+        built.Model.VariadicUses.Record(answer, [Pack(integer)]);
+        built.Model.GenericCalls.Record(slot, [Pack(new SpreadType(answer.TypeParametersList[0]), integer)]);
+
+        var discovered = MonomorphSet.Discover(built.Model);
+
+        Assert.Equal(defaulted, discovered.Growth is null);
+        if(defaulted)
+        {
+            Assert.Equal([1], Assert.Single(discovered.Methods.WidthsOf(answer)));
+            Assert.Equal([2], Assert.Single(discovered.Methods.WidthsOf(slot)));
+        }
+    }
+
+    private (Method Slot, Method Answer) Answered(bool inherited, bool defaulted = false)
+    {
+        var contract = new AbstractType("ITake", "Probe", new Scope(null), null, null);
+        var declaring = HandBuiltModel.Class("Taker");
+        var conformer = inherited ? HandBuiltModel.Class("Derived") : declaring;
+        conformer.BaseType = inherited ? declaring : null;
+        conformer.BaseAbstractTypes.Add(contract);
+        var methods = new MemberType[] { contract, declaring }.Select(type =>
+        {
+            var method = new Method("Take", built.Type("Int32"), [], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = type,
+                Body = defaulted || type is ClassType ? HandBuiltModel.Block() : null,
+            };
+            _ = AddPack(method, "Ts");
+            type.MethodsList.Add(method);
+            return method;
+        }).ToList();
+        foreach(var type in new MemberType[] { contract, declaring, conformer }.Distinct())
+        {
+            _ = built.Model.RegisterType(type);
+        }
+
+        return (methods[0], methods[1]);
+    }
+
     private Method Method(string name)
     {
         return new Method(name, built.Type("Int32"), [], new MemberModifiers { IsStatic = true })

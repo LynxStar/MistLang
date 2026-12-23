@@ -255,11 +255,9 @@ internal static partial class TypeNameEmitter
     }
 
     /// <summary>
-    /// The C# spelling of a tuple where a PATTERN is expected, which is NOT the spelling
-    /// <see cref="Emit"/> gives it. C# reads <c>(int, string)</c> in pattern position as a positional
-    /// pattern rather than as a type, so a type test emitted through <see cref="Emit"/> silently becomes
-    /// a deconstruction OF the scrutinee -- and fails outright on an <c>unknown</c>, which has no
-    /// Deconstruct. Naming the ValueTuple is the only spelling C# reads as a type here.
+    /// C# reads <c>(int, string)</c> in pattern position as a positional pattern, so a type test spelled by
+    /// <see cref="Emit"/> silently becomes a deconstruction of the scrutinee, and fails outright on an
+    /// <c>unknown</c>, which has no Deconstruct. Only naming the ValueTuple reads as a type here.
     /// </summary>
     internal static string EmitAsPatternType(IMistType type)
     {

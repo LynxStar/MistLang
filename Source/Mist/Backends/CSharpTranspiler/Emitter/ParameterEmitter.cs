@@ -11,7 +11,7 @@ internal static class ParameterEmitter
     /// <param name="spell">
     /// The name each parameter is declared under, where it is not its own: a local function's
     /// parameter may have been renamed apart from an enclosing local, and the body's references were
-    /// renamed with it. A method's parameters are spelled as written.
+    /// renamed with it.
     /// </param>
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,

@@ -476,10 +476,7 @@ internal static partial class OverloadResolution
 
             var parameter = ParameterType(candidate, i, arguments, interner);
 
-            // A method group has no type to convert FROM, so applicability is the conversion itself:
-            // whether one of its overloads is the function this parameter asks for. Asked here because
-            // it is the only question that can tell two arity-matching candidates apart when the
-            // argument is a group -- which is the whole reason the group was left unsettled.
+            // A method group has no type to convert FROM, so applicability is the conversion itself.
             if(arguments[i] is MethodGroupExpression group)
             {
                 if(!MethodGroupConversion.Accepts(group, parameter, interner, constructTask))
@@ -535,12 +532,11 @@ internal static partial class OverloadResolution
     }
 
     /// <summary>
-    /// A closing that differs in a slot Stage 5 can still prove one value applies, as it does to a lone
-    /// candidate: the binder sees no facts, so it admits and <c>SlotIdentity</c> proves or refuses. Declining
-    /// it here would let a second overload change which member a call reaches, and would set aside a member
-    /// taking its own type's closing wherever the receiver's slot is read as a capture (Requirement 7.6). A
-    /// closing that only erases a value, a sized array for an unsized one, owes no proof and is left to
-    /// <see cref="ErasingLengths"/>.
+    /// A closing that differs only by <see cref="ConversionClassifier.AgreesUpToProof"/> applies, as it does to
+    /// a lone candidate. Declining it here would let a second overload change which member a call reaches, and
+    /// would set aside a member taking its own type's closing wherever the receiver's slot is read as a capture
+    /// (Requirement 7.6). A closing that only erases a value, a sized array for an unsized one, owes no proof
+    /// and is left to <see cref="ErasingLengths"/>.
     /// </summary>
     private static bool OwesSlotProof(IMistType argument, IMistType parameter, TypeInterner interner)
     {
@@ -592,10 +588,8 @@ internal static partial class OverloadResolution
     /// <para>
     /// Exact beats converted. Otherwise the narrower target wins, established by asking which CONTAINS
     /// the other rather than which is reachable from it -- see <see cref="ConversionRelation.IsNarrower"/>.
-    /// Two mutually uncontained targets tie, which is what an ambiguous call is made of, and DIVERGES
-    /// FROM CLASSIC where a user-declared operator between them resolves the call instead. A signed and
-    /// an unsigned integral target tie too, with no preference between them, as classic reports them
-    /// (method-overloading Requirement 3.3).
+    /// Two mutually uncontained targets tie, even where a user-declared operator converts between them,
+    /// and so do a signed and an unsigned integral target (method-overloading Requirement 3.3).
     /// </para>
     /// </summary>
     internal static int CompareConversions(IMistType argument, IMistType left, IMistType right)

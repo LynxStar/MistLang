@@ -44,9 +44,8 @@ internal static class StorageLocations
     }
 
     /// <summary>
-    /// What an assignment's value is judged against: the target, or for a coalescing assignment, which fills
-    /// only the target's absence, its non-void portion. Every Stage 5 rule that judges an assignment's value
-    /// asks here.
+    /// What an assignment's value is judged against. A coalescing assignment fills only the target's absence, so
+    /// its value meets the non-void portion. Stage 5 rules that judge an assignment's value ask here.
     /// </summary>
     public static IMistType AssignedType(AssignmentExpression assignment, TypeInterner interner)
     {

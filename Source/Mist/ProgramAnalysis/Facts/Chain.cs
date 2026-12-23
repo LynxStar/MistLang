@@ -293,7 +293,7 @@ internal static class Chain
         }
     }
 
-    // Memberships of one value expand to the product of their intervals, and their intersection states the same in the sum.
+    // Expansion multiplies the intervals of separate memberships of one value; their intersection states the same in at most the sum.
     private static List<Fact> Folded(IEnumerable<Fact> source)
     {
         var facts = new List<Fact>();

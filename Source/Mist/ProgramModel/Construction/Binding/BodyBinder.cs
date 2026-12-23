@@ -11,9 +11,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Entry point for Phase 3 body binding.
-/// </summary>
 internal static class BodyBinder
 {
     /// <summary>
@@ -298,15 +295,10 @@ internal static class BodyBinder
     }
 
     /// <summary>
-    /// One statement list, however it was reached. A <c>with</c> DECLARATION scopes its name over the
-    /// rest of the list, so the tail becomes its body and the walk stops -- consumed here rather than
-    /// in StatementBinder because no other statement's meaning depends on what follows it, and only
-    /// the list knows what does.
-    /// <para>
-    /// SHARED WITH THE TAIL IT PRODUCES, which is the whole reason it is one method. The tail is
-    /// itself a statement list and may declare a `with` of its own, which a plainer loop would leave
-    /// unrecognised.
-    /// </para>
+    /// A <c>with</c> DECLARATION scopes its name over the rest of the list, so the tail becomes its body
+    /// and the walk stops -- consumed here rather than in StatementBinder because no other statement's
+    /// meaning depends on what follows it, and only the list knows what does. The tail is bound through
+    /// this method too, since it may declare a <c>with</c> of its own.
     /// </summary>
     private static List<Statement> BindList(
         BlockNode enclosingNode,

@@ -10,9 +10,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Emits the members <c>default(T)</c> resolves through: an initializer holding each field's default,
-/// and a factory returning an instance built from it. See <see cref="DefaultSynthesis"/> for which
-/// types get them and why the sentinel exists.
+/// See <see cref="DefaultSynthesis"/> for which types get these members and why the sentinel exists.
 /// </summary>
 internal static class DefaultEmitter
 {

@@ -13,11 +13,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// What the pass starts from: the one function that says what the body check is handed for a member, the facts a
-/// declaration writes, and which signatures are summed into which. A parameter is a local only where the body names
-/// it, so <see cref="BodyOf"/> makes the local of one it does not name: an <c>owned</c> parameter then still ends
-/// where its member exits, and what its drop reads from context is the member's read (ownership-v3 Requirement
-/// 20.2). A member of an Ordinary_Type has no level, and neither has one .NET declares (Requirements 11 and 21.6).
+/// What the pass starts from. A parameter is a local only where the body names it, so <see cref="BodyOf"/> makes
+/// the local of one it does not name: an <c>owned</c> parameter then still ends where its member exits, and what its
+/// drop reads from context is the member's read (ownership-v3 Requirement 20.2). A member of an Ordinary_Type has no
+/// level, and neither has one .NET declares (Requirements 11 and 21.6).
 /// </summary>
 internal sealed partial class SignaturePass
 {

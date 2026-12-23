@@ -38,13 +38,16 @@ internal sealed class HeldUnions : IDisposable
     [ThreadStatic]
     private static HashSet<TypeParameter>? filled;
 
-    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled) previous;
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, bool Splits) previous;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed)
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, bool splitting = false)
     {
-        previous = (opened, bound, filled);
-        (opened, bound, filled) = (parameters, rebound, closed);
+        previous = (opened, bound, filled, SplitsClosings);
+        (opened, bound, filled, SplitsClosings) = (parameters, rebound, closed, splitting);
     }
+
+    [field: ThreadStatic]
+    public static bool SplitsClosings { get; private set; }
 
     public static bool Used => opened is { Count: > 0 } || Enters;
 
@@ -75,13 +78,13 @@ internal sealed class HeldUnions : IDisposable
         var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
             .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
 
-        return new HeldUnions(Set(boxed), Set(rebuilt), filled);
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled, nodes.OfType<TypeTestPattern>().Any(test => Splits(test, filled)));
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, bool splitting = false)
     {
         var closed = Set(parameters);
-        return new HeldUnions(closed, Set(rebound ?? []), closed);
+        return new HeldUnions(closed, Set(rebound ?? []), closed, splitting);
     }
 
     public static bool IsFilled(IMistType type)
@@ -204,7 +207,12 @@ internal sealed class HeldUnions : IDisposable
 
     public void Dispose()
     {
-        (opened, bound, filled) = previous;
+        (opened, bound, filled, SplitsClosings) = previous;
+    }
+
+    internal static bool Splits(TypeTestPattern test, HashSet<TypeParameter> filled)
+    {
+        return test.Constituent is { } entry && Parameter(BodyEmitter.Unaliased(entry)) is { } parameter && filled.Contains(parameter);
     }
 
     private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)

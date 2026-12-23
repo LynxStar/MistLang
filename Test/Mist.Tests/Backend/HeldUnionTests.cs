@@ -255,6 +255,39 @@ public sealed class HeldUnionTests
         Assert.Contains("struct Union_Int32_String : MistUnion.ICarrier", Carrier());
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("T", true)]
+    [InlineData("Int32", false)]
+    [InlineData(null, false)]
+    public void ATestSplitsAClosing_WhereItsConstituentIsAFilledParameter(string? constituent, bool splits)
+    {
+        IMistType? entry = constituent is null ? null : constituent == "T" ? open : model.Type(constituent);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), open, null, entry);
+
+        Assert.Equal(splits, HeldUnions.Splits(test, [open]));
+        Assert.False(HeldUnions.Splits(test, []));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACarrierHoldingTheClosingOfATestedParameter_AnswersTheClosingWhole()
+    {
+        var wide = new UnionType([model.Type("Boolean"), model.Type("Int32"), model.Type("String")]);
+        const string accessor = "internal Union_Int32_String? AsChoice_Int32_StringOrNull\n        => _tag == 2 ? (Union_Int32_String)AsInt32"
+            + " : _tag == 3 ? (Union_Int32_String)AsString : (Union_Int32_String?)null;";
+
+        using(HeldUnions.Enter([open]))
+        {
+            Assert.DoesNotContain("AsChoice_", Carrier(wide, Union()));
+        }
+
+        using var held = HeldUnions.Enter([open], splitting: true);
+
+        Assert.Contains(accessor, Carrier(wide, Union()));
+        Assert.DoesNotContain("Union_Boolean_Int32_String?", Carrier(Union(), wide));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void AFilledParameterConvertedToUnknown_LeavesItsCarrierBehind()
@@ -433,11 +466,14 @@ public sealed class HeldUnionTests
 
     private string Carrier()
     {
-        var union = Union();
-        var name = UnionCarrierNames.CarrierName(union);
+        return Carrier(Union());
+    }
+
+    private static string Carrier(UnionType union, params UnionType[] beside)
+    {
         var writer = new CSharpWriter();
         using var oblivious = TypeNameEmitter.Oblivious();
-        UnionCarrierEmitter.Emit(name, union, new Dictionary<string, UnionType> { [name] = union }, writer);
+        UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, beside.Append(union).ToDictionary(UnionCarrierNames.CarrierName), writer);
         return writer.ToString();
     }
 }

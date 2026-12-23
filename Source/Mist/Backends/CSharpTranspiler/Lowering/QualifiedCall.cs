@@ -58,6 +58,7 @@ internal static class QualifiedCall
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
+                ?? KeptDefaultName(selected, selectedClosing, writer, target)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
@@ -174,6 +175,21 @@ internal static class QualifiedCall
             : null;
     }
 
+    private static string? KeptDefaultName(object? selected, IMistType selectedClosing, ConcreteType? writer, Expression? target)
+    {
+        var writing = target is null ? writer : BodyEmitter.ImplicitWriter;
+        if(restating is not null || !OnSelf(target) || writing is not StructType || selected is not Method method
+            || BodyEmitter.ImplicitReceiver is not StructType { BaseType: not null } derived || ReferenceEquals(derived, writing))
+        {
+            return null;
+        }
+
+        var link = ConformanceAnalyzer.ReceiverChain(derived).FirstOrDefault(each => ReferenceEquals(each.Type, writing));
+        return link.Type is null ? null : DefaultMemberDuplication.For(derived, derived.MethodsList).Find(entry =>
+            entry is { Explicit: false, GeneratedName: not null } && ReferenceEquals(entry.Method, method.SourceDeclaration ?? method)
+            && entry.CalledFrom?.Contains(writing) != false && ContextKeys.Same(entry.Closing, link.Substitution.Apply(selectedClosing, interner: null)))?.GeneratedName;
+    }
+
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
@@ -276,14 +292,15 @@ internal static class QualifiedCall
             : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null ? null : OverloadNames.Spelled((Method)answer.Member));
     }
 
-    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null)
+    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null, Expression? target = null)
     {
         if(closing is null || receiver is null)
         {
             return closing;
         }
 
-        return SelectedQualified(receiver, method, closing, writer) is not null || UsesStructRestatement(receiver, method, closing)
+        return SelectedQualified(receiver, method, closing, writer) is not null || KeptDefaultName(method, closing, writer, target) is not null
+            || UsesStructRestatement(receiver, method, closing)
             || UnknownClosingRelays.Name(receiver, method, closing) is not null
             ? null : closing;
     }

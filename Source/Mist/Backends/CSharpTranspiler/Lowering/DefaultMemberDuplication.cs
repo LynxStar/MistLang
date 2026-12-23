@@ -351,8 +351,10 @@ internal static class DefaultMemberDuplication
         var answering = chain.FindLastIndex(answers);
         var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
 
-        return [.. chain.Take(lister + 1).Skip(answering + 1).Select(link => link.Type).OfType<StructType>()
-            .Where(ancestor => SourceBodies.OfMembers(ancestor).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node => CallsOnSelf(node, slot))))];
+        return [.. chain.Take(lister + 1).Skip(answering + 1)
+            .Where(link => link.Type is StructType && SourceBodies.OfMembers(link.Type).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node =>
+                CallsOnSelf(node, slot, selected => ContextKeys.Same(link.Substitution.Apply(selected, interner: null), closing)))))
+            .Select(link => (StructType)link.Type)];
     }
 
     private static bool Maps(ConcreteType type, TypeSubstitution substitution, IMistType closing, Method slot)
@@ -361,17 +363,17 @@ internal static class DefaultMemberDuplication
             mapping.TargetName == slot.Name && ContextKeys.Same(substitution.Apply(mapping.Declarer, interner: null), closing)));
     }
 
-    private static bool CallsOnSelf(object node, Method slot)
+    private static bool CallsOnSelf(object node, Method slot, Predicate<IMistType> selects)
     {
-        var (called, receiver) = node switch
+        var (called, receiver, selected) = node switch
         {
-            MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
-            FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
-            InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
-            _ => (null, null),
+            MethodReferenceExpression bare => (bare.Method, null, bare.DefaultClosing),
+            FunctionReferenceExpression group => (group.Method, group.Receiver, group.DefaultClosing),
+            InvocationExpression { Method: { } method, Receiver: MemberAccessExpression access } call => (method, access.Receiver, call.DefaultClosing),
+            _ => (null, null, null),
         };
 
-        return called is not null && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
+        return called is not null && (selected is null || selects(selected)) && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
     }
 
     public static bool KeepsBody(Method method)

@@ -1764,7 +1764,7 @@ internal static partial class BodyEmitter
                 }
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
+                    && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing, target: functionTarget)
                         ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
@@ -2025,7 +2025,7 @@ internal static partial class BodyEmitter
         {
         }
         else if(invocation.Receiver is MemberAccessExpression selectedCallee
-            && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing) is { } selectedClosing)
+            && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing, target: selectedCallee.Receiver) is { } selectedClosing)
         {
             EmitMemberAccess(selectedCallee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, selectedCallee.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,

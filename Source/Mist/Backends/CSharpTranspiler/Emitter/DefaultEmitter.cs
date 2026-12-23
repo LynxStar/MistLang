@@ -17,7 +17,7 @@ internal static class DefaultEmitter
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         using var witnessing = DefaultWitnesses.Witnessing(type);
-        var self = TypeEmitter.EmitTypeName(type);
+        var self = TypeEmitter.EmitOwnName(type);
         var name = TypeEmitter.CleanName(type);
         var sentinel = DefaultSynthesis.UsesSentinel(type);
         var witnesses = DefaultWitnesses.FactoryNames(type);

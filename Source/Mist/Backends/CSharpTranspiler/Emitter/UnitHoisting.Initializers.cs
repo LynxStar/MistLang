@@ -19,7 +19,7 @@ internal static partial class UnitHoisting
             _ = planner.VisitAll(prefix.GetRange(0, suspension + 1), suspensionIndex: suspension);
         }
 
-        return new Hoisting(planner.Steps, planner.Unplaced);
+        return new Hoisting(planner.Steps, planner.Unplaced, planner.ReachedLate);
     }
 
     internal static bool ReachesInitializerReceiver(object node, IReadOnlySet<Expression> receivers)

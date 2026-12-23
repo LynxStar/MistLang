@@ -145,7 +145,7 @@ internal static partial class PurityJudge
         var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
         foreach(var pending in nodes.OfType<ExpressionStatement>().SelectMany(statement => EndedValues.AwaitedAtExit(statement.Expression))
             .Where(started => !planned().Discarded.Contains(started))
-            .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [awaited] : []))
+            .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [EndedValues.Owed(awaited)] : []))
         {
             foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true, EndedValues.OwesResult(pending)))
             {
@@ -181,7 +181,7 @@ internal static partial class PurityJudge
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(root).Select(end => end.Value));
+                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(root).Select(end => end.Value)).Select(EndedValues.Owed);
             foreach(var value in ended)
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true, EndedValues.OwesResult(value)))
@@ -371,7 +371,7 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable, bool results = false)
     {
-        return UnionMembers.Of(type) is { } members
+        return LocalLifetimes.Members(type) is { } members
             ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable, results))
             : Drops(type, awaitable, [], results);
     }
@@ -469,7 +469,7 @@ internal static partial class PurityJudge
             }
         }
 
-        if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear) && concrete.BaseType is { } parent)
+        if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant) && concrete.BaseType is { } parent)
         {
             foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true))
             {

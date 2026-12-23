@@ -46,6 +46,45 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Matches(@"(?s)is var (__e\d+);.*await pending;.*Bump\(ref \(\1 == 0 \? ref left : ref right\)", code);
     }
 
+    [Theory]
+    [InlineData(false, @"ref Ticket lease = ref (__e\d+)\.Value\.StoredTicket;\s+Bump\(ref lease\);")]
+    [InlineData(true, @"(__e\d+) = r;(?s:.*)await pending;\s+Bump\(ref \1\.Value\.StoredTicket\);")]
+    public void ALeaseOfAPropagatedPayloadNamesTheBoxOnBothSidesOfAnAwait(bool crossesAwait, string expected)
+    {
+        var shapes = new ResultModel(projected: true);
+        var type = LendingConventionTests.Type("linear struct");
+        var result = shapes.Result(type, shapes.Text);
+        var lease = Binding(type);
+        var declaration = new LocalDeclarationStatement(lease, shapes.Propagate(Ref(new LocalVariable("r", result)), result));
+        var write = new ExpressionStatement(Call(Bump(type), null, 0, Ref(lease)));
+        var body = crossesAwait ? HandBuiltModel.Block(declaration, EmitAwait(), write) : HandBuiltModel.Block(declaration, write);
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Matches(expected, code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberCalledOnAPropagatedPayloadRunsOnTheBox(bool awaits)
+    {
+        var shapes = new ResultModel(projected: true);
+        var type = LendingConventionTests.Type("linear struct");
+        var result = shapes.Result(type, shapes.Text);
+        var integer = model.Type("Int32");
+        var add = new Method("Add", integer, [new Parameter("n", integer)], Public) { DeclaringType = (StructType)type };
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), shapes.Propagate(Ref(new LocalVariable("r", result)), result), add.Name, integer);
+        Expression amount = awaits ? LifetimeFragments.Drop(new LocalVariable("pending", new LifetimeFragments().ValueTaskOf(integer))) : HandBuiltModel.Literal(integer, 3L);
+        var body = HandBuiltModel.Block(new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), access, [amount], integer, add, [integer])));
+
+        var (code, diagnostics) = Emit(body, Tiers(Binding(type), Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Matches(awaits ? @"int (__e\d+) = await pending;\s+__e\d+\.Value\.StoredTicket\.Add\(\1\);" : @"__e\d+\.Value\.StoredTicket\.Add\(3\);", code);
+    }
+
     [Fact]
     public void ABorrowedSwitchLocalWithAnIndirectLenderRequiresARewriteBeforeAwait()
     {

@@ -43,6 +43,7 @@ public sealed class NarrowedArmTests
     [InlineData("open-member-constant-after-a-test-of-the-parameter")]
     [InlineData("nested-open-member-constant-after-its-type")]
     [InlineData("tuple-open-constant-after-its-type-and-value")]
+    [InlineData("open-member-constant-after-the-negation-of-another-value")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -66,6 +67,9 @@ public sealed class NarrowedArmTests
     [InlineData("open-member-constant-after-a-constant-of-another-type")]
     [InlineData("open-member-constant-beside-a-narrower-member")]
     [InlineData("open-member-test-twice")]
+    [InlineData("open-member-constant-after-the-negation-of-a-type-or-another-value")]
+    [InlineData("nested-open-member-constant-after-the-negation-of-a-type-or-another-value")]
+    [InlineData("tuple-open-member-constant-after-the-negation-of-a-type-or-another-value")]
     [InlineData("unknown-int-constant-after-a-long-of-its-value")]
     [InlineData("tuple-property-beside-a-narrower-position")]
     [InlineData("tuple-property-after-another-value")]
@@ -157,6 +161,18 @@ public sealed class NarrowedArmTests
             return new TuplePattern(HandBuiltModel.Node(), [element, whole], openFirst, null, null);
         }
 
+        NegatedPattern not(PropertyPattern operand)
+        {
+            return new NegatedPattern(HandBuiltModel.Node(), owner, operand);
+        }
+
+        TuplePattern held(Pattern element)
+        {
+            return new TuplePattern(HandBuiltModel.Node(), [element, whole], new TupleType([owner, integer]), null, null);
+        }
+
+        var wideTwo = h.Compare(open, ComparisonKind.Equal, h.Literal(2L, wide));
+        var animalOrTwo = member(raw, any(open, test(animal), wideTwo));
         var above = aged(test(dog, dog), ComparisonKind.GreaterThan, 2);
         var rest = aged(test(dog, dog), ComparisonKind.LessThanOrEqual, 2);
 
@@ -204,6 +220,12 @@ public sealed class NarrowedArmTests
             "open-member-constant-beside-a-narrower-member" => (owner,
                 [new PropertyPattern(HandBuiltModel.Node(), owner, [.. member(raw, wideOne).Subpatterns, .. member(inner, member(raw, wideOne)).Subpatterns])],
                 member(raw, wideOne)),
+            "open-member-constant-after-the-negation-of-another-value" => (owner, [not(member(raw, wideTwo))], member(raw, wideOne)),
+            "open-member-constant-after-the-negation-of-a-type-or-another-value" => (owner, [not(animalOrTwo)], member(raw, wideOne)),
+            "nested-open-member-constant-after-the-negation-of-a-type-or-another-value"
+                => (owner, [not(member(inner, animalOrTwo))], member(inner, member(raw, wideOne))),
+            "tuple-open-member-constant-after-the-negation-of-a-type-or-another-value"
+                => (new TupleType([owner, integer]), [held(not(animalOrTwo))], held(member(raw, wideOne))),
             "open-member-test-twice" => (owner, [member(raw, test(wide))], member(raw, test(wide))),
             "unknown-constant-twice" => (unknown, [equal(h.Literal(1L, wide))], equal(h.Literal(1L, wide))),
             "unknown-int-constant-after-a-long-of-its-value" => (unknown, [equal(h.Literal(1L, wide))], equal(1)),

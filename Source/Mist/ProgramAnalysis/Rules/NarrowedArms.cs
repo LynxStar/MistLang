@@ -13,6 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// (a base class, <c>unknown</c>, a union constituent) and <see cref="MatchedSpaces"/> cannot state the arm over it.
 /// A tuple arm is judged with each of its positions narrowed so.
 /// An earlier arm counts only where it tests the same constituent, and only for the part that can be read exactly.
+/// A part left out makes an arm smaller but its negation larger, so a negated pattern is read whole or not at all.
 /// Over an open type parameter only a constant is judged, within its own type, and at any other tuple position of one
 /// only a catch-all counts: closing the parameter with a union moves its tests into guards, which C# accepts, while a
 /// constant over a union is refused whatever the arms before it are.
@@ -134,6 +135,8 @@ internal static class NarrowedArms
 
         public bool IsWhole { get; init; }
 
+        public bool IsExact { get; init; }
+
         public TypeParameter? Parameter { get; init; }
 
         public IReadOnlyDictionary<object, Within> Members { get; init; } = new Dictionary<object, Within>();
@@ -145,9 +148,21 @@ internal static class NarrowedArms
                 : Read(pattern, tested);
         }
 
+        private Within Exactly()
+        {
+            return IsExact ? this : new Within(target, tested, interner)
+            {
+                Positions = Positions?.Select(position => position.Exactly()).ToList(),
+                IsWhole = IsWhole,
+                IsExact = true,
+                Parameter = Parameter,
+                Members = Members.ToDictionary(member => member.Key, member => member.Value.Exactly(), ReferenceEqualityComparer.Instance),
+            };
+        }
+
         private Pattern? ReadPosition(Pattern pattern)
         {
-            return IsWhole || pattern is not DisjunctionPattern ? Read(pattern)
+            return IsWhole || IsExact || pattern is not DisjunctionPattern ? Read(pattern)
                 : Alternatives(pattern).Select(Read).OfType<Pattern>().ToList() is { Count: > 0 } read ? new DisjunctionPattern(pattern.Node, target, read)
                 : null;
         }
@@ -169,7 +184,7 @@ internal static class NarrowedArms
                 PropertyPattern { TypeTest: { } head } property => Read(head, constituent) is { } test ? Read(property, test) : null,
                 PropertyPattern property => constituent is null ? Read(property, null) : null,
                 ComparisonPattern comparison => IsTarget(comparison.NarrowedType is UnknownType or TypeParameter ? comparison.Bound.Type : comparison.NarrowedType) ? pattern : null,
-                NegatedPattern negated => Read(negated.Operand, constituent) is { } operand ? new NegatedPattern(negated.Node, target, operand) : null,
+                NegatedPattern negated => Exactly().Read(negated.Operand, constituent) is { } operand ? new NegatedPattern(negated.Node, target, operand) : null,
                 ConjunctionPattern conjunction => Read(conjunction, constituent),
                 DisjunctionPattern any => All(any.Operands.Select(operand => Read(operand, constituent))) is { } operands
                     ? new DisjunctionPattern(any.Node, target, operands)

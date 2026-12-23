@@ -3,7 +3,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -21,7 +20,7 @@ internal static class DistinctAnswerEmitter
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
-        var mapped = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>().Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
+        var mappings = AbsorbedAbstracts.Mappings(type);
         var written = new HashSet<string>(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
@@ -35,15 +34,22 @@ internal static class DistinctAnswerEmitter
 
             foreach(var slot in definition.MethodsList)
             {
-                if(slot.Modifiers.IsStatic || mapped.Exists(target => ReferenceEquals(target, slot))
+                if(slot.Modifiers.IsStatic
                     || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
                     || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                     || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
                     || ReferenceEquals(source.SourceDeclaration ?? source, slot)
                     || (OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null)
-                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source)
-                    || (TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Source)
-                        && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null))
+                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source))
+                {
+                    continue;
+                }
+
+                var mapping = ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null);
+
+                if(mapping is null
+                    ? TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Source)
+                    : type is ClassType || mappings.Contains(mapping))
                 {
                     continue;
                 }

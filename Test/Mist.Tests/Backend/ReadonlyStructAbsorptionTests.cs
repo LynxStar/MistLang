@@ -1,10 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -51,16 +53,17 @@ public sealed class ReadonlyStructAbsorptionTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData(false, "Side")]
-    [InlineData(true, "__Side_field")]
-    public void TheAncestorFactory_ReadsAPropertyFromTheSlotTheAbsorbingStructDeclares(bool isReadonly, string carried)
+    [InlineData(false, true, "__Side_field")]
+    [InlineData(true, true, "__Side_field")]
+    [InlineData(false, false, "Side")]
+    public void TheAncestorFactory_ReadsAPropertyFromTheSlotTheAbsorbingStructDeclares(bool isReadonly, bool bodied, string slot)
     {
         var root = Struct("Root", isReadonly: true);
-        _ = Property(root, "Side", new PropertyAccessor { Body = HandBuiltModel.Block(), IsInit = true });
+        _ = Property(root, "Side", bodied ? new PropertyAccessor { Body = HandBuiltModel.Block(), IsInit = true } : null);
 
         var member = Assert.Single(StructAncestorFactory.Members(Flatten(root), Struct("Leaf", isReadonly, root)));
 
-        Assert.Equal(("__Side_field", carried), (member.Name, member.Carried));
+        Assert.Equal((slot, slot), (member.Name, member.Carried));
     }
 
     [Theory]
@@ -110,6 +113,35 @@ public sealed class ReadonlyStructAbsorptionTests
         }
 
         Assert.Equal(["this.Id = 7", "Side = 9"], writer.ToString().Split('\n').Select(line => line.TrimEnd()));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false, "public int Side { get; internal set; }")]
+    [InlineData(true, false, "public int Side { get; init; }")]
+    [InlineData(false, true, "internal set { __Side_field = 7; }")]
+    [InlineData(true, true, $"internal set {{ {AsRef}(in this.__Side_field) = 7; }}")]
+    public void AnInheritedInitAccessor_KeepsItsBodyWhereTheAncestorsConstructorAndAnObjectInitializerReachIt(bool isReadonly, bool bodied, string setter)
+    {
+        var root = Struct("Root", isReadonly);
+        var body = HandBuiltModel.Block();
+        var side = Property(root, "Side", new PropertyAccessor { IsInit = true, IsAuto = !bodied, Body = bodied ? body : null });
+        side.UsesBackingField = bodied;
+        body.Statements = [new ExpressionStatement(Assign(new BackingFieldReferenceExpression(HandBuiltModel.Node(), side), 7L))];
+        root.ConstructorsList.Add(new Constructor("Root", root, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ExpressionStatement(Assign(Target(root, side, throughThis: false), 3L))),
+        });
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        TypeEmitter.EmitTypeBody(Struct("Leaf", isReadonly, root), new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+
+        var text = string.Join(' ', writer.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(setter, text, StringComparison.Ordinal);
+        Assert.Contains(isReadonly && !bodied ? $"ǀAbsorbedSide(ref {AsRef}(in this)) = 3;" : "{ Side = 3; }", text, StringComparison.Ordinal);
     }
 
     private static AbsorbedStorage Absorbing(StructType leaf)

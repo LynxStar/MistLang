@@ -18,8 +18,18 @@ internal static class EnumMemberOrder
 
         IEnumerable<EnumMember> initializing(EnumMember member)
         {
-            return Reads(member).SelectMany(read => inlined.Contains(read) ? initializing(Variant(read)) : [Variant(read)]);
+            return Remaining(member, inlined).Select(Variant);
         }
+    }
+
+    public static IEnumerable<MemberAccessExpression> Remaining(EnumMember member, IReadOnlySet<MemberAccessExpression> inlined)
+    {
+        return Reads(member).SelectMany(read => Remaining(read, inlined));
+    }
+
+    public static IEnumerable<MemberAccessExpression> Remaining(MemberAccessExpression read, IReadOnlySet<MemberAccessExpression> inlined)
+    {
+        return inlined.Contains(read) ? Remaining(Variant(read), inlined) : [read];
     }
 
     private static List<EnumMember> Placed(List<EnumMember> members, Func<EnumMember, IEnumerable<EnumMember>> initializing)
@@ -72,7 +82,7 @@ internal static class EnumMemberOrder
         return reached;
     }
 
-    private static EnumMember Variant(MemberAccessExpression read)
+    public static EnumMember Variant(MemberAccessExpression read)
     {
         return ((EnumMemberResult)read.Member!).Member;
     }
@@ -89,7 +99,7 @@ internal static class EnumMemberOrder
             : Evaluated(node, deferred).SelectMany(child => Reads(child, deferred));
     }
 
-    private static IEnumerable<object> Evaluated(object node, bool deferred)
+    public static IEnumerable<object> Evaluated(object node, bool deferred)
     {
         return node switch
         {

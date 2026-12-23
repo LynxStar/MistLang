@@ -282,6 +282,69 @@ public sealed class OverloadNameEmissionTests
         Assert.Equal($"Take{Mark}Ring_l3_g{Mark}Default", AbstractDispatch.DefaultName(both.MethodsList[0]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMappedSlotOfARenamedMemberIsLeftToItsMapping_WhereTheAbstractIsClosedAndWhereADerivedClassListsItAgain(bool derives)
+    {
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var pairing = new AbstractType("IPair<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Modifiers = modifiers };
+        var element = new TypeParameter("T", 0, pairing.Scope, pairing);
+        pairing.TypeParametersList.Add(element);
+        var closing = slots.Closed(pairing, slots.Int);
+        var beside = new ClassType("Beside", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Modifiers = modifiers };
+        foreach(var value in new long[] { 3, 4 })
+        {
+            pairing.MethodsList.Add(declare(pairing, "Take", element, value));
+            beside.MethodsList.Add(declare(beside, "Take", slots.Int, value));
+        }
+
+        var swapped = declare(beside, "Swapped", slots.Int, 3);
+        beside.MethodsList.Add(swapped);
+        beside.ConformancesList.Add(new ConformanceDeclaration(beside, closing, "Probe",
+            [new MethodMapping(swapped, declare(pairing, "Take", slots.Int, 3), closing)], [], HandBuiltModel.Node()));
+        var derived = HandBuiltModel.Class("Derived", beside);
+        derived.BaseAbstractTypes.Add(closing);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter([pairing.MethodsList, beside.MethodsList]);
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        DistinctAnswerEmitter.Emit(derives ? derived : beside, writer, new DiagnosticBag(), ref anyEmitted);
+
+        Assert.Equal($"int Probe.IPair<int>.Take{Mark}Ring_l4_g(Probe.Ring r) => this.Take{Mark}Ring_l4_g(r);", writer.ToString().Trim());
+
+        Method declare(MemberType owner, string name, IMistType returns, long value)
+        {
+            return new Method(name, returns, [new Parameter("r", Ring(value))], modifiers) { DeclaringType = owner, Scope = owner.Scope, DeclarationNode = new BodyTypeTypeDeclarationNode() };
+        }
+    }
+
+    [Fact]
+    public void OverloadsADerivedStructAbsorbsFromItsBaseTakeTheirOwnNamesWhereTheirParametersCoincide()
+    {
+        var model = slots.Refinements.Built;
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        var (inherited, own) = (declare(root, "Name", 3), declare(leaf, "Name", 4));
+        var (repeated, again) = (declare(root, "Same", 3), declare(leaf, "Same", 3));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, leaf], []));
+
+        Assert.Equal($"Name{Mark}Ring_l3_g", OverloadNames.Of(inherited));
+        Assert.Equal($"Name{Mark}Ring_l4_g", OverloadNames.Of(own));
+        Assert.Null(OverloadNames.Of(repeated));
+        Assert.Null(OverloadNames.Of(again));
+
+        Method declare(StructType owner, string name, long value)
+        {
+            var method = new Method(name, model.Type("Int32"), [new Parameter("r", Ring(value))], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner, Scope = owner.Scope };
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
     [Fact]
     public void OverloadsThatLeaveASlotOutBesideAWiderParameterTakeTheirOwnNames()
     {

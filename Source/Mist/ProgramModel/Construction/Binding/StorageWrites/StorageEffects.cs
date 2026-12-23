@@ -340,7 +340,11 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
     public void DefaultOf(IMistType defaulted, StorageEffect into)
     {
-        if(ImplicitlyConstructed(defaulted) is { } built && Defaultability.IsDefaultable(built))
+        if(Ancestry.Unwrap(defaulted) is TypeParameter parameter)
+        {
+            _ = into.Defaulted.Add(parameter);
+        }
+        else if(ImplicitlyConstructed(defaulted) is { } built && Defaultability.IsDefaultable(built))
         {
             Implicit(defaulted, built, into);
         }

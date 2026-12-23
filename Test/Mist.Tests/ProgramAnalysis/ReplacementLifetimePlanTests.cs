@@ -46,7 +46,7 @@ public sealed class ReplacementLifetimePlanTests
 
         Assert.True(plan.Replaces(assignment, out var owner));
         Assert.Same(local, owner);
-        Assert.False(plan.FlagsOnlyReplacement(local));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
     }
 
     [Theory]
@@ -62,13 +62,13 @@ public sealed class ReplacementLifetimePlanTests
             Declare(local, Made(type)), everyPath ? taken : f.If(HandBuiltModel.Block(taken)), Run(assignment)));
 
         Assert.Equal(!everyPath, plan.Replaces(assignment, out _));
-        Assert.Equal(!everyPath, plan.FlagsOnlyReplacement(local));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
     }
 
     [Theory]
-    [InlineData(false, "AtExit")]
-    [InlineData(true, "Guarded")]
-    public void AScopeExitKeepsNoInheritedDropAReplacementMayHaveRun(bool replaced, string release)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AScopeExitKeepsNoInheritedDropAReplacementMayHaveRun(bool replaced)
     {
         var type = f.Inheriting(isStruct: true);
         var source = f.Local("source", type);
@@ -81,8 +81,7 @@ public sealed class ReplacementLifetimePlanTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
 
-        Assert.Equal(release, plan.Narrowed(source, LifetimeRelease.AtExit).ToString());
-        Assert.Equal(LifetimeRelease.None, plan.Narrowed(source, LifetimeRelease.None));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
     }
 
     [Theory]

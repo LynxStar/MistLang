@@ -14,7 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// closed type, rather than a witness, because a stored witness would make a stampable struct managed and
 /// unfit for <c>stackalloc</c>. The holder answers from registrations of the closed instantiations the
 /// whole program reaches (<see cref="StampInstantiations"/>), made where <see cref="StampVisibility"/>
-/// can name them, and from the CLR zero for the rest.
+/// can name them, and from the CLR zero for the rest. A struct holding a value-routed one is registered though it
+/// declares no default, since the zero loses the slot, unless it mentions the closing itself: closings that share a C#
+/// type share a holder, so <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
 /// </summary>
 internal static class StorageStamping
 {
@@ -23,6 +25,12 @@ internal static class StorageStamping
 
     [ThreadStatic]
     private static List<IMistType>? open;
+
+    [ThreadStatic]
+    private static List<IMistType>? witnessed;
+
+    [ThreadStatic]
+    private static List<IMistType>? statics;
 
     [ThreadStatic]
     private static bool used;
@@ -34,6 +42,8 @@ internal static class StorageStamping
     {
         program = model;
         open = null;
+        witnessed = null;
+        statics = null;
         used = false;
         hidden = null;
         return new Scope();
@@ -41,7 +51,7 @@ internal static class StorageStamping
 
     public static bool Used()
     {
-        return used;
+        return program is not null && used;
     }
 
     public static (string Helper, string? Value)? Fill(IMistType elementType, bool onStack)
@@ -68,6 +78,27 @@ internal static class StorageStamping
 
         used = true;
         return (helper, value);
+    }
+
+    public static void ReadsUnwitnessed(TypeParameter element)
+    {
+        (witnessed ??= []).Add(element);
+        used = true;
+    }
+
+    /// <summary>
+    /// Static storage starts from the zero, not from a declared default, unless the zero would lose a slot. Its type
+    /// parameter need not be stampable, so every closing is followed.
+    /// </summary>
+    public static void ReadsStatic(TypeParameter type)
+    {
+        (statics ??= []).Add(type);
+        used |= SlotRoutes.RoutesAny;
+    }
+
+    public static bool StampsStatics()
+    {
+        return program is not null && statics is not null && SlotRoutes.RoutesAny;
     }
 
     /// <summary>
@@ -181,12 +212,23 @@ internal static class StorageStamping
 
     private static void EmitRegistrar(CSharpWriter writer)
     {
-        writer.WriteLine($"public static object Default({TypeNames.Of("System.Type")} type)");
+        EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
+            .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
+                .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0)));
+
+        if(StampsStatics())
+        {
+            writer.WriteBlankLine();
+            EmitLookup(writer, "Static", Stamped(StampInstantiations.Closings(program!, statics!), nameable: true).Where(HoldsRouted));
+        }
+    }
+
+    private static void EmitLookup(CSharpWriter writer, string name, IEnumerable<IMistType> registered)
+    {
+        writer.WriteLine($"public static object {name}({TypeNames.Of("System.Type")} type)");
         using(writer.Block())
         {
-            var registered = program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true);
-
-            foreach(var type in registered)
+            foreach(var type in registered.DistinctBy(TypeNameEmitter.Emit, StringComparer.Ordinal))
             {
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
@@ -204,12 +246,20 @@ internal static class StorageStamping
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
         return [.. instances.Where(type => StampVisibility.Nameable(type) == nameable
-            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type))) && Value(type) is not null)];
+            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
+            && Value(type) is not null)];
     }
 
     private static string? Value(IMistType type)
     {
-        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
+        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
+            : DefaultSynthesis.Expression(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    private static bool HoldsRouted(IMistType type)
+    {
+        return SlotRoutes.RoutesAny && SlotSensitivity.RoutedClosings(type).Count == 0
+            && StampRepresentation.Holds(type, held => SlotRoutes.ValueRouted(held).Count > 0, inherited: true);
     }
 
     private sealed class Scope : IDisposable
@@ -218,6 +268,8 @@ internal static class StorageStamping
         {
             program = null;
             open = null;
+            witnessed = null;
+            statics = null;
             hidden = null;
         }
     }

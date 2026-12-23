@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -21,7 +22,7 @@ internal static class RespelledGroups
 
     public static bool Applies(FunctionReferenceExpression reference)
     {
-        var declaration = AsyncPromotion.Declaration(reference.Method);
+        var declaration = AsyncPromotion.Declaration(Callee(reference));
         return AsyncLentLocations.NeedsLocationArgument(declaration)
             || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
                 || ValuePack.PackParameterOf(parameter) is not null)
@@ -38,9 +39,14 @@ internal static class RespelledGroups
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
     }
 
+    private static Method Callee(FunctionReferenceExpression reference)
+    {
+        return QualifiedCall.Callee(reference.Method, reference.Receiver, reference.DefaultClosing)!;
+    }
+
     public static string Lambda(FunctionReferenceExpression reference, string? receiver, DiagnosticBag diagnostics, string? unitFunction = null)
     {
-        var declaration = AsyncPromotion.Declaration(reference.Method);
+        var declaration = AsyncPromotion.Declaration(Callee(reference));
         if(AsyncStructReceiver.NeedsCell(declaration) || declaration.ParametersList.Any(parameter =>
             AsyncLentLocations.TakesCell(declaration, parameter) && !LendingConvention.AllowsPrivateCopy(parameter)))
         {

@@ -369,9 +369,10 @@ internal static partial class DropInsertion
             return lifetimes.ReleaseOf(declaration);
         }
 
-        return lifetimes.Narrowed(declaration.Local, declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local)))
+        return declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local)))
             ? LifetimeRelease.AtExit
-            : LifetimeRelease.None);
+            : LifetimeRelease.None
+            ;
     }
 
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
@@ -510,7 +511,7 @@ internal static partial class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true
+                    && (lifetimes.Follows(parameter) || body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true)
                     ? lifetimes.Narrowed(parameter, LifetimeRelease.AtExit)
                     : LifetimeRelease.None;
 
@@ -521,6 +522,19 @@ internal static partial class DropInsertion
         }
 
         return released;
+    }
+
+    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedAheadOf(Constructor constructor, LifetimePlan lifetimes)
+    {
+        var released = ReleasedParameters(constructor, constructor.Body, lifetimes);
+        if(constructor.Body is not { } body || !constructor.ParametersList.Exists(parameter => RelevantHandoffs.Follows(parameter, body)))
+        {
+            return released;
+        }
+
+        var kept = ReleasedParameters(constructor, body, LocalLifetimes.Plan(body, constructor))
+            .Where(owed => RelevantHandoffs.Follows(owed.Parameter, body)).Select(owed => (owed.Parameter, LifetimeRelease.AtExit));
+        return [.. released.Concat(kept).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter))];
     }
 
     private static Func<Expression, bool> Same(LocalVariable local)

@@ -190,7 +190,8 @@ internal sealed class CloneDemand
             }
         }
 
-        NeedAll(DerivedConformances.Closing(openlyTested, model.ConstructorConstraintClosures));
+        NeedAll(DerivedConformances.Closing(
+            openlyTested, model.ConstructorConstraintClosures, SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)));
 
         while(pending.TryDequeue(out var type))
         {

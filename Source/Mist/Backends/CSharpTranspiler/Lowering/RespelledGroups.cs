@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -35,10 +36,15 @@ internal static class RespelledGroups
             || ContextKeyWitnesses.Ordinals(reference.Method).Count > 0
             || ConstructorWitnesses.StaticParameters(reference.Method).Count > 0
             || ExtensionCalls.Carrier(reference.Method) is not null
-            || (reference.Receiver is { } extended && ConvertedReceivers.Of(reference.Method, extended.Type) is not null)
+            || (reference.Receiver is { } extended && (ConvertedReceivers.Of(reference.Method, extended.Type) is not null || TakesValue(reference.Method)))
             || BodyEmitter.CarriesSlots(reference)
             || IntrinsicCalls.Respells(reference.Method)
             || (InvariantCulture.FormatsItself(reference.Method) && reference.Receiver is { } receiver && !InvariantCulture.Fixes(receiver.Type));
+    }
+
+    private static bool TakesValue(Method method)
+    {
+        return ConvertedReceivers.Taken(method) is { } taken && !StandardConversion.IsReference(taken);
     }
 
     private static Method Callee(FunctionReferenceExpression reference)

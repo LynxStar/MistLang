@@ -49,6 +49,24 @@ public sealed class ConstructorConstraintSelectionTests
         Assert.Equal(2, none.Unresolvable.Count);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConstructorOverATypeParameterAnswersThatParameterAndNotAnotherOfItsName(bool sameParameter)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var held = DeclarationFragments.Parameter(box, box.Scope, "X");
+        var constructor = new Constructor("Box", box, [new Parameter("held", held)], DeclarationFragments.Public);
+        box.ConstructorsList.Add(constructor);
+        var forwarded = new TypeParameter("Q", 0, new Scope(null), null);
+        var closing = TypeSubstitution.ForReceiver(new ConstructedType(box, [forwarded]));
+
+        var found = ConstructorConstraintSelection.Find(
+            box, closing, [sameParameter ? forwarded : new TypeParameter("Q", 0, new Scope(null), null)], built.Interner);
+
+        Assert.Same(sameParameter ? constructor : null, found);
+    }
+
     private OverloadChoice<Constructor> Select(Expression argument, params IMistType[] signatures)
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);

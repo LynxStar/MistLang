@@ -80,7 +80,12 @@ internal static class ConstructorConstraintSelection
             && constructor.Modifiers.Accessibility == Accessibility.Public
             && constructor.ParametersList.Count == signature.Count
             && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+                IsSameInput(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+    }
+
+    public static bool IsSameInput(IMistType left, IMistType right)
+    {
+        return ConversionRelation.IsIdentity(left, right) || (left is TypeParameter && ReferenceEquals(left, right));
     }
 
     /// <summary>

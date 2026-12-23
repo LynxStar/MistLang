@@ -44,7 +44,9 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            var selected = Selected(definition, closure.TypeArgument, closure.Closed);
+            var selected = definition is ConcreteType concrete
+                ? ConstructorConstraintSelection.Find(concrete, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType), closure.Closed, interner: null)
+                : null;
             if(AsyncConstruction.Applies(selected))
             {
                 AsyncMemberPosition.Refuse(closure.Node, "a synchronous constructor constraint", diagnostics);
@@ -93,22 +95,6 @@ internal sealed class ConstraintClosureMap
         return left.Factory.Count == right.Factory.Count
             && left.Factory.Zip(right.Factory).All(pair => pair.First.FullyQualifiedName == pair.Second.FullyQualifiedName
                 || TypeIdentity.DiffersAtMostInTupleNames(pair.First, pair.Second));
-    }
-
-    /// <summary>
-    /// Matched as the constraint rule admits a constructor, by identity once the closure substitutes its
-    /// parameter types.
-    /// </summary>
-    private static Constructor? Selected(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
-    {
-        var substitution = TypeSubstitution.ForReceiver(typeArgument as ConstructedType);
-
-        return (definition as ConcreteType)?.ConstructorsList.Find(constructor =>
-            !constructor.Modifiers.IsStatic
-            && constructor.Modifiers.Accessibility == Accessibility.Public
-            && constructor.ParametersList.Count == closed.Count
-            && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same));
     }
 
     private static MemberType? Definition(IMistType typeArgument)

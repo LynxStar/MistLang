@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -49,11 +50,12 @@ internal static partial class BodyEmitter
         }
 
         using var holding = SlotReach.OfStructWitness(closed, EnclosingType ?? FieldReceiver.Emitting, out var held);
-        var answers = WitnessAnswers(closed, layout, diagnostics);
+        var (answers, stamps) = WitnessAnswers(closed, layout, diagnostics);
         var created = $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", WitnessValues(layout, diagnostics, read))}], {answers})";
+        created += !stamps && WitnessDefault(closed, layout, diagnostics) is { } declared ? ClosingWitnesses.Declaring($"__s => {declared}") : "";
         using(var key = SlotReach.OfKey(layout.Parts.Select(part => part.Spread).OfType<TypeParameter>()))
         {
-            if(key is not null && WitnessAnswers(closed, layout, diagnostics) is var keyed && keyed != answers)
+            if(key is not null && WitnessAnswers(closed, layout, diagnostics).Text is var keyed && keyed != answers)
             {
                 created += $".Keyed({keyed})";
             }
@@ -69,7 +71,7 @@ internal static partial class BodyEmitter
             : $"..{SlotReach.Read(part.Spread!)}.Values");
     }
 
-    private static string WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
+    private static (string Text, bool Stamps) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
         var test = WitnessTest(closed, "__v", new WitnessCursor());
         var stamp = WitnessStamp(closed, layout, diagnostics);
@@ -77,7 +79,7 @@ internal static partial class BodyEmitter
 
         var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
             ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
-        return $"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}";
+        return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is not null);
     }
 
     internal static string? ValuelessWitness(UnionType union)
@@ -233,7 +235,7 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<CapturedValue> FactoredCaptures(ConstructedType closing)
     {
-        if(ProgramModel.Construction.Defaultability.DeclarationOf(closing) is not { } declaration)
+        if(Defaultability.DeclarationOf(closing) is not { } declaration)
         {
             return [];
         }
@@ -485,11 +487,26 @@ internal static partial class BodyEmitter
 
     private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
-        if(StructStamp.HeldByValue(type) is null)
+        return StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        {
+            var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
+            return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
+        });
+    }
+
+    private static string? WitnessDefault(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
+    {
+        if(!Stampability.IsStampable(type) || DeclaredZero.Holds(type) || StampRepresentation.KeepsFactory(type)
+            || (EnclosingType is StructType && TypeParameterReach.Collect(type).Any(DefaultWitnesses.IsWitnessed)))
         {
             return null;
         }
 
+        return ReadingStored(layout, () => StructStamp.Of(type, diagnostics ?? new DiagnosticBag()) ?? StorageStamping.Declared(type));
+    }
+
+    private static string? ReadingStored(WitnessLayout layout, Func<string?> build)
+    {
         var enclosing = storedValues;
         storedValues = new Dictionary<IMistType, string>(ReferenceEqualityComparer.Instance);
         var cursor = new WitnessCursor();
@@ -509,8 +526,7 @@ internal static partial class BodyEmitter
                 }
             }
 
-            var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
-            return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
+            return build();
         }
         finally
         {

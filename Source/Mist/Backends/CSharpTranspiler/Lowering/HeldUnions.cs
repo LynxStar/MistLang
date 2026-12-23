@@ -305,7 +305,7 @@ internal sealed class HeldUnions : IDisposable
 
     private static TypeParameter? Parameter(IMistType? type)
     {
-        return type is PackElementType element ? element.Pack : type as TypeParameter;
+        return type is TypeParameter parameter ? TypeParameterReach.Declared(parameter) : null;
     }
 
     private static bool AsksType(Pattern pattern, IMistType subject)

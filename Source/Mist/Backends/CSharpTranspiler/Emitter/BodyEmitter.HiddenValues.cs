@@ -61,7 +61,7 @@ internal static partial class BodyEmitter
         }
 
         var closures = StoredFactoryReads(SlotReach.StructClosureNodes(body), stored, owner);
-        var nested = ConstructorWitnesses.Factories(NestedInputs(body)).Select(read => (read.Parameter, read.Index)).ToHashSet();
+        var nested = ConstructorWitnesses.Factories(NestedInputs(body)).Select(read => (TypeParameterReach.Written(read.Parameter), read.Index)).ToHashSet();
         return nested.Count == 0 ? closures
             : [.. stored.Where(factory => closures.Contains(factory) || nested.Contains((factory.Parameter, factory.Index)))];
     }
@@ -98,7 +98,7 @@ internal static partial class BodyEmitter
         var reads = nodes.SelectMany(node => owner is not null && StaticHolders.ImplicitCallHolder(node, owner) is { } holder
                 ? FactoryReads(node).Concat(StaticHolders.AbsorbingFactories(holder))
                 : FactoryReads(node))
-            .Select(read => (read.Parameter, read.Index)).ToHashSet();
+            .Select(read => (TypeParameterReach.Written(read.Parameter), read.Index)).ToHashSet();
         return [.. stored.Where(factory => reads.Contains((factory.Parameter, factory.Index)))];
     }
 
@@ -266,7 +266,7 @@ internal static partial class BodyEmitter
     {
         var name = ConstructorWitnesses.Name(factory);
         return SlotReach.Factory(factory) ?? ConstructorWitnesses.InStaticStorage(factory)
-            ?? (capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name);
+            ?? (capturedFactories?.Contains((TypeParameterReach.Written(factory.Parameter), factory.Index)) == true ? FactoryLocal(name) : name);
     }
 
     private static string FactoryLocal(string name)

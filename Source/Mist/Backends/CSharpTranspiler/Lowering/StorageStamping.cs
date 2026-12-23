@@ -9,14 +9,15 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// Bare storage holds its element type's declared default, which C# zero-fills. A closed element is
-/// filled with its default at the allocation; an open one reads <c>MistDefault</c>, a static holder per
-/// closed type, rather than a witness, because a stored witness would make a stampable struct managed and
-/// unfit for <c>stackalloc</c>. The holder answers from registrations of the closed instantiations the
-/// whole program reaches (<see cref="StampInstantiations"/>), made where <see cref="StampVisibility"/>
-/// can name them, and from the CLR zero for the rest. A struct holding a value-routed one is registered though it
-/// declares no default, since the zero loses the slot, unless it mentions the closing itself: closings that share a C#
-/// type share a holder, so <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
+/// Bare storage holds its element type's declared default, which C# zero-fills. An element is filled with its
+/// default at the allocation where the body can write it, which a struct that only mentions a type parameter
+/// allows; one that holds a type parameter reads <c>MistDefault</c>, a static holder per closed type, rather than a
+/// witness, because a stored witness would make a stampable struct managed and unfit for <c>stackalloc</c>. The
+/// holder answers from registrations of the closed instantiations the whole program reaches
+/// (<see cref="StampInstantiations"/>), made where <see cref="StampVisibility"/> can name them, and from the CLR
+/// zero for the rest. A struct holding a value-routed one is registered though it declares no default, since the
+/// zero loses the slot, unless it mentions the closing itself: closings that share a C# type share a holder, so
+/// <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
 /// </summary>
 internal static class StorageStamping
 {
@@ -64,20 +65,36 @@ internal static class StorageStamping
             return null;
         }
 
-        if(TypeParameterReach.Collect(closed).Count > 0)
+        if(TypeParameterReach.Collect(closed).Count > 0 && !Supplies(closed))
         {
             (open ??= []).Add(closed);
             used = true;
             return (helper, null);
         }
 
-        if(DefaultSynthesis.Expression(closed) is not { } value)
+        if(Declared(closed) is not { } value)
         {
             return null;
         }
 
         used = true;
         return (helper, value);
+    }
+
+    public static bool Supplies(IMistType elementType)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(elementType));
+        return TypeParameterReach.Collect(closed).Count > 0 && !DeclaredZero.Holds(closed) && Writes(closed);
+    }
+
+    private static bool Writes(IMistType type)
+    {
+        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)) switch
+        {
+            ITupleType tuple => TypeNameEmitter.Expand(tuple.ElementTypes).All(Writes),
+            var part when TypeParameterReach.Collect(part).Count == 0 => true,
+            var part => DefaultSynthesis.DeclarationWithDefault(part) is StructType && DefaultSynthesis.Expression(part) is not null,
+        };
     }
 
     public static void ReadsUnwitnessed(TypeParameter element)
@@ -233,7 +250,7 @@ internal static class StorageStamping
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"return {Value(type)};");
+                    writer.WriteLine($"return {(BodyEmitter.Unaliased(type) is ITupleType ? $"({TypeNameEmitter.Emit(type)})" : "")}{Value(type)};");
                 }
 
                 writer.WriteBlankLine();
@@ -259,7 +276,12 @@ internal static class StorageStamping
     private static string? Value(IMistType type)
     {
         return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
-            : DefaultSynthesis.Expression(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+            : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    internal static string? Declared(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is ITupleType ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
     }
 
     private static bool HoldsRouted(IMistType type)

@@ -35,7 +35,7 @@ internal static class SlotConstructorClosures
         var listed = conformer is ClassType derived
             ? SlotLift.Reached(conformer).Concat(InheritedDefaultConformances.ReimplementedBy(derived)) : SlotLift.Reached(conformer);
 
-        foreach(var (_, definition, substitution) in AbstractInheritance.Reached(listed, interner: null))
+        foreach(var (closing, definition, substitution) in AbstractInheritance.Reached(listed, interner: null))
         {
             foreach(var slot in constrained[definition])
             {
@@ -46,7 +46,7 @@ internal static class SlotConstructorClosures
 
                 foreach(var signature in ConstraintClosureRegistry.Parameterized(slot))
                 {
-                    yield return new ConstraintClosure(filler, signature, [.. signature.Select(type => substitution.Apply(type, interner: null))], node);
+                    yield return new ConstraintClosure(filler, signature, [.. signature.Select(type => TypeSlots.Applied(substitution.Apply(type, interner: null), closing, conformer))], node);
                 }
             }
         }

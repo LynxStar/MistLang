@@ -66,6 +66,26 @@ public sealed class SlotConstructorClosureTests
         Assert.Empty(closures.For(plain));
     }
 
+    [Fact]
+    public void AConstructorConstraintOverASiblingSlotIsClosedOnWhatFillsTheSibling()
+    {
+        var slot = contract.TypeSlotsList[0];
+        var key = new TypeSlot("Key", 0, contract.Scope, contract);
+        contract.TypeSlotsList.Insert(0, key);
+        slot.ConstraintsList.Clear();
+        slot.ConstraintsList.Add(new ConstructorConstraint([key]));
+        var words = Declare("Words");
+        Fill(words);
+        words.NestedTypes.Add(new TypeAlias("Key", "Probe", new Scope(null), words, null!) { AliasedType = built.Type("Int32") });
+        var receiver = new TypeParameter("T", 0, new Scope(null), null);
+        receiver.ConstraintsList.Add(new TypeConstraint(closed));
+
+        var constraint = Assert.Single(ConstraintEmitter.Parts(SlotLift.Synthesized([receiver])[1], liftSlots: true));
+
+        Assert.Equal("Mist.Emission.CSharp.__IConstruct_0<__associated_0_1, __associated_0_0>", constraint);
+        Assert.Contains("public class Word : Mist.Emission.CSharp.__IConstruct_0<Word, int>", Emit(word));
+    }
+
     private ClassType Declare(string name)
     {
         var type = new ClassType(name, "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = source, Modifiers = DeclarationFragments.Public };

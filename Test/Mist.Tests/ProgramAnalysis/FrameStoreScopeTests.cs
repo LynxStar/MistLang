@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -6,9 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.FrameFragments;
 
@@ -139,7 +136,7 @@ public sealed class FrameStoreScopeTests
 
     private static SwitchExpression Arm(Expression scrutinee, LocalVariable? binding, Expression result)
     {
-        Pattern pattern = binding is null ? new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, null) : Bind(binding);
+        var pattern = binding is null ? new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, null) : Bind(binding);
         return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [new SwitchArm(HandBuiltModel.Node(), pattern, null, result)], result.Type);
     }
 

@@ -7,11 +7,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// TWO SHAPES BECAUSE C# HAS TWO POSITIONS. Every target but a parameter takes its attributes on
-/// lines of their own above the declaration; a parameter takes them inline ahead of its type, where
-/// there is no line to own. <see cref="ParameterEmitter"/> builds its text as a string rather than
-/// into the writer, which is why <see cref="Inline"/> renders through a writer of its own instead of
-/// sharing the caller's.
+/// A parameter takes its attributes inline, and <see cref="ParameterEmitter"/> builds its text as a string rather than
+/// into the writer, so <see cref="Inline"/> renders through a writer of its own instead of sharing the caller's.
 /// </summary>
 internal static class AttributeEmitter
 {

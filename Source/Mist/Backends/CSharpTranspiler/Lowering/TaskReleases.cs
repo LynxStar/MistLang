@@ -7,8 +7,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// How a holder completes the task it holds (ownership-v3 Requirement 19.1): an await where the C# body may await, a
-/// blocking completion where it may not. An optional completes only a task that is there, and a union completes through
-/// its carrier.
+/// blocking completion where it may not.
 /// </summary>
 internal static class TaskReleases
 {

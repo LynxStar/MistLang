@@ -101,6 +101,7 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Equal(restates ? defaults : [], restated.Select(entry => entry.Method));
         Assert.All(restated, entry => Assert.Equal(entry.GeneratedName, QualifiedCall.Name(structure, entry.Method, entry.Closing)));
         Assert.All(restated, entry => Assert.NotNull(entry.GeneratedName));
+        Assert.All(restated, entry => Assert.True(entry.AnswersClosing));
         Assert.All(restated, entry => Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, entry.Method, entry.Closing)));
     }
 

@@ -139,9 +139,15 @@ internal static class DefaultMemberDuplication
 
                     if(selectedClosing is not null && !throughWith && DefaultSlots.IsDecidedByConstraints(type, method, closing))
                     {
-                        var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
-                        restated.Add(new RestatedDefault(method, path, closing,
-                            GeneratedName: needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), NeedsAsyncStorage: needsStorage));
+                        if(!method.Modifiers.IsAsync || !AsyncStructReceiver.RequiresLocation(method, type))
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing,
+                                GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
+                                AnswersClosing: !QualifiedAnswers.AnsweredByWith(type, closing) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                            continue;
+                        }
+
+                        restated.Add(new RestatedDefault(method, path, closing, NeedsAsyncStorage: true));
                     }
 
                     if(includeExplicit)

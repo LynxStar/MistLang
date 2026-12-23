@@ -1,0 +1,96 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// An absorbed body is a C# struct's own, where no lambda may read <c>this</c> or a parameter passed by reference, so a
+/// write keeps every operand of the program outside the one lambda it passes, which only names the accessor.
+/// </summary>
+internal sealed partial class UnsafeReach
+{
+    public static bool RefusesConditional(InvocationExpression call)
+    {
+        return current is { absorbs: true } reach && call is { Method: { } method, Receiver: MemberAccessExpression { IsConditional: true } access }
+            && OptionalUnion.IsVoid(method.ReturnType) && reach.IsRefused(method, reach.Held(access.Receiver));
+    }
+
+    private string Stored(AssignmentExpression assignment, Replay at, Func<string, string> get, string set, string value)
+    {
+        if(!assignment.IsCoalescing)
+        {
+            return Stored(at.Receiver, at.Position ?? "(object?)null", set, value);
+        }
+
+        var (first, key) = Keyed(at);
+        var read = get(first is null ? at.Receiver : $"{at.Receiver}, {first}");
+        return $"_ = {read} ?? {Stored(at.Again, key, set, $"({TypeNameEmitter.Emit(assignment.Target.Type)})({value})")}";
+    }
+
+    private string Updated(CompoundAssignmentExpression compound, Replay at, Func<string, string> get, string set, Func<string, string> operate)
+    {
+        var (first, key) = Keyed(at);
+        var old = BodyEmitter.TemporaryName();
+        var read = get(first is null ? at.Again : $"{at.Again}, {key}");
+        var updated = $"({TypeNameEmitter.Emit(compound.Target.Type)})({operate(old)})";
+        if(compound.IncrementForm != IncrementForm.Postfix)
+        {
+            return Stored(at.Receiver, first ?? key, set, $"({read} is var {old} ? {updated} : default!)");
+        }
+
+        var helper = accessors.Helper("Exchanged", name =>
+        [
+            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T old, __T updated) where __TTarget : allows ref struct",
+            "{",
+            "    set(target, key, updated);",
+            "    return old;",
+            "}",
+        ]);
+        return $"{helper}({at.Receiver}, {first ?? key}, (in __t, __k, __v) => {set}, ({read} is var {old} ? {old} : default!), {updated})";
+    }
+
+    private string Stored(string target, string key, string set, string value)
+    {
+        var helper = accessors.Helper("Stored", name =>
+        [
+            $"private static __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, {Setter()}<__TTarget, __TKey, __T> set, __T value) where __TTarget : allows ref struct where __T : allows ref struct",
+            "{",
+            "    set(target, key, value);",
+            "    return value;",
+            "}",
+        ]);
+        return $"{helper}({target}, {key}, (in __t, __k, __v) => {set}, {value})";
+    }
+
+    private string Setter()
+    {
+        return accessors.Helper("Store", name =>
+            [$"private delegate void {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, __T value) where __TTarget : allows ref struct where __T : allows ref struct;"]);
+    }
+
+    private string Built()
+    {
+        return accessors.Helper("Built", name =>
+        [
+            $"private static __T {name}<__T>(bool written, __T target) where __T : allows ref struct",
+            "{",
+            "    return target;",
+            "}",
+        ]);
+    }
+
+    private static (string? First, string Key) Keyed(Replay at)
+    {
+        if(at.Position is not { } position)
+        {
+            return (null, "(object?)null");
+        }
+
+        var key = BodyEmitter.TemporaryName();
+        return ($"({position} is var {key} ? {key} : default)", key);
+    }
+
+    internal sealed record Replay(string Receiver, string Again, string? Position);
+
+    internal sealed record Entries(string Open, string Target, string Lead, Func<string, string> Write, string Close);
+}

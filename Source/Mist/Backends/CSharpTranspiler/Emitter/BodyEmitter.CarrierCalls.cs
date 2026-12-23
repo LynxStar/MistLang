@@ -114,7 +114,8 @@ internal static partial class BodyEmitter
             _ => [],
         };
         var name = QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? BodyWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
-        writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
+        writer.Append(UnsafeReach.Celled(callee, receiver, typeArguments)
+            ?? $"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)
         {
             receiver = new ThisExpression(call.Node, type);

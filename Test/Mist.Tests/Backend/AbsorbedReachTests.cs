@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -82,6 +83,60 @@ public sealed class AbsorbedReachTests
         Assert.Contains("__Absorbed_Probe_Account_hidden(", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, Accessibility.Private, "return __Absorbed_Probe_Account_get_Item(other, __Absorbed_Probe_Account_get_Count(other) - 1);")]
+    [InlineData(Accessibility.Public, Accessibility.Private, "return other[__Absorbed_Probe_Account_get_Count(other) - 1];")]
+    [InlineData(Accessibility.Private, Accessibility.Public, "return __Absorbed_Probe_Account_get_Item(other, other.Count - 1);")]
+    [InlineData(Accessibility.Public, Accessibility.Public, "return other[^1];")]
+    public void AnAbsorbedFromEndIndex_CountsFromTheEndWhereCSharpRefusesTheIndexerOrTheCount(Accessibility item, Accessibility size, string expected)
+    {
+        var (indexer, count) = Counted(item, size);
+        var fromEnd = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.FromEnd, HandBuiltModel.Literal(Integer, 1L), HandBuiltModel.Struct("Position"));
+        _ = Method("Last", DeclarationFragments.Public, new IndexExpression(HandBuiltModel.Node(), Other(), fromEnd, Integer)
+        {
+            Indexer = indexer,
+            FromEnd = new CountedIndexer(indexer, Integer, count),
+        });
+
+        Assert.Contains("return other[^1];", Emit(account), StringComparison.Ordinal);
+        Assert.Contains(expected, Emit(vault), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAbsorbedListPattern_ReadsAPrivateCountAndIndexerBesideThePattern()
+    {
+        var (indexer, count) = Counted(Accessibility.Private, Accessibility.Private);
+        var list = new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(Equal(3L), IsSlice: false, Integer)], account)
+        {
+            Reads = new CountedIndexer(indexer, Integer, count),
+            Indexer = indexer,
+            CountMember = new PropertyResult(count, account, []),
+        };
+        _ = Method("Single", DeclarationFragments.Public, new IsPatternExpression(HandBuiltModel.Node(), Other(), list, model.Type("Boolean")));
+
+        Assert.Contains("return other is [3];", Emit(account), StringComparison.Ordinal);
+        var text = Emit(vault);
+        Assert.DoesNotContain("[3]", text, StringComparison.Ordinal);
+        Assert.Matches(@"__Absorbed_Probe_Account_get_Count\((\w+)\) is var (\w+) && \2 == 1 && .*__Absorbed_Probe_Account_get_Item\(\1, 0\)", text);
+    }
+
+    [Fact]
+    public void AnAbsorbedPattern_ReadsAPrivatePropertyOnceHoweverManyAlternativesTestIt()
+    {
+        var level = new Property("Level", Integer, new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = account,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(Integer, 5L), Integer)) },
+        };
+        account.PropertiesList.Add(level);
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), account, [.. new[] { 1L, 5L }.Select(value => PatternFragments.Members(account, null, PatternFragments.On(level, account, Equal(value))))]);
+        _ = Method("Either", DeclarationFragments.Public, new IsPatternExpression(HandBuiltModel.Node(), Other(), either, model.Type("Boolean")));
+
+        var text = Emit(vault);
+
+        Assert.Matches(@"(\w+) = __Absorbed_Probe_Account_get_Level\(\w+\) : \1\)", text);
+    }
+
     [Fact]
     public void AnAbsorbedBodyThatReachesOnlyItsOwnCopies_IsWrittenAsItsStructWritesIt()
     {
@@ -91,6 +146,30 @@ public sealed class AbsorbedReachTests
         var text = Emit(vault);
         Assert.Contains("return this.hidden;", text, StringComparison.Ordinal);
         Assert.DoesNotContain("__Absorbed", text, StringComparison.Ordinal);
+    }
+
+    private (Indexer Indexer, Property Count) Counted(Accessibility item, Accessibility size)
+    {
+        var body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(Integer, 4L), Integer));
+        var indexer = new Indexer(Integer, [new Parameter("at", Integer)], new MemberModifiers { Accessibility = item })
+        {
+            DeclaringType = account,
+            Getter = new PropertyAccessor { Body = body },
+        };
+        var count = new Property("Count", Integer, new MemberModifiers { Accessibility = size }) { DeclaringType = account, Getter = new PropertyAccessor { Body = body } };
+        account.IndexersList.Add(indexer);
+        account.PropertiesList.Add(count);
+        return (indexer, count);
+    }
+
+    private LocalReferenceExpression Other()
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", account));
+    }
+
+    private ComparisonPattern Equal(long value)
+    {
+        return new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.Equal, HandBuiltModel.Literal(Integer, value));
     }
 
     private InvocationExpression Seed()

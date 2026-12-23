@@ -196,7 +196,7 @@ internal sealed partial class UnsafeReach : IDisposable
         return reach.accessors.Constructor(constructor, owner, creation.Type);
     }
 
-    public static (string Helper, string Target, string Close)? Initializer(NewExpression creation)
+    public static Entries? Initializer(NewExpression creation)
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
@@ -208,9 +208,14 @@ internal sealed partial class UnsafeReach : IDisposable
 
         var target = $"__initialized{reach.initializers++}";
 
+        if(reach.absorbs && creation.Initializer.All(entry => entry.MemberName is not null && ReadonlySetters.InitializedBy(creation, entry) is null))
+        {
+            return new Entries($"{reach.Built()}(", target, $" is var {target}", entry => $" && ({entry.TrimEnd(';')}) is var _", $", {target})");
+        }
+
         if(created is StructType)
         {
-            return (reach.Bound(), target, $"return {target}; }})");
+            return new Entries($"{reach.Bound()}(", target, $", {target} => {{ ", entry => $"{entry} ", $"return {target}; }})");
         }
 
         var helper = reach.accessors.Helper("Initialized", name =>
@@ -222,7 +227,7 @@ internal sealed partial class UnsafeReach : IDisposable
             "}",
         ]);
 
-        return (helper, target, "})");
+        return new Entries($"{helper}(", target, $", {target} => {{ ", entry => $"{entry} ", "})");
     }
 
     public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
@@ -253,7 +258,7 @@ internal sealed partial class UnsafeReach : IDisposable
         };
     }
 
-    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render)
+    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay)
     {
         if(current is not { } reach)
         {
@@ -265,6 +270,11 @@ internal sealed partial class UnsafeReach : IDisposable
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
+
+            if(reach.absorbs)
+            {
+                return reach.Stored(assignment, replay(), target => $"{reach.accessors.Indexer(indexer, owner, isSetter: false)}({target})", $"{set}(__t, __k, __v)", render(assignment.Value));
+            }
 
             if(!assignment.IsCoalescing)
             {
@@ -291,6 +301,13 @@ internal sealed partial class UnsafeReach : IDisposable
 
         var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
+
+        if(reach.absorbs)
+        {
+            var at = property.Modifiers.IsStatic ? new Replay(NoTarget(propertyOwner), NoTarget(propertyOwner), null) : replay();
+            return reach.Stored(assignment, at, holder => $"{reach.accessors.Property(property, propertyOwner, isSetter: false)}({holder})", $"{setter}(__t, __v)", render(assignment.Value));
+        }
+
         var target = Leading(property.DeclaringType, property.Modifiers.IsStatic, renderReceiver);
 
         if(!assignment.IsCoalescing)
@@ -304,7 +321,7 @@ internal sealed partial class UnsafeReach : IDisposable
         return reach.Coalesced(InPlace(property), typedTarget, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", render(assignment.Value));
     }
 
-    public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate)
+    public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate, Func<Replay> replay)
     {
         if(current is not { } reach)
         {
@@ -319,6 +336,11 @@ internal sealed partial class UnsafeReach : IDisposable
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
+
+            if(reach.absorbs)
+            {
+                return reach.Updated(compound, replay(), target => $"{get}({target})", $"{set}(__t, __k, __v)", operate);
+            }
 
             return reach.Updated(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", operate("__o"), postfix);
         }
@@ -339,6 +361,13 @@ internal sealed partial class UnsafeReach : IDisposable
         var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
+
+        if(reach.absorbs)
+        {
+            var at = property.Modifiers.IsStatic ? new Replay(NoTarget(propertyOwner), NoTarget(propertyOwner), null) : replay();
+            return reach.Updated(compound, at, holder => $"{getter}({holder})", $"{setter}(__t, __v)", operate);
+        }
+
         var target = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : Leading(property.DeclaringType, false, renderReceiver);
 
         return reach.Updated(InPlace(property), target, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", operate("__o"), postfix);
@@ -346,7 +375,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Unreached(CountedSlice slice, IMistType receiverType)
     {
-        if(current is not { } reach)
+        if(current is not { absorbs: false } reach)
         {
             return null;
         }
@@ -685,6 +714,7 @@ internal sealed partial class UnsafeReach : IDisposable
     {
         return IsAuto(property)
             ? $"{accessors.BackingField(property, owner)}({target}) = {value}"
+            : absorbs ? Stored(target, "(object?)null", $"{accessors.Property(property, owner, isSetter: true)}(__t, __v)", value)
             : $"{accessors.Property(property, owner, isSetter: true)}({target}, {value})";
     }
 

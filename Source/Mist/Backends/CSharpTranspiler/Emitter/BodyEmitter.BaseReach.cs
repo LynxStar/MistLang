@@ -70,14 +70,77 @@ internal static partial class BodyEmitter
 
     private static bool CountsByClosing(IndexExpression index)
     {
-        return BaseMembers.CountRead(index, index.Receiver) is { Member: PropertyResult count } && ClosingProperties.IsKeyed(count, index.Receiver.Type);
+        return BaseMembers.CountRead(index, index.Receiver) is { Member: PropertyResult count }
+            && (ClosingProperties.IsKeyed(count, index.Receiver.Type) || UnsafeReach.Refuses(count.Property, index.Receiver));
     }
 
     private static void EmitReachedIndex(IndexExpression index, Reach? reach, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var (receiver, _, position) = RenderIndexParts(index, reach, diagnostics);
+        var marker = reach is null ? OverloadNames.Marker(index.Indexer) is { } own ? OverloadNames.MarkerArgument(own) : null : BaseMembers.MarkerArgument(reach);
+        writer.Append($"{receiver}[{(marker is null ? "" : $"{marker}, ")}{position}]");
+    }
+
+    private static Func<Expression, string> RenderReached(Expression target, DiagnosticBag diagnostics)
+    {
+        UnsafeReach.Replay? parts = null;
+        return operand =>
+        {
+            if(target is not IndexExpression { FromEnd: not null } index || (!ReferenceEquals(operand, index.Receiver) && !ReferenceEquals(operand, index.Index)))
+            {
+                return RenderAt(operand, PostfixPrecedence, diagnostics);
+            }
+
+            parts ??= RenderIndexParts(index, reach: null, diagnostics);
+            return ReferenceEquals(operand, index.Receiver) ? parts.Receiver : parts.Position!;
+        };
+    }
+
+    internal static string? ReachedAssignment(AssignmentExpression assignment, DiagnosticBag diagnostics)
+    {
+        var render = RenderReached(assignment.Target, diagnostics);
+        return UnsafeReach.Assignment(assignment, operand => UnsafeReach.IsAbsorbed && ReferenceEquals(operand, assignment.Value) ? entered() : render(operand),
+            () => ReplayTarget(assignment.Target, diagnostics));
+
+        string entered()
+        {
+            var slot = assignment.Target.Type;
+            var value = new CSharpWriter();
+            EmitEntering(assignment.Value, assignment.IsCoalescing ? OptionalUnion.InnerType(slot) ?? slot : slot, value, diagnostics);
+            return value.ToString();
+        }
+    }
+
+    private static UnsafeReach.Replay ReplayTarget(Expression target, DiagnosticBag diagnostics)
+    {
+        if(target is IndexExpression index)
+        {
+            return RenderIndexParts(index, reach: null, diagnostics, captures: true);
+        }
+
+        if(target is not MemberAccessExpression { Receiver: var receiver } || ReplaysWhole(receiver))
+        {
+            var whole = target is MemberAccessExpression access ? RenderAt(access.Receiver, PostfixPrecedence, diagnostics) : ReceiverSpelling.This;
+            return new UnsafeReach.Replay(whole, whole, null);
+        }
+
+        var writer = new CSharpWriter();
+        var (held, location) = CaptureReceiver(receiver, reach: null, !TypeNameEmitter.IsReferenceKind(receiver.Type), writer, diagnostics);
+        using var bound = location;
+        return new UnsafeReach.Replay(writer.ToString(), RenderAt(held, PostfixPrecedence, diagnostics), null);
+    }
+
+    private static bool ReplaysWhole(Expression receiver)
+    {
+        return receiver is ThisExpression || IsBoundCallOperand(receiver) || (receiver is LocalReferenceExpression && !TypeNameEmitter.IsReferenceKind(receiver.Type));
+    }
+
+    private static UnsafeReach.Replay RenderIndexParts(IndexExpression index, Reach? reach, DiagnosticBag diagnostics, bool captures = false)
+    {
+        var writer = new CSharpWriter();
         var receiver = index.Receiver;
         var constrained = reach is null ? !TypeNameEmitter.IsReferenceKind(receiver.Type) : BaseMembers.UsesConstraint(receiver.Type, reach);
-        var replayed = index.FromEnd is null || UnitHoisting.HoldsPosition(index) || IsBoundCallOperand(receiver)
+        var replayed = captures ? ReplaysWhole(receiver) : index.FromEnd is null || UnitHoisting.HoldsPosition(index) || IsBoundCallOperand(receiver)
             || (IsPlainRead(receiver) && (CountedIndexDistance(index) is LiteralExpression || constrained));
         IDisposable? location = null;
 
@@ -87,44 +150,44 @@ internal static partial class BodyEmitter
         }
         else
         {
-            var captured = TemporaryName();
-            var held = new LocalReferenceExpression(receiver.Node, new LocalVariable(captured, receiver.Type));
-
-            // A value type's setter has to reach the receiver's own storage, which a captured copy is not.
-            if(constrained && IsReceiverLocation(receiver)
-                && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null)
-            {
-                var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(receiver.Type));
-                writer.Append($"{carrier}.Reference(new {carrier}(ref {RenderLocation(receiver, diagnostics)}) is var {captured} ? {captured} : default)");
-                location = new BoundCallScope(new() { [held] = $"{carrier}.Reference({captured})" });
-            }
-            else
-            {
-                writer.Append("(");
-                EmitReachReceiver(receiver, reach, writer, diagnostics);
-                writer.Append($" is var {captured} ? {captured} : default)");
-            }
-
-            receiver = held;
+            (receiver, location) = CaptureReceiver(receiver, reach, constrained, writer, diagnostics);
         }
 
         using var bound = location;
-        writer.Append("[");
-        if((reach is null ? OverloadNames.Marker(index.Indexer) is { } own ? OverloadNames.MarkerArgument(own) : null : BaseMembers.MarkerArgument(reach)) is { } marker)
-        {
-            writer.Append($"{marker}, ");
-        }
-
         if(!UnitHoisting.HoldsPosition(index) && BaseMembers.CountRead(index, receiver) is { } counted)
         {
-            writer.Append(CountedOffset(index, CountedIndexDistance(index), RenderAt(counted, PostfixPrecedence, diagnostics), diagnostics));
-        }
-        else
-        {
-            EmitEntering(index.Index, index.ParameterType, writer, diagnostics);
+            return new UnsafeReach.Replay(writer.ToString(), again(), CountedOffset(index, CountedIndexDistance(index), RenderAt(counted, PostfixPrecedence, diagnostics), diagnostics));
         }
 
-        writer.Append("]");
+        var position = new CSharpWriter();
+        EmitEntering(index.Index, index.ParameterType, position, diagnostics);
+        return new UnsafeReach.Replay(writer.ToString(), again(), position.ToString());
+
+        string again()
+        {
+            return captures ? RenderAt(receiver, PostfixPrecedence, diagnostics) : "";
+        }
+    }
+
+    private static (Expression Held, IDisposable? Location) CaptureReceiver(
+        Expression receiver, Reach? reach, bool constrained, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var captured = TemporaryName();
+        var held = new LocalReferenceExpression(receiver.Node, new LocalVariable(captured, receiver.Type));
+
+        // A value type's setter has to reach the receiver's own storage, which a captured copy is not.
+        if(constrained && IsReceiverLocation(receiver)
+            && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null)
+        {
+            var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(receiver.Type));
+            writer.Append($"{carrier}.Reference(new {carrier}(ref {RenderLocation(receiver, diagnostics)}) is var {captured} ? {captured} : default)");
+            return (held, new BoundCallScope(new() { [held] = $"{carrier}.Reference({captured})" }));
+        }
+
+        writer.Append("(");
+        EmitReachReceiver(receiver, reach, writer, diagnostics);
+        writer.Append($" is var {captured} ? {captured} : default)");
+        return (held, null);
     }
 
     private static string CountedPosition(IndexExpression index, DiagnosticBag diagnostics)

@@ -1383,7 +1383,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } written:
+                when ReachedAssignment(assignment, diagnostics) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1435,7 +1435,7 @@ internal static partial class BodyEmitter
                 break;
 
             case IndexExpression elementAccess
-                when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
+                when UnsafeReach.Index(elementAccess, RenderReached(elementAccess, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
                 break;
 
@@ -2830,7 +2830,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2899,7 +2899,7 @@ internal static partial class BodyEmitter
 
         if(initialized is { } helper)
         {
-            writer.Append($"{helper.Helper}(");
+            writer.Append(helper.Open);
         }
 
         writer.Append(target);
@@ -2960,12 +2960,12 @@ internal static partial class BodyEmitter
 
         if(initialized is { } entries)
         {
-            writer.Append($", {entries.Target} => {{ ");
+            writer.Append(entries.Lead);
 
             foreach(var entry in newExpression.Initializer)
             {
                 var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null);
-                writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
+                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, value)));
             }
 
             writer.Append(entries.Close);

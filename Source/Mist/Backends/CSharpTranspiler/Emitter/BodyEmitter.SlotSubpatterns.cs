@@ -29,7 +29,7 @@ internal static partial class BodyEmitter
         return node switch
         {
             PropertyPattern property => property.Subpatterns.Any(subpattern => ReadsClosing(property, subpattern)),
-            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType),
+            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || UnsafeReach.Refuses(list),
             _ => false,
         };
     }
@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
         var clauses = StructClauses(pattern, scrutinee);
         return RunsGetterBesideInstanceSlot(clauses)
             || clauses.Exists(clause => clause.Subpatterns.Any(subpattern => sharedReads?.Of(subpattern) is not null))
-            || (ClosingProperties.Any && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
+            || (SplitsPatterns && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
     }
 
     private static List<PropertyPattern> StructClauses(Pattern pattern, IMistType scrutinee)

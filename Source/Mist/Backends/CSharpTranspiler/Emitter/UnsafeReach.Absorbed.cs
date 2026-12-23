@@ -13,6 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed partial class UnsafeReach
 {
+    public static bool IsAbsorbed => current is { absorbs: true };
+
     public static AbsorbingScope Absorbing(MemberType type, DiagnosticBag diagnostics)
     {
         var scope = new AbsorbingScope(absorber);
@@ -52,6 +54,32 @@ internal sealed partial class UnsafeReach
         return current is { absorbs: true } reach && reach.IsRefused(pattern, subpattern);
     }
 
+    public static bool Refuses(ListPattern list)
+    {
+        return current is { absorbs: true } reach && reach.IsRefused(list);
+    }
+
+    public static bool Refuses(Property count, Expression receiver)
+    {
+        return current is { absorbs: true } reach && !reach.Reaches(reach.Used(count, reads: true, writes: false), false, count.DeclaringType, reach.Held(receiver));
+    }
+
+    public static string? Count(ListPattern list, string location)
+    {
+        return current is { absorbs: true } reach && list.Count is { DeclaringType: { } declaring } count
+            && !reach.Reaches(reach.Used(count, reads: true, writes: false), false, declaring, list.NarrowedType)
+            ? $"{reach.accessors.Property(count, Owner(declaring, false, list.NarrowedType, reach.result), isSetter: false)}({location})"
+            : null;
+    }
+
+    public static string? Element(ListPattern list, Indexer? indexer, string location, string position)
+    {
+        return current is { absorbs: true } reach && indexer is { DeclaringType: { } declaring }
+            && !reach.Reaches(reach.Used(indexer, reads: true, writes: false), false, declaring, list.NarrowedType)
+            ? $"{reach.accessors.Indexer(indexer, Owner(declaring, false, list.NarrowedType, reach.result), isSetter: false)}({location}, {position})"
+            : null;
+    }
+
     public static IEnumerable<object?> Bodies(params IEnumerable<PropertyAccessor?> accessors)
     {
         return accessors.SelectMany(accessor => new object?[] { accessor?.Body, accessor?.ExpressionBody });
@@ -70,11 +98,13 @@ internal sealed partial class UnsafeReach
             InvocationExpression { Method: { } method, Receiver: MethodReferenceExpression } => !Copies(method) && IsRefused(method, receiver),
             FunctionReferenceExpression { Method: var method, Receiver: { } bound } => IsRefused(method, Held(bound)),
             FunctionReferenceExpression { Method: var method } => !Copies(method) && IsRefused(method, receiver),
-            IndexExpression { Indexer: { } indexer } index => !Reaches(Narrowest(indexer), false, indexer.DeclaringType, Held(index.Receiver)),
+            IndexExpression { Indexer: { } indexer } index => IsRefused(indexer, Held(index.Receiver))
+                || (index.FromEnd is { Count: var count } && IsRefused(count, Held(index.Receiver))),
             NewExpression creation => (creation.Constructor is { DeclaringType: ConcreteType owner } constructor
                     && !Reaches(constructor.Modifiers.Accessibility, isStatic: true, owner, null))
                 || (Definition(creation.Type) is MemberType created && creation.Initializer.Any(entry => entry.Member is { } member && !Reaches(member, created))),
             PropertyPattern pattern => pattern.Subpatterns.Any(subpattern => IsRefused(pattern, subpattern)),
+            ListPattern list => IsRefused(list),
             _ => false,
         };
     }
@@ -87,6 +117,17 @@ internal sealed partial class UnsafeReach
             PropertyResult { Property: var property } => IsRefused(property, pattern.NarrowedType),
             _ => false,
         };
+    }
+
+    private bool IsRefused(ListPattern list)
+    {
+        return (list.Count is { } count && IsRefused(count, list.NarrowedType))
+            || new[] { list.Indexer, list.Slice?.Indexer }.OfType<Indexer>().Any(indexer => IsRefused(indexer, list.NarrowedType));
+    }
+
+    private bool IsRefused(Indexer indexer, IMistType receiverType)
+    {
+        return !Reaches(Narrowest(indexer), false, indexer.DeclaringType, receiverType);
     }
 
     private bool IsRefused(Method method, IMistType receiverType)

@@ -33,6 +33,8 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static SharedReads? sharedReads;
 
+    private static bool SplitsPatterns => ClosingProperties.Any || UnsafeReach.IsAbsorbed;
+
     private sealed class SharedReads(bool suspends, IReadOnlyList<SwitchArm>? forwarded = null)
     {
         private const string CountPlace = "#";
@@ -50,6 +52,8 @@ internal static partial class BodyEmitter
         private readonly Dictionary<string, Cell> copies = [];
 
         private readonly HashSet<string> refStructs = [];
+
+        private readonly HashSet<string> refused = [];
 
         private bool keyed;
 
@@ -75,7 +79,7 @@ internal static partial class BodyEmitter
 
         public static SharedReads? Plan(IReadOnlyList<Pattern> patterns, bool suspends = false, bool inPlace = false, IReadOnlyList<SwitchArm>? forwarded = null)
         {
-            if(!ClosingProperties.Any)
+            if(!SplitsPatterns)
             {
                 return null;
             }
@@ -264,6 +268,7 @@ internal static partial class BodyEmitter
                 return;
             }
 
+            displaced.UnionWith(refused.Where(path => cells.Values.Where(cell => cell.Struct == path).Sum(cell => cell.Reads) > 1));
             using var sharing = Enter();
             int before;
             do
@@ -353,6 +358,12 @@ internal static partial class BodyEmitter
             {
                 var through = ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient);
                 var read = path + (through ?? Access(property, subpattern));
+                if(UnsafeReach.Refuses(property, subpattern))
+                {
+                    keyed = true;
+                    _ = refused.Add(path);
+                }
+
                 keyed |= through is not null;
                 var within = scope is null || !RefStructs.Is(subpattern.MemberType) ? null : scope + Access(property, subpattern);
                 var forwards = scope is not null && forwarded is not null;
@@ -369,7 +380,7 @@ internal static partial class BodyEmitter
         {
             var counted = PatternCalls.CountOf(list) is null || HoldsAcrossWait(list.NarrowedType) ? null : list.CountMember;
             var through = ClosingProperties.Through(counted, list.NarrowedType, "", EmissionDiagnostics.Ambient);
-            keyed |= through is not null;
+            keyed |= through is not null || UnsafeReach.Refuses(list);
             var forwards = scope is not null && forwarded is not null;
             if(counted is not null || (forwards && !AlwaysHolds(list, list.NarrowedType)))
             {

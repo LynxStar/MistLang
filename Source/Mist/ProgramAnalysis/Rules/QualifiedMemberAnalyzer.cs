@@ -168,6 +168,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         var typeArguments = node switch
         {
             InvocationExpression { Receiver: MemberAccessExpression access } => access.TypeArguments,
+            InvocationExpression { Receiver: MethodReferenceExpression called } => called.TypeArguments,
             FunctionReferenceExpression reference => reference.TypeArguments,
             _ => null,
         };
@@ -196,9 +197,7 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         IReadOnlyList<IMistType>? typeArguments = null, TypeInterner? interner = null)
     {
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
-        var closings = QualifiedAnswers.Call(concrete, member, selectedClosing) is { Count: > 1 } answers
-            ? answers.Select(answer => answer.Closing).ToList()
-            : DefaultSlots.CompetingClosings(concrete, member, selectedClosing);
+        var closings = DefaultSlots.Answering(concrete, member, selectedClosing, selectedClosing is null ? null : admits);
 
         if(closings.Count < 2)
         {
@@ -207,6 +206,11 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
         var name = member is Property property ? property.Name : ((Method)member).Name;
         return closings.Count < 2 ? null : Ambiguous(name, receiver, at, closings);
+
+        bool admits(Method slot, TypeSubstitution substitution)
+        {
+            return BoundSlots.Admits(slot, substitution, typeArguments ?? [], interner ?? new());
+        }
     }
 
     private static Finding Ambiguous(string name, IMistType receiver, Storm.Runtime.SyntaxNode at, IReadOnlyList<IMistType> closings)

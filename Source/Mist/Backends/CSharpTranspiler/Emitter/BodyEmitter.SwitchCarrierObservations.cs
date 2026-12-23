@@ -52,8 +52,8 @@ internal static partial class BodyEmitter
         private static Observation Payload(Observation carrier, IMistType constituent, UnionType union)
         {
             var access = Entry(constituent, union);
-            return Within(carrier, constituent, TypeNameEmitter.IsValueKind(constituent) ? $"{access}.GetValueOrDefault()" : $"{access}!")
-                with { Stored = StoredPayload(carrier, constituent, "") is not null };
+            var payload = Within(carrier, constituent, TypeNameEmitter.IsValueKind(constituent) ? $"{access}.GetValueOrDefault()" : $"{access}!");
+            return payload with { Stored = StoredPayload(carrier, constituent, "") is not null };
         }
 
         private static string? StoredPayload(Observation input, IMistType payload, string location)

@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -53,7 +52,8 @@ public sealed class ConditionalCarrierEmissionTests
     {
         var box = HandBuiltModel.Class("Box");
         return new MemberAccessExpression(HandBuiltModel.Node(), Local("maybe", new UnionType([box, none])), "Value",
-            new UnionType([integer, text, none]), isConditional: true) { BoundReceiverType = box };
+            new UnionType([integer, text, none]), isConditional: true)
+        { BoundReceiverType = box };
     }
 
     private static TypeTestPattern Test(IMistType type)

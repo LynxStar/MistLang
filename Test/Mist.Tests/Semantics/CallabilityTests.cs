@@ -56,6 +56,21 @@ public sealed class CallabilityTests
     }
 
     [Theory]
+    [InlineData("U(one)")]
+    [InlineData("Holder(one)")]
+    [InlineData("Callback(one)")]
+    public void ATypeNameReadsAsATypeValueAndIsNotCalled(string call)
+    {
+        var f = new Fixture();
+
+        var bound = f.Bind(call);
+
+        _ = Assert.IsType<ErrorExpression>(bound);
+        var diagnostic = Assert.Single(f.Errors());
+        Assert.Equal((ValueNotCallable, "A value of type 'Type' is not a function, so it cannot be called."), (diagnostic.Number.Value, diagnostic.Message));
+    }
+
+    [Theory]
     [InlineData("holder.Handler(one)")]
     [InlineData("holder.Transform(one)")]
     [InlineData("Holder.SharedHandler(one)")]
@@ -169,6 +184,8 @@ public sealed class CallabilityTests
             IntToInt = Fragments.Built.Interner.GetOrCreateFunctionType([Int32], Int32);
             Holder = HandBuiltModel.Class("Holder");
             Fragments.Register(Holder);
+            Fragments.Types.DeclareTopLevelType("U", new TypeParameter("U", 0, Holder.Scope, Holder));
+            Fragments.Types.DeclareTopLevelType("Callback", IntToInt);
             Field(Holder, "Number", Int32);
             Field(Holder, "Shared", Int32, isStatic: true);
             Field(Holder, "Handler", IntToInt);
@@ -209,6 +226,9 @@ public sealed class CallabilityTests
                 "holder.Number(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Number", one)),
                 "Holder.Shared(one)" => Fragments.Bind(BindingFragments.Identifier("Holder"), MethodCall("Shared", one)),
                 "count(one)" => Fragments.Bind(BindingFragments.Identifier("count"), Invocation(one)),
+                "U(one)" => Fragments.Bind(BindingFragments.Identifier("U"), Invocation(one)),
+                "Holder(one)" => Fragments.Bind(BindingFragments.Identifier("Holder"), Invocation(one)),
+                "Callback(one)" => Fragments.Bind(BindingFragments.Identifier("Callback"), Invocation(one)),
                 "holder.GetNumber()(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("GetNumber"), Invocation(one)),
                 "maybe?.Number(one)" => Fragments.Bind(BindingFragments.Identifier("maybe"), OptionalMethodCall("Number", one)),
                 "holder.Handler(one)" => Fragments.Bind(BindingFragments.Identifier("holder"), MethodCall("Handler", one)),

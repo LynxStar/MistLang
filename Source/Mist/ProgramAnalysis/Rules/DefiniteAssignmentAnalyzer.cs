@@ -34,16 +34,20 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 ? Unassigned(owner, constructor.Modifiers.IsStatic)
                 : [];
 
+            var graph = context.GraphOf(root);
+            var functionReads = LocalFunctionReads.Of(graph);
+            var captured = functionReads.Values.SelectMany(reads => reads).Select(read => read.Local).ToHashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+
             var tracked = BodyWalker.DescendantsAndSelf(root.Root)
                 .OfType<LocalDeclarationStatement>()
                 .Where(declaration => declaration.Initializer is null)
                 .Select(declaration => declaration.Local)
                 .Concat(PatternLocals(root.Root))
+                .Concat(captured.Count == 0 ? [] : InitializedLocals(root.Root).Where(captured.Contains))
                 .Distinct<LocalVariable>(ReferenceEqualityComparer.Instance);
 
-            var graph = context.GraphOf(root);
             var slots = new LocalAssignmentSlots(tracked, root.Root);
-            var flow = new DefiniteAssignment(context, slots, storage, constructor, LocalFunctionReads.Of(graph));
+            var flow = new DefiniteAssignment(context, slots, storage, constructor, functionReads);
             var solution = flow.Judge(graph, DefiniteAssignment.Nothing);
 
             if(constructor is null || !solution.ReachesExit)
@@ -64,6 +68,16 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
     {
         return BodyWalker.DescendantsAndSelf(body).OfType<Pattern>()
             .Select(pattern => pattern.Binding).OfType<LocalVariable>();
+    }
+
+    private static IEnumerable<LocalVariable> InitializedLocals(object body)
+    {
+        return BodyWalker.DescendantsAndSelf(body).SelectMany(node => node switch
+        {
+            LocalDeclarationStatement { Initializer: not null } declaration => [declaration.Local],
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets,
+            _ => (IEnumerable<LocalVariable>)[],
+        });
     }
 
     private static List<object> Unassigned(ConcreteType owner, bool isStatic)
@@ -202,7 +216,7 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalFunctionStatement function when graph.Nested.TryGetValue(step.Node, out var nested):
-                    var entry = state.Union(slots.All).Except(PatternLocals(function.Body)
+                    var entry = state.Union(slots.All).Except(PatternLocals(function.Body).Concat(InitializedLocals(function.Body))
                         .SelectMany(variable => slots.Required(new LocalStoragePath(variable))));
                     _ = new DefiniteAssignment(context, slots, [], constructor: null, functionReads).Judge(nested, entry);
                     break;

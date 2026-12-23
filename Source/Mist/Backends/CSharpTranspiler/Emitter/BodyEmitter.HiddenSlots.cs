@@ -30,6 +30,29 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    private static bool EmitHiddenCallee(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call is not { Receiver: MemberAccessExpression { IsConditional: false } access, Method: { } method }
+            || TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(access.Receiver.Type)) || HiddenSlot.Closing(call) is not { } closing)
+        {
+            return false;
+        }
+
+        var typeArguments = ExtensionBlockEmitter.CallTypeArguments(method, access.TypeArguments);
+        var arguments = EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters);
+        if(arguments.Length > 0)
+        {
+            arguments = $"<{TypeNameEmitter.Emit(access.Receiver.Type)}, {arguments[1..]}";
+        }
+
+        var location = new CSharpWriter();
+        EmitHiddenReceiver(access.Receiver, location, diagnostics);
+        var captures = IsPlainRead(access.Receiver) && call.Arguments.Any(argument => !IsPlainRead(argument) && !EvaluatesNothing(argument));
+        writer.Append($"{HiddenSlotRelays.Call(method, closing, typeArguments.Arguments, captures, diagnostics)}{arguments}({location}");
+        writer.Append(captures ? $", {location.ToString()["ref ".Length..]}" : "");
+        return true;
+    }
+
     /// <summary>
     /// The access an await inside it splits, which C# allows no reference returned by a call to cross. Each accessor is
     /// called with the receiver's own location instead, which C# reacquires after the await.

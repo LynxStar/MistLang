@@ -1761,6 +1761,7 @@ internal static partial class BodyEmitter
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
+                        ?? HiddenSlot.Closing(functionRef)
                         ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
@@ -2027,8 +2028,12 @@ internal static partial class BodyEmitter
                 writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
+        else if(EmitHiddenCallee(invocation, writer, diagnostics))
+        {
+            constrained = true;
+        }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
-            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+            && (HiddenSlot.Closing(invocation) ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
                 ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
         {
             EmitMemberAccess(hiddenCallee,
@@ -2088,7 +2093,7 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
+        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null || constrained);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
             exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");

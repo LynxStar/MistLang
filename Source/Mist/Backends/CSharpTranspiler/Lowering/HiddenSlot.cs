@@ -39,6 +39,35 @@ internal static class HiddenSlot
         }
     }
 
+    public static IMistType? Closing(InvocationExpression call)
+    {
+        return call.Receiver is MemberAccessExpression access && call is { Method: { } selected, DefaultClosing: null }
+            ? OnParameter(access.Receiver, selected, call.ReceiverPath, [.. call.Arguments.Select(argument => argument.Type)]) : null;
+    }
+
+    public static IMistType? Closing(FunctionReferenceExpression group)
+    {
+        return group is { Receiver: { } receiver, DefaultClosing: null }
+            ? OnParameter(receiver, group.Method, group.ReceiverPath, [.. group.Method.ParametersList.Select(parameter => parameter.Type)]) : null;
+    }
+
+    private static IMistType? OnParameter(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, IReadOnlyList<IMistType> arguments)
+    {
+        if(SlotReads.Receiving(receiver.Type) is not TypeParameter || selected is not { Modifiers.IsStatic: false, DeclaringBlock: null, DeclaringType: AbstractType owner })
+        {
+            return null;
+        }
+
+        var name = Spelled(selected);
+        return OnAbstract(Received(receiver), owner, path, (nearer, substitution) => nearer.MethodsList.Exists(candidate =>
+            candidate.Name == selected.Name && Spelled(candidate) == name && Takes(candidate.ParametersList, arguments, substitution)));
+    }
+
+    private static string Spelled(Method method)
+    {
+        return AbstractDispatch.DistinctName(method) ?? method.Name;
+    }
+
     private static IMistType Received(Expression receiver)
     {
         return ConversionRelation.Unrefined(TypeNameEmitter.Closed(SlotReads.Receiving(receiver.Type)));

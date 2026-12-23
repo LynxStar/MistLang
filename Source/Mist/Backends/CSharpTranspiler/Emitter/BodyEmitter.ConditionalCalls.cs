@@ -25,7 +25,8 @@ internal static partial class BodyEmitter
                 || LendsConditionalReceiver(call)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
-                || Unconsumed(call).Any(Evaluates));
+                || Unconsumed(call).Any(Evaluates)
+                || HiddenSlot.Closing(call) is not null);
     }
 
     internal static bool LendsConditionalReceiver(InvocationExpression call)

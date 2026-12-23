@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// The ways a body reaches a <see cref="HiddenSlot"/> through a type parameter. A cast to the ancestor would box a struct
 /// and lose what the member writes, so the slot is reached through a parameter only the ancestor bounds. Each is written
-/// once, beside the members of the type whose bodies use it, over the ancestor's own type parameters.
+/// once, beside the members of the type whose bodies use it, over the ancestor's own type parameters. A receiver passed by
+/// value as well is the one a reference type is called on, whatever a later argument assigns to its location.
 /// </summary>
 internal sealed class HiddenSlotRelays
 {
@@ -67,6 +68,32 @@ internal sealed class HiddenSlotRelays
             var (_, parameters, element) = Element(slot, diagnostics);
             var type = TypeNameEmitter.Emit(slot.Type);
             return [$"internal static {type} {name}<{Self}>(ref {Self} {Receiver}, {parameters}, {type} ǀvalue) where {Self} : {contract} => {element} = ǀvalue;"];
+        });
+    }
+
+    public static string Call(Method slot, IMistType closing, IReadOnlyList<IMistType> typeArguments, bool captures, DiagnosticBag diagnostics)
+    {
+        var arguments = typeArguments.Select(TypeNameEmitter.Closed).ToList();
+        var specializes = UnionSpecialization.Specializes(slot);
+        var widths = MonomorphReference.MethodWidths(arguments, slot.TypeParametersList);
+        var stem = specializes ? UnionSpecialization.Name(slot, arguments) : widths is null ? slot.Name : MonomorphSet.SpecializedName(slot.Name, widths);
+        return Reach(slot, captures ? $"{stem}Captured" : stem, closing, (contract, name) =>
+        {
+            using var copied = specializes ? TypeEmitter.Specializing(slot, arguments)
+                : widths is null ? null : Monomorph.For(slot.TypeParametersList, widths, UnsafeAccessors.HolderParameters(slot.DeclaringType!))?.Enter();
+            var target = MethodEmitter.EmitSignature(slot, diagnostics, out var called);
+            var signature = MethodEmitter.EmitSignature(slot, diagnostics, name,
+                leadingParameter: $"ref {Self} {Receiver}{(captures ? $", {Self} ǀcaptured" : "")}", leadingTypeParameter: Self);
+            var receiver = captures ? $"(typeof({Self}).IsValueType ? ref {Receiver} : ref ǀcaptured)" : Receiver;
+            return
+            [
+                $"internal static {signature}",
+                $"    where {Self} : {contract}, allows ref struct",
+                .. MethodEmitter.ConstraintLines(slot).Select(line => $"    {line}"),
+                "{",
+                $"    {AbstractDispatch.Returning(target)}{receiver}.{called}({AbstractDispatch.DefaultArguments(slot)});",
+                "}",
+            ];
         });
     }
 

@@ -14,8 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The ancestor a member is selected on when C# would not consider it: C# drops an ancestor's members as soon as a
 /// nearer type declares one that could take the arguments, where Mist weighs them all together. A struct declares every
 /// slot itself, so nothing hides one from its own body, while an override counts as the slot it fills, which its own
-/// class can hide. Whether C# could convert an argument is answered yes where unsure, since it converts a constant, or each
-/// arm of a switch, to types Mist does not.
+/// class can hide. A copy of a generic spells a type parameter as its argument, on which C# weighs that type's own members
+/// instead of the ones the constraint shows. Whether C# could convert an argument is answered yes where unsure, since it
+/// converts a constant, or each arm of a switch, to types Mist does not.
 /// </summary>
 internal static class HiddenSlot
 {
@@ -30,7 +31,9 @@ internal static class HiddenSlot
         var receiver = Received(index.Receiver);
         return owner is ClassType
             ? selected.Modifiers.Accessibility == Accessibility.Protected ? null : OnClass(receiver, owner, takes)
-            : OnAbstract(receiver, owner, index.ReceiverPath, takes);
+            : (owner is AbstractType contract
+                ? OnArgument(index.Receiver, contract, selected, index.ReceiverPath, (nearer, substitution, answer) => Takes(nearer, answer, index, substitution)) : null)
+                ?? OnAbstract(receiver, owner, index.ReceiverPath, takes);
 
         bool takes(MemberType nearer, TypeSubstitution substitution)
         {
@@ -38,7 +41,7 @@ internal static class HiddenSlot
         }
     }
 
-    private static bool Takes(MemberType nearer, Indexer selected, IndexExpression index, TypeSubstitution substitution)
+    private static bool Takes(MemberType nearer, object? selected, IndexExpression index, TypeSubstitution substitution)
     {
         return nearer.IndexersList.Exists(candidate => !ReferenceEquals(candidate, selected)
             && Takes(candidate.ParametersList, [Argument.Of(index.Index)], substitution));
@@ -104,8 +107,50 @@ internal static class HiddenSlot
         }
 
         var name = Spelled(selected);
-        return OnAbstract(Received(receiver), owner, path, (nearer, substitution) => nearer.MethodsList.Exists(candidate =>
-            candidate.Name == selected.Name && Spelled(candidate) == name && Takes(candidate.ParametersList, arguments, substitution)));
+        return OnArgument(receiver, owner, selected, path, (nearer, substitution, answer) => nearer.PropertiesList.Exists(property => property.Name == selected.Name) || takes(nearer, substitution, answer))
+            ?? OnAbstract(Received(receiver), owner, path, (nearer, substitution) => takes(nearer, substitution, null));
+
+        bool takes(MemberType nearer, TypeSubstitution substitution, object? answer)
+        {
+            return nearer.MethodsList.Exists(candidate => candidate.Name == selected.Name && !ReferenceEquals(candidate, answer)
+                && Spelled(candidate) == name && Takes(candidate.ParametersList, arguments, substitution));
+        }
+    }
+
+    private static IMistType? OnArgument(
+        Expression receiver, AbstractType owner, object selected, IReadOnlyList<ConstructedType> path, Func<MemberType, TypeSubstitution, object?, bool> takes)
+    {
+        var closed = Received(receiver);
+        if(SlotReads.Receiving(receiver.Type) is not TypeParameter parameter || Definition(closed) is not ConcreteType type
+            || QualifiedCall.ClosingInCopy(parameter, closed, owner, path) is not var (closing, substitution)
+            || (selected is Method method && type is StructType structure && QualifiedCall.IsGeneratedInCopy(receiver, method, path, structure)))
+        {
+            return null;
+        }
+
+        var answer = Answer(closed, selected, substitution);
+        foreach(var (nearer, _, reached) in ConformanceAnalyzer.ReceiverChain(closed))
+        {
+            if(takes(nearer, reached, answer))
+            {
+                return QualifiedCall.Spelled(closing, type, closed);
+            }
+
+            if(ReferenceEquals((answer as Method)?.DeclaringType ?? (answer as Indexer)?.DeclaringType, nearer))
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static object? Answer(IMistType closed, object selected, TypeSubstitution substitution)
+    {
+        var fillers = ConformanceAnalyzer.Fillers(closed).ToList();
+        return selected is Indexer slot
+            ? fillers.Find(filler => filler.Indexer is { } own && SlotSignatures.Answers(slot, own, substitution, filler.Substitution, interner: null))?.Indexer
+            : ConformanceAnswers.Method(((Method)selected).SourceDeclaration ?? (Method)selected, substitution, fillers, mappings: null, interner: null)?.Member;
     }
 
     private static string Spelled(Method method)

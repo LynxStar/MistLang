@@ -2457,6 +2457,7 @@ internal static partial class BodyEmitter
         bool matchCarrier = true)
     {
         pattern = pattern is ConjunctionPattern every ? ClosedPatterns.Narrowed(every) : pattern;
+        pattern = matchCarrier && matchedSubject is { } within && !HeldUnions.Decides(pattern, within) ? ClosedCarriers.Restated(pattern, within) : pattern;
 
         if(matchCarrier && PatternUnion(pattern) is { } union && !AsksHeldUnion(pattern))
         {
@@ -2616,7 +2617,10 @@ internal static partial class BodyEmitter
 
         if(!EmitEnteredUnion(typeTest, hoisted, writer, (tests, entered) => EmitBoundTypeTest(typeTest, tests, entered, diagnostics)))
         {
+            var foreign = ClosedCarriers.IsForeign(typeTest.NarrowedType, matchedSubject);
+            writer.Append(foreign ? "(object and " : "");
             EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
+            writer.Append(foreign ? ")" : "");
         }
     }
 
@@ -2866,7 +2870,11 @@ internal static partial class BodyEmitter
 
         if(!EmitEnteredUnion(property, hoisted, writer, (tests, entered) => EmitHeadedProperty(property, tests, entered, diagnostics)))
         {
+            var foreign = property.TypeTest is { TestsAbsence: false } heading && ClosedCarriers.IsForeign(heading.NarrowedType, matchedSubject);
+            using var widened = foreign ? Subject(patternSubject, UnknownType.Instance) : null;
+            writer.Append(foreign ? "(object and " : "");
             EmitHeadedProperty(property, hoisted, writer, diagnostics);
+            writer.Append(foreign ? ")" : "");
         }
     }
 

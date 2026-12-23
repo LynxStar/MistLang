@@ -153,7 +153,8 @@ internal sealed class HiddenSlotRelays
         var relays = current ?? throw new InvalidOperationException("A hidden slot is reached from a body of a type being written.");
         var construction = closing as ConstructedType;
         var definition = (MemberType)(construction?.Definition ?? closing);
-        var instance = construction is not null && (UnionSpecialization.NameOf(construction) is not null || Monomorph.PacksOf(definition).Count > 0) ? construction : null;
+        var lifted = SlotLift.Lifted(definition);
+        var instance = construction is not null && (lifted.Count > 0 || UnionSpecialization.NameOf(construction) is not null || Monomorph.PacksOf(definition).Count > 0) ? construction : null;
         var key = (instance ?? (IMistType)definition).FullyQualifiedName;
 
         if(!relays.holders.TryGetValue(key, out var holder))
@@ -167,7 +168,8 @@ internal sealed class HiddenSlotRelays
         {
             name = $"{stem}{holder.Names.Count}";
             holder.Names[(slot, stem)] = name;
-            using var spelled = instance is null ? TypeNameEmitter.Unsubstituted() : TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
+            using var spelled = instance is null ? TypeNameEmitter.Unsubstituted() : TypeNameEmitter.Substituting(lifted.Count == 0 ? TypeSubstitution.ForReceiver(instance)
+                : TypeSubstitution.ForParameters([.. definition.TypeParametersList, .. lifted], instance.TypeArguments));
             holder.Lines.AddRange(declare(TypeNameEmitter.Emit(instance ?? RespelledGroups.OpenOwner(definition)), name));
         }
 

@@ -302,7 +302,18 @@ internal static class QualifiedCall
         return InCopy(receiver, selected, path) is { Type: var type, Closing: var closing } copied
             && (type is not StructType || copied.Hidden
                 || (copied is { Restated: null, Answer: { Qualified: false, Mapping: null } } && StructRestatement(TypeNameEmitter.Closed(receiver!), selected, closing) is null))
-            ? SlotLift.Base(closing, type) ?? closing : null;
+            ? Spelled(closing, type, TypeNameEmitter.Closed(OptionalUnion.InnerType(receiver!) ?? receiver!)) : null;
+    }
+
+    public static bool IsGeneratedInCopy(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, StructType type)
+    {
+        return ThroughConstraint(Receiver(receiver), selected, path) is null && Name(Receiver(receiver), selected, target: receiver, path: path) is { } name
+            && !type.MethodsList.Exists(declared => declared.Name == name);
+    }
+
+    public static IMistType Spelled(IMistType closing, MemberType type, IMistType receiver)
+    {
+        return SlotLift.Base(closing, type) is { } filled ? TypeSubstitution.ForReceiver(receiver as ConstructedType).Apply(filled, interner: null) : closing;
     }
 
     public static bool AnyPropertyConstrainedInCopy()
@@ -342,16 +353,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
-            .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-
-        if(named.Count > 1 && path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner))
-        {
-            var taken = TypeNameEmitter.Closed(TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(path[^1], interner: null));
-            _ = named.RemoveAll(closing => !ContextKeys.Same(closing, taken));
-        }
-
-        if(named is not [var only])
+        if(Named(parameter, owner, path) is not { } only)
         {
             return null;
         }
@@ -378,6 +380,28 @@ internal static class QualifiedCall
 
         return RestatedInCopy(type, closed, found.Substitution, reached, answer)
             ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
+    }
+
+    private static IMistType? Named(TypeParameter parameter, AbstractType owner, IReadOnlyList<ConstructedType>? path)
+    {
+        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
+            .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+
+        if(named.Count > 1 && path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner))
+        {
+            var taken = TypeNameEmitter.Closed(TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(path[^1], interner: null));
+            _ = named.RemoveAll(closing => !ContextKeys.Same(closing, taken));
+        }
+
+        return named is [var only] ? only : null;
+    }
+
+    public static (IMistType Closing, TypeSubstitution Substitution)? ClosingInCopy(
+        TypeParameter parameter, IMistType closed, AbstractType owner, IReadOnlyList<ConstructedType> path)
+    {
+        return Named(parameter, owner, path) is { } only
+            && QualifiedAnswers.Reached(closed).FirstOrDefault(each => ContextKeys.Same(each.Closing, only)) is { Closing: { } reached } found
+            ? (reached, found.Substitution) : null;
     }
 
     private static Constrained? RestatedInCopy(

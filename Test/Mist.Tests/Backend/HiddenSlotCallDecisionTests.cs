@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -72,12 +74,48 @@ public sealed class HiddenSlotCallDecisionTests
         Assert.Null(HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
     }
 
+    [Theory]
+    [InlineData(false, false, "Add", "Int64", true)]
+    [InlineData(false, false, "Add", "String", false)]
+    [InlineData(false, false, "Other", "Int64", false)]
+    [InlineData(false, true, "Add", "Int64", true)]
+    [InlineData(true, false, "Add", "Int64", true)]
+    [InlineData(true, false, "Add", "String", false)]
+    public void ACopyNamesTheClosingWhereItsArgumentDeclaresAnotherMethodThatCouldTakeTheArguments(
+        bool structure, bool derived, string name, string rival, bool hidden)
+    {
+        var selected = Method(parent, "Add", "Int32");
+        ConcreteType conformer = structure ? HandBuiltModel.Struct("Value") : HandBuiltModel.Class("Value");
+        conformer.BaseAbstractTypes.Add(child);
+        _ = Method(conformer, "Add", "Int32");
+        ConcreteType argument = derived ? HandBuiltModel.Class("Derived", conformer) : conformer;
+        _ = Method(argument, name, rival);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([bounded], [argument]));
+
+        Assert.Same(hidden ? parent : null, HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
+        Assert.Null(HiddenSlot.Closing(Call(selected, argument, conditional: false)));
+    }
+
+    [Fact]
+    public void ACopyNamesTheClosingWhereItsArgumentDeclaresAMethodOfADefaultsName()
+    {
+        var selected = new Method("Add", built.Type("Int32"), [new Parameter("p0", built.Type("Int32"))], Public) { DeclaringType = parent, Body = HandBuiltModel.Block() };
+        parent.MethodsList.Add(selected);
+        var conformer = HandBuiltModel.Class("Value");
+        conformer.BaseAbstractTypes.Add(child);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([bounded], [conformer]));
+
+        Assert.Null(HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
+        _ = Method(conformer, "Add", "Int64");
+        Assert.Same(parent, HiddenSlot.Closing(Call(selected, bounded, conditional: false)));
+    }
+
     private static LocalReferenceExpression Held(IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", type));
     }
 
-    private Method Method(AbstractType owner, string name, string parameters)
+    private Method Method(MemberType owner, string name, string parameters)
     {
         var types = parameters.Split(',', StringSplitOptions.RemoveEmptyEntries);
         var method = new Method(name, built.Type("Int32"), [.. types.Select((type, i) => new Parameter($"p{i}", built.Type(type)))], Public) { DeclaringType = owner };

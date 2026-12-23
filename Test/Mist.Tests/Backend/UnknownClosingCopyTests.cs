@@ -68,7 +68,9 @@ public sealed class UnknownClosingCopyTests
     [InlineData("view", "derived", true, false)]
     [InlineData("view", "known", false, true)]
     [InlineData("view", "known", true, true)]
-    [InlineData("view", "view", true, true)]
+    [InlineData("view", "view", false, true)]
+    [InlineData("view", "view", true, false)]
+    [InlineData("view", "derived known", true, true)]
     [InlineData("abstract", "abstract", false, false)]
     [InlineData("abstract", "abstract", true, false)]
     public void ATupleIsJudgedByEachElementItHands(string closing, string argument, bool written, bool copied)
@@ -79,6 +81,22 @@ public sealed class UnknownClosingCopyTests
         Derived(Named(closing), Chained(parent, new TupleType([parent.TypeParametersList[0], slots.Int])), target, value);
 
         Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABaseThatImplementsAnAbstractOverItsParameterStaysGenericForAViewInATupleLiteral(bool nested)
+    {
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        var view = Named("view");
+        var target = new TupleType([view, slots.Int]);
+        var taken = new TupleType([parent.TypeParametersList[0], slots.Int]);
+        var value = Pair(view, target);
+        Derived(view, Chained(parent, nested ? new TupleType([taken, slots.Int]) : taken), nested ? new TupleType([target, slots.Int]) : target,
+            nested ? Pair(value, new TupleType([target, slots.Int])) : value);
+
+        Assert.False(Copied(parent));
     }
 
     [Theory]
@@ -146,7 +164,12 @@ public sealed class UnknownClosingCopyTests
 
     private TupleLiteralExpression Pair(IMistType first, TupleType target)
     {
-        return new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltRefinements.Local(first, "k"), HandBuiltModel.Literal(slots.Int, 3L)], [null, null], target);
+        return Pair(HandBuiltRefinements.Local(first, "k"), target);
+    }
+
+    private TupleLiteralExpression Pair(Expression first, TupleType target)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(slots.Int, 3L)], [null, null], target);
     }
 
     private IMistType Named(string name)

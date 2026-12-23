@@ -451,7 +451,7 @@ internal sealed partial class UnionSpecialization
         return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
     }
 
-    private static UnionSpecialization? Discover(ProgramModelClass model, DiagnosticBag diagnostics, bool copiesConverted)
+    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var interner = model.TypeInterner;
         var carried = new CarriedParameters();
@@ -517,15 +517,6 @@ internal sealed partial class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        var avoidable = false;
-
-        MemberType? takingView(MemberType derived, TypeSubstitution closing)
-        {
-            var taking = BaseTakingView(derived, closing, copiesConverted);
-            avoidable |= taking is not null && BaseTakingView(derived, closing, copiesConverted: false) is null;
-            return taking;
-        }
-
         void require(IMistType type, bool fromCall = false, bool ofExtensions = false)
         {
             foreach(var parameter in carried.Of(type))
@@ -571,7 +562,7 @@ internal sealed partial class UnionSpecialization
             require(parameter);
         }
 
-        requiredTypes.UnionWith(read.Select(type => takingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
+        requiredTypes.UnionWith(read.Select(type => BaseTakingView(type, TypeSubstitution.ForReceiver(null))).OfType<MemberType>());
 
         foreach(var type in read.Where(type => type.MethodsList.Exists(method => method.EnclosingConditions.Exists(condition => condition.EnclosingParameter?.ProjectedOwnership is null))))
         {
@@ -594,7 +585,7 @@ internal sealed partial class UnionSpecialization
                         require(constructed, ofExtensions: true);
                         requireEnclosing(carried.OfCopy(constructed));
 
-                        if(TypeParameterOccurrences.BearsUnknown(constructed) && takingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                        if(TypeParameterOccurrences.BearsUnknown(constructed) && BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
                         {
                             _ = requiredTypes.Add(reached);
                         }
@@ -779,11 +770,6 @@ internal sealed partial class UnionSpecialization
                     admitMethod(method, closed);
                 }
             }
-        }
-
-        if(growth.Unbounded && avoidable)
-        {
-            return null;
         }
 
         var extensionNodes = SourceTypes.ExtensionsOf(model)

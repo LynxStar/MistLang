@@ -91,6 +91,28 @@ public sealed class SelfCallRouteTests
     }
 
     [Theory]
+    [InlineData("plain", "return this.__mistDefaultλ0(3);")]
+    [InlineData("group", "__mistDefaultλ0(3)")]
+    [InlineData("mapped", "return this.SizeǀRestatedǀProbe_ISized(3);")]
+    public void ABodyADerivedStructAbsorbs_PassesTheSlotToTheDefaultItsBaseRan(string form, string call)
+    {
+        var root = Conforming(HandBuiltModel.Struct("Root"), 3);
+        var self = new ThisExpression(HandBuiltModel.Node(), root);
+        _ = Declare(root, "Go", form == "group" ? Group(receiver: null) : Through(self, size, [], [], []));
+        var leaf = HandBuiltModel.Struct("Leaf");
+        (leaf.Modifiers, leaf.BaseType) = (Public, root);
+        var own = Declare(leaf, form == "mapped" ? "Own" : "Size", HandBuiltModel.Literal(slots.Int, 5L));
+        if(form == "mapped")
+        {
+            leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, At(3), "Probe", [new MethodMapping(own, size, At(3))], [], HandBuiltModel.Node()));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Contains(Body(leaf), line => line.Contains(call, StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACallOnAConcreteReceiverReadsTheRunTimeSlotTheTypeStores(bool structure)

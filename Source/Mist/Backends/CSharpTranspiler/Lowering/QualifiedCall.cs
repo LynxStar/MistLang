@@ -241,6 +241,11 @@ internal static class QualifiedCall
             : selected;
     }
 
+    public static bool KeepsDefault(Method selected)
+    {
+        return KeptDefaultName(selected, selectedClosing: null, BodyEmitter.ImplicitWriter) is not null;
+    }
+
     private static string? KeptDefaultName(object? selected, IMistType? selectedClosing, ConcreteType? writer)
     {
         if(restating is not null || writer is not StructType || QualifiedAnswers.SlotOwner(selected) is null || selected is not Method method

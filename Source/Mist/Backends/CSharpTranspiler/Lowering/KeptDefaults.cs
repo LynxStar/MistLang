@@ -24,7 +24,7 @@ internal static class KeptDefaults
     public static bool Refused(StructType derived, Method slot, IMistType closing)
     {
         return (slot.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(slot, derived))
-            || (derived.IsRef && BodyWalker.DescendantsAndSelf(slot.Body!).Any(HandsOutThis))
+            || (derived.IsRef && BodyWalker.DescendantsAndSelf(slot.Body!).Any(BoxesThis))
             || CallsForStorage(derived, slot, closing);
     }
 
@@ -53,8 +53,14 @@ internal static class KeptDefaults
         return owners.Exists(owner => !reached.Exists(each => ReferenceEquals(each, owner)));
     }
 
-    private static bool HandsOutThis(object node)
+    private static bool BoxesThis(object node)
     {
+        if(node is FunctionReferenceExpression { Receiver: null, Method: { Modifiers.IsStatic: false, DeclaringType: not null } }
+            or InvocationExpression { Method: { Name: not ("ToString" or "GetType"), DeclaringType: not AbstractType }, Receiver: MemberAccessExpression { Receiver: ThisExpression } })
+        {
+            return true;
+        }
+
         var receiver = node switch
         {
             MemberAccessExpression access => access.Receiver,

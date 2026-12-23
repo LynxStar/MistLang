@@ -28,14 +28,30 @@ public sealed class KeptDefaultsTests
     [InlineData("hands out this", false, true)]
     [InlineData("hands out this", true, false)]
     [InlineData("calls through this", true, true)]
+    [InlineData("names its method", false, true)]
+    [InlineData("names its method", true, false)]
+    [InlineData("names a local function", true, true)]
+    [InlineData("calls an extension", false, true)]
+    [InlineData("calls an extension", true, false)]
+    [InlineData("hashes itself", true, false)]
+    [InlineData("prints itself", true, true)]
     public void ADefaultTheDerivedStructAnswers_IsKeptWhereCSharpCanHoldIt(string body, bool isRef, bool kept)
     {
         var async = DeclarationFragments.Public with { IsAsync = true };
         var self = new ThisExpression(HandBuiltModel.Node(), hold);
         var step = Declare(hold, "Step", Number(), body == "calls an async writer" ? async : null);
         var taking = Declare(hold, "Taking", Number(), null, new Parameter("who", hold));
+        var outer = new Method(body switch { "hashes itself" => "GetHashCode", "prints itself" => "ToString", _ => "Extended" }, model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = body.EndsWith("itself", StringComparison.Ordinal) ? model.Type("Object") : null,
+        };
+        var function = new FunctionType([], model.Type("Int32"));
+        var running = Declare(hold, "Running", Number(), null, new Parameter("what", function));
         var label = Declare(hold, "Label", body switch
         {
+            "names its method" => CloneFragments.Call(running, receiver: null, 40, new FunctionReferenceExpression(HandBuiltModel.Node(), null, step, function)),
+            "names a local function" => CloneFragments.Call(running, receiver: null, 40, new FunctionReferenceExpression(HandBuiltModel.Node(), null, outer, function)),
+            "calls an extension" or "hashes itself" or "prints itself" => CloneFragments.Call(outer, self, 40),
             "calls an async writer" => CloneFragments.Call(step, receiver: null, 40),
             "calls through this" => CloneFragments.Call(step, self, 40),
             "hands out this" => CloneFragments.Call(taking, receiver: null, 40, self),

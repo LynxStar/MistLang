@@ -93,7 +93,7 @@ internal static partial class DefaultWitnesses
             : [];
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
             .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
-            .SelectMany(ConstructorWitnesses.DefaultInputs);
+            .SelectMany(ConstructorWitnesses.WitnessInputs);
     }
 
     public static List<string?> MethodArguments(
@@ -102,7 +102,8 @@ internal static partial class DefaultWitnesses
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
             .Select(argument => (string?)argument).ToList();
-        var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
+        var (called, calledParameters) = ExtensionBlockEmitter.CallTypeArguments(method, typeArguments);
+        var namesCopy = TypeNameEmitter.SpecializedCallName(called, calledParameters, out _) is not null;
         var declared = method.TypeParametersList.Zip(typeArguments)
             .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
         var parameters = declared.ConvertAll(pair => pair.First);
@@ -223,7 +224,8 @@ internal static partial class DefaultWitnesses
             {
                 var refusal = $"() => throw new {TypeNames.Of("System.InvalidOperationException")}(\"A zero-filled struct does not say which closing of {TypeNameEmitter.Emit(product)} it defaults.\")";
                 yield return new FactorySupply(product, DefaultConstraintWitness.DelegateType(product),
-                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal);
+                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal,
+                    DefaultConstraintWitness.Name(parameter), () => $"() => {DefaultSynthesis.Expression(product)}");
             }
         }
     }
@@ -260,7 +262,7 @@ internal static partial class DefaultWitnesses
 
     public static bool IsWitnessed(TypeParameter parameter)
     {
-        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(parameter) == true;
+        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
@@ -370,30 +372,32 @@ internal static partial class DefaultWitnesses
 
     public static void EmitStorage(ConcreteType declaration, CSharpWriter writer)
     {
-        foreach(var parameter in Stored(declaration))
+        foreach(var (type, name) in StoredFactories(declaration))
         {
-            writer.WriteLine($"private readonly {DefaultConstraintWitness.Parameter(parameter)};");
-        }
-
-        foreach(var witness in ConstructorWitnesses.Stored(declaration))
-        {
-            writer.WriteLine($"private readonly {ConstructorWitnesses.Parameter(witness)};");
+            writer.WriteLine($"private readonly {type} {name};");
         }
     }
 
     public static void EmitAssignments(ConcreteType declaration, CSharpWriter writer)
     {
-        foreach(var parameter in Stored(declaration))
+        foreach(var (type, name) in StoredFactories(declaration))
         {
-            var name = DefaultConstraintWitness.Name(parameter);
-            writer.WriteLine($"this.{name} = {name};");
+            writer.WriteLine(HeldFactories.Keeps(declaration)
+                ? HeldFactories.Assignment(type, name)
+                : $"this.{name} = {name};");
         }
+    }
 
-        foreach(var witness in ConstructorWitnesses.Stored(declaration))
-        {
-            var name = ConstructorWitnesses.Name(witness);
-            writer.WriteLine($"this.{name} = {name};");
-        }
+    public static bool HasStorage(ConcreteType declaration)
+    {
+        return Stored(declaration).Count > 0 || ConstructorWitnesses.Stored(declaration).Count > 0;
+    }
+
+    public static IEnumerable<(string Type, string Name)> StoredFactories(ConcreteType declaration)
+    {
+        return Stored(declaration).Select(DefaultConstraintWitness.Parameter)
+            .Concat(ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(declaration)))
+            .Select(parameter => (parameter[..parameter.LastIndexOf(' ')], parameter[(parameter.LastIndexOf(' ') + 1)..]));
     }
 
     private static string? Argument(IMistType type, string? witnessReceiver = null)
@@ -406,7 +410,8 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return RestatedSource(type) ?? (DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null);
+        return RestatedSource(type)
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

@@ -106,6 +106,96 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Fact]
+    public void ArrayOfAClosingTheRegistryRefuses_HoldsAMarkedFactory()
+    {
+        var maker = Maker();
+        var pen = shapes.Type("Pen");
+        var holder = Holder();
+        var plain = Close(maker, Construct(holder, pen));
+        var optional = Close(maker, Construct(holder, Optional(pen)));
+        HeldFactories.Reset();
+
+        var emitted = new[] { plain, optional }.Select(element => EmitWithRuntime(Array(element)).Emitted).ToList();
+
+        Assert.StartsWith("MistArray.Stamp(new Probe.Maker<Probe.Holder<Pen>>[2], Probe.Maker<Probe.Holder<Pen>>.__FromParts("
+            + "MistHeldFactory.Of<System.Func<Probe.Holder<Pen>>>(() => new Probe.Holder<Pen>(", emitted[0], StringComparison.Ordinal);
+        Assert.Contains("MistHeldFactory.Of<System.Func<Probe.Holder<Pen>>>(", emitted[1], StringComparison.Ordinal);
+        Assert.NotEqual(emitted[0], emitted[1]);
+        Assert.True(HeldFactories.Used);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ArrayOfAStructClosedOverARunTimeValue_HoldsAFactoryCarryingTheValue(bool builds)
+    {
+        var parameter = builds ? Maker() : Keeper();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        var initializer = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", shapes.Integer));
+        var held = Construct(ring, new SlotCapture("n", shapes.Integer, shapes.Integer, initializer, 0).Value);
+        var element = Close(parameter, builds ? Holding(held) : held);
+        using var routes = SlotRoutes.Enter([slot]);
+        HeldFactories.Reset();
+
+        var (emitted, _) = EmitWithRuntime(Array(element));
+
+        Assert.Contains("MistHeldFactory.Of((int)(n), static __k => (System.Func<", emitted, StringComparison.Ordinal);
+        Assert.Contains(".__CreateDefault(__k)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StructOfAProgramWhoseArraysHoldFactories_ComparesAHeldFactoryAsTheNullOfAnyOtherZero(bool builds)
+    {
+        var parameter = builds ? Maker() : Keeper();
+        var pen = shapes.Type("Pen");
+        _ = Slot((ConcreteType)parameter.DeclaringType!, "Z", shapes.Integer);
+        _ = Close(parameter, builds ? Construct(Holder(), pen) : shapes.String);
+        _ = Close(parameter, builds ? Construct(Holder(), Optional(pen)) : Optional(shapes.String));
+        var factory = builds ? "__construct_T_0" : "__default_T";
+
+        var (emitted, runtime) = EmitDeclaration(parameter);
+
+        Assert.Contains($"private readonly MistHeldFactory<System.Func<T>> {factory}ǀ;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"private readonly System.Func<T> {factory} => {factory}ǀ.Read;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"this.{factory}ǀ = new MistHeldFactory<System.Func<T>>({factory});", emitted, StringComparison.Ordinal);
+        Assert.True(emitted.IndexOf("int Z", StringComparison.Ordinal) < emitted.IndexOf("private readonly MistHeldFactory", StringComparison.Ordinal));
+        Assert.Contains("private T Compared => MistHeldFactory.Marks(Read) ? null : Read;", runtime, StringComparison.Ordinal);
+        Assert.Contains("held && object.Equals(Compared, held.Compared);", runtime, StringComparison.Ordinal);
+        Assert.Contains("GetHashCode() => Compared?.GetHashCode() ?? 0;", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StructClosedOverAValueSlotOfItsWriterAlone_HoldsItsFactoryTheSameWay()
+    {
+        var parameter = Maker();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        using var routes = SlotRoutes.Enter([slot]);
+        _ = Close(parameter, Holding(Construct(ring, slot)));
+
+        var (emitted, _) = EmitDeclaration(parameter);
+
+        Assert.Contains("private readonly MistHeldFactory<System.Func<T>> __construct_T_0ǀ;", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StructOfAProgramWhoseRegistryAnswersEveryClosing_KeepsItsFactoryBare()
+    {
+        var parameter = Maker();
+        _ = Close(parameter, Holding(shapes.Type("Pen")));
+
+        var (emitted, _) = EmitDeclaration(parameter);
+
+        Assert.Contains("private readonly System.Func<T> __construct_T_0;", emitted, StringComparison.Ordinal);
+        Assert.False(HeldFactories.Used);
+    }
+
+    [Fact]
     public void ProductClosedOverAPrivateType_IsRegisteredByTheBodyThatNamesIt()
     {
         var parameter = Maker();
@@ -310,6 +400,63 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.DoesNotContain("typeof(System.Func<", runtime, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void StaticDefaultsOfTwoTypesThatShareADelegate_AreKeyedByTheTypeHoldingThem()
+    {
+        var first = SelfDefaulting("Registry");
+        _ = Close(first, shapes.String);
+        _ = Close(SelfDefaulting("Other"), Optional(shapes.String));
+        using var emitting = FieldReceiver.Holding(first.DeclaringType as ConcreteType ?? throw new InvalidOperationException(), "Registry<T>", []);
+
+        var (emitted, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), first));
+
+        Assert.StartsWith("(MistStaticDefaultFactory<System.Func<T>, Registry<T>>.Supplied ?? ", emitted, StringComparison.Ordinal);
+        Assert.Contains(Supplying("Probe.Registry<string>", "\"\""), runtime, StringComparison.Ordinal);
+        Assert.Contains(Supplying("Probe.Other<string>", "null"), runtime, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "\"\"")]
+    [InlineData(true, "null")]
+    public void StaticDefaultsTheRuntimeTypeDoesNotTellApart_AreThoseOfTheOnlyClosingTheProgramReads(bool readsOptional, string value)
+    {
+        var parameter = SelfDefaulting("Registry");
+        var plain = Close(parameter, shapes.String);
+        var optional = Close(parameter, Optional(shapes.String));
+        var program = shapes.Type("Program");
+        program.MethodsList.Add(new Method("Main", shapes.Integer, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = program,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new TypeReferenceExpression(HandBuiltModel.Node(), readsOptional ? optional : plain))),
+        });
+        using var emitting = FieldReceiver.Holding(program, "Registry<T>", []);
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.Contains(Supplying("Probe.Registry<string>", value), runtime, StringComparison.Ordinal);
+    }
+
+    private static string Supplying(string owner, string value)
+    {
+        return $"if(type == typeof(MistStaticDefaultFactory<System.Func<string>, {owner}>))\n        {{\n            return (System.Func<string>)(() => {value});";
+    }
+
+    private static UnionType Optional(IMistType type)
+    {
+        return new UnionType([type, new StructType("Void", "Standard", new Scope(null), null, null)]);
+    }
+
+    private TypeParameter SelfDefaulting(string name)
+    {
+        var registry = shapes.Type(name);
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", registry, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = SelfCreation(parameter),
+        });
+        return parameter;
+    }
+
     private TypeParameter SelfBuilding()
     {
         var registry = shapes.Type("Registry");
@@ -400,6 +547,23 @@ public sealed class ZeroedFactoryEmissionTests
         }
 
         return writer.ToString();
+    }
+
+    private (string Emitted, string Runtime) EmitDeclaration(TypeParameter parameter)
+    {
+        var writer = new CSharpWriter();
+        var runtime = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var anyEmitted = false;
+        HeldFactories.Reset();
+
+        using(Entered())
+        {
+            TypeEmitter.Emit((ConcreteType)parameter.DeclaringType!, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics, ref anyEmitted);
+            HeldFactories.Emit(runtime);
+        }
+
+        return (writer.ToString(), runtime.ToString());
     }
 
     private (string Emitted, string Runtime) EmitWithRuntime(Expression expression)

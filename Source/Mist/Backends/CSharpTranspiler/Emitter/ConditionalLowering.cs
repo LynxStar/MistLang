@@ -55,6 +55,7 @@ internal static class ConditionalLowering
         }
 
         BodyEmitter.RefuseSuspendedWrite(expression, diagnostics, lowered: true);
+        BodyEmitter.RefuseSuspendedReceiver(expression, diagnostics);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {
@@ -273,7 +274,7 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            if(UnitHoisting.DefersOnItsPath(assignment))
+            if(UnitHoisting.DefersOnItsPath(assignment) || BodyEmitter.ReplaysLentReceiver(assignment))
             {
                 var value = BodyEmitter.TemporaryName();
                 BodyEmitter.EmitSequenced(assignment.Value, $"{TypeNameEmitter.EmitInferable(assignment.Target.Type)} {value} = ", writer, diagnostics,
@@ -324,7 +325,9 @@ internal static class ConditionalLowering
 
         if(result is not null)
         {
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = default;");
+            var absent = expression is InvocationExpression conditional && UnknownUnions.Carrier(conditional.Type) is not null
+                ? BodyEmitter.RenderAbsentCall(conditional, diagnostics) : "default";
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = {absent};");
         }
 
         if(expression is InvocationExpression call && BodyEmitter.NeedsConditionalBranch(call))

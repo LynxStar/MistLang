@@ -67,7 +67,7 @@ public sealed class ProgramModel : IProgramModel
     /// records nothing a consumer reads. Nothing reads a registry during binding, which is what makes
     /// swapping them safe.
     /// </summary>
-    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false)
+    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false, bool keepsTree = false)
     {
         var interner = TypeInterner;
         if(isolateTypes)
@@ -81,13 +81,36 @@ public sealed class ProgramModel : IProgramModel
 
         try
         {
-            return trial();
+            return keepsTree ? trial() : TypeInterner.Trying(trial);
         }
         finally
         {
             TypeInterner = interner;
             (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) = kept;
         }
+    }
+
+    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt)
+    {
+        return Discarding<(T, Action)>(() =>
+        {
+            var result = attempt();
+            var (closures, widths, calls, drops, optionals, composites, namings) =
+                (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
+
+            return (result, keep);
+
+            void keep()
+            {
+                ConstructorConstraintClosures.Absorb(closures);
+                VariadicUses.Absorb(widths);
+                GenericCalls.Absorb(calls);
+                TaskDrops.Absorb(drops);
+                OptionalApplications.Absorb(optionals);
+                CompositeApplications.Absorb(composites);
+                TypeNamings.Absorb(namings);
+            }
+        });
     }
 
     internal List<ConformanceDeclaration> ConformancesList { get; } = [];

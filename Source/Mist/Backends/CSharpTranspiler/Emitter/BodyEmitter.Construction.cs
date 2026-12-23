@@ -279,7 +279,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitConstructionValue(Expression value, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(EmitConstructionConversion(value, type, writer, diagnostics))
+        if(EmitDelegateEntry(value, type, writer, diagnostics, output => EmitConstructionValue(value, value.Type, output, diagnostics))
+            || EmitConstructionConversion(value, type, writer, diagnostics))
         {
             return;
         }
@@ -344,7 +345,7 @@ internal static partial class BodyEmitter
         {
             if(awaited.Receiver is MemberAccessExpression { IsConditional: true })
             {
-                var present = PresentName(awaited);
+                var present = TemporaryName();
                 writer.Append($"({RenderAt(task, RelationalPrecedence, diagnostics)} is {{ }} {present} ? ");
                 EmitAwaitedConstruction(output => output.Append(present), writer);
                 writer.Append(" : default)");
@@ -460,7 +461,7 @@ internal static partial class BodyEmitter
         }
 
         var target = (call.Receiver as MemberAccessExpression)?.Receiver;
-        var receiver = AbstractDispatch.Held(target, EnclosingType);
+        var receiver = AbstractDispatch.Held(target, ImplicitReceiver);
         return ConstructionLowering.TracksAbstractDispatch(method)
             && AbstractDispatch.AnswerName(method, receiver, target) is null
             && AbstractDispatch.RestatedCallName(method, receiver) is null

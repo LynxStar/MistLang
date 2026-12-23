@@ -129,6 +129,91 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void TupleOfANonZeroDefault_IsFilledElementByElementAtAnyNesting()
+    {
+        var (seven, zero) = (Seven(), Zero());
+
+        Assert.Equal(
+            "MistStamp.Array(new (Zero, (Seven, Zero))[2], (Zero.__CreateDefault(), (Seven.__CreateDefault(), Zero.__CreateDefault())))",
+            Emit(Creation(new TupleType([zero, new TupleType([seven, zero])]))));
+        Assert.Equal(
+            "MistStamp.Span(stackalloc (Seven, Zero)[2], (Seven.__CreateDefault(), Zero.__CreateDefault()))",
+            Emit(Stackalloc(new TupleType([seven, zero]))));
+    }
+
+    [Fact]
+    public void TupleOfZeroDefaults_KeepsThePlainAllocation()
+    {
+        Assert.Equal("new (Zero, Zero)[2]", Emit(Creation(new TupleType([Zero(), Zero()]))));
+    }
+
+    [Fact]
+    public void TupleOfANonZeroDefault_IsRegisteredAsAValueOfItsOwnType()
+    {
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [new TupleType([Seven(), Zero()])]);
+
+        var (_, runtime) = EmitWithRuntime(Creation(parameter));
+
+        Assert.Contains(
+            "if(type == typeof((Seven, Zero)))\n        {\n            return ((Seven, Zero))(Seven.__CreateDefault(), Zero.__CreateDefault());",
+            runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OpenStructThatOnlyMentionsItsParameter_IsFilledWithTheDefaultTheBodyWrites()
+    {
+        var top = Construct(Top(), Parameter(shapes.Type("Bank")));
+
+        var (array, runtime) = EmitWithRuntime(Creation(top));
+
+        Assert.Equal("MistStamp.Array(new Probe.Top<T>[2], Probe.Top<T>.__CreateDefault())", array);
+        Assert.DoesNotContain("Probe.Top", runtime, StringComparison.Ordinal);
+        Assert.Equal("MistStamp.Span(stackalloc Probe.Top<T>[2], Probe.Top<T>.__CreateDefault())", Emit(Stackalloc(top)));
+        Assert.Equal(
+            "MistStamp.Array(new (Probe.Top<T>, Zero)[2], (Probe.Top<T>.__CreateDefault(), Zero.__CreateDefault()))",
+            Emit(Creation(new TupleType([top, Zero()]))));
+    }
+
+    [Fact]
+    public void OpenElementHoldingItsParameter_ReadsTheHolderForTheWholeValue()
+    {
+        var parameter = Parameter(shapes.Type("Bank"));
+        var (top, box) = (Construct(Top(), parameter), Construct(shapes.Box(isStruct: true), parameter));
+
+        Assert.Equal("MistStamp.Array(new Probe.Box<T>[2])", Emit(Creation(box)));
+        Assert.Equal("MistStamp.Array(new (Probe.Top<T>, T)[2])", Emit(Creation(new TupleType([top, parameter]))));
+    }
+
+    [Fact]
+    public void OpenStructOfAZeroDefault_KeepsThePlainAllocation()
+    {
+        var phantom = shapes.Type("Phantom", isStruct: true);
+        _ = Parameter(phantom);
+        _ = Slot(phantom, "Y", Intrinsic());
+
+        Assert.Equal("new Probe.Phantom<T>[2]", Emit(Creation(Construct(phantom, Parameter(shapes.Type("Bank"))))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StorageInAStructsLambda_ReadsTheDefaultWitnessTheMethodCaptured(bool onStack)
+    {
+        var top = shapes.Type("Top", isStruct: true);
+        _ = Parameter(top, defaultConstrained: true);
+        _ = Slot(top, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        var host = Assert.IsType<StructType>(shapes.Type("Host", isStruct: true));
+        var element = Construct(top, Parameter(host, defaultConstrained: true));
+        Expression storage = onStack ? Stackalloc(element) : Creation(element);
+        var function = new FunctionType([], storage.Type);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(
+            new LocalVariable("f", function), new LambdaExpression(HandBuiltModel.Node(), [], storage, null, false, function)));
+
+        Assert.Equal(["T"], BodyEmitter.StructDefaultCaptures(body, host).Select(parameter => parameter.Name));
+    }
+
+    [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {
         var (emitted, _) = EmitHiddenBody(hidden => Creation(hidden));
@@ -143,6 +228,36 @@ public sealed class BareStorageStampEmissionTests
 
         Assert.StartsWith("MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
         Assert.True(used);
+    }
+
+    [Fact]
+    public void ARegistrationInAStructsMethod_ReadsTheDefaultWitnessTheMethodCaptured()
+    {
+        var generic = shapes.Type("Generic");
+        var parameter = Parameter(generic, defaultConstrained: true);
+        var nested = new StructType("Nested", "Probe", new Scope(null), generic, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Public },
+        };
+        _ = Slot(nested, "Held", parameter);
+        _ = Slot(nested, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 3L));
+        var (blank, _) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [nested]);
+        var read = new Method("Read", shapes.Integer, [], new MemberModifiers())
+        {
+            DeclaringType = nested,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new ThisExpression(HandBuiltModel.Node(), nested))),
+        };
+        var writer = new CSharpWriter();
+
+        using(StorageStamping.Enter(model))
+        {
+            BodyEmitter.EmitMethodBody(read, read.Body, writer, new DiagnosticBag(), owner: nested);
+        }
+
+        var lines = writer.ToString().Split('\n', StringSplitOptions.TrimEntries);
+        Assert.Contains("var ǀ__default_T = this.__default_T;", lines);
+        Assert.Contains(lines, line => line.EndsWith(".__CreateDefault(ǀ__default_T));", StringComparison.Ordinal));
     }
 
     private (string Emitted, bool Used) EmitHiddenBody(Func<StructType, Expression> statement)
@@ -174,6 +289,14 @@ public sealed class BareStorageStampEmissionTests
         var seven = shapes.Type("Seven", isStruct: true);
         _ = Slot(seven, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
         return seven;
+    }
+
+    private ConcreteType Top()
+    {
+        var top = shapes.Type("Top", isStruct: true);
+        _ = Parameter(top);
+        _ = Slot(top, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        return top;
     }
 
     private ConcreteType Zero()

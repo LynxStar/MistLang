@@ -84,6 +84,7 @@ internal sealed partial class SlotRoutes : IDisposable
             }
         }
 
+        routes.KeepApart(model.TypesByFQN.Values.OfType<ClassType>().Where(type => ValueRouted(type).Count > 0));
         return routes;
     }
 
@@ -100,7 +101,7 @@ internal sealed partial class SlotRoutes : IDisposable
 
     public static bool IsValueRouted(TypeParameter parameter)
     {
-        return parameter is SpecializedSlot || current?.valueRouted.Contains(parameter) == true;
+        return parameter is SpecializedSlot || current?.valueRouted.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static bool RoutesAny => current?.valueRouted.Count > 0;
@@ -281,10 +282,23 @@ internal sealed partial class SlotRoutes : IDisposable
     {
         return type switch
         {
+            ConstructedType { Enclosing: null, Definition: MemberType { DeclaringType: MemberType outer } definition } bare when ValueRouted(outer).Count > 0
+                => new ConstructedType(definition, bare.TypeArguments, Own(outer)),
             ConstructedType constructed => constructed,
-            MemberType { DeclaringType: MemberType } nested when ValueRouted(nested).Count > 0 => new ConstructedType(nested, nested.TypeParametersList),
+            MemberType { DeclaringType: MemberType outer } nested when ValueRouted(nested).Count > 0 => new ConstructedType(nested, nested.TypeParametersList, Own(outer)),
             _ => null,
         };
+    }
+
+    private static ConstructedType? Own(IMistType? declaring)
+    {
+        if(declaring is not MemberType member)
+        {
+            return null;
+        }
+
+        var outer = Own(member.DeclaringType);
+        return outer is null && member.TypeParametersList.Count == 0 ? null : new ConstructedType(member, member.TypeParametersList, outer);
     }
 
     public static IMistType? Argument(IMistType? closing, TypeParameter slot)
@@ -323,11 +337,6 @@ internal sealed partial class SlotRoutes : IDisposable
     public static IReadOnlyList<TypeParameter> Carried(IReadOnlyList<TypeParameter> parameters)
     {
         return [.. ValueRouted(parameters), .. ClosingWitnesses.Witnessed(parameters)];
-    }
-
-    public static string Hidden(TypeParameter parameter)
-    {
-        return parameter.IsDependent ? $"__{parameter.Name}" : ClosingWitnesses.Name(parameter);
     }
 
     public static string Keyword(TypeParameter parameter)

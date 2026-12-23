@@ -20,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ConstraintSlotBridgeEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, VariadicUseRegistry? uses = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
@@ -40,15 +40,43 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
-                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source)
-                    || AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
+                if(filler?.Method is not { } source)
+                {
+                    continue;
+                }
+
+                var hidden = HiddenBelow(slot, source, substitution, fillers);
+                if(type is ClassType && hidden
+                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified && !ReferenceEquals(qualified.DeclaringType, type))
+                {
+                    foreach(var arguments in UnionSpecialization.CopiesOf(slot, qualified))
+                    {
+                        using var copy = TypeEmitter.Copying(slot, qualified, arguments);
+                        SlotBridgeBody.EmitForwarder(type, slot, qualified, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
+                    }
+
+                    continue;
+                }
+
+                if(AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
+                {
+                    if(type is ClassType conformer && hidden
+                        && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is { } mapping)
+                    {
+                        InheritedDefaultBridges.EmitInheritedMapping(conformer, mapping, interfaceName, writer, diagnostics, ref anyEmitted, uses);
+                    }
+
+                    continue;
+                }
+
+                if(AsyncPromotion.IsPromoted(source) || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null)
                 {
                     continue;
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type))
-                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
+                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
+                    || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null);
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
                 if(same && !renamed && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
@@ -59,10 +87,17 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
                 }
             }
         }
+    }
+
+    private static bool HiddenBelow(Method slot, Method source, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
+    {
+        return fillers.TakeWhile(nearer => !ReferenceEquals(nearer.Method, source)).Any(nearer => nearer.Method is { } method && method.Name == source.Name
+                && InheritedConditions.SetApart(method, source)
+                && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }
 
     public static bool Diverges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)

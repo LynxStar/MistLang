@@ -13,7 +13,7 @@ namespace Mist.ProgramModel.Model.Enums;
 /// describe the declaration. For a Mist parameter the two agree; for a projected CLR one it is not
 /// derivable, since <c>[In] ref</c> and a genuine <c>in</c> arrive as the same flag pair and require
 /// opposite keywords. <see cref="IsScoped"/> is likewise read from a projected CLR parameter only: its
-/// callee cannot return the reference it is handed.
+/// callee cannot return the reference it is handed, nor the view when it takes one by value.
 /// </remarks>
 public readonly record struct ParameterModifier(
     bool IsReadonly,

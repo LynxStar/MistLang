@@ -14,6 +14,7 @@ internal sealed record SpecializationUse(
     {
         var (symbol, name, fallback) = Declaration switch
         {
+            ExtensionGetter getter => (DiagnosticSnapshot.Symbol(getter, getter.Property.Name), getter.Property.Name, getter.DeclarationNode),
             Method method => (DiagnosticSnapshot.Symbol(method, method.Name), method.Name, method.DeclarationNode),
             MemberType type => (BackendFacts.Symbol(type, "", MistType.StripArity(type.Name)), MistType.StripArity(type.Name), type.DeclarationNode),
             _ => throw new InvalidOperationException(),

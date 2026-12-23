@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -68,15 +69,50 @@ internal static class DelegateLowering
     }
 
     /// <summary>
-    /// A type that remembers its CLR delegate is already that delegate in C#, and a lambda or a method group converts
-    /// by itself, so wrapping either would only change the identity of the delegate that arrives.
+    /// The delegate or function type a value is constructed as on entering a slot, the slot's own or the one constituent
+    /// of its union that has the value's shape, or null where the value enters as it is. A type that remembers its CLR
+    /// delegate is already that delegate in C#, and a lambda or a method group converts by itself, so wrapping either
+    /// would only change the identity of the delegate that arrives.
     /// </summary>
-    public static bool CrossesEntering(Expression value, IMistType? slot)
+    public static IMistType? Entered(Expression value, IMistType? slot)
     {
-        return value is not (LambdaExpression or FunctionReferenceExpression)
-            && value.Type is not FunctionType { ClrDelegateType: not null }
-            && slot is not FunctionType { ClrDelegateType: not null }
-            && NeedsConstruction(value.Type, slot);
+        if(slot is null || value is LambdaExpression or FunctionReferenceExpression)
+        {
+            return null;
+        }
+
+        var held = TypeNameEmitter.Closed(value.Type);
+        var target = Unaliased(TypeNameEmitter.Closed(slot));
+
+        if(target is not UnionType union)
+        {
+            return Crosses(held, target) ? target : null;
+        }
+
+        var crossed = union.Constituents.Where(constituent => Crosses(held, Unaliased(constituent))).ToList();
+        return crossed.Count == 1 && !union.Constituents.Any(constituent => Holds(held, Unaliased(constituent))) ? crossed[0] : null;
+    }
+
+    private static bool Crosses(IMistType held, IMistType target)
+    {
+        return held is not FunctionType { ClrDelegateType: not null }
+            && target is not FunctionType { ClrDelegateType: not null }
+            && NeedsConstruction(held, target)
+            ;
+    }
+
+    private static bool Holds(IMistType held, IMistType constituent)
+    {
+        return IsNominal(held) == IsNominal(constituent)
+            && DelegateShape.Of(held) is { } from
+            && DelegateShape.Of(constituent) is { } to
+            && (IsNominal(held) ? held.FullyQualifiedName == constituent.FullyQualifiedName : DelegateShape.SameShape(from, to))
+            ;
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
     }
 
     private static bool IsNominal(IMistType type)

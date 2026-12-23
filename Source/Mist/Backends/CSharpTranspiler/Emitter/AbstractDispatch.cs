@@ -144,7 +144,8 @@ internal static partial class AbstractDispatch
 
         foreach(var bound in Bounds(receiver))
         {
-            for(var type = Definition(bound) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
+            // A struct is emitted with every default it restates, its base struct's included, so what it leaves out is not there to call.
+            for(var type = Definition(bound) as ConcreteType; type is not null; type = type is ClassType ? Definition(type.BaseType) as ConcreteType : null)
             {
                 if(DefaultMemberDuplication.Restates(type, member))
                 {
@@ -159,6 +160,11 @@ internal static partial class AbstractDispatch
     public static string? RestatedCallName(Method? method, IMistType? receiver)
     {
         return Restating(method, receiver) is not null ? RestatedName((method?.SourceDeclaration ?? method)!) : null;
+    }
+
+    public static bool NamesConformersMember(Method method, ConcreteType conformer, Expression self)
+    {
+        return (AnswerName(method, conformer, self) ?? RestatedCallName(method, conformer) ?? DefaultMemberDuplication.ClosingCallName(method, conformer)) is not null;
     }
 
     public static IMistType? Held(Expression? receiver, IMistType? enclosing)
@@ -178,7 +184,7 @@ internal static partial class AbstractDispatch
         }
 
         var onSelf = QualifiedCall.OnSelf(receiver);
-        if(onSelf && QualifiedCall.Through(held, member, receiver) is not null)
+        if(onSelf && (QualifiedCall.KeepsDefault(member) || QualifiedCall.Through(held, member, receiver) is not null))
         {
             return null;
         }

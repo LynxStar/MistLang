@@ -7,6 +7,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -22,8 +23,11 @@ public sealed class EnclosingMemberBindingTests
     private readonly ClassType own;
     private readonly ConstructedType closing;
     private readonly CloneScope clone;
+    private readonly ClassType near;
+    private readonly ClassType box;
+    private readonly EnumType level;
 
-    // class Outer<T> { static T seed; static T Size; static T Next(); static T Echo<U>(); class Own { } }   type Mine = new Outer<int>.Own;
+    // class Outer<T> { static T seed; static T Size; static T Next(); static T Echo<U>(); class Own { } class Box { static T held; } enum Level { Low } }   type Mine = new Outer<int>.Own;
     public EnclosingMemberBindingTests()
     {
         context = new BuilderContext(built.Model, diagnostics, NullAmbientTypeProvider.Instance);
@@ -40,6 +44,12 @@ public sealed class EnclosingMemberBindingTests
         outer.MethodsList.Add(echo);
         own = new ClassType("Own", "Probe", outer.Scope, outer, null);
         outer.NestedTypes.Add(own);
+        near = new ClassType("Near", "Probe", outer.Scope, outer, null);
+        box = new ClassType("Box", "Probe", outer.Scope, outer, null) { Modifiers = modifiers with { IsStatic = false } };
+        box.FieldsList.Add(new Field("held", parameter, OwnershipKind.Unrestricted, modifiers) { DeclaringType = box });
+        level = new EnumType("Level", "Probe", outer.Scope, outer, null) { Modifiers = box.Modifiers };
+        level.MembersList.Add(new EnumMember("Low", false, null));
+        outer.NestedTypes.AddRange([box, level]);
         closing = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Int32")]);
         clone = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [], Enclosing = closing };
     }
@@ -70,17 +80,19 @@ public sealed class EnclosingMemberBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABareStaticInACloneDeclaredInsideTheTypeThatAnswers_IsWrittenThroughThatTypeOnlyInAConversion(bool converts)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ABareStaticInACloneDeclaredInsideTheTypeThatAnswers_IsWrittenThroughThatTypeInAConversionOrOverAnotherClosing(bool converts, bool isOwn)
     {
-        var near = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = new ClassType("Near", "Probe", outer.Scope, outer, null), Arguments = [], Enclosing = closing };
+        var enclosing = isOwn ? built.Interner.GetOrCreateConstructedType(outer, [outer.TypeParametersList[0]]) : closing;
+        var near = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = new ClassType("Near", "Probe", outer.Scope, outer, null), Arguments = [], Enclosing = enclosing };
         var conversion = new CastOperator(own, new Parameter("value", near.Clone), isImplicit: false, new MemberModifiers { IsStatic = true });
         Scope scope = converts ? new ConversionScope(near) { Conversion = conversion } : near;
 
         var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(scope), context));
 
-        Assert.Same(converts ? closing : null, WrittenOn(read.Through));
+        Assert.Same(converts || !isOwn ? enclosing : null, WrittenOn(read.Through));
     }
 
     [Fact]
@@ -131,6 +143,111 @@ public sealed class EnclosingMemberBindingTests
         var source = built.Interner.GetOrCreateConstructedType(mine, [built.Type("Int32")]);
 
         Assert.Same(closing, context.Resolver.EnclosingConstruction(own, new ConstructionScope(around, source)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Own", false)]
+    [InlineData("Near", true)]
+    public void ACloneDeclaredInsideTheGenericAroundItsSource_IsClosedByTheSourcesArgumentOnlyWhereItsOwnNameIsWritten(string written, bool isClosed)
+    {
+        var near = new ClassType("Near", "Probe", outer.Scope, outer, null);
+        var around = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = near, Arguments = [], Enclosing = closing };
+
+        Assert.Same(isClosed ? closing : null, context.Resolver.EnclosingConstruction(near, around, written));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Level", true)]
+    [InlineData("Box", true)]
+    [InlineData("Own", true)]
+    [InlineData("Level", false)]
+    [InlineData("Box", false)]
+    public void ANestedTypeNamedBareInACloneBody_IsClosedAsTheSourceIsExceptTheSourceItself(string written, bool isApart)
+    {
+        var near = CloneWithin(isApart ? closing : built.Interner.GetOrCreateConstructedType(outer, [outer.TypeParametersList[0]]));
+
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier(written), Within(near), context)).ReferencedType;
+
+        Assert.Same(isApart && written != "Own" ? closing : null, (named as ConstructedType)?.Enclosing);
+        Assert.Same(written switch { "Own" => near.Clone, "Box" => box, _ => level }, (named as ConstructedType)?.Definition ?? named);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AStaticOfANestedTypeNamedBareInACloneBody_IsReadFromThatTypeAtTheSourcesArgument()
+    {
+        var read = Assert.IsType<MemberAccessExpression>(ExpressionBinder.BindExpression(
+            BindingFragments.Expression(BindingFragments.Identifier("Box"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("held") }),
+            Within(CloneWithin(closing)), context));
+
+        Assert.Same(closing, Assert.IsType<ConstructedType>(WrittenOn(read)).Enclosing);
+        Assert.Same(built.Type("Int32"), read.Type);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AVariantPatternInACloneBody_TestsForTheEnumAtTheSourcesArgument()
+    {
+        var primary = BindingFragments.At<BareTypePatternPrimaryPatternNode>();
+        primary.Type = new TypeReferenceNode
+        {
+            First = new NamedSingleTypeRefSingleTypeRefNode
+            {
+                Name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token("Level"), IDENTIFIERs = [BindingFragments.Token("Low")] },
+            },
+        };
+        var held = built.Interner.GetOrCreateConstructedType(level, [], closing);
+        var pattern = new PatternNode
+        {
+            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
+        };
+
+        var tested = Assert.IsType<ComparisonPattern>(PatternBinder.Bind(pattern, held, Within(CloneWithin(closing)), context));
+
+        Assert.Same(held, tested.Bound.Type);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ANestedTypeInheritedFromAClosedBase_IsClosedAsThatBaseIs()
+    {
+        var derived = new ClassType("Derived", "Probe", new ProgramScope(built.Model), null, null) { BaseType = closing };
+
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Box"), Within(derived.Scope), context));
+
+        Assert.Same(closing, Assert.IsType<ConstructedType>(named.ReferencedType).Enclosing);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("another closing")]
+    [InlineData("its own closing")]
+    [InlineData("no base")]
+    public void ABareNestedTypeNamedInAClassNestedBesideIt_IsClosedByTheBaseItIsInheritedThrough(string basis)
+    {
+        var beside = new ClassType("Beside", "Probe", outer.Scope, outer, null)
+        {
+            BaseType = basis switch
+            {
+                "another closing" => closing,
+                "its own closing" => built.Interner.GetOrCreateConstructedType(outer, outer.TypeParametersList),
+                _ => null,
+            },
+        };
+        outer.NestedTypes.Add(beside);
+
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Own"), Within(beside.Scope), context));
+
+        Assert.Same(basis == "another closing" ? built.Interner.GetOrCreateConstructedType(own, [], closing) : own, named.ReferencedType);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private CloneScope CloneWithin(ConstructedType enclosing)
+    {
+        return new CloneScope(outer.Scope, own, new Scope(null)) { Clone = near, Itself = near, Arguments = [], Enclosing = enclosing };
     }
 
     private static IMistType? WrittenOn(MemberAccessExpression? access)

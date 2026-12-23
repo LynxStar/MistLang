@@ -164,7 +164,12 @@ internal sealed class CandidateSet(bool closesSignatures = false)
 
             var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)
                 ?? $"#{unresolved++}";
-            if(method.ConstraintOverloadName is not null)
+            if(methods.Exists(other => InheritedConditions.SetApart(method, other.Method)
+                && signature == OverloadSignature.Of(other.Method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)))
+            {
+                signature += string.Join("|", OverloadSignature.Conditions(method, TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null)));
+            }
+            else if(method.ConstraintOverloadName is not null)
             {
                 signature += string.Join("|", OverloadSignature.Conditions(method));
             }
@@ -302,13 +307,15 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             return result;
         }
 
-        var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])).ToList();
+        var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])
+            || AbstractDefaultCallAnalyzer.Ambiguous(candidate.Method, concrete).Count > 0).ToList();
         return overloaded.Count == 0 ? null : overloaded.ToDictionary(candidate => candidate, _ => (closings[0], (int?)null));
     }
 
     /// <summary>
     /// A class that declares its own overload of a default at the same arity exposes that overload alone under the
-    /// name, so a call that selects the default has to say which closing answers it even where only one is left.
+    /// name, so a call that selects the default has to say which closing answers it even where only one is left. So does a
+    /// call on any type whose own members answer the default's other closings, since the slot alone names all of them.
     /// </summary>
     private static bool ConformerOverloads(IMistType concrete, Method slot, IMistType closing)
     {

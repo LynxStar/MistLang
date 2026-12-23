@@ -26,7 +26,7 @@ internal static partial class BodyEmitter
     private static IEnumerable<SlotCapture> NestedCaptures(IMistType type)
     {
         return Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
-            ? constructed.TypeArguments.SelectMany(argument => (StructStamp.HeldByValue(Unaliased(TypeNameEmitter.Closed(argument))) is null ? [] : ClosingCaptures(argument))
+            ? constructed.TypeArguments.SelectMany(argument => (StructStamp.HoldsByValue(argument) ? ClosingCaptures(argument) : [])
                 .Concat(NestedCaptures(argument)))
             : [];
     }
@@ -37,7 +37,7 @@ internal static partial class BodyEmitter
             ? []
             : owned.Where(capture => !ReferenceEquals(capture.Initializer, size) && !IsPlainRead(capture.Initializer) && StampConsumes(element, capture));
 
-        return ahead.Concat(NestedCaptures(element)).Concat(StructStamp.Stamps(element) ? ReadTwice(element) : []);
+        return ahead.Concat(NestedCaptures(element)).Concat(HeldCaptures(element)).Concat(StructStamp.Stamps(element) ? ReadTwice(element) : []);
     }
 
     private static bool StampConsumes(IMistType element, SlotCapture capture)

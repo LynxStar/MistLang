@@ -117,12 +117,20 @@ internal static class MonomorphSet
     public static (IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> Types,
         VariadicUseRegistry Methods, SpecializationUse? Growth) Discover(ProgramModelClass model)
     {
+        var discovered = Discover(model, defaulted: true);
+        return discovered.Growth is null ? discovered : Discover(model, defaulted: false);
+    }
+
+    private static (IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> Types,
+        VariadicUseRegistry Methods, SpecializationUse? Growth) Discover(ProgramModelClass model, bool defaulted)
+    {
         var found = new SortedSet<(string Name, string Widths)>();
         var definitions = new Dictionary<string, MistType>(StringComparer.Ordinal);
         var entries = new Dictionary<(string, string), IReadOnlyList<int>>();
         var methods = new VariadicUseRegistry();
         var pending = new Queue<Monomorph>();
         var growth = new PackWidthGrowth();
+        var answers = new Lazy<ILookup<Method, Method>>(() => PackSlotAnswers.Of(model));
 
         void enqueue(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<int> widths)
         {
@@ -158,6 +166,33 @@ internal static class MonomorphSet
             return null;
         }
 
+        // A call through an abstract runs the member that fills the slot, so that member is needed at the call's widths too.
+        // Where that never ends, a slot with a default still compiles without it: the default answers the widths left out.
+        SpecializationUse? record(Method method, IReadOnlyList<int> widths)
+        {
+            if(!methods.Record(method, widths))
+            {
+                return null;
+            }
+
+            enqueue(method.TypeParametersList, widths);
+
+            if(method.DeclaringType is not AbstractType || (method.Body is not null && !defaulted))
+            {
+                return null;
+            }
+
+            foreach(var answer in answers.Value[method.SourceDeclaration ?? method])
+            {
+                if((growth.FindAnswering(method, answer, widths) ?? record(answer, widths)) is { } growing)
+                {
+                    return growing;
+                }
+            }
+
+            return null;
+        }
+
         var constructions = model.TypeInterner.ConstructedTypes.ToList();
         var calls = model.GenericCalls.All().ToList();
 
@@ -168,10 +203,7 @@ internal static class MonomorphSet
 
         foreach(var (method, widths) in model.VariadicUses.All())
         {
-            if(methods.Record(method, widths))
-            {
-                enqueue(method.TypeParametersList, widths);
-            }
+            _ = record(method, widths);
         }
 
         // A SPECIALIZATION ASKS FOR MORE. `Outer<params TArgs> { Inner<TArgs...> nested; }` at width
@@ -199,14 +231,9 @@ internal static class MonomorphSet
                     continue;
                 }
 
-                if(growth.Find(method, typeArguments, monomorph, widths) is { } growing)
+                if((growth.Find(method, typeArguments, monomorph, widths) ?? record(method, widths)) is { } growing)
                 {
                     return ([], methods, growing);
-                }
-
-                if(methods.Record(method, widths))
-                {
-                    enqueue(method.TypeParametersList, widths);
                 }
             }
         }

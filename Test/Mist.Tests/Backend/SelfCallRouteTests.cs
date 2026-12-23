@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -44,6 +45,71 @@ public sealed class SelfCallRouteTests
 
         Assert.Contains(lines, line => line.Contains("() => ((Probe.ISized)this).Size(1)", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("this.Size(", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGroupOnThisInARestatedDefaultBindsTheConformerWhoseMemberItNames(bool structure)
+    {
+        var child = new AbstractType("IAt", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        child.BaseAbstractTypes.Add(At(2));
+        _ = Declare(child, "Run", Group(new ThisExpression(HandBuiltModel.Node(), child)));
+        ConcreteType only = structure ? HandBuiltModel.Struct("Only") : HandBuiltModel.Class("Only");
+        only.Modifiers = Public;
+        only.BaseAbstractTypes.Add(child);
+        using var routes = SlotRoutes.Enter([n]);
+
+        var bound = Assert.Single(Body(only), line => line.Contains("__receiver =>", StringComparison.Ordinal));
+
+        Assert.StartsWith("return ((System.Func<Only, ", bound, StringComparison.Ordinal);
+        Assert.Contains("__receiver.SizeǀRestatedǀProbe_ISized(2)", bound, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("bare")]
+    [InlineData("this")]
+    [InlineData("lambda")]
+    public void AStructsClosureOverItsAbstractsDefaultPassesACopyOfTheSlot(string form)
+    {
+        var flex = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Flex<>"), "M", slots.Int);
+        flex.Modifiers = Public;
+        var m = flex.TypeParametersList[0];
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        _ = Declare(flex, "Self", form switch
+        {
+            "bare" => Group(receiver: null),
+            "this" => Group(new ThisExpression(HandBuiltModel.Node(), flex)),
+            _ => Lambda(Call(size, [], [], [])),
+        });
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = Body(flex);
+
+        Assert.Contains("var __Mǀcaptured = this.__M;", lines);
+        Assert.Contains(lines, line => line.Contains("SizeǀRestatedǀProbe_ISized(__Mǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("plain", "return this.__mistDefaultλ0(3);")]
+    [InlineData("group", "__mistDefaultλ0(3)")]
+    [InlineData("mapped", "return this.SizeǀRestatedǀProbe_ISized(3);")]
+    public void ABodyADerivedStructAbsorbs_PassesTheSlotToTheDefaultItsBaseRan(string form, string call)
+    {
+        var root = Conforming(HandBuiltModel.Struct("Root"), 3);
+        var self = new ThisExpression(HandBuiltModel.Node(), root);
+        _ = Declare(root, "Go", form == "group" ? Group(receiver: null) : Through(self, size, [], [], []));
+        var leaf = HandBuiltModel.Struct("Leaf");
+        (leaf.Modifiers, leaf.BaseType) = (Public, root);
+        var own = Declare(leaf, form == "mapped" ? "Own" : "Size", HandBuiltModel.Literal(slots.Int, 5L));
+        if(form == "mapped")
+        {
+            leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, At(3), "Probe", [new MethodMapping(own, size, At(3))], [], HandBuiltModel.Node()));
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Contains(Body(leaf), line => line.Contains(call, StringComparison.Ordinal));
     }
 
     [Theory]
@@ -133,6 +199,60 @@ public sealed class SelfCallRouteTests
         Assert.Contains(lines, line => line.Contains(call.Replace($"({at})", $"({at}, {(group ? "__arg0" : "r")})", StringComparison.Ordinal), StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARoutedDefaultADerivedStructAnswersItself_IsCalledUnderThatMembersName(bool keptForTheBase)
+    {
+        var child = new AbstractType("IChild", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        child.BaseAbstractTypes.Add(At(2));
+        _ = Declare(child, "Twice", Call(size, [], [], []));
+        var root = HandBuiltModel.Struct("Root");
+        root.Modifiers = Public;
+        root.BaseAbstractTypes.Add(child);
+        if(keptForTheBase)
+        {
+            _ = Declare(root, "Go", Call(size, [], [], []));
+        }
+
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = Public;
+        leaf.BaseType = root;
+        _ = Declare(leaf, "Size", HandBuiltModel.Literal(slots.Int, 3L));
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Contains("return SizeǀRestatedǀProbe_ISized(2);", Body(root));
+        Assert.Contains("return Size();", Body(leaf));
+        Assert.Equal(keptForTheBase, DefaultMemberDuplication.For(leaf, leaf.MethodsList).Exists(entry => ReferenceEquals(entry.Method, size)));
+        Assert.Null(AbstractDispatch.RestatedCallName(size, leaf));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARoutedDefaultADerivedStructsWithBlockMaps_IsCopiedOnlyWhereTheProgramCallsItByName(bool called)
+    {
+        var root = Conforming(HandBuiltModel.Struct("Root"), 2);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = Public;
+        leaf.BaseType = root;
+        var own = Declare(leaf, "Own", HandBuiltModel.Literal(slots.Int, 3L));
+        leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, At(2), "Probe", [new MethodMapping(own, size, At(2))], [], HandBuiltModel.Node()));
+        Expression[] calls = called ? [Call(size, [], [], [])] : [];
+        using var routes = SlotRoutes.Enter([n]);
+        using var named = NamedDefaults.Enter(calls.Select(call => new SourceRoot(call, leaf, MistAssembly.Synthetic, Member: null)));
+
+        Assert.Contains("return this.Own();", Body(leaf));
+        if(!called)
+        {
+            Assert.Empty(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
+            return;
+        }
+
+        Assert.Empty(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).CalledFrom!);
+        Assert.Contains($"public int {AbstractDispatch.RestatedCallName(size, leaf)}(int __N)", Body(leaf));
+    }
+
     [Fact]
     public void AStructsCopyOfADefaultCallsItsParentsSlotAtTheValueItWasGiven()
     {
@@ -197,6 +317,25 @@ public sealed class SelfCallRouteTests
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
+    public void AGetterNamesTheRestatedDefaultAndPassesTheSlotItsTypeStores(bool structure, bool group)
+    {
+        var flex = (ConcreteType)HandBuiltSlots.Generic(structure ? HandBuiltModel.Struct("Flex<>") : HandBuiltModel.Class("Flex<>"), "M", slots.Int);
+        var m = flex.TypeParametersList[0];
+        flex.Modifiers = Public;
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        Expression read = group ? Group(receiver: null) : Call(size, [], [], []);
+        flex.PropertiesList.Add(new Property("Read", read.Type, Public) { DeclaringType = flex, Getter = new PropertyAccessor { Body = Returning(read) } });
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = Body(flex);
+
+        Assert.Contains(lines, line => line.StartsWith("return ", StringComparison.Ordinal) && line.Contains("SizeǀRestatedǀProbe_ISized(__M)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
     [InlineData(true, true)]
     public void AStaticQualifiedInAnInheritedBodyIsPassedACopyOfTheInheritingStructsSlot(bool call, bool constructor)
     {
@@ -228,6 +367,30 @@ public sealed class SelfCallRouteTests
 
         Assert.Contains("var __Mǀcaptured = this.__M;", lines);
         Assert.Contains(lines, line => line.Contains("() => Probe.Box<TM>.Bump(__Mǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosureReadingAStructsBareStaticFindsItsStorageThroughACopyOfTheSlot(bool property)
+    {
+        var box = Box(out var capacity);
+        var shared = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
+        var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, shared) { DeclaringType = box };
+        var size = new Property("hits", slots.Int, shared) { DeclaringType = box, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        Expression read = property ? new PropertyReferenceExpression(HandBuiltModel.Node(), size) : new FieldReferenceExpression(HandBuiltModel.Node(), hits);
+        _ = box.MethodsList.RemoveAll(method => method.Name == "Raise");
+        box.PropertiesList.AddRange(property ? [size] : []);
+        box.FieldsList.AddRange(property ? [] : [hits]);
+        _ = Declare(box, "Read", Lambda(read));
+        var mid = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Mid<>"), "M", slots.Int);
+        mid.Modifiers = Public;
+        var passed = mid.TypeParametersList[0];
+        mid.BaseType = slots.Closed(box, passed);
+        using var routes = SlotRoutes.Enter([capacity, passed]);
+
+        Assert.Contains(Body(box), line => line.Contains("() => Probe.Box<TN>.__StaticsOf(__Nǀcaptured).hits", StringComparison.Ordinal));
+        Assert.Contains(Body(mid), line => line.Contains("() => Probe.Mid<TM>.__StaticsOf(__Mǀcaptured).hits", StringComparison.Ordinal));
     }
 
     private FunctionReferenceExpression Raising(Method bump, Expression? receiver)

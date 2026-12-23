@@ -31,11 +31,21 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-inside-a-comparison")]
     [InlineData("unknown-constant-twice")]
     [InlineData("long-constant-after-an-int-of-its-value")]
+    [InlineData("open-parameter-constant-twice")]
+    [InlineData("optional-long-constant-after-an-int-of-its-value")]
     [InlineData("tuple-property-after-its-whole-constituent")]
     [InlineData("tuple-property-after-a-base-test")]
     [InlineData("tuple-property-after-a-disjunction-holding-it")]
     [InlineData("nested-tuple-property-after-its-whole-constituent")]
     [InlineData("tuple-property-beside-an-open-parameter-left-whole")]
+    [InlineData("open-parameter-constant-after-a-disjunction-of-types")]
+    [InlineData("open-parameter-constant-after-its-type-and-value")]
+    [InlineData("open-member-constant-after-its-type-and-value")]
+    [InlineData("open-member-constant-after-a-disjunction-of-types")]
+    [InlineData("open-member-constant-after-a-test-of-the-parameter")]
+    [InlineData("nested-open-member-constant-after-its-type")]
+    [InlineData("tuple-open-constant-after-its-type-and-value")]
+    [InlineData("open-member-constant-after-the-negation-of-another-value")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -54,8 +64,18 @@ public sealed class NarrowedArmTests
     [InlineData("open-parameter-disjunction")]
     [InlineData("unknown-constant-after-a-disjunction-of-other-types")]
     [InlineData("unknown-constant-after-a-comparison-of-another-type")]
-    [InlineData("open-parameter-constant-after-a-disjunction-of-types")]
+    [InlineData("open-member-constant-after-another-value")]
+    [InlineData("open-member-constant-after-another-type-and-its-value")]
+    [InlineData("open-member-constant-after-a-constant-of-another-type")]
+    [InlineData("open-member-constant-beside-a-narrower-member")]
+    [InlineData("open-member-test-twice")]
+    [InlineData("open-member-constant-after-the-negation-of-a-type-or-another-value")]
+    [InlineData("nested-open-member-constant-after-the-negation-of-a-type-or-another-value")]
+    [InlineData("tuple-open-member-constant-after-the-negation-of-a-type-or-another-value")]
     [InlineData("unknown-int-constant-after-a-long-of-its-value")]
+    [InlineData("open-parameter-int-constant-after-a-long-of-its-value")]
+    [InlineData("optional-parameter-int-constant-after-a-long-of-its-value")]
+    [InlineData("union-int-constant-after-a-long-of-its-value")]
     [InlineData("tuple-property-beside-a-narrower-position")]
     [InlineData("tuple-property-after-another-value")]
     [InlineData("tuple-property-after-a-sibling")]
@@ -112,6 +132,16 @@ public sealed class NarrowedArmTests
             return h.Compare(unknown, ComparisonKind.Equal, value);
         }
 
+        ComparisonPattern constant(IMistType input, object value)
+        {
+            return h.Compare(input, ComparisonKind.Equal, value is long ? h.Literal(value, h.Built.Type("Int64")) : value);
+        }
+
+        UnionType optional(IMistType present)
+        {
+            return new UnionType([present, h.Built.Type("Void")]);
+        }
+
         TuplePattern pair(IMistType second, params Pattern[] elements)
         {
             return new TuplePattern(HandBuiltModel.Node(), elements, new TupleType([pets, second]), null, null);
@@ -124,6 +154,40 @@ public sealed class NarrowedArmTests
         var openPair = new TupleType([pets, open]);
         var nestedPair = new TupleType([petPair, integer]);
         var wide = h.Built.Type("Int64");
+        var owner = HandBuiltModel.Class("Owner");
+        var raw = new Field("Raw", open, default, new MemberModifiers());
+        var inner = new Field("Inner", owner, default, new MemberModifiers());
+        var openFirst = new TupleType([open, integer]);
+        var wideOne = h.Compare(open, ComparisonKind.Equal, h.Literal(1L, wide));
+
+        PropertyPattern member(Field field, Pattern pattern)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), owner,
+                [new PropertySubpattern(HandBuiltModel.Node(), field.Name, pattern, field.Type, new FieldResult(field, field.Type, []))]);
+        }
+
+        ConjunctionPattern typed(IMistType type, int value)
+        {
+            return new ConjunctionPattern(HandBuiltModel.Node(), open, [test(type), h.Compare(open, ComparisonKind.Equal, value)]);
+        }
+
+        TuplePattern first(Pattern element)
+        {
+            return new TuplePattern(HandBuiltModel.Node(), [element, whole], openFirst, null, null);
+        }
+
+        NegatedPattern not(PropertyPattern operand)
+        {
+            return new NegatedPattern(HandBuiltModel.Node(), owner, operand);
+        }
+
+        TuplePattern held(Pattern element)
+        {
+            return new TuplePattern(HandBuiltModel.Node(), [element, whole], new TupleType([owner, integer]), null, null);
+        }
+
+        var wideTwo = h.Compare(open, ComparisonKind.Equal, h.Literal(2L, wide));
+        var animalOrTwo = member(raw, any(open, test(animal), wideTwo));
         var above = aged(test(dog, dog), ComparisonKind.GreaterThan, 2);
         var rest = aged(test(dog, dog), ComparisonKind.LessThanOrEqual, 2);
 
@@ -158,9 +222,34 @@ public sealed class NarrowedArmTests
             "unknown-constant-after-a-comparison-of-another-type"
                 => (unknown, [h.Compare(unknown, ComparisonKind.GreaterThan, h.Literal(3L, h.Built.Type("Int64")))], equal(5)),
             "open-parameter-constant-after-a-disjunction-of-types" => (open, [any(open, test(integer), test(h.String))], h.Compare(open, ComparisonKind.Equal, "a")),
+            "open-parameter-constant-after-its-type-and-value" => (open, [typed(wide, 1)], wideOne),
+            "open-member-constant-after-its-type-and-value" => (owner, [member(raw, typed(wide, 1))], member(raw, wideOne)),
+            "open-member-constant-after-a-disjunction-of-types"
+                => (owner, [member(raw, any(open, test(integer), test(h.String)))], member(raw, h.Compare(open, ComparisonKind.Equal, "a"))),
+            "open-member-constant-after-a-test-of-the-parameter" => (owner, [member(raw, test(open))], member(raw, wideOne)),
+            "nested-open-member-constant-after-its-type" => (owner, [member(inner, member(raw, test(wide)))], member(inner, member(raw, wideOne))),
+            "tuple-open-constant-after-its-type-and-value" => (openFirst, [first(typed(wide, 1))], first(wideOne)),
+            "open-member-constant-after-another-value" => (owner, [member(raw, typed(wide, 2))], member(raw, wideOne)),
+            "open-member-constant-after-another-type-and-its-value" => (owner, [member(raw, typed(integer, 1))], member(raw, wideOne)),
+            "open-member-constant-after-a-constant-of-another-type" => (owner, [member(raw, h.Compare(open, ComparisonKind.Equal, 1))], member(raw, wideOne)),
+            "open-member-constant-beside-a-narrower-member" => (owner,
+                [new PropertyPattern(HandBuiltModel.Node(), owner, [.. member(raw, wideOne).Subpatterns, .. member(inner, member(raw, wideOne)).Subpatterns])],
+                member(raw, wideOne)),
+            "open-member-constant-after-the-negation-of-another-value" => (owner, [not(member(raw, wideTwo))], member(raw, wideOne)),
+            "open-member-constant-after-the-negation-of-a-type-or-another-value" => (owner, [not(animalOrTwo)], member(raw, wideOne)),
+            "nested-open-member-constant-after-the-negation-of-a-type-or-another-value"
+                => (owner, [not(member(inner, animalOrTwo))], member(inner, member(raw, wideOne))),
+            "tuple-open-member-constant-after-the-negation-of-a-type-or-another-value"
+                => (new TupleType([owner, integer]), [held(not(animalOrTwo))], held(member(raw, wideOne))),
+            "open-member-test-twice" => (owner, [member(raw, test(wide))], member(raw, test(wide))),
             "unknown-constant-twice" => (unknown, [equal(h.Literal(1L, wide))], equal(h.Literal(1L, wide))),
             "unknown-int-constant-after-a-long-of-its-value" => (unknown, [equal(h.Literal(1L, wide))], equal(1)),
             "long-constant-after-an-int-of-its-value" => (wide, [h.Compare(wide, ComparisonKind.Equal, 1)], h.Compare(wide, ComparisonKind.Equal, h.Literal(1L, wide))),
+            "open-parameter-constant-twice" => (open, [constant(open, 1L)], constant(open, 1L)),
+            "open-parameter-int-constant-after-a-long-of-its-value" => (open, [constant(open, 1L)], constant(open, 1)),
+            "optional-parameter-int-constant-after-a-long-of-its-value" => (optional(open), [constant(optional(open), 1L)], constant(optional(open), 1)),
+            "union-int-constant-after-a-long-of-its-value" => (new UnionType([integer, wide]), [constant(new UnionType([integer, wide]), 1L)], constant(new UnionType([integer, wide]), 1)),
+            "optional-long-constant-after-an-int-of-its-value" => (optional(wide), [constant(optional(wide), 1)], constant(optional(wide), 1L)),
             "tuple-property-after-its-whole-constituent" => (petPair, [pair(integer, test(dog, dog), whole)], pair(integer, three(dog, dog), one)),
             "tuple-property-after-a-base-test" => (animalPair, [pair(integer, test(dog), whole)], pair(integer, three(dog), one)),
             "tuple-property-after-a-disjunction-holding-it"

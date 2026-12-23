@@ -118,7 +118,7 @@ internal static partial class BodyEmitter
         }
 
         var member = AsyncAccessors.Member(target);
-        return IsSettled(flags) && !AsyncAccessors.UsesStorage(target) && !UnsafeReach.IsActive
+        return IsSettled(flags) && !AsyncAccessors.UsesStorage(target) && !UnsafeReach.MayReach(target)
             && !ConstructionLowering.TracksSetterCall(member)
             && !(member is Property property && ConstructionLowering.TracksPropertyStorage(property));
     }

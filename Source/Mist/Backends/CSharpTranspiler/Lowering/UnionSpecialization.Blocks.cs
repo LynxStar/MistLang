@@ -1,0 +1,199 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal sealed partial class UnionSpecialization
+{
+    public static IReadOnlyList<TypeParameter> ParametersOf(Method method)
+    {
+        return BlockCopyParameters(method) ?? method.TypeParametersList;
+    }
+
+    public static IReadOnlyList<TypeParameter>? BlockCopyParameters(Method method)
+    {
+        return active?.blocks.CopiedParameters(method.SourceDeclaration ?? method);
+    }
+
+    internal static object SourceMember(Method method)
+    {
+        return (method as ExtensionGetter)?.Property ?? (object)method;
+    }
+
+    public static TypeSubstitution Closing(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        return TypeSubstitution.ForParameters(ParametersOf(method), arguments);
+    }
+
+    /// <summary>
+    /// The extension methods copied once per closing of their block's type parameters as well as their own. The methods
+    /// of one block share its parameters, so what each method writes decides whether that method is copied, and one
+    /// that writes nothing over them stays a C# generic.
+    /// </summary>
+    private sealed class BlockMethods
+    {
+        private readonly Dictionary<Method, IReadOnlyList<TypeParameter>> copied = [];
+
+        private readonly List<Candidate> candidates = [];
+
+        private readonly CarriedParameters carried;
+
+        public BlockMethods(ProgramModelClass model, CarriedParameters carried)
+        {
+            this.carried = carried;
+            foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block is { TypeParametersList.Count: > 0, DeclarationNode: not null }))
+            {
+                candidates.AddRange(block.MethodsList.Select(method => new Candidate(method, method.Body, block)));
+                candidates.AddRange(block.PropertiesList.Where(property => property.Getter is not null).Select(property => new Candidate(
+                    ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null), (object?)property.Getter!.Body ?? property.Getter.ExpressionBody, block)));
+            }
+        }
+
+        public int Count => copied.Count;
+
+        public IReadOnlyDictionary<Method, IReadOnlyList<TypeParameter>> Copied => copied;
+
+        public IReadOnlyList<TypeParameter>? CopiedParameters(Method method)
+        {
+            return copied.GetValueOrDefault(method);
+        }
+
+        public bool IsOnlyInAnother(IHasTypeParameters owner, object part)
+        {
+            return owner is Method method && copied.ContainsKey(method) && candidates.Exists(candidate => candidate.Holds(part, this))
+                && !candidates.Exists(candidate => candidate.Method.Equals(method) && candidate.Holds(part, this));
+        }
+
+        public IReadOnlyList<TypeParameter> ParametersOf(IHasTypeParameters declaration)
+        {
+            return (declaration is Method method ? CopiedParameters(method) : null) ?? declaration.TypeParametersList;
+        }
+
+        public IReadOnlyList<IMistType> Arguments(MethodUse use)
+        {
+            return copied.ContainsKey(use.Method) ? [.. use.BlockArguments, .. use.Arguments] : use.Arguments;
+        }
+
+        /// <summary>
+        /// Where the method stands in its block when a copied overload takes the same C# parameters at this closing, as
+        /// <c>Get(T)</c> and <c>Get(bool)</c> do where <c>T</c> is <c>bool</c>.
+        /// </summary>
+        public int? IndexAmongAlike(Method method, IReadOnlyList<IMistType> arguments)
+        {
+            if(!copied.TryGetValue(method, out var parameters) || method is not { DeclaringBlock: { } block })
+            {
+                return null;
+            }
+
+            var taken = closedOver(method, parameters);
+            var isAlike = block.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name
+                && copied.TryGetValue(other, out var others) && others.Count == parameters.Count && other.ParametersList.Count == taken.Count
+                && closedOver(other, others).Zip(taken).All(pair => EmittedType.IsSame(pair.First, pair.Second, interner: null)));
+
+            return isAlike ? block.MethodsList.IndexOf(method) : null;
+
+            List<IMistType> closedOver(Method overload, IReadOnlyList<TypeParameter> closed)
+            {
+                var closing = TypeSubstitution.ForParameters(closed, arguments);
+                return overload.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null));
+            }
+        }
+
+        public void Require(HashSet<MemberType> requiredTypes, HashSet<Method> requiredMethods)
+        {
+            foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
+            {
+                if(candidate.ProducesAbsence || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
+                {
+                    copied.Add(candidate.Method, [.. candidate.Block.TypeParametersList, .. candidate.Method.TypeParametersList]);
+                    _ = requiredMethods.Add(candidate.Method);
+                }
+
+                bool isUnspelled(IMistType type)
+                {
+                    return (type is UnionType || (type is ConstructedType { Definition: MemberType definition } && requiredTypes.Contains(definition)))
+                        && isOpen(type);
+                }
+
+                bool isCopiedCall(MethodUse use)
+                {
+                    return requiredMethods.Contains(use.Method) && Arguments(use).Any(isOpen);
+                }
+
+                bool isOpen(IMistType type)
+                {
+                    return carried.Of(type).Any(parameter => parameter is not PackElementType && candidate.Block.TypeParametersList.Contains(TypeParameterReach.Source(parameter)));
+                }
+            }
+        }
+
+        private sealed class Candidate
+        {
+            public Candidate(Method method, object? body, ExtensionBlock block)
+            {
+                Method = method;
+                Block = block;
+                var nodes = body is not null ? BodyWalker.DescendantsAndSelf(body).ToList() : [];
+                ProducesAbsence = ProducesAbsenceOf(nodes, block.TypeParametersList);
+                Calls = [.. nodes.Select(Use).OfType<MethodUse>()];
+                Written = [.. MethodEmitter.SignatureTypes(method).Concat(method.Modifiers.IsStatic || block.ResolvedReceiverType is null ? [] : [block.ResolvedReceiverType])
+                    .Concat(nodes.SelectMany(NestedUnionDependencies.NamedTypes)).Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()
+                    .SelectMany(Parts).Where(type => type is ConstructedType || (type is UnionType && OptionalUnion.InnerType(type) is null))
+                    .Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()];
+            }
+
+            public Method Method { get; }
+
+            public ExtensionBlock Block { get; }
+
+            public bool ProducesAbsence { get; }
+
+            public List<MethodUse> Calls { get; }
+
+            public List<IMistType> Written { get; }
+
+            public bool Holds(object part, BlockMethods blocks)
+            {
+                return part is MethodUse use
+                    ? Calls.Exists(call => call.Method.Equals(use.Slot ?? use.Method) && blocks.Arguments(call).SequenceEqual(use.Arguments))
+                    : Written.Contains(part);
+            }
+
+            private static IEnumerable<IMistType> Parts(IMistType type)
+            {
+                var parts = CarrierVisibility.Parts(type);
+                if(type is ConstructedType { Enclosing: { } enclosing })
+                {
+                    parts = parts.Append(enclosing);
+                }
+
+                return parts.SelectMany(Parts).Prepend(BodyEmitter.Unaliased(type));
+            }
+
+            private static MethodUse? Use(object node)
+            {
+                return node switch
+                {
+                    InvocationExpression { Method: { } method } call => MethodUse.Of(method, call.Receiver switch
+                    {
+                        MemberAccessExpression access => access.TypeArguments,
+                        MethodReferenceExpression reference => reference.TypeArguments,
+                        _ => [],
+                    }),
+                    ExtensionPropertyAccessExpression read when ExtensionPropertyCalls.Getter(read)?.Method is { } getter => MethodUse.Of(getter, []),
+                    FunctionReferenceExpression reference => MethodUse.Of(reference.Method, reference.TypeArguments),
+                    _ => null,
+                };
+            }
+        }
+    }
+}

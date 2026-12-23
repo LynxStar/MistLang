@@ -10,6 +10,8 @@ namespace Mist.ProgramAnalysis.Handling;
 
 internal readonly record struct HandedArgument(Expression Value, object? Parameter, string Name, bool IsByWritableReference);
 
+internal readonly record struct HandedContext(object Source, IMistType Key, Expression? Value, object? Own);
+
 /// <summary>
 /// One member a node calls, under the key its signature is recorded by: a method's declaration, or a property's or an
 /// indexer's accessor. <see cref="Member"/> is null for a function value, of whose body nothing is known.
@@ -27,6 +29,26 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
     public NewExpression? Building { get; init; }
 
     public bool IsPure { get; init; }
+
+    public IReadOnlyList<HandedContext> Context { get; init; } = [];
+
+    public Method? LocalFunction => Member is Method { DeclaringType: null, DeclaringBlock: null } function ? function : null;
+
+    /// <summary>
+    /// Whether a .NET member is known to run <paramref name="given"/>, a function, before it returns. One that keeps the
+    /// function, or returns a sequence that runs it while something reads it, may run it under other blocks.
+    /// </summary>
+    public bool RunsAtOnce(HandedArgument given)
+    {
+        return IsForeign && Member is Method method && given.Parameter is Parameter { Type: not TypeParameter } && MistType.StripArity((DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType)?.FullyQualifiedName ?? "") switch
+        {
+            "Standard.List" or "System.Collections.Generic.List" or "System.Array" => method is not Constructor,
+            "Standard.Array" => true,
+            "System.Exception" => method.Name is "Catch",
+            "System.Linq.Enumerable" => PurityJudge.DefinitionOf(method.ReturnType) is not AbstractType,
+            _ => false,
+        };
+    }
 
     public bool IsAbstract => RunsOnInstance && !IsForeign && DeclaringType is AbstractType;
 

@@ -33,6 +33,7 @@ internal static class RuntimeFiles
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
         Write(UnknownClosings.Used, "__UnknownClosings.g.cs", UnknownClosings.Emit, outputDir, files);
         Write(UnknownReturns.Used, "__UnknownReturns.g.cs", UnknownReturns.Emit, outputDir, files);
+        Write(UnknownPlaceRelays.Used, "__UnknownPlaces.g.cs", UnknownPlaceRelays.Emit, outputDir, files);
         Write(UnknownEntries.Used, "__UnknownEntries.g.cs", UnknownEntries.Emit, outputDir, files);
         Write(FlagChanges.Used(), "__Flags.g.cs", FlagChanges.Emit, outputDir, files);
         Write(HeldUnions.Used, "__UnionPayloads.g.cs", HeldUnions.Emit, outputDir, files);
@@ -42,6 +43,7 @@ internal static class RuntimeFiles
         {
             Write(StorageStamping.Used(), "__Stamping.g.cs", StorageStamping.Emit, outputDir, files);
             Write(ZeroedFactories.Used, "__Factories.g.cs", ZeroedFactories.Emit, outputDir, files);
+            Write(HeldFactories.Used, "__HeldFactories.g.cs", HeldFactories.Emit, outputDir, files);
             Write(ConstructorConstraintInterfaces.Used(), "__ConstructorConstraints.g.cs", ConstructorConstraintInterfaces.Emit, outputDir, files);
         }
     }

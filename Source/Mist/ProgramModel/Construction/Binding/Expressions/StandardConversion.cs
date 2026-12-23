@@ -63,7 +63,7 @@ internal static class StandardConversion
 
         return (IsStruct(from) && IsStruct(to) && ConversionRelation.Inherits(from, to))
             || (to is UnionType && ConversionRelation.IsWithin(from, to))
-            || (from is EnumType { UnderlyingType: { } underlying } && !EmittedType.IsForeign(from) && converts(underlying, to))
+            || (EnumClosings.Underlying(from) is { } underlying && !EmittedType.IsForeign(from) && converts(underlying, to))
             || ConversionRelation.DeclaredOn(from).Concat(ConversionRelation.DeclaredOn(to)).Any(function =>
                 function.Operator.IsImplicit && converts(from, function.Parameter) && converts(function.Result, to));
 
@@ -116,7 +116,7 @@ internal static class StandardConversion
         return views.Count > 0
             ? views.Exists(view => view.TypeArguments.Zip(((ConstructedType)target).TypeArguments).All(pair =>
                 ConvertsReference(pair.First, pair.Second, interner) || ConvertsReference(pair.Second, pair.First, interner)))
-            : types.Exists(type => type is ITupleType or EnumType or IFunctionType || EmittedType.IsForeign(type));
+            : types.Exists(type => type is ITupleType or IFunctionType || EnumClosings.Declared(type) is not null || EmittedType.IsForeign(type));
     }
 
     private static List<IMistType> Wider(IMistType type)

@@ -7,6 +7,7 @@ using Mist.Driver;
 using Mist.Driver.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelType = Mist.ProgramModel.Model.ProgramModel;
@@ -174,6 +175,18 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    private void OfferRuntimeConstructors(IMistType intrinsic, Type clrType)
+    {
+        if(intrinsic is ConcreteType concrete)
+        {
+            concrete.RuntimeConstructors = new Lazy<IReadOnlyList<Constructor>>(() =>
+                concrete.TypeParametersList.Count == clrType.GetGenericArguments().Length
+                    ? [.. ConstructorProjector.Of(concrete, clrType, ProjectingResolver()).Where(constructor => constructor.Modifiers.Accessibility is Accessibility.Public)]
+                    : []);
+        }
+    }
+
     private (Dictionary<string, DeclaredType> Shells, Dictionary<string, Type> ClrTypes) CreateShells(
         Dictionary<string, IMistType> wellKnownTypes, ClrMetadataRows metadata, IReadOnlySet<Assembly> upFront)
     {
@@ -201,8 +214,9 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                 var clrName = clrType.Name;
                 var fqn = string.IsNullOrEmpty(ns) ? clrName : $"{ns}.{clrName}";
 
-                if(wellKnownTypes.ContainsKey(fqn))
+                if(wellKnownTypes.TryGetValue(fqn, out var intrinsic))
                 {
+                    OfferRuntimeConstructors(intrinsic, clrType);
                     continue;
                 }
 

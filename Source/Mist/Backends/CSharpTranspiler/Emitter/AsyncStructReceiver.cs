@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -22,9 +23,15 @@ internal static class AsyncStructReceiver
     /// </summary>
     public static bool HasStorageForm(Method? method)
     {
-        return AsyncLentLocations.AsyncBody(method) is { DeclaringType: StructType { IsRef: false } receiver, Modifiers.IsStatic: false } declaration
+        return (AsyncLentLocations.AsyncBody(method) ?? StoredDefaults.Synchronous(method)) is { DeclaringType: StructType { IsRef: false } receiver, Modifiers.IsStatic: false } declaration
             && !RequiresLocation(declaration) && AsyncReceiverSignatures.WritesThroughRebind(declaration, receiver)
             && !ConstructionLowering.TracksCall(declaration);
+    }
+
+    public static bool HasInstanceForm(Method method, StructType owner)
+    {
+        return AsyncPromotion.Interner is { } interner && ConformanceAnalyzer.ReceiverChain(owner).Any(link =>
+            ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)));
     }
 
     public static bool AcceptsStorage(Method? method)
@@ -66,6 +73,11 @@ internal static class AsyncStructReceiver
     {
         AsyncLentLocations.Refuse(call.Method!, call.Node, "the conditional receiver selects a value inside optional storage", diagnostics);
         writer.Append("default!");
+    }
+
+    public static void RefuseHeld(Method method, SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        AsyncLentLocations.Refuse(method, node, "the default runs a member that holds the struct's location while it awaits; store the awaited value in a local first", diagnostics);
     }
 
     public static void RefuseDefault(Method method, SyntaxNode node, DiagnosticBag diagnostics)

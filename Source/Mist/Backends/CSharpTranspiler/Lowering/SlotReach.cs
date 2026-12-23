@@ -40,17 +40,23 @@ internal sealed class SlotReach : IDisposable
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
     private readonly IReadOnlyList<(IMistType Passed, string Source)> defaults;
+    private readonly IReadOnlyList<PassedFactory> products;
     private readonly bool every;
     private readonly string site;
+    private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private bool keys;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
-        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null)
+        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null,
+        IReadOnlyList<PassedFactory>? products = null)
     {
         enclosing = current;
         this.sources = sources;
         this.factories = factories ?? [];
         this.defaults = defaults ?? [];
+        this.products = products ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -63,11 +69,20 @@ internal sealed class SlotReach : IDisposable
 
     public static string Read(TypeParameter slot)
     {
-        return Read(slot, SlotRoutes.Hidden(slot));
+        return Read(slot, Unsourced(slot));
+    }
+
+    private static string Unsourced(TypeParameter slot)
+    {
+        var hidden = SlotRoutes.Hidden(slot);
+        return ReceiverSpelling.CarriedType is StructType or ConstructedType { Definition: StructType } && SlotRoutes.Carried(ReceiverSpelling.CarriedType).Contains(TypeParameterReach.Written(slot))
+            ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
     }
 
     public static string Read(TypeParameter slot, string fallback)
     {
+        slot = TypeParameterReach.Written(slot);
+
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
@@ -122,10 +137,13 @@ internal sealed class SlotReach : IDisposable
             .OfType<IMistType>()
             .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
             .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
-            .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
+            .Concat(grouped.Select(node => OwnClosing(node, owner)).OfType<IMistType>())
+            .Concat(nested.OfType<InvocationExpression>().SelectMany(call => BodyEmitter.CallTypeArguments(call)?.Arguments ?? []))
+            .SelectMany(type => copied ? [type, TypeNameEmitter.Closed(type)] : new[] { type })
+            .SelectMany(SlotSensitivity.Reached)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
-        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
+        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node) || FindsHeldStorage(node, owner)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
@@ -155,24 +173,138 @@ internal sealed class SlotReach : IDisposable
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
     }
 
+    private static bool FindsHeldStorage(object node, StructType owner)
+    {
+        return node switch
+        {
+            FieldReferenceExpression { Field: var field } => StaticHolders.IsHeld(field, owner),
+            PropertyReferenceExpression { Property: var property } => StaticHolders.IsHeld(property, owner),
+            _ => false,
+        };
+    }
+
+    private static IMistType? OwnClosing(object node, StructType owner)
+    {
+        var (method, receiver, selected) = node switch
+        {
+            InvocationExpression call => (call.Method, Operands.ReceiverOf(call), call.DefaultClosing),
+            FunctionReferenceExpression group => (group.Method, group.Receiver, group.DefaultClosing),
+            _ => (null, null, null),
+        };
+
+        return method is not null && QualifiedCall.OnSelf(receiver) && AbstractDispatch.Dispatched(method)
+            && AbstractDispatch.Answer(method, owner, receiver) is null ? AbstractDispatch.Closing(method, receiver: null, owner, selected) : null;
+    }
+
     private static bool IsSupplied(TypeParameter slot)
+    {
+        return Finds(slot, out var source) && source is not null;
+    }
+
+    public static bool IsOutOfReach(IMistType nested)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(reach.sources.TryGetValue(slot, out var source))
+            if(reach.left.Contains(nested))
             {
-                return source is not null;
+                return true;
             }
         }
 
+        return SlotRoutes.ValueRouted(nested).Any(slot => Finds(slot, out var source) && source is null);
+    }
+
+    /// <summary>
+    /// A bare nested type passed to a copy reads the same slot as one the copy's own body names, and only the
+    /// parameter it was passed through tells them apart, so this takes the type as written, before it is closed.
+    /// </summary>
+    public static IDisposable? OfPassed(IMistType written)
+    {
+        var types = new List<IMistType>();
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.passed.Count > 0)
+            {
+                types.AddRange(TypeParameterReach.Collect(written).SelectMany(parameter => reach.passed.GetValueOrDefault(parameter) ?? []));
+            }
+        }
+
+        if(types.Count == 0)
+        {
+            return null;
+        }
+
+        var leaving = new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a type passed to a copy");
+        leaving.left.UnionWith(types);
+        return leaving;
+    }
+
+    public static IDisposable? OfKey(IEnumerable<TypeParameter> witnesses)
+    {
+        if(!ClosingWitnesses.AnyPassedToCopies || IsKey)
+        {
+            return null;
+        }
+
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        foreach(var witness in witnesses)
+        {
+            sources[TypeParameterReach.Written(witness)] = $"{Read(witness)}.Key";
+        }
+
+        return new SlotReach(sources, every: false, "a witness's key") { keys = true };
+    }
+
+    public static bool IsKey
+    {
+        get
+        {
+            for(var reach = current; reach is not null; reach = reach.enclosing)
+            {
+                if(reach.keys)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    private static bool Finds(TypeParameter slot, out string? source)
+    {
+        slot = TypeParameterReach.Written(slot);
+
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.sources.TryGetValue(slot, out source))
+            {
+                return true;
+            }
+        }
+
+        source = null;
         return false;
     }
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        var read = TypeParameterReach.Collect(closed).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
-            .Where(parameter => ClosingWitnesses.IsWitnessed(parameter) && parameter.DeclaringMethod is null
-                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == SlotRoutes.Hidden(parameter)).ToList();
+        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
+    }
+
+    public static string? Held(IMistType built, IMistType? enclosing, Func<string?> lambda)
+    {
+        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out var held);
+        var written = lambda();
+        return holding is not null && written is not null && holding.sources.Values.Any(name => written.Contains(name!, StringComparison.Ordinal))
+            ? $"{held}{written} }}" : written;
+    }
+
+    private static SlotReach? OfStructLambda(IEnumerable<TypeParameter> slots, IMistType? enclosing, out string? held)
+    {
+        var read = slots.Select(TypeParameterReach.Written).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+            .Where(parameter => parameter.DeclaringMethod is null
+                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == Unsourced(parameter)).ToList();
         if(read.Count == 0)
         {
             held = null;
@@ -189,7 +321,7 @@ internal sealed class SlotReach : IDisposable
             sources[read[i]] = names[i];
         }
 
-        return new SlotReach(sources, every: false, "a witness's test");
+        return new SlotReach(sources, every: false, "a lambda in a struct");
     }
 
     internal static IEnumerable<object> StructClosureNodes(object body, bool includeFunctionReferences = false)
@@ -304,9 +436,9 @@ internal sealed class SlotReach : IDisposable
 
         var carried = SlotRoutes.Carried(declaring);
         var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
-        var (factories, defaults) = Restated(declaring, (StructType)absorbing, closing);
+        var (factories, defaults, products) = Restated(declaring, (StructType)absorbing, closing);
 
-        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0)
+        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0 && products.Count == 0)
         {
             return null;
         }
@@ -334,15 +466,16 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(
             sources, every: false,
             $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with",
-            factories, defaults);
+            factories, defaults, products);
     }
 
-    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults) Restated(
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults, IReadOnlyList<PassedFactory> Products) Restated(
         MemberType declaring, StructType absorbing, ConstructedType? closing)
     {
         return declaring is StructType ancestor && closing is not null
-            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing))
-            : ([], []);
+            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing),
+                ConstructorWitnesses.RestatedProducts(ancestor, closing))
+            : ([], [], []);
     }
 
     public static IDisposable OfAbsorbingHolder(StructType holder, Method? absorbed = null)
@@ -354,20 +487,42 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
-        var (factories, defaults) = absorbed?.DeclaringType is MemberType declaring
-            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], []);
+        var (factories, defaults, products) = absorbed?.DeclaringType is MemberType declaring
+            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], [], []);
 
         return new SlotReach(sources, every: false, "the static method of the absorbing struct",
-            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults);
+            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults, products);
+    }
+
+    public static string? Construction(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            foreach(var passed in reach.products)
+            {
+                if(ConversionRelation.IsIdentity(passed.Product, product) && ConstructorWitnesses.Same(passed.Signature, signature))
+                {
+                    return passed.Source;
+                }
+            }
+        }
+
+        return null;
     }
 
     public static string? Factory(ConstructorFactoryWitness witness)
+    {
+        return Factory(witness.Parameter, witness.Index)
+            ?? (witness.Parameter is SettledParameter { Written: var written } ? Factory(written, witness.Index) : null);
+    }
+
+    private static string? Factory(TypeParameter parameter, int index)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             foreach(var (held, source) in reach.factories)
             {
-                if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                if(ReferenceEquals(held.Parameter, parameter) && held.Index == index)
                 {
                     return source;
                 }
@@ -378,6 +533,11 @@ internal sealed class SlotReach : IDisposable
     }
 
     public static string? Default(IMistType type)
+    {
+        return Passed(type) ?? (type is SettledParameter { Written: var written } ? Passed(written) : null);
+    }
+
+    private static string? Passed(IMistType type)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
@@ -424,23 +584,25 @@ internal sealed class SlotReach : IDisposable
             $"the copy of '{MistType.StripArity(instance.Definition.Name)}' emitted for '{TypeDisplay.Mist(instance)}', which is one C# type for every value of it standing in its type arguments");
     }
 
-    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments, Method? answer = null)
     {
         var name = MistType.StripArity(method.Name);
 
         return OfSpecialized(
-            arguments, method.TypeParametersList,
-            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
-            TypeSubstitution.ForMethod(method, arguments),
-            $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
+            arguments, UnionSpecialization.ParametersOf(method),
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(UnionSpecialization.ParametersOf(method))],
+            UnionSpecialization.Closing(method, arguments),
+            $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments",
+            answer?.TypeParametersList);
     }
 
     private static (TypeSubstitution, IDisposable?) OfSpecialized(
         IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own, IReadOnlyList<TypeParameter> bodySlots,
-        TypeSubstitution substitution, string site)
+        TypeSubstitution substitution, string site, IReadOnlyList<TypeParameter>? answering = null)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
+        var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -450,19 +612,28 @@ internal sealed class SlotReach : IDisposable
                 continue;
             }
 
-            foreach(var slot in TypeParameterReach.Collect(argument).Where(SlotRoutes.IsValueRouted))
+            foreach(var slot in TypeParameterReach.Collect(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && bodySlots.Contains(slot)))
             {
-                if(!bodySlots.Contains(slot))
-                {
-                    sources[slot] = null;
-                    continue;
-                }
-
                 if(!renamed.Bindings.ContainsKey(slot))
                 {
                     var fromArgument = new SpecializedSlot(slot);
                     sources[fromArgument] = null;
                     renamed = renamed.With(slot, fromArgument);
+                }
+            }
+
+            foreach(var slot in SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !renamed.Bindings.ContainsKey(slot) && !bodySlots.Contains(slot)))
+            {
+                sources[slot] = null;
+            }
+
+            var nested = SlotSensitivity.NestedInRouted(argument).Where(type => SlotRoutes.ValueRouted(type).Any(bodySlots.Contains)).ToList();
+            if(nested.Count > 0)
+            {
+                passed.Add((own[ordinal], nested));
+                if(ordinal < answering?.Count)
+                {
+                    passed.Add((answering[ordinal], nested));
                 }
             }
 
@@ -473,7 +644,18 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        return (substitution, sources.Count == 0 ? null : new SlotReach(sources, every: false, site));
+        if(sources.Count == 0 && passed.Count == 0)
+        {
+            return (substitution, null);
+        }
+
+        var copy = new SlotReach(sources, every: false, site);
+        foreach(var (parameter, types) in passed)
+        {
+            copy.passed[parameter] = types;
+        }
+
+        return (substitution, copy);
     }
 
     internal static string Owner(TypeParameter slot)

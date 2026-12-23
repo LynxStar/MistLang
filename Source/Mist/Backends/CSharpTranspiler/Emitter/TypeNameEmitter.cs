@@ -28,6 +28,9 @@ internal static partial class TypeNameEmitter
     private static bool unnamed;
 
     [ThreadStatic]
+    private static bool signing;
+
+    [ThreadStatic]
     private static bool spellingCase;
 
     [ThreadStatic]
@@ -47,7 +50,7 @@ internal static partial class TypeNameEmitter
     public static IDisposable Substituting(TypeSubstitution substitution, bool abstractSignature = false)
     {
         var enclosing = substituting;
-        substituting = new Frame(substitution, enclosing, abstractSignature);
+        substituting = new Frame(substitution.Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
     }
 
@@ -74,6 +77,17 @@ internal static partial class TypeNameEmitter
         var outer = oblivious;
         oblivious = true;
         return new ObliviousScope(outer);
+    }
+
+    /// <summary>
+    /// Spells every type C# reads as one in a signature the same way, whichever of its names Mist wrote: no nullable
+    /// annotation, no tuple element name, <c>object</c> for <c>dynamic</c>, and the CLR struct a <c>?</c> or a tuple stands for.
+    /// </summary>
+    public static IDisposable Signing()
+    {
+        var outer = (oblivious, unnamed, signing);
+        (oblivious, unnamed, signing) = (true, true, true);
+        return new SigningScope(outer);
     }
 
     internal static bool IsOblivious()
@@ -104,8 +118,9 @@ internal static partial class TypeNameEmitter
             return null;
         }
 
-        var closed = typeArguments.TakeLast(method.TypeParametersList.Count).Select(Closed).ToList();
-        if(closed.Count != method.TypeParametersList.Count || !UnionSpecialization.IsClosed(closed))
+        var copied = UnionSpecialization.ParametersOf(method).Count;
+        var closed = typeArguments.TakeLast(copied).Select(Closed).ToList();
+        if(closed.Count != copied || !UnionSpecialization.IsClosed(closed))
         {
             return null;
         }
@@ -362,6 +377,12 @@ internal static partial class TypeNameEmitter
             && SlotBases.Eligible(definition);
     }
 
+    /// <summary>Whether C# has a name for the type, which it has not for a closing holding <c>unknown</c>.</summary>
+    internal static bool IsNamed(IMistType type)
+    {
+        return !ContainsUnknown(Closed(type)) && !ReachesUnknownValue(type);
+    }
+
     private static bool ReachesUnknownValue(IMistType type)
     {
         return Closed(type) switch
@@ -377,6 +398,11 @@ internal static partial class TypeNameEmitter
 
     private static string MapMemberType(MemberType memberType)
     {
+        if(signing && memberType.FullyQualifiedName == "System.Object")
+        {
+            return Emit(UnknownType.Instance);
+        }
+
         if(ClrSpelling.Spelling(memberType) is { } substituted)
         {
             return substituted;
@@ -389,7 +415,7 @@ internal static partial class TypeNameEmitter
     /// Built segment by segment because <see cref="IMistType.FullyQualifiedName"/> keeps the arity
     /// marker a generic segment is registered under, leaving a nesting path that is not a C# name.
     /// </summary>
-    private static string Qualified(DeclaredType type)
+    internal static string Qualified(DeclaredType type)
     {
         var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var name = MistType.StripArity(type.Name);
@@ -456,6 +482,14 @@ internal static partial class TypeNameEmitter
         public void Dispose()
         {
             oblivious = outer;
+        }
+    }
+
+    private sealed class SigningScope((bool Oblivious, bool Unnamed, bool Signing) outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            (oblivious, unnamed, signing) = outer;
         }
     }
 

@@ -61,7 +61,7 @@ internal static class IdentifierBinder
             },
             TypeResult { IsFailed: true } => new ErrorExpression(node),
             TypeResult { Slot: { } slot } closed => new TypeReferenceExpression(node, context.ProgramModel.TypeInterner.ReadOf(slot, closed.Type)),
-            TypeResult type => new TypeReferenceExpression(node, type.Type),
+            TypeResult type => new TypeReferenceExpression(node, context.Resolver.CloseNamed(type, ctx.Scope, name, node)),
             MethodGroupResult { Methods.Count: > 0 } group => new MethodGroupExpression(node, null, name, group.Methods, null)
             {
                 Paths = group.Paths,

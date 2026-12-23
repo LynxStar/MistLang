@@ -17,7 +17,7 @@ internal static class DefaultEmitter
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         using var witnessing = DefaultWitnesses.Witnessing(type);
-        var self = TypeEmitter.EmitTypeName(type);
+        var self = TypeEmitter.EmitOwnName(type);
         var name = TypeEmitter.CleanName(type);
         var sentinel = DefaultSynthesis.UsesSentinel(type);
         var witnesses = DefaultWitnesses.FactoryNames(type);
@@ -247,7 +247,7 @@ internal static class DefaultEmitter
     private static void EmitValue(
         Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null, string? construction = null)
     {
-        StatementHost.EmitInPlace(value, writer,
+        StatementHost.EmitInPlace(value, writer, diagnostics,
             () => BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction));
     }
 

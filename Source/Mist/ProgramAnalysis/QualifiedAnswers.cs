@@ -65,7 +65,7 @@ internal static class QualifiedAnswers
     /// Where a type lists the closing again, the nearest type from it up that fills the slot answers ahead of a farther
     /// ancestor's qualified or mapped member, as in C#. Where none before that ancestor fills it, its answer is kept
     /// (explicit-closing-implementations 5.4 and 8.3). A body an ancestor wrote (<paramref name="writer"/>) keeps the
-    /// answer it has there, so a struct nearer than its writer does not answer ahead for it: struct inheritance overrides
+    /// answer it has there, so no member of a struct nearer than its writer answers it: struct inheritance overrides
     /// nothing.
     /// </summary>
     public static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
@@ -74,12 +74,17 @@ internal static class QualifiedAnswers
         var links = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
         var written = !links.Exists(link => ReferenceEquals(link.Type, writer));
         var listed = false;
-        foreach(var (type, _, chain) in links)
+        foreach(var (index, (type, _, chain)) in links.Index())
         {
-            yield return (type, chain);
             written = written || ReferenceEquals(type, writer);
+            if(written)
+            {
+                yield return (type, chain);
+            }
+
             listed = listed || (written && type.BaseType is not null && Lists(type, chain, closing));
-            if(listed && Fills(type, chain, closing, slot, substitution, interner))
+            var inherited = links.Skip(index + 1).Select(link => (link.Type, link.Substitution));
+            if(listed && Fills(type, chain, closing, slot, substitution, interner, inherited))
             {
                 yield break;
             }
@@ -93,12 +98,14 @@ internal static class QualifiedAnswers
     }
 
     private static bool Fills(
-        ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
+        ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner,
+        IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> inherited)
     {
         var name = slot is Method named ? named.Name : ((Property)slot).Name;
         return Mapped(type.ConformancesList.SelectMany(conformance => conformance.Mappings), closing, name, slot, substitution) is not null || (slot is Method method
             ? type.MethodsList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
-                && own.Name == name && SlotSignatures.Answers(method, own, substitution, chain, interner))
+                && own.Name == name && SlotSignatures.Answers(method, own, substitution, chain, interner)
+                && !ConformanceAnswers.LeavesToInherited(method, own, substitution, chain, inherited, interner))
             : type.PropertiesList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
                 && own.Name == name && SlotSignatures.Agree(substitution.Apply(((Property)slot).Type, interner), chain.Apply(own.Type, interner))));
     }
@@ -144,11 +151,11 @@ internal static class QualifiedAnswers
         var signature = chosen.Substitution is { } receiverSubstitution && selected is Method slot
             ? OverloadSignature.Of(slot, receiverSubstitution, interner: null)
             : null;
-        foreach(var (closing, substitution, mappings) in closings)
+        foreach(var (closing, substitution) in closings)
         {
             if((signature is null || signature == OverloadSignature.Of((Method)selected!, substitution, interner: null))
                 && (admits is null || selected is not Method called || admits(called, substitution))
-                && Answer(start, closing, selected!, substitution, mappings, writer) is { } answer)
+                && Answer(start, closing, selected!, substitution, writer) is { } answer)
             {
                 answers.Add(answer);
             }
@@ -164,11 +171,11 @@ internal static class QualifiedAnswers
             return null;
         }
 
-        foreach(var (each, substitution, mappings) in Closings(receiver, abstractType))
+        foreach(var (each, substitution) in Closings(receiver, abstractType))
         {
             if(ContextKeys.Same(each, closing))
             {
-                return Answer(receiver, each, selected, substitution, mappings, writer);
+                return Answer(receiver, each, selected, substitution, writer);
             }
         }
 
@@ -213,10 +220,10 @@ internal static class QualifiedAnswers
         return closing is not null and not ErrorType && ReferenceEquals((closing as ConstructedType)?.Definition ?? closing, abstractType);
     }
 
-    private static List<(IMistType Closing, TypeSubstitution Substitution, IEnumerable<MemberMapping> Mappings)> Closings(IMistType receiver, AbstractType abstractType)
+    private static List<(IMistType Closing, TypeSubstitution Substitution)> Closings(IMistType receiver, AbstractType abstractType)
     {
         return ReachedByOwner(receiver).Where(each => ReferenceEquals(each.Abstract, abstractType))
-            .Select(each => (each.Closing, each.Substitution, each.Owner.ConformancesList.SelectMany(conformance => conformance.Mappings))).ToList();
+            .Select(each => (each.Closing, each.Substitution)).ToList();
     }
 
     internal static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Reached(IMistType receiver)
@@ -248,20 +255,28 @@ internal static class QualifiedAnswers
     }
 
     private static ClosingAnswer? Answer(
-        IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, IEnumerable<MemberMapping> mappings, ConcreteType? writer)
+        IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConcreteType? writer)
     {
         if(selected is Property property)
         {
             return Property(receiver, closing, property, substitution, interner: null, writer) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
-                : Mapped(mappings, closing, property.Name, property, substitution);
+                : Mapped(receiver, closing, property.Name, property, substitution, writer);
         }
 
         var slot = (Method)selected;
         slot = slot.SourceDeclaration ?? slot;
 
         return Method(receiver, closing, slot, substitution, interner: null, writer) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
-            : Mapped(mappings, closing, slot.Name, slot, substitution)
+            : Mapped(receiver, closing, slot.Name, slot, substitution, writer)
                 ?? (slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null);
+    }
+
+    private static ClosingAnswer? Mapped(
+        IMistType receiver, IMistType closing, string name, object slot, TypeSubstitution substitution, ConcreteType? writer)
+    {
+        return Qualifying(receiver, closing, slot, substitution, interner: null, writer)
+            .Select(link => Mapped(link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings), closing, name, slot, substitution))
+            .FirstOrDefault(answer => answer is not null);
     }
 
     private static ClosingAnswer? Mapped(IEnumerable<MemberMapping> mappings, IMistType closing, string name, object slot, TypeSubstitution substitution)

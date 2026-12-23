@@ -25,11 +25,13 @@ internal static class FieldReceiver
 
     public static ConcreteType? Emitting => holders?.Source;
 
+    public static string? EmittingName => holders?.Spelling;
+
     public static string Of(Field field)
     {
         if((ReceiverSpelling.Carries && !ReceiverSpelling.HasCell) || field.DeclaringType is not { } declaring)
         {
-            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic);
+            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic, field.Name);
         }
 
         return (field.Modifiers.IsStatic ? Holder(declaring, field) : ReceiverSpelling.This) + ".";

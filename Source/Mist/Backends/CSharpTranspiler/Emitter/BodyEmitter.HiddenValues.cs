@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -60,7 +61,7 @@ internal static partial class BodyEmitter
         }
 
         var closures = StoredFactoryReads(SlotReach.StructClosureNodes(body), stored, owner);
-        var nested = ConstructorWitnesses.Factories(NestedInputs(body)).Select(read => (read.Parameter, read.Index)).ToHashSet();
+        var nested = ConstructorWitnesses.Factories(NestedInputs(body)).Select(read => (TypeParameterReach.Written(read.Parameter), read.Index)).ToHashSet();
         return nested.Count == 0 ? closures
             : [.. stored.Where(factory => closures.Contains(factory) || nested.Contains((factory.Parameter, factory.Index)))];
     }
@@ -88,7 +89,7 @@ internal static partial class BodyEmitter
         var nodes = BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression).ToList();
 
         return (factories.Count > 0 && StoredFactoryReads(nodes, factories).Count > 0 ? HiddenKinds.Factories : HiddenKinds.None)
-            | (defaults.Count > 0 && nodes.SelectMany(PassedDefaults).Any(defaults.Contains) ? HiddenKinds.Defaults : HiddenKinds.None);
+            | (defaults.Count > 0 && nodes.SelectMany(node => Defaults(HiddenInputs(node))).Any(defaults.Contains) ? HiddenKinds.Defaults : HiddenKinds.None);
     }
 
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(
@@ -97,7 +98,7 @@ internal static partial class BodyEmitter
         var reads = nodes.SelectMany(node => owner is not null && StaticHolders.ImplicitCallHolder(node, owner) is { } holder
                 ? FactoryReads(node).Concat(StaticHolders.AbsorbingFactories(holder))
                 : FactoryReads(node))
-            .Select(read => (read.Parameter, read.Index)).ToHashSet();
+            .Select(read => (TypeParameterReach.Written(read.Parameter), read.Index)).ToHashSet();
         return [.. stored.Where(factory => reads.Contains((factory.Parameter, factory.Index)))];
     }
 
@@ -115,14 +116,61 @@ internal static partial class BodyEmitter
             DefaultExpression value => ConstructorWitnesses.DefaultInputs(value.Type),
             ArrayCreationExpression storage => StructStamp.FactoryInputs(storage.ElementType),
             StackallocExpression storage => StructStamp.FactoryInputs(storage.ElementType),
-            _ => CallFactoryInputs(node),
+            _ => CallFactoryInputs(node).Concat(CallDefaultInputs(node)),
+        };
+    }
+
+    private static IEnumerable<ConstructorInput> CallDefaultInputs(object node)
+    {
+        return node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
+                => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
+            FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallDefaultInputs(getter),
+            _ => [],
         };
     }
 
     private static IEnumerable<ConstructorInput> NestedInputs(object body)
     {
         return BodyWalker.DescendantsAndSelf(body)
-            .SelectMany(node => HiddenInputs(node).Where(input => input.Nested || node is FunctionReferenceExpression));
+            .SelectMany(node => HiddenInputs(node).Where(input => input.Nested || node is FunctionReferenceExpression).Concat(WitnessStampInputs(node)));
+    }
+
+    private static IEnumerable<ConstructorInput> WitnessStampInputs(object node)
+    {
+        return WitnessArguments(node).Where(StructStamp.HoldsByValue)
+            .SelectMany(StructStamp.FactoryInputs);
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(object node)
+    {
+        return node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, parameters, _)
+                => WitnessArguments(parameters, arguments).Concat(WitnessArguments(call.Type)),
+            FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, _)
+                => WitnessArguments(parameters, arguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => WitnessArguments(getter),
+            TypeReferenceExpression reference => WitnessArguments(reference.ReferencedType),
+            TypeTestPattern test => WitnessArguments(test.NarrowedType),
+            PropertyPattern pattern => WitnessArguments(pattern.NarrowedType),
+            Expression expression => WitnessArguments(expression.Type),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type).SelectMany(closing => closing.Definition is IHasTypeParameters generic
+            ? WitnessArguments(generic.TypeParametersList, closing.TypeArguments) : []);
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
+    {
+        return parameters.Zip(arguments).Where(pair => ClosingWitnesses.IsWitnessed(pair.First)).Select(pair => pair.Second);
     }
 
     internal static bool NeedsClosedConstruction(Method method, TypeSubstitution substitution)
@@ -218,7 +266,7 @@ internal static partial class BodyEmitter
     {
         var name = ConstructorWitnesses.Name(factory);
         return SlotReach.Factory(factory) ?? ConstructorWitnesses.InStaticStorage(factory)
-            ?? (capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name);
+            ?? (capturedFactories?.Contains((TypeParameterReach.Written(factory.Parameter), factory.Index)) == true ? FactoryLocal(name) : name);
     }
 
     private static string FactoryLocal(string name)

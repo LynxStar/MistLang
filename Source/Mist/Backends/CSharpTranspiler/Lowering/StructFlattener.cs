@@ -35,6 +35,11 @@ internal sealed class StructFlattener
 
         CollectInto(structType, structType, [], fields, methods, properties, methodPaths, propertyPaths);
 
+        for(var i = 0; i < fields.Count; i++)
+        {
+            fields[i] = fields[i] with { Type = TypeSubstitution.ForPath(receiver: null, fields[i].Path, interner: null).Apply(fields[i].Field.Type, interner: null) };
+        }
+
         return new FlattenedStruct(fields.ToImmutable(), methods.ToImmutable(), properties.ToImmutable())
         {
             Ancestors = CollectAncestors(structType),
@@ -44,10 +49,9 @@ internal sealed class StructFlattener
     }
 
     /// <summary>
-    /// Recursive rather than iterative because a generic ancestor's type parameters have to be
-    /// substituted once per level on the way back down. Recursion puts each level's substitution
-    /// exactly where the members it applies to are returned, so a multi-level generic chain composes
-    /// without the caller tracking a substitution stack.
+    /// Recursive rather than iterative because each level decides which of its ancestors' members it
+    /// redeclares. A member is collected with the path it was reached through and as it is written:
+    /// its type is closed once, over the whole path, by the caller.
     /// </summary>
     private void CollectInto(
         StructType structType,
@@ -74,12 +78,7 @@ internal sealed class StructFlattener
 
             // Before this struct's own fields, which is the ordering FlattenedStruct.Fields
             // guarantees.
-            var substitution = TypeSubstitution.ForReceiver(constructedBase);
-
-            foreach(var inherited in inheritedFields)
-            {
-                fields.Add(inherited with { Type = substitution.Apply(inherited.Type, interner: null) });
-            }
+            fields.AddRange(inheritedFields);
 
             foreach(var inheritedMethod in inheritedMethods)
             {
@@ -152,7 +151,7 @@ internal sealed class StructFlattener
             if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
-                return true;
+                return !AncestorCalls.Keep(declaring, candidate);
             }
         }
 
@@ -194,6 +193,8 @@ internal sealed class StructFlattener
     /// Each ancestor's reference is taken from the level that named it, so a grandparent is named
     /// as the PARENT spelled it. For a generic ancestor more than one level up that means its type
     /// arguments are the parent's, which is only correct where they pass straight through unchanged.
+    /// Where a base clause closes a generic over its own parameters they do not, and the ancestor is
+    /// named by its whole closing.
     /// </summary>
     internal static ImmutableArray<AbsorbedAncestor> CollectAncestors(StructType structType)
     {
@@ -210,7 +211,8 @@ internal sealed class StructFlattener
                 path.Add(constructed);
             }
 
-            ancestors.Insert(0, new AbsorbedAncestor(current, reference) { Path = [.. path] });
+            var named = path.Exists(step => TypeSubstitution.ForReceiver(step).Settled().IsSettled) ? Closed(current, path) : reference;
+            ancestors.Insert(0, new AbsorbedAncestor(current, named) { Path = [.. path] });
 
             reference = current.BaseType;
             (current, constructed) = UnwrapBase(reference);
@@ -251,32 +253,32 @@ internal sealed class StructFlattener
     private static bool DeclaresSignature(
         StructType structType, IReadOnlyList<ConstructedType> path, Method candidate, IReadOnlyList<ConstructedType>? reached)
     {
-        foreach(var declared in structType.MethodsList)
+        var overloads = structType.MethodsList.Where(declared => declared.Name == candidate.Name).ToList();
+
+        if(overloads.Count == 0)
         {
-            if(SignatureKey(declared) == SignatureKey(candidate)
-                && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        var inherited = TypeSubstitution.ForPath(receiver: null, [.. (reached ?? []).Skip(path.Count)], interner: null);
+        var signature = OverloadSignature.Of(candidate, inherited, interner: null);
+
+        return overloads.Exists(declared => signature == OverloadSignature.Of(declared, TypeSubstitution.Empty, interner: null)
+            && !InheritedConditions.SetApart(declared, candidate)
+            && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
+            && !AncestorCalls.Keep(structType, candidate);
+    }
+
+    private static IMistType Closed(StructType ancestor, IReadOnlyList<ConstructedType> path)
+    {
+        return TypeSubstitution.ForPath(receiver: null, path, interner: null)
+            .Apply(ancestor.TypeParametersList.Count == 0 ? ancestor : new ConstructedType(ancestor, ancestor.TypeParametersList), interner: null);
     }
 
     private static string? Closing(IMistType? implemented, IReadOnlyList<ConstructedType>? path)
     {
         return implemented is null ? null
             : TypeSubstitution.ForPath(receiver: null, path ?? [], interner: null).Apply(implemented, interner: null).FullyQualifiedName;
-    }
-
-    /// <summary>
-    /// Return type is excluded because it does not distinguish overloads, so two methods differing
-    /// only in it would collide in C# as well.
-    /// </summary>
-    private static string SignatureKey(Method method)
-    {
-        var parameters = method.ParametersList.Select(p => p.Type.FullyQualifiedName);
-        return $"{method.Name}({string.Join(",", parameters)})";
     }
 
     /// <summary>

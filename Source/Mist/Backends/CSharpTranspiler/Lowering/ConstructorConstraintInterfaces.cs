@@ -125,10 +125,14 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static string Arguments(ConstructorWitness witness)
     {
-        return string.Join(", ", witness.Factory.Select((type, i) =>
+        var arguments = witness.Factory.Select((type, i) =>
             !ReferenceEquals(type, witness.Declared[i]) && IsOpen(witness.Declared[i])
                 ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
-                : $"arg{i}"));
+                : $"arg{i}");
+
+        return string.Join(", ", OverloadNames.Marker(witness.Constructor) is { } marker
+            ? arguments.Prepend(OverloadNames.MarkerArgument(marker))
+            : arguments);
     }
 
     private static string Suffix(IReadOnlyList<IMistType> signature)
@@ -149,10 +153,20 @@ internal static class ConstructorConstraintInterfaces
 
     public static bool IsConfined(IReadOnlyList<IMistType> signature)
     {
-        return signature.Any(type => !IsOpen(type) && !CarrierVisibility.IsPublic(type));
+        return signature.Any(type => !NamesParameter(type) && !CarrierVisibility.IsPublic(type));
     }
 
+    /// <summary>
+    /// A type nested in a generic and named inside it without that generic's arguments is open too. The interface stands
+    /// outside the generic and cannot spell it. <see cref="IsConfined(IReadOnlyList{IMistType})"/> does not count it as
+    /// open, because no interface can take a private one as an argument either.
+    /// </summary>
     public static bool IsOpen(IMistType type)
+    {
+        return NamesParameter(type) || TypeParameterReach.Spelled(type).Count > 0;
+    }
+
+    private static bool NamesParameter(IMistType type)
     {
         return TypeParameterReach.Collect(type).Count > 0;
     }

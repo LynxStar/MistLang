@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,10 +11,29 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
+/// <summary>
+/// The type a receiver is written as where C# would stop at a nearer declaration of the name. C# keeps an overload of a base
+/// type only where no nearer type declares an applicable one, while Mist weighs every inherited overload together
+/// (method-overloading Requirements 3.6 and 5.3). A receiver typed by a type parameter that no class bounds is left as it
+/// is, since a cast to an abstract would box a struct and lose what the member writes.
+/// </summary>
 internal static class HiddenBaseCall
 {
+    public static IMistType? ReceiverType(Expression receiver, Method? selected)
+    {
+        return receiver is ThisExpression && DefaultMemberDuplication.Written is { Type: var type }
+            ? RestatedOn(type, selected)
+            : ReceiverType(receiver.Type, selected);
+    }
+
     public static IMistType? ReceiverType(IMistType receiver, Method? selected)
     {
+        if((DefaultMemberDuplication.Written is { Type: var type } && ReferenceEquals(Definition(receiver), type)
+            ? RestatedOn(type, selected) : HidingAbstract(receiver, selected)) is { } declaring)
+        {
+            return declaring;
+        }
+
         var closingClass = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound =>
             (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType);
 
@@ -72,6 +92,47 @@ internal static class HiddenBaseCall
     public static string AddTarget(NewExpression creation, ObjectInitializerAssignment entry, string target)
     {
         return ReceiverType(creation.Type, entry.Add) is { } declaring ? $"(({TypeNameEmitter.Emit(declaring)}){target})" : target;
+    }
+
+    private static IMistType? RestatedOn(ConcreteType type, Method? selected)
+    {
+        return type is ClassType && selected is not null && QualifiedCall.Through(type, selected) is null
+            && RestatedCalls.Answer(selected) is { DeclaringType: ClassType declaring } answer && !ReferenceEquals(declaring, type)
+                ? ReceiverType(type, answer) : null;
+    }
+
+    private static IMistType? HidingAbstract(IMistType receiver, Method? selected)
+    {
+        var held = SlotReads.Receiving(OptionalUnion.InnerType(receiver) ?? receiver);
+        if(QualifiedAnswers.SlotOwner(selected) is not { } owner || Definition(held) is not AbstractType nearest || ReferenceEquals(nearest, owner))
+        {
+            return null;
+        }
+
+        var slot = selected!.SourceDeclaration ?? selected;
+        var reached = ConformanceAnalyzer.ReachedTypes([held], interner: null, conformer: null).ToList();
+        var closings = reached.FindAll(each => ReferenceEquals(each.Abstract, owner)).DistinctBy(each => each.Type.FullyQualifiedName, StringComparer.Ordinal).ToList();
+
+        return closings is [var only] && reached.Exists(nearer => nearer.Abstract.Assembly?.Kind != MistAssemblyKind.Ambient
+            && nearer.Abstract.MethodsList.Exists(own => own.Name == slot.Name && !own.Modifiers.IsStatic && !ReferenceEquals(own, slot)
+                && SharesCount(own.ParametersList, slot.ParametersList))
+            && AbstractInheritance.Reached(nearer.Abstract.BaseAbstractTypes, interner: null).Any(inherited => ReferenceEquals(inherited.Definition, owner)))
+                ? TypeNameEmitter.Closed(only.Type) : null;
+    }
+
+    /// <summary>
+    /// Whether some number of arguments suits both signatures. A <c>params</c> slot takes more counts than it declares
+    /// parameters, and a call on an implicit <c>this</c> does not hand over how many it passes, so every count is weighed.
+    /// </summary>
+    internal static bool SharesCount(List<Parameter> own, List<Parameter> slot)
+    {
+        return Enumerable.Range(0, Math.Max(own.Count, slot.Count) + 1)
+            .Any(count => ValuePack.AcceptsCount(own, count) && ValuePack.AcceptsCount(slot, count));
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     /// <summary>

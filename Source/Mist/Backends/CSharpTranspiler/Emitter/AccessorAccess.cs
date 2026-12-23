@@ -16,7 +16,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
 {
     public static AccessorAccess Of(Property property, bool holder = false, StructType? self = null)
     {
-        var declared = property.ImplementedClosing is null ? property.Modifiers.Accessibility : Accessibility.Public;
+        var declared = property.ImplementedClosing is null ? property.Modifiers.Accessibility : MemberAccessibility.Widest(property, self ?? property.DeclaringType!);
         return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder, property,
             ReadonlySetters.SettableByAncestors(property, self) ? property.Setter : null);
     }
@@ -36,7 +36,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
     {
         if((getter ?? setter) is not { } first || (setter ?? getter) is not { } second)
         {
-            return new AccessorAccess(Spelled(MemberAccessibility.Of(declared, declaring, member)), "", "");
+            return new AccessorAccess(Spelled(UnionSpecialization.StorageAccessibility(member, MemberAccessibility.Of(declared, declaring, member))), "", "");
         }
 
         var (read, write) = (reached(first), reached(second));
@@ -58,7 +58,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
                 level = Accessibility.Internal;
             }
 
-            return holder ? StaticHolders.Reach(level) : level;
+            return holder ? StaticHolders.Reach(level) : UnionSpecialization.StorageAccessibility(member, level);
         }
     }
 

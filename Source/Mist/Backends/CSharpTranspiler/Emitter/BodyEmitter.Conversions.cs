@@ -215,7 +215,7 @@ internal static partial class BodyEmitter
     private static bool EntersSpelled(Expression value, IMistType target)
     {
         return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
-            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null
+            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null || UnionEntry.Present(optional.Type, target, "") is not null
             : SlotPredicates.EnteringTuple(value, target) is not null;
     }
 
@@ -275,6 +275,31 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    private static bool EmitDelegateEntry(
+        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, Action<CSharpWriter>? held = null)
+    {
+        if(DelegateLowering.Entered(value, slot) is not { } entered)
+        {
+            return false;
+        }
+
+        var factory = UnionEntry.Factory(entered, slot);
+        writer.Append($"{(factory is null ? "" : $"{factory}(")}new {TypeNameEmitter.EmitUnannotated(entered)}(");
+        if(held is null)
+        {
+            writer.Append(RenderAt(value, PostfixPrecedence, diagnostics));
+        }
+        else
+        {
+            writer.Append("(");
+            held(writer);
+            writer.Append(")");
+        }
+
+        writer.Append(factory is null ? ".Invoke)" : ".Invoke))");
+        return true;
+    }
+
     internal static void EmitCoerced(
         Expression expression, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? entered = null)
     {
@@ -323,9 +348,6 @@ internal static partial class BodyEmitter
 
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
-
-    [ThreadStatic]
-    private static Expression? inferredElement;
 
     [ThreadStatic]
     private static IReadOnlySet<TypeParameter>? released;
@@ -388,9 +410,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!keepsDelegate && DelegateLowering.CrossesEntering(value, slot))
+        if(!keepsDelegate && EmitDelegateEntry(value, slot, writer, diagnostics))
         {
-            writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
             return;
         }
 
@@ -444,6 +465,11 @@ internal static partial class BodyEmitter
             writer.Append(stepped);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(ended);
+            return;
+        }
+
+        if(EmitRebuilt(value, slot, writer, diagnostics))
+        {
             return;
         }
 
@@ -625,33 +651,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static SpelledScope SpellingSlots(Expression element)
-    {
-        var outer = inferredElement;
-        inferredElement = element;
-        return new SpelledScope(outer);
-    }
-
-    /// <summary>
-    /// The cast that gives a tuple's part the type of its slot where C# infers the tuple's type from its parts: a part
-    /// of another type would otherwise give an array literal over an anonymous type an element type of its own.
-    /// </summary>
-    private static string? SlotCast(Expression part, IMistType? slot)
-    {
-        var written = part is ImplicitConversionExpression conversion ? conversion.Operand.Type : part.Type;
-        return slot is null || AnonymousReach.Mentions(slot) || written.FullyQualifiedName == slot.FullyQualifiedName
-            ? null
-            : $"({TypeNameEmitter.Emit(slot)})";
-    }
-
-    private sealed class SpelledScope(Expression? outer) : IDisposable
-    {
-        public void Dispose()
-        {
-            inferredElement = outer;
-        }
-    }
-
     private static void EmitTupleLiteral(
         TupleLiteralExpression tupleLiteral,
         CSharpWriter writer,
@@ -665,7 +664,8 @@ internal static partial class BodyEmitter
         }
 
         writer.Append("(");
-        var inferred = ReferenceEquals(inferredElement, tupleLiteral);
+        var inferred = IsInferredElement(tupleLiteral);
+        var typeless = inferred || IsUntargeted(tupleLiteral);
 
         for(var i = 0; i < tupleLiteral.Elements.Count; i++)
         {
@@ -680,11 +680,11 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
-            using var spelled = inferred ? SpellingSlots(element) : null;
-            var cast = inferred ? SlotCast(element, slot) : null;
-            writer.Append(cast is null ? "" : $"({cast}(");
+            using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
+            var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null);
+            writer.Append(cast?.Opening ?? "");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
-            writer.Append(cast is null ? "" : "))");
+            writer.Append(cast?.Closing ?? "");
         }
 
         writer.Append(")");

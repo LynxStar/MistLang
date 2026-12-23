@@ -46,7 +46,7 @@ internal static partial class BodyEmitter
         EmitCondition(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
     }
 
-    private static bool IsCSharpConstant(Expression expression)
+    internal static bool IsCSharpConstant(Expression expression)
     {
         return expression switch
         {
@@ -108,7 +108,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitSubExpression(scrutinee, precedence, writer, diagnostics);
+        EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
     }
 
     private static LocalReferenceExpression? PatternReceiver(Expression scrutinee)

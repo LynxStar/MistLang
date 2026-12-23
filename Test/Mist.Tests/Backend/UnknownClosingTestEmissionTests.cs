@@ -214,6 +214,32 @@ public sealed class UnknownClosingTestEmissionTests
         Assert.Equal("source.Count = 9", Emit(new AssignmentExpression(HandBuiltModel.Node(), member, HandBuiltModel.Literal(integer, 9L), integer)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABindingReencodedFromAStruct_IsCopiedWhereItEntersAPlaceOnlyIfTheValueTestedIsABox(bool boxed)
+    {
+        var cell = HandBuiltModel.Struct("Cell<,>");
+        cell.TypeParametersList.Add(new TypeParameter("T", 0, cell.Scope, cell));
+        var slot = new TypeParameter("N", 1, cell.Scope, cell) { IsDependent = true, Domain = model.Type("Int32") };
+        cell.TypeParametersList.Add(slot);
+        var asked = new ConstructedType(cell, [UnknownType.Instance, new UnknownValueType(model.Type("Int32"))]);
+        var source = new LocalVariable("source", asked);
+        var subject = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", boxed ? SizedSequenceTypes.OptionalOf(asked) : held));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var test = new IsPatternExpression(HandBuiltModel.Node(), subject, new TypeTestPattern(HandBuiltModel.Node(), asked, source), model.Type("Boolean"));
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(
+            new LocalDeclarationStatement(new LocalVariable("fits", model.Type("Boolean")), test),
+            new LocalDeclarationStatement(new LocalVariable("place", asked), new LocalReferenceExpression(HandBuiltModel.Node(), source))), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($".{SlotAnchors.Reencode}<", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"place = {(boxed ? Copied("source") : "source")};", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AViewedClass_IsSharedWhereItEntersAPlace()
     {

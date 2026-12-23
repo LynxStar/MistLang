@@ -168,6 +168,12 @@ internal static partial class BodyEmitter
         return values;
     }
 
+    private static List<string> CreationSlotValues(IMistType written, DiagnosticBag diagnostics)
+    {
+        using var leaving = SlotReach.OfPassed(written);
+        return SlotValues(Unaliased(TypeNameEmitter.Closed(written)), diagnostics);
+    }
+
     internal static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
     {
         return SlotRoutes.Argument(closing, parameter) ?? parameter;
@@ -188,7 +194,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
+    internal static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method)? CallTypeArguments(
         InvocationExpression invocation)
     {
         if(invocation.Method is not { } method)
@@ -289,7 +295,7 @@ internal static partial class BodyEmitter
         return RoutedCallSlots(typeArguments, parameters).Any()
             || WitnessedCallSlots(typeArguments, parameters).Any()
             || (AbstractDispatch.HiddenSlots(method).Count > 0 && (AbstractDispatch.RouteName(method, reference.Receiver) is not null
-                || AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType), reference.Receiver) is null))
+                || AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, ImplicitReceiver), reference.Receiver) is null))
             || AbsorbingStaticHolder(method, reference.Receiver) is not null
             || (method is { Modifiers.IsStatic: true, DeclaringType: MemberType owner } && SlotRoutes.Carried(owner).Count > 0);
     }
@@ -330,7 +336,7 @@ internal static partial class BodyEmitter
         Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingArguments = null,
         IMistType? selected = null)
     {
-        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound, selected);
+        var hidden = AbstractDispatch.Values(method, receiver, ImplicitReceiver, diagnostics, bound, selected);
 
         if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType declaring })
         {
@@ -380,6 +386,7 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
+        using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
         return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
     }
 

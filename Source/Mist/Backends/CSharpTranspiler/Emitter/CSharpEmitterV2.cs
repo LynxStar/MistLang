@@ -135,6 +135,7 @@ internal sealed partial class CSharpEmitterV2
         GenericReadonlyLoan.Used = false;
         NullableLocations.Reset();
         ArrayLowering.Reset();
+        HeldFactories.Reset();
         ArrayEnumeration.Reset();
         StaticHolders.Reset();
         ClosingWitnesses.Reset();
@@ -147,6 +148,7 @@ internal sealed partial class CSharpEmitterV2
         CapturedReceivers.Reset();
         UnknownClosings.Reset();
         BodyEmitter.ResetTemporaries();
+        using var namedDefaults = NamedDefaults.Enter(SourceBodies.Of((ProgramModel.Model.ProgramModel)programModel));
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
@@ -381,7 +383,7 @@ internal sealed partial class CSharpEmitterV2
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union));
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union) && UnionSpecialization.NamesOnlyCopies(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)

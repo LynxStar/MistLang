@@ -55,6 +55,12 @@ internal sealed class BindingContext
     public bool IsAsyncContext { get; set; }
 
     /// <summary>
+    /// Whether what is being bound stands outside every body, as an initializer and a constructor chain's arguments do.
+    /// Nothing there can wait for a task, so a conditional call keeps the one it yields. A lambda written there is a body.
+    /// </summary>
+    public bool IsOutsideBody { get; init; }
+
+    /// <summary>
     /// The property whose accessor is being bound, or null anywhere else. What <c>field</c> resolves
     /// against, and the reason it is carried here rather than looked up: <c>field</c> is its own
     /// token, so it never reaches a scope as a name to resolve.
@@ -127,6 +133,8 @@ internal sealed class BindingContext
 
     public IndexReadings IndexReadings { get; } = new();
 
+    public ExtensionReadings ExtensionReadings { get; } = new();
+
     private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
 
     public BindingContext(BodyScope scope, IMistType? returnType)
@@ -152,6 +160,7 @@ internal sealed class BindingContext
         IntegerConstants = enclosing.IntegerConstants;
         AssignedLocals = enclosing.AssignedLocals;
         IndexReadings = enclosing.IndexReadings;
+        ExtensionReadings = enclosing.ExtensionReadings;
         ReturnTypeIsFailed = ReferenceEquals(ReturnType, enclosing.ReturnType) && enclosing.ReturnTypeIsFailed;
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;

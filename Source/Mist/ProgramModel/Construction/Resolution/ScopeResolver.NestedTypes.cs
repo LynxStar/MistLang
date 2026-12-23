@@ -34,6 +34,41 @@ internal sealed partial class ScopeResolver
                 typeArgs, scope, node);
     }
 
+    /// <summary>
+    /// A nested type a value position names bare, closed as <see cref="ResolveNamed"/> closes it in a type position. Inside the
+    /// type that declares it the open definition already is that type's own, unless the body is bound away from its declaration
+    /// or the name is inherited through a construction of that type first.
+    /// </summary>
+    public IMistType CloseNamed(TypeResult found, Scope scope, string written, Storm.Runtime.SyntaxNode node)
+    {
+        var named = found.Type;
+
+        return (found.BaseConstructions is not { Count: > 0 } && IsNamedWithinItsOwner(named, scope)) || EnclosingConstruction(named, scope, written) is not { } enclosing ? named
+            : named is TypeAlias alias ? ExpandAlias(alias, null, node, scope)
+            : Construct(named, [], scope, enclosing);
+    }
+
+    private static bool IsNamedWithinItsOwner(IMistType named, Scope scope)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is CloneScope or ConstructionScope)
+            {
+                return false;
+            }
+        }
+
+        for(var around = AccessSite.Of(scope).Owner; around is not null; around = around.DeclaringType)
+        {
+            if(ReferenceEquals(around, (named as DeclaredType)?.DeclaringType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private IMistType ResolveGenericQualifier(string stem, TypeArgumentListNode typeArgs, Scope scope, Storm.Runtime.SyntaxNode node)
     {
         var definition = ResolveGenericDefinition(stem, typeArgs, scope, node);

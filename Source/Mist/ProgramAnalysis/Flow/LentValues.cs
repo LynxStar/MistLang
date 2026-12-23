@@ -74,7 +74,7 @@ internal static class LentValues
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
             MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
-            IndexExpression element when !RefStructs.Is(element.Receiver.Type) => (element.Receiver, null),
+            IndexExpression element => (element.Receiver, null),
             CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
             _ => (null, null),
         };
@@ -151,6 +151,11 @@ internal static class LentValues
         return [.. Within(root).Where(value => !lent.Contains(value))];
     }
 
+    public static IEnumerable<Expression> Arguments(Expression root)
+    {
+        return Nodes([root]).SelectMany(Of).Select(lent => lent.Value);
+    }
+
     public static IEnumerable<Expression> Receivers(Statement statement)
     {
         return HoldsReceivers(statement) ? Roots(statement).SelectMany(Receivers) : [];
@@ -166,6 +171,12 @@ internal static class LentValues
         return Nodes([initializer]).SelectMany(Of)
             .Where(lent => lent.Parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In })
             .Select(lent => lent.Value);
+    }
+
+    public static IEnumerable<(Expression Value, Expression Taker)> ArgumentTemporaries(Expression initializer)
+    {
+        return Nodes([initializer]).OfType<Expression>().SelectMany(taker => Of(taker)
+            .Where(lent => PatternBindings.Temporary(lent.Value)).Select(lent => (lent.Value, taker)));
     }
 
     public static List<Expression> Initializing(Expression initializer)

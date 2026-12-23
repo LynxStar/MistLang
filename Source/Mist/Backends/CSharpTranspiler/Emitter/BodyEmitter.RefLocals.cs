@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,6 +11,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -108,21 +110,80 @@ internal static partial class BodyEmitter
         {
             AssignmentExpression assignment => (assignment.Target, assignment.Value),
             CompoundAssignmentExpression compound => (compound.Target, compound.Value),
+            InvocationExpression call when Operands.ReceiverOf(call) is { } receiver && UnknownPlaceRelays.Within(receiver) is not null => (receiver, call.Arguments.FirstOrDefault(ContainsAwait)),
             _ => (expression, null),
         };
-        if(value is null || blockingAwaits || UnitHoisting.IsRefused(target))
+        if(value is not null && !blockingAwaits && ContainsAwait(value) && UnknownPlaceRelays.Within(target) is { MemberName: var relayed })
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
+                new NameValue(relayed), new EnumValue("its receiver is closed with 'unknown' and a value the write takes awaits; store that value in a local first"));
+            return;
+        }
+
+        if(value is null || blockingAwaits || UnitHoisting.WrittenLocation(target) is not { } written || UnitHoisting.IsRefused(written.Location))
         {
             return;
         }
 
-        var (returned, awaits) = target is InvocationExpression { Signature: { Modifiers.IsRef: true } method }
-            ? (method.Name, UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null))
-            : (StorageLocations.ReturnedReference(target), ContainsAwait(value) || (expression is CompoundAssignmentExpression && CompletesPromoted(expression)));
-        if(awaits && returned is { } name)
+        var operatorAwaits = expression is CompoundAssignmentExpression && CompletesPromoted(expression);
+        if(operatorAwaits || (ContainsAwait(value) && (UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null)
+            || !UnitHoisting.OnlyNamesPlace(written.Location, value))))
         {
-            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
-                new NameValue(name), new EnumValue("the value written through the reference it returns awaits; store that value in a local first"));
+            RefuseLateLocation(written, diagnostics);
         }
+    }
+
+    internal static void RefuseSuspendedReceiver(Expression expression, DiagnosticBag diagnostics)
+    {
+        var (receiver, arguments) = expression switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: false, Receiver: var called }, Method: { DeclaringBlock: null, Modifiers.IsStatic: false } } call
+                => (called, call.Arguments),
+            IndexExpression read => (read.Receiver, [read.Index]),
+            AssignmentExpression { Target: IndexExpression { Indexer.Modifiers.IsRef: false } written } => (written.Receiver, [written.Index]),
+            CompoundAssignmentExpression { Target: IndexExpression { Indexer.Modifiers.IsRef: false } written } => (written.Receiver, [written.Index]),
+            _ => default((Expression?, IReadOnlyList<Expression>)),
+        };
+        if(!blockingAwaits && receiver is not null && IsWritableStruct(receiver.Type) && ReturnedStorage(receiver) is { } returned
+            && arguments.Any(argument => UnitHoisting.AwaitsInPlace(argument)))
+        {
+            RefuseLateLocation(new UnitHoisting.LateLocation(returned, IsWritten: false), diagnostics);
+        }
+    }
+
+    // C# carries a receiver a call returned by reference over an await as a copy, and only where its struct is readonly.
+    private static bool IsWritableStruct(IMistType type)
+    {
+        return Requirement.Unrefined(TypeNameEmitter.Closed(type)) switch
+        {
+            IQualifiedType qualified => IsWritableStruct(qualified.ReferentType),
+            ConstructedType { Definition: StructType definition } => !definition.IsReadonly,
+            StructType declared => !declared.IsReadonly,
+            TypeParameter parameter => !TypeNameEmitter.IsHeldByReference(parameter),
+            _ => false,
+        };
+    }
+
+    private static Expression? ReturnedStorage(Expression holder)
+    {
+        return UnitHoisting.Substitution(holder) is not null || UnitHoisting.IsRefused(holder) || TypeNameEmitter.IsHeldByReference(TypeNameEmitter.Closed(holder.Type)) ? null
+            : ReturnsLocation(holder) ? holder
+            : holder is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false } } read ? ReturnedStorage(read.Receiver)
+            : null;
+    }
+
+    private static void RefuseSuspendedArgument(Expression expression, DiagnosticBag diagnostics)
+    {
+        if(!blockingAwaits && UnitHoisting.LentBeforeAwait(expression) is { } lent && !UnitHoisting.IsRefused(lent.Location))
+        {
+            RefuseLateLocation(lent, diagnostics);
+        }
+    }
+
+    private static void RefuseLateLocation(UnitHoisting.LateLocation late, DiagnosticBag diagnostics)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
+            new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
     }
 
     private static bool HasRebind(IEnumerable<object> following, LocalVariable local)

@@ -36,23 +36,23 @@ internal sealed partial class UnsafeReach : IDisposable
     private readonly UnsafeAccessors accessors;
     private readonly MemberType? relocatedTo;
     private readonly bool absorbs;
+    private readonly bool isApart;
     private readonly UnsafeReach? previous;
     private int initializers;
     private Expression? stored;
 
     private UnsafeReach(
-        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null, bool absorbs = false)
+        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null, bool absorbs = false, bool isApart = false)
     {
         this.home = home;
         this.receiver = receiver;
         this.result = result;
         this.relocatedTo = relocatedTo;
         this.absorbs = absorbs;
+        this.isApart = isApart;
         accessors = new UnsafeAccessors(home, prefix, diagnostics, spellsOpen: absorbs);
         previous = current;
     }
-
-    public static bool IsActive => current is not null;
 
     public IReadOnlyList<IReadOnlyList<string>> Declarations => accessors.Declarations;
 
@@ -146,7 +146,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static (string Open, string Close)? Call(InvocationExpression invocation, Func<Expression, string> render)
     {
-        if(current is not { } reach || invocation.Method is not { } method)
+        if(Reaching(invocation) is not { } reach || invocation.Method is not { } method)
         {
             return null;
         }
@@ -158,14 +158,15 @@ internal sealed partial class UnsafeReach : IDisposable
             _ => (null, null, []),
         };
 
-        if(receiverType is null || (explicitReceiver is null && reach.Copies(method)) || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType))
+        if(receiverType is null || (explicitReceiver is null && reach.Copies(method)) || reach.Reaches(method, receiverType))
         {
             return null;
         }
 
-        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result))
+        var witnesses = PassesWitnesses(invocation);
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result), witnessed: witnesses)
             + (typeArguments.Count == 0 ? "" : $"<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>");
-        var separator = invocation.Arguments.Count > 0 ? ", " : "";
+        var separator = invocation.Arguments.Count > 0 && !witnesses ? ", " : "";
 
         if(explicitReceiver is not { IsConditional: true })
         {
@@ -265,18 +266,18 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay, bool discarded)
     {
-        if(current is not { } reach)
+        if(Reaching(assignment.Target) is not { } reach)
         {
             return null;
         }
 
-        if(assignment.Target is IndexExpression { Indexer: { } indexer } index
+        if(assignment.Target is IndexExpression { Indexer: { Modifiers.IsRef: false } indexer } index
             && !reach.Reaches(reach.Used(indexer, reads: assignment.IsCoalescing, writes: true), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            if(reach.absorbs)
+            if(reach.absorbs || (reach.hides && assignment.IsCoalescing))
             {
                 return reach.Stored(assignment, replay(), target => $"{reach.accessors.Indexer(indexer, owner, isSetter: false)}({target})", $"{set}(__t, __k, __v)", render(assignment.Value));
             }
@@ -336,21 +337,21 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate, Func<Replay> replay)
     {
-        if(current is not { } reach)
+        if(Reaching(compound.Target) is not { } reach)
         {
             return null;
         }
 
         var postfix = compound.IncrementForm == IncrementForm.Postfix ? "true" : "false";
 
-        if(compound.Target is IndexExpression { Indexer: { } indexer } index
+        if(compound.Target is IndexExpression { Indexer: { Modifiers.IsRef: false } indexer } index
             && !reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            if(reach.absorbs)
+            if(reach.absorbs || reach.hides)
             {
                 return reach.Updated(compound, replay(), target => $"{get}({target})", $"{set}(__t, __k, __v)", operate);
             }
@@ -410,7 +411,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Index(IndexExpression index, Func<Expression, string> render)
     {
-        if(current is not { } reach
+        if(Reaching(index) is not { } reach
             || index.Indexer is not { } indexer
             || reach.Reaches(reach.Used(indexer, reads: true, writes: false), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
@@ -429,11 +430,12 @@ internal sealed partial class UnsafeReach : IDisposable
     public static string? Function(FunctionReferenceExpression function, Func<Expression, string> render)
     {
         var method = function.Method;
-        var receiverType = function.Receiver is { } held ? current?.Held(held) : null;
+        var reaching = Reaching(function);
+        var receiverType = function.Receiver is { } held ? reaching?.Held(held) : null;
 
-        if(current is not { } reach
+        if(reaching is not { } reach
             || (function.Receiver is null && reach.Copies(method))
-            || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType ?? reach.receiver))
+            || reach.Reaches(method, receiverType ?? reach.receiver))
         {
             return null;
         }
@@ -547,6 +549,11 @@ internal sealed partial class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
+        if(isApart || hides)
+        {
+            return isApart;
+        }
+
         if(relocatedTo is not null)
         {
             if(accessibility is not (Accessibility.Private or Accessibility.Protected))
@@ -556,7 +563,8 @@ internal sealed partial class UnsafeReach : IDisposable
 
             for(var skipped = home.DeclaringType; skipped is not null && skipped != relocatedTo; skipped = skipped.DeclaringType)
             {
-                if(ReferenceEquals(skipped, declaring))
+                if(ReferenceEquals(skipped, declaring)
+                    || (accessibility == Accessibility.Protected && declaring is not null && DerivesFrom(skipped, declaring) && !Inherits(declaring, isStatic, receiverType)))
                 {
                     return false;
                 }
@@ -611,7 +619,9 @@ internal sealed partial class UnsafeReach : IDisposable
             && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
                 start => Definition(start) is StructType && DerivesFrom(start, declaring)) is { } holder
             ? holder
-            : ClosedOwner(declaring, starts);
+            : ClosedOwner(declaring, starts) is var owner && ReferenceEquals(owner, declaring) && current?.relocatedTo is not null && IsWithinGeneric(declaring)
+                ? NestedUnionPlacement.SkippedOwner(declaring) ?? owner
+                : owner;
     }
 
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)

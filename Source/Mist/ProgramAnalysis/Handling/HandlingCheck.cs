@@ -25,7 +25,7 @@ internal sealed record HandlingUse(HandlingKind Kind, ImmutableHashSet<Held> Hel
     public bool IsInOwnInstance { get; init; }
 }
 
-internal sealed class HandlingCheck(object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+internal sealed partial class HandlingCheck(object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
     Func<IMistType, IEnumerable<TypeParameter?>> formattedBy)
 {
     private readonly ForeignReads foreign = new(changeability);
@@ -43,8 +43,8 @@ internal sealed class HandlingCheck(object member, IReadOnlyList<object> roots, 
     }
 
     /// <summary>
-    /// What a method called on this instance changes in one part of it. A part this body used where it is not followed may have
-    /// been put in any field, so each of those counts too.
+    /// What a method called on this instance changes in one part of it. A part this body used where it is not followed, or let
+    /// unseen code reach, may have been put in any field, so each of those counts too.
     /// </summary>
     private ImmutableHashSet<Held> ReachedIn(InstancePart part)
     {
@@ -62,7 +62,10 @@ internal sealed class HandlingCheck(object member, IReadOnlyList<object> roots, 
                 .Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held).Select(held => held.Source).OfType<InstancePart>()];
         }
 
-        return values.LinkedTo(unfollowed.Add(part));
+        var isAnything = Unseen.Any(held => ReferenceEquals(held.Source, Held.Anything));
+        var reached = values.LinkedTo(unfollowed.Union(Unseen.Select(held => held.Source).OfType<InstancePart>()).Add(isAnything ? Held.This : part));
+
+        return reached.Union(values.Stored.Where(held => isAnything || Unseen.Any(handed => ReferenceEquals(handed.Source, held.Source))));
     }
 
     private IEnumerable<HandlingUse> UsesElsewhere(object node)
@@ -126,15 +129,7 @@ internal sealed class HandlingCheck(object member, IReadOnlyList<object> roots, 
 
     private IEnumerable<HandlingUse> Stores(object node)
     {
-        var stores = node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment),
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
-            CompoundAssignmentExpression compound => [(compound.Target, compound)],
-            _ => [],
-        };
-
-        foreach(var (target, value) in stores)
+        foreach(var (target, value) in StoresAt(node))
         {
             if(Written(target) is { } written)
             {
@@ -158,6 +153,17 @@ internal sealed class HandlingCheck(object member, IReadOnlyList<object> roots, 
                 yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StoragesOf(target).Count > 0 };
             }
         }
+    }
+
+    private static IEnumerable<(Expression Target, Expression Value)> StoresAt(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment),
+            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
+            CompoundAssignmentExpression compound => [(compound.Target, compound)],
+            _ => [],
+        };
     }
 
     private HandlingUse? Written(Expression target)

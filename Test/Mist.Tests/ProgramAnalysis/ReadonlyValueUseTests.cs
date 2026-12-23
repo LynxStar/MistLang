@@ -341,6 +341,99 @@ public sealed class ReadonlyValueUseTests
         Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
     }
 
+    [Theory]
+    [InlineData("context a method stores", true)]
+    [InlineData("context a method stores, set by another method", true)]
+    [InlineData("context a method returns", true)]
+    [InlineData("context a constructor stores", true)]
+    [InlineData("context from outside the constructor", true)]
+    [InlineData("context nothing can change", false)]
+    [InlineData("context of another value", false)]
+    [InlineData("drop at the end of a with block", true)]
+    [InlineData("drop of a local", true)]
+    [InlineData("drop of a local that holds nothing of it", false)]
+    [InlineData("comparison in a list", true)]
+    [InlineData("comparison in a list by another method", true)]
+    [InlineData("comparison in a list that runs no code", false)]
+    [InlineData("comparison of anonymous objects", true)]
+    [InlineData("comparison of anonymous objects that hold nothing of it", false)]
+    [InlineData("kind of node no rule names", true)]
+    public void ConstructorKnowsWhatCodeItCannotFollowMayLink(string shape, bool refused)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var pod = OwnedSlotFragments.Class("Pod", default);
+        var guard = OwnedSlotFragments.Class("Guard", new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant });
+        var list = new ClassType("List<>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsIntrinsic = true } };
+        var element = new TypeParameter("T", 0, list.Scope, list);
+        list.TypeParametersList.Add(element);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var count = OwnedSlotFragments.Hold(f.Holder, "Count", f.Int32);
+        var inside = OwnedSlotFragments.Hold(pod, "Inside", f.Box);
+        var owner = OwnedSlotFragments.Hold(guard, "Owner", f.Holder);
+        var given = new LocalVariable("given", f.Box) { IsContextBound = true, IsClauseBound = true };
+        var number = new LocalVariable("number", f.Int32) { IsContextBound = true, IsClauseBound = true };
+        var me = new ThisExpression(Node(), f.Holder);
+
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(f.Kept))]);
+        var visit = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(Static(other)))]);
+        var store = Taking(given, f.Define(f.Holder, "Store", f.Void, isStatic: false, [], _ => [Set(Static(other), Use(given))]));
+        var tally = Taking(number, f.Define(f.Holder, "Tally", f.Void, isStatic: false, [], _ => [Set(Static(count), Use(number))]));
+        var fetch = Taking(given, f.Define(f.Host, "Fetch", f.Box, isStatic: true, [], _ => [Give(Use(given))]));
+        var fill = Taking(given, f.Building(pod, [], _ => [Set(Static(inside), Use(given))]));
+        var within = f.Define(f.Holder, "Within", f.Void, isStatic: false, [], _ => [new WithBlockStatement(Static(f.Kept), Block(Do(OnThis(store))))]);
+        var show = f.Define(f.Host, "Look", f.Int32, isStatic: true, [], _ => [Give(f.Number(1))]);
+        var contains = new Method("Contains", truth, [new Parameter("item", element, new ParameterModifier(IsReadonly: true, IsRef: false, OwnershipKind.Unrestricted))],
+            DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true })
+        { DeclaringType = list };
+        list.MethodsList.Add(contains);
+        var seen = Named("seen", new ConstructedType(list, [f.Holder]));
+
+        if(shape.StartsWith("comparison", StringComparison.Ordinal) && !shape.EndsWith("no code", StringComparison.Ordinal))
+        {
+            f.Holder.BaseAbstractTypes.Add(new AbstractType("IEquatable<>", "System", new Scope(null), null, null));
+            _ = f.Define(f.Holder, "Equals", truth, isStatic: false, [f.Holder], _ => [Do(OnThis(link)), Give(New(truth))]);
+        }
+
+        if(shape == "drop at the end of a with block")
+        {
+            _ = f.Define(f.Holder, "Drop", f.Void, isStatic: false, [], _ => [Do(OnThis(link))]);
+        }
+
+        var hold = f.Building(guard, [f.Holder], p => [Set(Static(owner), p[0])]);
+        _ = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(On(Static(owner), link))]);
+        var has = f.Define(f.Host, "Has", truth, isStatic: true, [f.Holder], p => [Let(seen, new DefaultExpression(Node(), seen.Type)), Give(On(Use(seen), contains, p[0]))]);
+
+        Expression wrapped(Expression value)
+        {
+            return new AnonymousObjectExpression(Node(), [value], new AnonymousType(["Value"], [f.Holder]));
+        }
+
+        Statement[] runs = shape switch
+        {
+            "context a method stores" => [new WithBlockStatement(Static(f.Kept), Block(Do(OnThis(store))))],
+            "context a method stores, set by another method" => [Do(OnThis(within))],
+            "context a method returns" => [new WithBlockStatement(Static(f.Kept), Block(Set(Static(other), Calling(fetch))))],
+            "context a constructor stores" => [new WithBlockStatement(Static(f.Kept), Block(Set(Static(other), Field(New(fill), inside))))],
+            "context from outside the constructor" => [Do(OnThis(store))],
+            "context nothing can change" => [new WithBlockStatement(f.Number(5), Block(Do(OnThis(tally))))],
+            "context of another value" => [new WithBlockStatement(Static(third), Block(Do(Calling(show))))],
+            "drop at the end of a with block" => [new WithBlockStatement(me, Block())],
+            "drop of a local" => [Let(Named("held", guard), New(hold, me))],
+            "drop of a local that holds nothing of it" => [Let(Named("held", guard), New(hold, New(f.Holder)))],
+            "comparison in a list" or "comparison in a list that runs no code" => [Let(seen, new DefaultExpression(Node(), seen.Type)), Do(On(Use(seen), contains, me))],
+            "comparison in a list by another method" => [Do(Calling(has, me))],
+            "comparison of anonymous objects" => [Do(new BinaryExpression(Node(), wrapped(me), BinaryOperatorKind.Equal, wrapped(New(f.Holder)), truth))],
+            "comparison of anonymous objects that hold nothing of it" => [Do(new BinaryExpression(Node(), wrapped(New(f.Holder)), BinaryOperatorKind.Equal, wrapped(New(f.Holder)), truth))],
+            "kind of node no rule names" => [Do(new AsyncExpression(Node(), me, f.Holder, isLift: true))],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. runs, Do(OnThis(visit))], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze(truth, pod, guard, list).Select(refusal => refusal.Number.Value));
+    }
+
     [Fact]
     public void ConstructorMayChangeAFieldThatHeldTheSameBeforeTheParameterWasStored()
     {
@@ -437,6 +530,14 @@ public sealed class ReadonlyValueUseTests
         var refusal = Assert.Single(f.Refusals(f.Box, box => [Do(f.Clearing(box))]));
 
         Assert.Equal("MIST0253", refusal.Number.Value);
+    }
+
+    private static T Taking<T>(LocalVariable context, T method)
+        where T : Method
+    {
+        method.ContextBindingsList.Add(new ContextBinding(context.Type, context.Name));
+
+        return method;
     }
 
     private static Expression OnThis(Method method)

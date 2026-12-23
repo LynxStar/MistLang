@@ -95,12 +95,12 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
         foreach(var function in body.Functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked));
+            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
         var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy);
-        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))]));
+        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(check.Unseen.Union(values.LinkedTo(check.Unseen.Select(held => held.Source).OfType<InstancePart>())))));
 
         ImmutableHashSet<Held> outside(IEnumerable<Held> held)
         {

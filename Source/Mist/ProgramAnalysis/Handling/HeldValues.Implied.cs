@@ -40,6 +40,17 @@ internal sealed partial class HeldValues
         }
     }
 
+    public IEnumerable<CalledMember> ImpliedCalls(object node)
+    {
+        foreach(var (receiver, member) in ImpliedAt(node))
+        {
+            if(CalledMember.Implied(node, member, receiver?.Type ?? enclosing) is { } called)
+            {
+                yield return called with { Receiver = receiver };
+            }
+        }
+    }
+
     private void LinkEnumerator(CalledMember called)
     {
         var held = IsOnOwnInstance(called) && signatureOf(called) is { } signature

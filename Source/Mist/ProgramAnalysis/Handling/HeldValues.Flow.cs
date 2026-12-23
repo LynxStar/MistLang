@@ -15,6 +15,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     private readonly Dictionary<LocalReferenceExpression, ImmutableHashSet<Held>> observed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> crossing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<object>> aliased = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> everHeld = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> strays = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, FlowGraph> declaredIn = new(ReferenceEqualityComparer.Instance);
     private LocalVariable? handedValue;
@@ -25,6 +26,11 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     public static bool IsSource(LocalVariable local)
     {
         return local is { IsReadonly: true, IsFailed: false, Parameter: null, IsIterationVariable: false } and not SlotCapture;
+    }
+
+    public ImmutableHashSet<Held> EverHeldBy(LocalVariable local)
+    {
+        return everHeld.GetValueOrDefault(local, Held.Nothing);
     }
 
     private void Follow(object root, object member)
@@ -210,6 +216,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     private Holdings Set(Holdings state, LocalVariable local, ImmutableHashSet<Held> held, bool mayKeep)
     {
         held = changeability.Narrowed(held, local.Type);
+        Grow(everHeld, local, held);
 
         if(local.IsReceiver)
         {

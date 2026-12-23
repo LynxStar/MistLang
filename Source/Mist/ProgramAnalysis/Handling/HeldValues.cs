@@ -260,6 +260,22 @@ internal sealed partial class HeldValues
         return changeability.Closed(onlyIf, called.Closing).SelectMany(parameter => passed.Select(held => held with { OnlyIf = held.OnlyIf ?? parameter }));
     }
 
+    /// <summary>
+    /// What <paramref name="unseen"/>, recorded on the called member's signature, is here. What a constructor hands on of the
+    /// object it builds is what it was given for it, which its signature names as well.
+    /// </summary>
+    public IEnumerable<Held> HandedOn(CalledMember called, IEnumerable<Held> unseen)
+    {
+        return unseen.SelectMany(handed => handed.Source switch
+        {
+            InstancePart when called.Building is { } building => called.Member is Constructor ? [] : Of(building),
+            InstancePart => Mapped(called, handed.Source, handed.OnlyIf),
+            var source when ReferenceEquals(source, Held.Anything) => [handed],
+            var source when IsParameterOf(called, source) => Mapped(called, source, handed.OnlyIf),
+            _ => [],
+        });
+    }
+
     private static bool IsParameterOf(CalledMember called, object source)
     {
         return called.Member is PropertyAccessor ? source is not (null or InstancePart)

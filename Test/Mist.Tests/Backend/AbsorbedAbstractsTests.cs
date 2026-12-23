@@ -229,9 +229,11 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgain(bool lists, bool implements)
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 2)]
+    [InlineData(true, false, 2)]
+    [InlineData(true, true, 0)]
+    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgainAndFillsIt(bool lists, bool fills, int answered)
     {
         var hold = Contract("IHold");
         var child = Abstract("IChild");
@@ -239,17 +241,32 @@ public sealed class AbsorbedAbstractsTests
         var root = Struct("Root");
         _ = Map(root, hold);
         var again = Struct("Again", root, lists ? [child] : []);
-        _ = Held(again);
-        _ = Size(again);
+        if(fills)
+        {
+            _ = Held(again);
+            _ = Size(again);
+        }
 
-        Assert.Equal(implements ? 2 : 0, AbsorbedAbstracts.Mappings(again).Count);
-        Assert.Equal(implements, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+        Assert.Equal(answered, AbsorbedAbstracts.Mappings(again).Count);
+        Assert.Equal(answered > 0, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AWithBlockOnTheBase_YieldsTheSlotANearerStructQualifiesAndKeepsTheOther()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root");
+        _ = Map(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+
+        _ = Assert.IsType<PropertyMapping>(Assert.Single(AbsorbedAbstracts.Mappings(again)));
     }
 
     [Theory]
     [InlineData("listed", "__Held_Root0", "__Size_Root0")]
     [InlineData("mapped", "__Held_Root0", "__Size_Root0")]
-    [InlineData("qualified", "__Held_Again0", "__Size_Again0")]
+    [InlineData("qualified", "__Held_Root0", "__Size_Root0")]
     public void ABodyOfTheBase_CallsTheSlotsQualifiedMemberWhateverTheDerivedStructAnswers(string answer, string held, string size)
     {
         var hold = Contract("IHold");
@@ -277,6 +294,36 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
+    public void ABodyOfTheBase_RunsTheDefaultItWasWrittenAgainstWhereTheDerivedStructQualifiesTheSlot()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        Calls(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+        _ = Size(again, hold);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(again, again.MethodsList));
+
+        Assert.Equal([root], copy.CalledFrom);
+        Assert.Contains($"return {copy.GeneratedName}();", Emit(again), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQualifiedMemberNoAncestorBodyCalls_IsNotCopiedBesideTheDerivedStructsOwn()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+        _ = Size(again, hold);
+
+        Assert.DoesNotContain("_Root0", Emit(again), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ABodyOfAStructWithAWithBlock_CallsThatBlocksMemberWhereAFurtherStructMapsTheSlotAgain()
     {
         var hold = Contract("IHold");
@@ -297,7 +344,7 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ACallAnAncestorWrote_CountsTheAncestorsAnswerBesideTheDerivedStructsOtherClosing()
+    public void ACallAnAncestorWrote_RunsTheAncestorsAnswerWhateverOtherClosingTheDerivedStructQualifies()
     {
         var shape = new QualifiedFixture();
         var root = Struct("Root", null, shape.OfInt);
@@ -307,7 +354,7 @@ public sealed class AbsorbedAbstractsTests
         _ = DeclarationFragments.Method(more, "Pick", shape.Integer);
 
         Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(root, shape.Slot, writer: root));
-        Assert.Null(QualifiedCall.Name(more, shape.Slot, writer: root));
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, writer: root));
         Assert.Equal(QualifiedCall.HiddenName(other), QualifiedCall.Name(more, shape.Slot, writer: more));
         Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, shape.OfInt, writer: root));
     }
@@ -350,7 +397,13 @@ public sealed class AbsorbedAbstractsTests
     {
         var shown = Abstract("IShow");
         var label = Default(shown, "Label");
-        var leaf = Struct(taken == "type" ? "Label" : "Leaf", Struct("Root", null, shown));
+        var root = Struct("Root", null, shown);
+        root.MethodsList.Add(new Method("Again", label.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(CloneFragments.Return(CloneFragments.Call(label, new ThisExpression(HandBuiltModel.Node(), root), 40))),
+        });
+        var leaf = Struct(taken == "type" ? "Label" : "Leaf", root);
         if(taken == "field")
         {
             leaf.FieldsList.Add(new Field("Label", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
@@ -365,6 +418,7 @@ public sealed class AbsorbedAbstractsTests
         Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
         var text = Emit(leaf);
         Assert.Contains($"int {called}()", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{called}();", text, StringComparison.Ordinal);
         Assert.DoesNotContain("int Label()", text, StringComparison.Ordinal);
     }
 
@@ -579,7 +633,7 @@ public sealed class AbsorbedAbstractsTests
         Assert.Equal(runs, entry?.SelfName is not null);
         if(runs)
         {
-            var text = Emit(root);
+            var text = Emit(root).ReplaceLineEndings("\n");
             Assert.Contains($"IHold.Label()\n        => {entry!.SelfName}<Root>(ref this);", text, StringComparison.Ordinal);
             Assert.Contains($"private static int {entry.SelfName}<ǀSelf>(ref ǀSelf @this)", text, StringComparison.Ordinal);
             Assert.Contains("return @this.Held();", text, StringComparison.Ordinal);
@@ -749,7 +803,7 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsThePlainMember()
+    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsTheMappedMember()
     {
         var hold = Contract("IHold");
         var both = Default(hold, "Both");
@@ -762,7 +816,35 @@ public sealed class AbsorbedAbstractsTests
 
         Assert.Null(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName);
         using var restating = QualifiedCall.Restating(leaf, both, []);
-        Assert.Null(QualifiedCall.Name(leaf, hold.MethodsList[0]));
+        Assert.StartsWith("__conformance", QualifiedCall.Name(leaf, hold.MethodsList[0]), StringComparison.Ordinal);
+        Assert.Contains("int IHold.Held() => this.Own();", Emit(leaf), StringComparison.Ordinal);
+        Assert.Equal("Wide", QualifiedCall.Name(leaf, hold.PropertiesList[0]));
+    }
+
+    [Theory]
+    [InlineData(false, false, "Wide")]
+    [InlineData(true, false, "Wide")]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    public void ADefaultReadsTheMappedPropertyOfTheBaseUntilANearerTypeFillsTheSlot(bool isClass, bool fills, string? read)
+    {
+        var hold = Contract("IHold");
+        var both = Default(hold, "Both");
+        ConcreteType root = isClass ? HandBuiltModel.Class("Root") : Struct("Root");
+        ConcreteType leaf = isClass ? HandBuiltModel.Class("Leaf") : Struct("Leaf");
+        leaf.BaseType = root;
+        leaf.BaseAbstractTypes.Add(hold);
+        _ = Size(root);
+        var wide = Size(root, name: "Wide");
+        root.ConformancesList.Add(new ConformanceDeclaration(root, hold, "Probe", [new PropertyMapping(wide, hold.PropertiesList[0], hold)], [], HandBuiltModel.Node()));
+        if(fills)
+        {
+            _ = Size(leaf);
+        }
+
+        using var restating = QualifiedCall.Restating(leaf, both, []);
+
+        Assert.Equal(read, QualifiedCall.Name(leaf, hold.PropertiesList[0]));
     }
 
     [Theory]
@@ -775,13 +857,7 @@ public sealed class AbsorbedAbstractsTests
         var root = Struct("Root", null, hold);
         _ = Size(root);
         Calls(root, hold);
-        var node = HandBuiltModel.Node();
-        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
-        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
-        {
-            DeclaringType = root,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
-        });
+        CallsThroughThis(root, held);
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         var type = below ? Struct("Leaf", middle) : middle;
@@ -798,15 +874,49 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ADefaultNoBodyOfTheBaseCalls_IsNotCarriedWhereTheDerivedStructsWithBlockMapsIt()
+    public void ABodyOfTheBaseThatCallsADefaultOnThis_NamesTheDerivedStructsCopyAsABareCallDoes()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        CallsThroughThis(root, hold.MethodsList[0]);
+        var leaf = Struct("Leaf", root);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName;
+        var text = Emit(leaf);
+
+        Assert.Contains($"return {copy}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{copy}();", text, StringComparison.Ordinal);
+        Assert.Contains("return this.Held();", Emit(root), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACallByNameOnAStructWhoseWithBlockMapsAnInheritedDefault_RunsTheDefault()
     {
         var hold = Contract("IHold", answered: true);
         var root = Struct("Root", null, hold);
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         Calls(middle, hold);
+        using var named = NamedDefaults.Enter(SourceBodies.OfMembers(middle).Select(body => new SourceRoot(body.Root, middle, MistAssembly.Synthetic, body.Member)));
 
-        Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+        var kept = Assert.Single(DefaultMemberDuplication.For(middle, middle.MethodsList));
+
+        Assert.Empty(kept.CalledFrom!);
+        Assert.Equal(kept.GeneratedName, QualifiedCall.Name(middle, hold.MethodsList[0]));
+        Assert.Contains($"int {kept.GeneratedName}()", Emit(middle), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultNoBaseStructHasAsAMember_IsNotCarriedWhereAWithBlockMapsIt()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null);
+        _ = Map(root, hold);
+        var leaf = Struct("Leaf", root);
+
+        Assert.Empty(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
     }
 
     private Method Calling(AbstractType owner, string name, Method called, params Expression[] arguments)
@@ -853,7 +963,8 @@ public sealed class AbsorbedAbstractsTests
 
     private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
     {
-        var method = new Method(name, model.Type("Int32"), [], DeclarationFragments.Public)
+        var modifiers = new MemberModifiers { Accessibility = closing is null ? Accessibility.Public : Accessibility.Private };
+        var method = new Method(name, model.Type("Int32"), [], modifiers)
         {
             DeclaringType = owner,
             ImplementedClosing = closing,
@@ -863,7 +974,7 @@ public sealed class AbsorbedAbstractsTests
         return method;
     }
 
-    private Property Size(StructType owner, IMistType? closing = null, string name = "Size")
+    private Property Size(ConcreteType owner, IMistType? closing = null, string name = "Size")
     {
         var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
         {
@@ -894,6 +1005,17 @@ public sealed class AbsorbedAbstractsTests
                 Body = HandBuiltModel.Block(new ReturnStatement(value, value.Type)),
             });
         }
+    }
+
+    private static void CallsThroughThis(StructType owner, Method held)
+    {
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, owner), held.Name, held.ReturnType, []);
+        owner.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
+        });
     }
 
     private Method Map(StructType owner, AbstractType contract, string heldName = "Own", string sizeName = "Wide")

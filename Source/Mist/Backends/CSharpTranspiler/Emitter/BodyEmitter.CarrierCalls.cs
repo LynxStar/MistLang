@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -113,7 +114,9 @@ internal static partial class BodyEmitter
             MethodReferenceExpression reference => reference.TypeArguments,
             _ => [],
         };
-        var name = QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+        var selecting = receiver is ThisExpression && !QualifiedCall.RestatesOn(receiver) ? receiver.Type : type;
+        var name = QualifiedCall.RestatesOn(receiver) && QualifiedCall.RestatedAnswer(method) is Method own ? QualifiedCall.OwnName(own)
+            : QualifiedCall.Name(selecting, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append(UnsafeReach.Celled(callee, receiver, typeArguments)
             ?? $"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)

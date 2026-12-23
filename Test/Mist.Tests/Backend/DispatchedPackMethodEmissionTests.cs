@@ -81,6 +81,37 @@ public sealed class DispatchedPackMethodEmissionTests
                 $"int Probe.IP.Add_2<T1, T2>((T1, T2) args) => this.{hidden}_2<T1, T2>(args);"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInheritedAnswerBehindAnOverloadApartInItsConstraintKeepsItsSlotAtEachWidth(bool isMapped)
+    {
+        var parent = Declare(new ClassType("Parent", "Probe", new Scope(null), null, null));
+        answering.BaseType = parent;
+        _ = Pack(parent);
+        Pack(answering).TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        string target;
+        if(isMapped)
+        {
+            var mapping = new MethodMapping(Pack(parent, name: "Join"), contract.MethodsList[0], contract);
+            parent.ConformancesList.Add(new ConformanceDeclaration(parent, contract, "Probe", [mapping], [], HandBuiltModel.Node()));
+            var relays = Emit(parent).Split('\n').Where(line => line.Contains(" => this.Join_", StringComparison.Ordinal)).ToList();
+            target = relays.Select(line => line.Split('<')[0].Split(' ')[^1]).First(InheritedDefaultBridges.IsRelay);
+        }
+        else
+        {
+            parent.BaseAbstractTypes.Add(contract);
+            target = QualifiedCall.HiddenName(Pack(parent, contract));
+        }
+
+        var bridges = Emit(answering).Split('\n').Where(line => line.Contains(" Probe.IP.Add", StringComparison.Ordinal))
+            .Select(line => line.Trim()).ToList();
+
+        Assert.Equal(2, bridges.Count);
+        Assert.All([1, 2], width => Assert.Contains(bridges, line => line.Contains($"IP.Add_{width}<", StringComparison.Ordinal)
+            && line.Contains($"=> this.{target}{(isMapped ? "" : $"_{width}")}<", StringComparison.Ordinal)));
+    }
+
     private static void AssertWrites(string emitted, params string[] expected)
     {
         var lines = emitted.Split('\n').Select(line => line.Trim()).ToList();
@@ -107,12 +138,12 @@ public sealed class DispatchedPackMethodEmissionTests
         }
     }
 
-    private Method Pack(MemberType owner, IMistType? closing = null)
+    private Method Pack(MemberType owner, IMistType? closing = null, string name = "Add")
     {
         var scope = new Scope(owner.Scope);
         var pack = new TypeParameter("TArgs", 0, scope, null) { PackKind = TypePackKind.Unbracketed };
         var args = new Parameter("args", new TupleType([new SpreadType(pack)])) { IsFlattened = true };
-        var method = new Method("Add", built.Type("Int32"), [args], Public with { Accessibility = closing is null ? Accessibility.Public : Accessibility.Private })
+        var method = new Method(name, built.Type("Int32"), [args], Public with { Accessibility = closing is null ? Accessibility.Public : Accessibility.Private })
         {
             DeclaringType = owner,
             Scope = scope,

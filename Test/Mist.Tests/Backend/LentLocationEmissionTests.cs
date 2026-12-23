@@ -508,7 +508,7 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
-    public void AnUnwrappedPayloadIsLentFromAnAddressableTemporary()
+    public void AnUnwrappedPayloadIsLentFromTheBoxItsResultKeeps()
     {
         var shapes = new ResultModel();
         var type = LendingConventionTests.Type("linear struct");
@@ -519,7 +519,7 @@ public sealed class LentLocationEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Run(CloneFragments.Call(bump, null, 0, payload))));
 
-        Assert.Matches(@"Bump\(ref \(new Ticket\[\] \{ __e\d+\.Value\.AsTicket \}\)\[0\]\)", emitted);
+        Assert.Matches(@"Bump\(ref __e\d+\.Value\.StoredTicket\)", emitted);
     }
 
     [Fact]

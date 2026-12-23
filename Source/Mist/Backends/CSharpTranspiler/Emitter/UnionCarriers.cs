@@ -32,7 +32,11 @@ internal sealed class UnionCarriers
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
             site = site is null ? null : site with { IsAssemblyOnly = IsAssemblyOnly(site, named) };
-            carriers[name] = new Carrier(name, union, site) { IsInherited = site is not null && IsAmbient(site.Owner) };
+            carriers[name] = new Carrier(name, union, site)
+            {
+                IsInherited = site is not null && IsAmbient(site.Owner),
+                Spelled = [.. carriers.GetValueOrDefault(name)?.Spelled ?? [], union],
+            };
         }
 
         placed = [.. carriers.Values.SelectMany(carrier => !carrier.IsInherited ? [carrier]
@@ -72,6 +76,16 @@ internal sealed class UnionCarriers
         return active?.carriers.GetValueOrDefault(name) is { } carrier
             ? carrier.Reference()
             : TypeNames.Of("", name);
+    }
+
+    public static (string Opening, string Closing)? Entering(IMistType? from, IMistType? slot)
+    {
+        return active is { } plan && from is not null && slot is not null
+            && UnknownUnions.Carrier(from) is { } narrow && UnknownUnions.Carrier(slot) is { } wide
+            && plan.carriers.GetValueOrDefault(UnionCarrierNames.CarrierName(narrow)) is { } source
+            && plan.carriers.GetValueOrDefault(UnionCarrierNames.CarrierName(wide)) is { } destination && source.Name != destination.Name
+                ? UnionCarrierEmitter.Entering(narrow, source, wide, destination)
+                : null;
     }
 
     public static void EmitGlobal(CSharpWriter writer)
@@ -137,6 +151,8 @@ internal sealed class UnionCarriers
         // Nothing can be declared in a .NET class, so each Mist class that derives from one directly holds the carriers of
         // its protected types. Unrelated classes hold their own, and only the simple name finds the one in reach.
         public bool IsInherited { get; init; }
+
+        public IReadOnlyList<UnionType> Spelled { get; init; } = [Union];
 
         public string Reference()
         {

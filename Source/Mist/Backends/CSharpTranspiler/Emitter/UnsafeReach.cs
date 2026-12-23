@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// a generic definition's. Nothing the program's own code may touch is widened, and a member C# already admits
 /// is written as it always is.
 /// </summary>
-internal sealed class UnsafeReach : IDisposable
+internal sealed partial class UnsafeReach : IDisposable
 {
     [ThreadStatic]
     private static UnsafeReach? current;

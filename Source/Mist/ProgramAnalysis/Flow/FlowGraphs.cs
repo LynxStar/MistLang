@@ -29,6 +29,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private readonly ConcurrentDictionary<object, Readings> readings = new(ReferenceEqualityComparer.Instance);
 
+    private readonly ConcurrentDictionary<ConcreteType, bool> synthesized = new(ReferenceEqualityComparer.Instance);
+
     private OwnershipResults? check;
 
     private object? checking;
@@ -81,6 +83,11 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public IEnumerable<ExitDrop> ExitsOf(object root, object? member, IEnumerable<ExitDrop> drops)
     {
         return Model is null ? drops : ReadingsOf(root).Exits(member, Check() is not null, drops);
+    }
+
+    public bool SynthesizesDrop(ConcreteType type)
+    {
+        return Model is null ? DropSynthesis.SynthesizesInChain(type) : synthesized.GetOrAdd(type, DropSynthesis.SynthesizesInChain);
     }
 
     private Readings ReadingsOf(object root)

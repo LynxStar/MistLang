@@ -59,6 +59,11 @@ internal static class QualifiedCall
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
 
+        if(AbstractDispatch.RouteName(selected as Method, target) is not null)
+        {
+            return null;
+        }
+
         if(Within(receiver, selected, OnSelf(target)) is { } within)
         {
             return within switch

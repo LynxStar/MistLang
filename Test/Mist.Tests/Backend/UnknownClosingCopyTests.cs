@@ -309,6 +309,96 @@ public sealed class UnknownClosingCopyTests
         Assert.Equal(!named, Copied(sight));
     }
 
+    [Theory]
+    [InlineData(true, Accessibility.Public)]
+    [InlineData(false, Accessibility.Internal)]
+    [InlineData(true, Accessibility.Internal, Accessibility.Public)]
+    [InlineData(false)]
+    public void AGenericSlotAsksForACopyOfItsAbstractOnlyWhereACopyOfItsAnswerIsPublic(bool copied, params Accessibility[] calledWith)
+    {
+        var built = slots.Refinements.Built;
+        _ = built.Model.RegisterType(sight);
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+        var (slot, answer) = (Taking(sight), Taking(parent));
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit { SourcePath = "hand-built.mist", Types = { sight, parent } });
+        _ = built.Interner.GetOrCreateUnionType([answer.TypeParametersList[0], text]);
+
+        foreach(var access in calledWith)
+        {
+            var argument = HandBuiltModel.Class($"{access}Key");
+            argument.Modifiers = new MemberModifiers { Accessibility = access };
+            _ = built.Model.RegisterType(argument);
+            built.Model.GenericCalls.Record(slot, [argument]);
+        }
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Protected, true, false)]
+    [InlineData(Accessibility.Protected, false, true)]
+    [InlineData(Accessibility.Public, true, true)]
+    public void AMemberConfinedByAProtectedTypeAsksForNoCopyOfTheAbstractItAnswers(Accessibility key, bool taken, bool copied)
+    {
+        var outer = HandBuiltModel.Class("Out");
+        outer.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        _ = slots.Refinements.Built.Model.RegisterType(outer);
+        var root = Within(outer, "Root<>", Accessibility.Protected);
+        root.TypeParametersList.Add(new TypeParameter("T", 0, root.Scope, root));
+        var carried = slots.Closed(box, Within(outer, "Key", key));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([box.TypeParametersList[0], text]);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([root.TypeParametersList[0], text]);
+        root.BaseAbstractTypes.Add(slots.Closed(sight, root.TypeParametersList[0]));
+        Method(sight, "Read", sight.TypeParametersList[0], taken ? carried : slots.Int);
+        Method(root, "Read", root.TypeParametersList[0], taken ? carried : slots.Int);
+        _ = slots.Closed(root, Named("view"));
+
+        Assert.True(Copied(root));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlotWhoseResultIsAnErasedTypeSlotAsksForNoCopyOfItsAbstract(bool erased)
+    {
+        var row = new TypeSlot("Row<>", 0, sight.Scope, sight);
+        row.TypeParametersList.Add(new TypeParameter("U", 0, sight.Scope, row));
+        row.ConstraintsList.Add(new TypeConstraint(new AbstractType("IRow", "Probe", new Scope(null), null, null)));
+        sight.TypeSlotsList.Add(row);
+        IMistType own = slots.Closed(Generic("Line<>"), slots.Int);
+        var promised = erased ? slots.Closed(row, slots.Int) : own;
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        Method(sight, "Read", promised, sight.TypeParametersList[0]);
+        Method(parent, "Read", own, parent.TypeParametersList[0]);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(!erased, Copied(sight));
+    }
+
+    private static Method Taking(MemberType type)
+    {
+        var element = new TypeParameter("U", 0, type.Scope, null);
+        var method = new Method("Take", type.TypeParametersList[0], [new Parameter("u", element)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = type };
+        element.DeclaringMethod = method;
+        method.TypeParametersList.Add(element);
+        type.MethodsList.Add(method);
+        return method;
+    }
+
+    private ClassType Within(ClassType outer, string name, Accessibility access)
+    {
+        var nested = new ClassType(name, "Probe", outer.Scope, outer, null) { Modifiers = new MemberModifiers { Accessibility = access } };
+        outer.NestedTypes.Add(nested);
+        _ = slots.Refinements.Built.Model.RegisterType(nested);
+        return nested;
+    }
+
     private Method Read(MemberType type, string answer)
     {
         var element = type.TypeParametersList[0];

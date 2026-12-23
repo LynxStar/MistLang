@@ -107,6 +107,7 @@ internal static class ConstraintSlotBridgeEmitter
                 || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                 || Diverges(slot, source, substitution, answer.Substitution)
                 || HiddenBelow(slot, source, substitution, fillers)
+                || MemberAccessibility.Confines(source, type)
                 || (slot.DeclaringType is AbstractType definition
                     && TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Substitution)));
     }

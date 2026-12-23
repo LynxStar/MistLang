@@ -126,7 +126,7 @@ public sealed class ConformanceSlotConstraintTests
         var alias = fragment.Alias("Held<>", box, conformer);
         var applied = DeclarationFragments.Parameter(alias, alias.Scope, "Y");
         alias.AliasedType = ReferenceEquals(held, bound) ? bound : new ConstructedType(box, [applied]);
-        IMistType? second = filler switch
+        var second = filler switch
         {
             "class with a constructor outside the bound" => Integer,
             "class with a second constructor under the bound" => new ConstructedType(box, [fragment.Built.Type("String")]),

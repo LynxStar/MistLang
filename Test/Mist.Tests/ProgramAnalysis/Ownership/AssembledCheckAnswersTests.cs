@@ -98,6 +98,32 @@ public sealed class AssembledCheckAnswersTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void AnOverrideOfAConstructedBindingNamesTheDeclaredFieldAndTheTypeItsClosingGivesIt()
+    {
+        var built = new HandBuiltModel();
+        var square = Class("Square<>");
+        var item = new Field("Item", DeclarationFragments.Parameter(square, square.Scope, "U"), default, default);
+        square.FieldsList.Add(item);
+        var holder = Class("Holder");
+        holder.FieldsList.Add(new Field("Kept", square, default, default));
+        var value = Literal(built.Type("Int32"), 7L);
+        var bound = built.Interner.GetOrCreateConstructedType(square, [built.Type("Int32")]);
+        holder.DefaultBlock = new DefaultBlock(
+            [new DefaultBindingEntry("Kept", bound, [new DefaultValueEntry("Item", value)], new DefaultTypeBindingDefaultFieldInitializerNode())],
+            new DefaultBlockDeclarationNode());
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.Add(holder);
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+
+        var root = Assert.Single(SourceBodies.Of(built.Model));
+
+        Assert.Same(value, root.Root);
+        Assert.Same(item, root.Initializes);
+        Assert.Same(built.Type("Int32"), root.StoredType);
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void ADefaultEntryIsAnInitializerOfItsFieldSoItsValueIsAMoveIntoTheFieldJudgedAgainstTheFieldsType()
     {

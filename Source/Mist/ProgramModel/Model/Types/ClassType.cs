@@ -43,6 +43,7 @@ internal sealed class ClassType(
 
     private static bool HasUndisciplinedOwner(IMistType type)
     {
+        type = ConversionRelation.Unrefined(type);
         var definition = type is ConstructedType closed ? closed.Definition : type;
         return definition is ClassType { IsUndisciplinedProjection: true, ProjectionMode: not OwnershipKind.Unrestricted }
             || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && OwnedDeclarations.IsOwned(type))
@@ -51,6 +52,7 @@ internal sealed class ClassType(
 
     private static bool IsOrdinary(IMistType argument)
     {
+        argument = ConversionRelation.Unrefined(argument);
         var definition = argument is ConstructedType closed ? closed.Definition : argument;
         return argument switch
         {
@@ -60,7 +62,8 @@ internal sealed class ClassType(
             TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } } => true,
             TypeParameter { ProjectedOwnership: null } plain => !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
             { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
-            _ => definition is ConcreteType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None }
+            _ => definition is AbstractType or EnumType or FunctionType
+                or ConcreteType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None }
                 or ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted }
                 || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && !OwnedDeclarations.IsOwned(argument)),
         };
@@ -68,6 +71,7 @@ internal sealed class ClassType(
 
     private static bool Owns(IMistType argument)
     {
+        argument = ConversionRelation.Unrefined(argument);
         return argument switch
         {
             IQualifiedType => true,
@@ -117,7 +121,7 @@ internal sealed class ClassType(
                 return (owner, arguments);
             }
 
-            if(IsSharedRelevant(argument) && source.StorageProjections.TryGetValue(OwnershipKind.Unrestricted, out var shared))
+            if(IsSharedRelevant(ConversionRelation.Unrefined(argument)) && source.StorageProjections.TryGetValue(OwnershipKind.Unrestricted, out var shared))
             {
                 return (shared, arguments);
             }

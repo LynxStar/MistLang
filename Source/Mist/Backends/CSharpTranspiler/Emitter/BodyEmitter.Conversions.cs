@@ -281,7 +281,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitEntering(expression, entered ?? target, writer, diagnostics);
+        EmitEntering(expression, entered ?? target, writer, diagnostics, keepsDelegate: entered is not null);
     }
 
     private static void EmitPinnedArgument(
@@ -371,7 +371,7 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitEntering(
-        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, bool keepsDelegate = false)
     {
         using var viewed = ThroughAncestor(value, slot);
 
@@ -381,7 +381,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(DelegateLowering.CrossesEntering(value, slot))
+        if(!keepsDelegate && DelegateLowering.CrossesEntering(value, slot))
         {
             writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
             return;

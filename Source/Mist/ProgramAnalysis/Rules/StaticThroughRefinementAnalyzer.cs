@@ -53,16 +53,32 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
     private static List<TypeParameter> Unnamed(IMistType closing)
     {
         var unnamed = new List<TypeParameter>();
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
 
         for(var current = Ancestry.Unwrap(closing) as ConstructedType; current is not null; current = current.Enclosing)
         {
-            if(current.Definition is IHasTypeParameters definition)
-            {
-                unnamed.AddRange(definition.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
-                    && parameter.Ordinal < current.TypeArguments.Count && current.TypeArguments[parameter.Ordinal] is RefinementArgument));
-            }
+            unnamed.AddRange(Unnamed(current, seen));
         }
 
         return unnamed;
+    }
+
+    private static IEnumerable<TypeParameter> Unnamed(ConstructedType closing, HashSet<IMistType> seen)
+    {
+        if(!seen.Add(closing.Definition) || closing.Definition is not IHasTypeParameters definition)
+        {
+            return [];
+        }
+
+        var own = definition.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
+            && parameter.Ordinal < closing.TypeArguments.Count && closing.TypeArguments[parameter.Ordinal] is RefinementArgument).ToList();
+        if(own.Count == 0 || closing.Definition is not MistType declaration)
+        {
+            return own;
+        }
+
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        return own.Concat(Ancestry.BasesOf(declaration).Select(inherited => substitution.Apply(inherited, interner: null)).OfType<ConstructedType>()
+            .SelectMany(inherited => Unnamed(inherited, seen)));
     }
 }

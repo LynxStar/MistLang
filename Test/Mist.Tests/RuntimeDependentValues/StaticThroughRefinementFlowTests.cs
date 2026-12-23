@@ -209,4 +209,52 @@ public sealed class StaticThroughRefinementFlowTests
         Assert.Equal("MIST0630", refused.Number.Value);
         Assert.Equal("'Width' is reached through 'Counter<Range>', which names no single value of 'N', and it reads 'N'.", refused.Message);
     }
+
+    [Fact]
+    public void AnInheritedMemberIsJudgedOverTheSlotItsBaseTakesFromTheClosing()
+    {
+        var get = Method(counter, "Get", Returns(new FieldReferenceExpression(HandBuiltModel.Node(), hits)));
+        var same = MethodOver(counter, "Same", [new Parameter("a", slots.ArrayOf(n))], ReturnsFour());
+        var twice = Method(counter, "Twice", ReturnsFour());
+        var derived = Derived("Der<>", parameter => slots.Closed(counter, parameter));
+        var further = Derived("Low<>", parameter => slots.Closed(derived, parameter));
+        var mine = Method(derived, "Mine", Returns(Call(get)));
+
+        foreach(var closed in new[] { derived, further })
+        {
+            Assert.Equal(["it reads 'hits'"], Reported(get, closed));
+            Assert.Equal(["its signature names 'N'"], Reported(same, closed));
+            Assert.Equal(["it reads 'hits' in 'Get'"], Reported(mine, closed));
+            Assert.Empty(Reported(twice, closed));
+        }
+    }
+
+    [Fact]
+    public void AMemberInheritedFromABaseClosedWithALiteralIsAdmitted()
+    {
+        var get = Method(counter, "Get", Returns(new FieldReferenceExpression(HandBuiltModel.Node(), hits)));
+        var four = HandBuiltModel.Class("Four", slots.Closed(counter, slots.Literal(4)));
+        var derived = Derived("Der<>", parameter => slots.Closed(counter, parameter));
+        var throughFour = Method(derived, "Four", Returns(Call(get, new TypeReferenceExpression(HandBuiltModel.Node(), four))));
+
+        Assert.Empty(Reported(get, Derived("Fix<>", _ => slots.Closed(counter, slots.Literal(4)))));
+        Assert.Empty(Reported(throughFour, derived));
+    }
+
+    private ClassType Derived(string name, Func<TypeParameter, MistType> inherited)
+    {
+        var derived = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class(name), "N", slots.ZeroOrPositive);
+        derived.BaseType = inherited(derived.TypeParametersList[0]);
+        return derived;
+    }
+
+    private IEnumerable<string> Reported(Method method, ClassType declaration)
+    {
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
+        var through = slots.Closed(declaration, slots.Refinements.Built.Interner.GetOrCreateRefinement(slots.Int, range, slots.ZeroOrPositive));
+        var call = Call(method, new TypeReferenceExpression(HandBuiltModel.Node(), through));
+
+        return slots.Refinements.Built.Analyze(new StaticThroughRefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(call)))
+            .Select(reported => reported.Message.Split("and ")[^1].TrimEnd('.'));
+    }
 }

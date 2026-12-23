@@ -466,6 +466,7 @@ internal static partial class BodyEmitter
     private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var task = EndedValues.Owed(discarded);
+        using var apart = EvaluateApart(task, writer, diagnostics);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
@@ -529,9 +530,19 @@ internal static partial class BodyEmitter
         if(statement is LocalDeclarationStatement local)
         {
             EmitStoredLocal(local, writer, diagnostics, awaitFollows);
-            return;
         }
+        else if(((statement as ExpressionStatement)?.Expression ?? (statement as ReturnStatement)?.Value) is { } root)
+        {
+            EmitApart(root, () => EmitEvaluated(statement, writer, diagnostics), writer, diagnostics);
+        }
+        else
+        {
+            EmitEvaluated(statement, writer, diagnostics);
+        }
+    }
 
+    private static void EmitEvaluated(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         using var position = Evaluating(statement);
         using var emitting = Emitting(statement);
         if(statement is not IfStatement)
@@ -561,19 +572,6 @@ internal static partial class BodyEmitter
             case ExpressionStatement { Expression: InvocationExpression conditional } when NeedsConditionalBranch(conditional):
                 EmitConditionalBranch(conditional, writer, diagnostics);
                 break;
-
-            case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } drop }
-                when TaskResult.Dropped(drop) is { } task:
-                {
-                    var present = PresentName(drop);
-                    writer.WriteLine($"if ({RenderAt(task, PrefixPrecedence, diagnostics)} is {{ }} {present})");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine($"{Awaited(present)};");
-                    }
-
-                    break;
-                }
 
             case ExpressionStatement exprStmt:
                 {
@@ -800,7 +798,7 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            EmitLoopTest(whileStmt.Condition, writer, diagnostics);
+            EmitLoopTest(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
             EmitBlock(whileStmt.Body, writer, diagnostics);
         }
     }
@@ -1022,6 +1020,7 @@ internal static partial class BodyEmitter
 
         RefuseSuspendedWrite(expression, diagnostics);
         RefuseSuspendedReceiver(expression, diagnostics);
+        RefuseSuspendedArgument(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
         if(!blockingAwaits && UnsafeReach.SuspendsWithinAccess(expression))
@@ -1199,8 +1198,8 @@ internal static partial class BodyEmitter
                 EmitClone(clone, writer, diagnostics);
                 break;
 
-            case InvocationExpression drop when TaskResult.Dropped(drop) is { } task:
-                EmitTaskDrop(drop, task, writer, diagnostics);
+            case InvocationExpression when TaskResult.Dropped(expression) is { } task:
+                EmitTaskDrop(task, writer, diagnostics);
                 break;
 
             case InvocationExpression caught when ClrCatch.Is(caught.Method):
@@ -1766,7 +1765,7 @@ internal static partial class BodyEmitter
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
-                        ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
+                        ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
@@ -2033,7 +2032,7 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
-            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver, invocation.Method)
                 ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
         {
             EmitMemberAccess(hiddenCallee,
@@ -2054,7 +2053,8 @@ internal static partial class BodyEmitter
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression callee
-            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
+            && (callee.TypeArguments is { Count: > 0 } || (invocation.Method is { } extension && UnionSpecialization.BlockCopyParameters(extension) is not null)
+                || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
                 || (lendSelectedReceiver && (awaitFollows || SelectsLocation(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
@@ -2252,6 +2252,11 @@ internal static partial class BodyEmitter
 
     private static string VariantTest(string value, ComparisonPattern comparison, DiagnosticBag diagnostics)
     {
+        if(ClosedPatterns.IsOfAnotherType(comparison))
+        {
+            return BooleanPatternConditions.OfItsOwnType(comparison, value, bound => Render(bound, diagnostics));
+        }
+
         var variant = ClrEnumNumber.ComparedVariant(comparison);
 
         if(ComparesOnlyPresent(comparison))
@@ -2329,20 +2334,10 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The CLR completes a task by awaiting it, and no CLR task has a Drop, so the call is written as an await. A
-    /// conditional access narrows first, C# having no await of a null.
+    /// The CLR completes a task by awaiting it, and no CLR task has a Drop, so the call is written as an await.
     /// </summary>
-    private static void EmitTaskDrop(InvocationExpression drop, Expression task, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitTaskDrop(Expression task, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(drop.Receiver is MemberAccessExpression { IsConditional: true })
-        {
-            var present = PresentName(drop);
-            writer.Append("(");
-            EmitSubExpression(task, PrefixPrecedence, writer, diagnostics);
-            writer.Append($" is {{ }} {present} ? {Awaited(present)} : default({TypeNameEmitter.Emit(drop.Type)}))");
-            return;
-        }
-
         if(blockingAwaits)
         {
             EmitSubExpression(task, PostfixPrecedence, writer, diagnostics);
@@ -2351,16 +2346,6 @@ internal static partial class BodyEmitter
         }
 
         EmitAwait(writer, operand => EmitSubExpression(task, PrefixPrecedence, operand, diagnostics));
-    }
-
-    private static string PresentName(InvocationExpression drop)
-    {
-        return $"__present{drop.Node.Span.Start}";
-    }
-
-    private static string Awaited(string name)
-    {
-        return blockingAwaits ? $"{name}.GetAwaiter().GetResult()" : $"await {name}";
     }
 
     private static string? DiscardedCombinator(Expression statement, DiagnosticBag diagnostics)
@@ -2453,6 +2438,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         bool matchCarrier = true)
     {
+        pattern = pattern is ConjunctionPattern every ? ClosedPatterns.Narrowed(every) : pattern;
+
         if(matchCarrier && PatternUnion(pattern) is { } union && !AsksHeldUnion(pattern))
         {
             EmitUnionArmPattern(pattern, union, hoisted, writer, diagnostics);

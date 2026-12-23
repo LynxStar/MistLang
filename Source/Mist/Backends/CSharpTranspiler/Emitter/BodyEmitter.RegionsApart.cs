@@ -22,20 +22,54 @@ internal static partial class BodyEmitter
     /// </summary>
     internal static IEnumerable<(Expression Root, List<Expression> Owed)> RegionsApart(Statement statement)
     {
+        var awaits = ContainsAwait(statement);
         var roots = statement switch
         {
             IfStatement branch => ConditionsApart(branch),
             _ when LifetimeLowering.Active.Bound(statement).Count > 0 => [],
-            WhileStatement { ConditionBinds: false } loop => [loop.Condition],
-            ForStatement { Condition: { } condition } when Bindings(condition).Count == 0 => [condition],
+            WhileStatement loop => EndsApart(loop.Condition, awaits) ? [loop.Condition] : [],
+            ForStatement { Condition: { } condition } => EndsApart(condition, awaits) ? [condition] : [],
             WithBlockStatement scope => [scope.Value],
             ForEachStatement loop => [loop.Collection],
             TupleDeconstructionStatement { Initializer: var initializer } when !DeconstructsInPlace(initializer) => [initializer],
             _ => [],
         };
 
-        return roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
-            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement))).Where(apart => apart.Owed.Count > 0);
+        var evaluated = roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
+            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement, awaits)));
+        var whole = statement switch
+        {
+            ExpressionStatement { Expression: var expression } => RegionsApart(expression, DropInsertion.IsDiscardedTask(expression)),
+            ReturnStatement { Value: { } value } => RegionsApart(value),
+            ForStatement { Iterator: { } step } when awaits && LifetimeLowering.Active.Bound(step).Count == 0
+                => [(step, StackOnlyWithin(step, isCondition: true, awaits))],
+            _ => [],
+        };
+
+        return evaluated.Concat(whole).Where(apart => apart.Owed.Count > 0);
+    }
+
+    internal static IEnumerable<(Expression Root, List<Expression> Owed)> RegionsApart(Expression root, bool isDiscardedTask = false)
+    {
+        var evaluated = isDiscardedTask ? EndedValues.Owed(root) : root;
+        if(isDiscardedTask ? EndedValues.Discard(root) is DiscardedLifetime.Scope : ContainsAwait(root))
+        {
+            var switchOwners = LifetimeLowering.SwitchFieldOwners(evaluated);
+            yield return (evaluated, [.. LentValues.Within(evaluated).Where(value => RefStructs.Is(value.Type) && !switchOwners.Contains(Operands.Unwrapped(value)))]);
+        }
+    }
+
+    internal static IEnumerable<Expression> HeldAroundLoop(Statement loop)
+    {
+        return loop is WhileStatement or ForStatement && ContainsAwait(loop)
+            ? LentValues.Repeated(loop).Where(value => RefStructs.Is(value.Type)).Except(RegionsApart(loop).SelectMany(apart => apart.Owed))
+            : [];
+    }
+
+    private static bool EndsApart(Expression condition, bool awaits, object? otherwise = null)
+    {
+        var bindings = Bindings(condition);
+        return bindings.Count == 0 || (awaits && bindings.TrueForAll(binding => Outlives(binding, otherwise)));
     }
 
     internal static IEnumerable<Expression> StackOnlyOperands(Expression root)
@@ -57,31 +91,18 @@ internal static partial class BodyEmitter
             || (RefStructs.Is(local.Type) && RefStructs.Is(taker.Type));
     }
 
-    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition)
+    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits)
     {
-        var receivers = (isCondition ? LentValues.Receivers(root) : LentValues.InitializerReceivers(root))
-            .Where(receiver => RefStructs.Is(receiver.Type) && !SuspendsOnceMade(root, receiver));
+        var receivers = (isCondition ? LentValues.Receivers(root).Concat(awaits ? LentValues.Arguments(root) : []) : LentValues.InitializerReceivers(root))
+            .Where(receiver => RefStructs.Is(receiver.Type));
         return [.. receivers.Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
-    }
-
-    private static bool SuspendsOnceMade(object node, Expression made)
-    {
-        if(ReferenceEquals(node, made))
-        {
-            return false;
-        }
-
-        var children = BodyWalker.ChildrenOf(node).ToList();
-        var holder = children.FindIndex(child => BodyWalker.DescendantsAndSelf(child).Contains(made));
-        return Suspends(node) || children.Skip(holder + 1).Any(ContainsAwait) || SuspendsOnceMade(children[holder], made);
     }
 
     private static IEnumerable<Expression> ConditionsApart(IfStatement chain)
     {
         for(var branch = chain; branch is not null; branch = branch.ElseBranch as IfStatement)
         {
-            if(LifetimeLowering.Active.Bound(branch).Count == 0
-                && (!branch.ConditionBinds || (!ContainsAwait(branch.Condition) && Bindings(branch.Condition).All(binding => Outlives(binding, branch)))))
+            if(LifetimeLowering.Active.Bound(branch).Count == 0 && (!branch.ConditionBinds || EndsApart(branch.Condition, awaits: true, branch.ElseBranch)))
             {
                 yield return branch.Condition;
             }
@@ -93,11 +114,11 @@ internal static partial class BodyEmitter
         return [.. BodyWalker.DescendantsAndSelf(tested).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>().Distinct()];
     }
 
-    private static bool Outlives(LocalVariable binding, IfStatement branch)
+    private static bool Outlives(LocalVariable binding, object? otherwise)
     {
         return !RefStructs.Is(binding.Type) && !LendingConvention.Located(binding.Type) && TypeNameEmitter.EmitInferable(binding.Type) != "var"
             && !LocalNames.HasCell(binding) && !HasSuspendedStorage(binding) && CapturedReceivers.Box(binding) is null && !CapturedReceivers.TracksAlias(binding)
-            && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding));
+            && (otherwise is null || !Reads(otherwise, binding));
     }
 
     private static bool DeconstructsInPlace(Expression initializer)
@@ -111,9 +132,14 @@ internal static partial class BodyEmitter
         return root is TupleLiteralExpression { ContextualSlots: { } slots } ? new TupleType(slots) : root.Type;
     }
 
-    internal static void EmitLoopTest(Expression condition, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitApart(Expression root, Action emit, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var apart = EvaluateApart(condition, writer, diagnostics);
+        EmitWithInitializerReceivers([], root, LifetimeLowering.OwedApart(root) ?? [], emit, writer, diagnostics);
+    }
+
+    internal static void EmitLoopTest(Expression condition, Block body, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var apart = EvaluateApart(condition, writer, diagnostics, body);
         GuardChain.EmitBreaks(apart is null ? GuardChain.Split(condition) : [[condition]], writer, diagnostics);
     }
 
@@ -137,27 +163,45 @@ internal static partial class BodyEmitter
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {name}{(isAssigned ? " = default!" : "")};");
         }
 
-        EmitWithInitializerReceivers([], root, owed, () =>
+        using(LocalNames.RenamePatternBindings(bindings.ConvertAll(binding => (binding, TemporaryName()))))
         {
-            if(bindings.Count == 0)
+            EmitWithInitializerReceivers([], root, owed, () =>
             {
-                EmitSequenced(root, $"{result} = ", writer, diagnostics);
-                return;
-            }
-
-            using var inner = LocalNames.RenamePatternBindings(bindings.ConvertAll(binding => (binding, TemporaryName())));
-            GuardChain.EmitNested(GuardChain.Split(root), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
-            {
-                writer.WriteLine($"{result} = true;");
-                foreach(var (binding, name, _) in carried.Where(kept => kept.IsAssigned))
+                if(bindings.Count == 0)
                 {
-                    writer.WriteLine($"{name} = {LocalNames.Of(binding)};");
+                    EmitSequenced(root, $"{result} = ", writer, diagnostics);
+                    return;
                 }
-            });
-        }, writer, diagnostics);
+
+                if(UnitHoisting.Substitution(root) is { } settled)
+                {
+                    if(settled != "false")
+                    {
+                        writer.WriteLine($"{result} = {settled};");
+                        keep();
+                    }
+
+                    return;
+                }
+
+                GuardChain.EmitNested(GuardChain.Split(root), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
+                {
+                    writer.WriteLine($"{result} = true;");
+                    keep();
+                });
+            }, writer, diagnostics);
+        }
 
         var evaluated = new UnitHoisting.Hoisting([], []);
         evaluated.Bind(root, result);
         return evaluated;
+
+        void keep()
+        {
+            foreach(var (binding, name, _) in carried.Where(kept => kept.IsAssigned))
+            {
+                writer.WriteLine($"{name} = {LocalNames.Of(binding)};");
+            }
+        }
     }
 }

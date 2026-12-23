@@ -209,7 +209,7 @@ internal static partial class BodyEmitter
 
         foreach(var late in hoisting.ReachedLate)
         {
-            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name), new EnumValue(late.Reason));
+            RefuseLateLocation(late, diagnostics);
             hoisting.BindRefused(late.Location);
         }
 

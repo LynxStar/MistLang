@@ -29,7 +29,7 @@ internal static partial class UnitHoisting
         var target = WrittenTarget(expression);
         var operands = Operands(expression);
         return (target is not null && operands.Exists(operand => ReferenceEquals(operand.Expression, target)))
-            || (expression is InvocationExpression && operands is [{ HoldsReceiver: true }, .. var arguments] && arguments.Exists(argument => AwaitsInPlace(argument.Expression)))
+            || (expression is InvocationExpression or IndexExpression && operands is [{ HoldsReceiver: true }, .. var arguments] && arguments.Exists(argument => AwaitsInPlace(argument.Expression)))
             || operands.Exists(operand => AwaitsPastHeldReceiver(operand.Expression));
     }
 
@@ -48,8 +48,6 @@ internal static partial class UnitHoisting
         public string Name => Location is InvocationExpression call
             ? call.Method?.Name ?? "the called value"
             : StorageLocations.ReturnedReference(Location) ?? "this reference";
-
-        public string Reason => $"{(IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first";
     }
 
     private sealed partial class Planner
@@ -112,7 +110,7 @@ internal static partial class UnitHoisting
 
         private bool SuspendsHeldReceiver(Expression expression)
         {
-            if(expression is not InvocationExpression)
+            if(expression is not (InvocationExpression or IndexExpression))
             {
                 return false;
             }

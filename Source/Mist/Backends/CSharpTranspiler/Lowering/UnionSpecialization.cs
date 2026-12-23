@@ -454,6 +454,7 @@ internal sealed partial class UnionSpecialization
     private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var interner = model.TypeInterner;
+        SlotLift.InternBounds(interner);
         var carried = new CarriedParameters();
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();

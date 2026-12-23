@@ -262,6 +262,36 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Same(node, Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(inner)).TypeArguments));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheBoundASignatureSpellsForAnAppliedSlot_HasItsCopyAndItsCarrier(bool throughAnotherSlot)
+    {
+        var integer = built.Type("Int32");
+        var holder = Assert.IsType<ClassType>(HoldingAUnion(built.Type("String")).Definition);
+        var thing = new AbstractType("IThing<>", "Probe", new Scope(null), null, null);
+        thing.TypeParametersList.Add(new TypeParameter("A", 0, thing.Scope, thing));
+        var owner = new AbstractType("IIn", "Probe", new Scope(null), null, null);
+        var inner = Applied("Lock<>", key => new ConstructedType(thing, [new ConstructedType(holder, [key])]));
+        var used = throughAnotherSlot ? Applied("Key<>", key => new ConstructedType(thing, [new ConstructedType(inner, [key])])) : inner;
+        Register(thing, owner);
+        owner.MethodsList.Add(new Method("Go", built.Interner.GetOrCreateConstructedType(used, [integer]), [], Public) { DeclaringType = owner });
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains("Holder__Standard_Int32", InstanceNames(holder));
+        Assert.Contains(built.Interner.UnionTypes, union => union.Constituents.Contains(integer));
+
+        TypeSlot Applied(string name, Func<TypeParameter, IMistType> bound)
+        {
+            var slot = new TypeSlot(name, owner.TypeSlotsList.Count, owner.Scope, owner);
+            slot.TypeParametersList.Add(new TypeParameter("B", 0, slot.Scope, slot));
+            slot.ConstraintsList.Add(new TypeConstraint(bound(slot.TypeParametersList[0])));
+            owner.TypeSlotsList.Add(slot);
+            return slot;
+        }
+    }
+
     private ConstructedType HoldingAUnion(IMistType argument)
     {
         var holder = Generic("Holder<>", "K");

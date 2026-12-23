@@ -60,6 +60,30 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Fact]
+    public void AVariantOnlyTheStructItselfCompares_IsAskedOfAPresentValue()
+    {
+        var optional = new UnionType([built.NewtypeComparedWith(direction), built.Type("Void")]);
+        var switched = new SwitchExpression(HandBuiltModel.Node(), Reference("q", optional),
+        [
+            new SwitchArm(HandBuiltModel.Node(), Variant("South", optional), null, Number(1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), optional, null), null, Number(0)),
+        ], built.Type("Int32"));
+
+        Assert.Equal("(q is { } __e1 && __e1 == Probe.Direction.North)", Emit(Is(Reference("q", optional), Variant("North", optional))));
+        Assert.Equal("q switch { var __e1 when __e1 is { } __e2 && __e2 == Probe.Direction.South => 1, var _ => 0 }", Emit(switched));
+    }
+
+    [Fact]
+    public void AVariantTheOptionalItselfCompares_StaysOneComparison()
+    {
+        var newtype = built.NewtypeComparedWith(direction);
+        _ = HandBuiltModel.Conversion(newtype, newtype, direction);
+        var optional = new UnionType([newtype, built.Type("Void")]);
+
+        Assert.Equal("(q == Probe.Direction.North)", Emit(Is(Reference("q", optional), Variant("North", optional))));
+    }
+
+    [Fact]
     public void AVariantInAListPosition_IsHoistedBesideTheListPattern()
     {
         var sequence = SizedSequenceTypes.ArrayOf(direction, null);
@@ -194,13 +218,13 @@ public sealed class EnumVariantPatternEmissionTests
         return new ComparisonPattern(HandBuiltModel.Node(), direction, kind, Number(value));
     }
 
-    private ComparisonPattern Variant(string name)
+    private ComparisonPattern Variant(string name, IMistType? over = null)
     {
         var member = direction.MembersList.Single(variant => variant.Name == name);
         var access = new MemberAccessExpression(HandBuiltModel.Node(),
             new TypeReferenceExpression(HandBuiltModel.Node(), direction), name, direction, member: new EnumMemberResult(member, direction));
 
-        return new ComparisonPattern(HandBuiltModel.Node(), direction, ComparisonKind.Equal, access);
+        return new ComparisonPattern(HandBuiltModel.Node(), over ?? direction, ComparisonKind.Equal, access);
     }
 
     private IsPatternExpression Is(Expression scrutinee, Pattern pattern)

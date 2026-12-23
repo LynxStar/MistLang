@@ -55,7 +55,7 @@ internal sealed partial class ScopeResolver
             }
         }
 
-        for(var around = AccessSite.Of(scope).Owner as MistType; around is not null; around = around.DeclaringType)
+        for(var around = AccessSite.Of(scope).Owner; around is not null; around = around.DeclaringType)
         {
             if(ReferenceEquals(around, (named as DeclaredType)?.DeclaringType))
             {

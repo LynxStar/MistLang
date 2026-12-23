@@ -1,7 +1,7 @@
-using Mist.ProgramModel.Construction.Binding;
 using System.Numerics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 

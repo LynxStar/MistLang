@@ -1,5 +1,5 @@
-using Mist.ProgramModel.Construction.Binding;
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;

@@ -494,7 +494,7 @@ internal sealed partial class UnionSpecialization
             foreach(var parameter in carried.Of(type))
             {
                 var declared = TypeParameterReach.Declared(parameter);
-                if(typeOwners.TryGetValue(declared, out var owner))
+                if(typeOwners.TryGetValue((declared as AssociatedType)?.Receiver ?? declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }

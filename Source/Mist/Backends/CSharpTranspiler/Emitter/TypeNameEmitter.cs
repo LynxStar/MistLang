@@ -370,7 +370,7 @@ internal static partial class TypeNameEmitter
     {
         var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var name = MistType.StripArity(type.Name);
-        var parameters = carried.Count > 0 ? $"<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>" : "";
+        var parameters = carried.Count > 0 ? $"<{string.Join(", ", carried.Concat(SlotLift.Synthesized(carried)).Select(DependentCarrierNames.Parameter))}>" : "";
 
         if(type.DeclaringType is DeclaredType declaring)
         {

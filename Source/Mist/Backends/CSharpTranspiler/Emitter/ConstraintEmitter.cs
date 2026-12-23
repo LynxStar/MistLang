@@ -35,7 +35,9 @@ internal static class ConstraintEmitter
     public static List<string> Lines(IReadOnlyList<TypeParameter> typeParameters, bool liftSlots, bool overriding = false, ISet<TypeParameter>? released = null)
     {
         var lines = new List<string>();
-        var constrained = liftSlots
+        var declaresSlots = typeParameters.Any(parameter => parameter is AssociatedType);
+        liftSlots |= declaresSlots;
+        var constrained = liftSlots && !declaresSlots
             ? typeParameters.Concat(SlotLift.Synthesized(typeParameters))
             : typeParameters;
 

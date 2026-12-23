@@ -97,7 +97,18 @@ internal static partial class TypeNameEmitter
             }
         }
 
+        if(!anchorsOnly)
+        {
+            spelled.AddRange(Fillers(constructed));
+        }
+
         return spelled;
+    }
+
+    internal static IEnumerable<string> Fillers(ConstructedType constructed)
+    {
+        return constructed.Definition is MemberType definition
+            ? SlotLift.Fillers(constructed.TypeArguments, definition.TypeParametersList).Select(Emit) : [];
     }
 
     /// <summary>
@@ -202,6 +213,7 @@ internal static partial class TypeNameEmitter
             }
         }
 
+        args.AddRange(Fillers(closing));
         var name = SlotAnchors.ViewName((MemberType)closing.Definition);
         return Qualify(closing.Definition, name, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
     }

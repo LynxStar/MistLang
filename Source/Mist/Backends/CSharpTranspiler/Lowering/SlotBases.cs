@@ -367,6 +367,7 @@ internal sealed partial class SlotBases : IDisposable
             && !ClrProjection.Projects(definition)
             && !LengthErasure.IsLengthIndexed(new ConstructedType(definition, definition.TypeParametersList))
             && SlotLift.Lifted(definition).Count == 0
+            && SlotLift.Synthesized(definition).Count == 0
             && definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
             && definition.TypeParametersList.TrueForAll(parameter => !parameter.IsPack
                 && (!parameter.IsDependent || (parameter.Domain is { } domain && DependentCarrierNames.Keyword(domain) is not null)));

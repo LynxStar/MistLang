@@ -74,7 +74,7 @@ internal static partial class DropInsertion
         return false;
     }
 
-    private static bool OwnsDrop(ConcreteType type)
+    public static bool OwnsDrop(ConcreteType type)
     {
         return Declares(type) || DropSynthesis.Synthesizes(type);
     }
@@ -94,20 +94,20 @@ internal static partial class DropInsertion
         return [.. InstanceStorage.Of(type).Where(slot => Droppable(TypeNameEmitter.Closed(slot.Type))).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
     }
 
-    public static string StorageDrop(InstanceStorage slot, string? ownerState = null)
+    public static string StorageDrop(InstanceStorage slot, string? ownerState = null, bool awaits = false)
     {
         if(slot.Field is { } field)
         {
-            return FieldDrop(field, ownerState);
+            return FieldDrop(field, ownerState, awaits);
         }
 
         var value = $"{ReceiverSpelling.This}.{BackingStorage.Slot(slot)}";
         if(slot.Property is { } property && PropertyDropState(property, ownerState) is { } state)
         {
-            return $"if ({state}) {{ {SlotDrop(value, slot.Type, state)} }}";
+            return $"if ({state}) {{ {SlotDrop(value, slot.Type, state, awaits)} }}";
         }
 
-        return SlotDrop(value, slot.Type);
+        return SlotDrop(value, slot.Type, awaits: awaits);
     }
 
     private static string? PropertyDropState(Property property, string? ownerState)

@@ -36,6 +36,42 @@ public sealed class AsyncSlotBridgeEmissionTests
         Assert.Same(result, source.ReturnType);
     }
 
+    [Theory]
+    [InlineData(true, "void Probe.IEnds.Drop() => this.Drop().GetAwaiter().GetResult();")]
+    [InlineData(false, "")]
+    public void ASynthesizedDropCompletesForItsSlotWhereItsHierarchyDropsAsynchronously(bool suspends, string expected)
+    {
+        var f = new LifetimeFragments();
+        var contract = Contract("IEnds");
+        _ = Member(contract, "Drop", f.Void);
+        var fragment = new DeclarationFragments();
+        var parent = fragment.Class("Parent");
+        parent.BaseAbstractTypes.Add(contract);
+        parent.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        parent.FieldsList.Add(new Field("held", f.Token, OwnershipKind.Unrestricted, default) { DeclaringType = parent });
+        var child = fragment.Class("Child");
+        child.BaseType = parent;
+        child.Modifiers = parent.Modifiers;
+        var drop = Member(child, "Drop", f.Void);
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        unit.Types.AddRange([parent, child]);
+        f.Model.Model.AddSelfAssembly("Probe", isLibrary: true).CompilationUnits.Add(unit);
+        _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
+        if(suspends)
+        {
+            f.Model.Model.TaskDrops.RecordDrop(drop);
+        }
+
+        var writer = new CSharpWriter();
+        var any = false;
+        using(AsyncPromotion.Enter(f.Model.Model))
+        {
+            AsyncSlotBridgeEmitter.Emit(parent, writer, new DiagnosticBag(), ref any);
+        }
+
+        Assert.Equal(expected, writer.ToString().Trim());
+    }
+
     [Fact]
     public void AGenericInheritedSlotUsesItsClosedDeclaringInterfaceAndInheritedImplementation()
     {

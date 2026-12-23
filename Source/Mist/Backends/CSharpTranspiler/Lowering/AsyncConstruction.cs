@@ -26,7 +26,7 @@ internal static class AsyncConstruction
 
     public static string Suffix(Constructor constructor)
     {
-        return $"{constructor.Name}_{constructor.DeclarationNode?.Span.Start ?? 0}";
+        return $"{constructor.Name.Split('<')[0]}_{constructor.DeclarationNode?.Span.Start ?? 0}";
     }
 
     public static string Factory(Constructor constructor)

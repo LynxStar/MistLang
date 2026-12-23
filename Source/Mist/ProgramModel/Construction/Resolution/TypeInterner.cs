@@ -277,9 +277,10 @@ internal sealed class TypeInterner
     /// Refined types are not interned — each declaration site
     /// produces a distinct type instance even if the predicate is textually identical.
     /// </summary>
-    public static RefinedType CreateRefinedType(IMistType baseType, SyntaxNode predicateNode, string? name = null)
+    public static RefinedType CreateRefinedType(
+        IMistType baseType, SyntaxNode predicateNode, string? name = null, IReadOnlyList<TypeParameter>? compared = null)
     {
-        return new RefinedType(baseType, predicateNode, name);
+        return new RefinedType(baseType, predicateNode, name) { ComparedParameters = compared ?? [] };
     }
 
     /// <summary>

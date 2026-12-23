@@ -115,6 +115,37 @@ public sealed class ReplacementLifetimeDispatchEmissionTests
     }
 
     [Theory]
+    [InlineData("plain", "ref ")]
+    [InlineData("ref struct return", "scoped ref ")]
+    [InlineData("ref struct receiver", "scoped ref ")]
+    [InlineData("ref struct argument", "scoped ref ")]
+    [InlineData("readonly ref struct argument", "ref ")]
+    public void AHiddenStateIsScopedWhereARefStructCouldKeepIt(string shape, string passing)
+    {
+        var (_, holder, field) = Types();
+        var view = new StructType("View", "Probe", null, null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var input = new Parameter("input", field.Type, new ParameterModifier { IsRef = true, Direction = ByRefDirection.Ref });
+        var isReadonly = shape == "readonly ref struct argument";
+        var beside = new Parameter("view", view, new ParameterModifier
+        {
+            IsRef = true,
+            IsReadonly = isReadonly,
+            Direction = isReadonly ? ByRefDirection.In : ByRefDirection.Ref,
+        });
+        var method = new Method("Store", shape == "ref struct return" ? view : f.Int32,
+            shape.EndsWith("argument", StringComparison.Ordinal) ? [input, beside] : [input], default)
+        {
+            DeclaringType = shape == "ref struct receiver" ? view : holder,
+        };
+
+        using var construction = ConstructionLowering.Enter();
+        ConstructionLowering.DiscoverCalls(f.Model.Model);
+        var emitted = ParameterEmitter.Emit(method.ParametersList, new DiagnosticBag(), method: method, trackConstruction: true);
+
+        Assert.StartsWith($"ref Probe.Counted input, {passing}MistConstruction.State ǀconstruction_input", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AReturnedRelevantReferenceSharesItsSlotsConstructionState(bool forwarded)

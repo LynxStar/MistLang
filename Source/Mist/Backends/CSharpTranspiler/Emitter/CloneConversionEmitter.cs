@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -17,15 +18,26 @@ internal static class CloneConversionEmitter
         var target = conversion.TargetType is ConstructedType constructed ? constructed.Definition : conversion.TargetType;
         var direction = ReferenceEquals(target, clone) ? "In" : "Out";
 
-        writer.WriteLine(
-            $"public static explicit operator {TypeNameEmitter.Emit(conversion.TargetType)}({TypeNameEmitter.Emit(receiver)} {ReceiverSpelling.Carrier})");
+        var suspends = AsyncOperators.Applies(conversion);
+        var name = suspends
+            ? $"async {MethodEmitter.EmitReturnType(conversion)} {AsyncOperators.Name(conversion)}"
+            : $"explicit operator {TypeNameEmitter.Emit(conversion.TargetType)}";
+
+        writer.WriteLine($"public static {name}({TypeNameEmitter.Emit(receiver)} {ReceiverSpelling.Carrier})");
 
         using var reach = UnsafeReach.Enter(clone, conversion, direction, diagnostics);
 
         using(writer.Block())
         using(ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true))
         {
-            BodyEmitter.EmitBlock(conversion.Body!, [ReceiverSpelling.Carrier], writer, diagnostics);
+            if(suspends)
+            {
+                BodyEmitter.EmitAwaitingBlock(conversion.Body!, [ReceiverSpelling.Carrier], writer, diagnostics);
+            }
+            else
+            {
+                BodyEmitter.EmitBlock(conversion.Body!, [ReceiverSpelling.Carrier], writer, diagnostics);
+            }
         }
 
         reach.Emit(writer);

@@ -1925,8 +1925,8 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
-        else if(invocation is { Receiver: MemberAccessExpression lending, DefaultClosing: null }
-            && UnknownLocationRelays.Name(lending.Receiver.Type, invocation.Method) is { } relay)
+        else if(invocation.Receiver is MemberAccessExpression lending
+            && UnknownLocationRelays.Name(invocation) is { } relay)
         {
             EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2845,7 +2845,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
+        AddDynamicMemberTests(property, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)
@@ -2929,6 +2929,8 @@ internal static partial class BodyEmitter
             writer.Append(RegexLowering.Construct(Render(pattern, diagnostics)));
             return;
         }
+
+        RefuseSuspendedConstruction(newExpression, diagnostics);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);

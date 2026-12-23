@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -53,6 +55,49 @@ public sealed class UnknownReadonlyLocationTests
     }
 
     [Fact]
+    public void AViewLentToAGenericReadonlyParameterIsNotCastBesideALocation()
+    {
+        var known = shape.Fragment.Class("Known");
+        var look = Take(known, element, isAsync: false);
+        var forwarded = new MemberAccessExpression(HandBuiltModel.Node(), Local("known", known), look.Name, shape.Integer);
+        var call = new InvocationExpression(HandBuiltModel.Node(), forwarded, [Local("view", View()), Local("held", View())], shape.Integer, look, [View(), View()]);
+
+        Assert.Equal("known.Take(new MistGenericReadonlyLoan<dynamic>(in view), (object)(held))", Render(call));
+    }
+
+    [Theory]
+    [InlineData(true, "item")]
+    [InlineData(false, "(object)item")]
+    public void AConstructorForwardsALoanOfAViewWithoutACast(bool lends, string expected)
+    {
+        var modifier = lends ? new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In) : default;
+        var constructor = new Constructor(box.Name, box, [new Parameter("item", element, modifier)], DeclarationFragments.Public) { DeclaringType = box };
+        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.Empty.With(element, View()));
+
+        Assert.Equal(expected, DynamicOperands.Forwarded(constructor.ParametersList[0], constructor));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAsyncMethodsCellLeavesTheCallToTheRuntimeBinder(bool lendsView)
+    {
+        var known = shape.Fragment.Class("Known");
+        IMistType type = lendsView ? View() : shape.Integer;
+        var lender = new LocalVariable("lent", type);
+        var call = Call(Local("known", known), Take(known, type, isAsync: true), new LocalReferenceExpression(HandBuiltModel.Node(), lender), Local("held", View()));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(
+            new LocalDeclarationStatement(lender, HandBuiltModel.Literal(type)), new ExpressionStatement(call)), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"StrongBox<{TypeNameEmitter.Emit(type)}>", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("known.Take(lent, held)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AReadonlyLocationTypedByTheClosingIsLentThroughARelayThatStoresNothingBack()
     {
         var call = Call(Local("view", View()), Look(element), Local("lent", UnknownType.Instance));
@@ -88,6 +133,21 @@ public sealed class UnknownReadonlyLocationTests
         var look = DeclarationFragments.Method(box, "Look", shape.Integer);
         look.ParametersList.Add(new Parameter("item", type, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)));
         return look;
+    }
+
+    private Method Take(ClassType owner, IMistType lent, bool isAsync)
+    {
+        var take = new Method("Take", shape.Integer,
+            [
+                new Parameter("item", lent, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)),
+                new Parameter("held", View()),
+            ], DeclarationFragments.Public with { IsAsync = isAsync })
+        {
+            DeclaringType = owner,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(shape.Integer)),
+        };
+        owner.MethodsList.Add(take);
+        return take;
     }
 
     private ConstructedType View()

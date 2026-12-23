@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
             : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
         var bindsLate = LendsReadonly(parameters) && receiver is not null && DynamicOperands.Is(receiver);
-        initializes |= LendsReadonly(parameters) && !bindsLate;
+        var casts = initializes || (!bindsLate && BindsAtCompileTime(parameters, callee));
         var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;
         var written = 0;
@@ -92,7 +92,7 @@ internal static partial class BodyEmitter
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
             var taking = parameter ?? (collected is var (last, _) && index > last ? parameters![last] : null);
-            var bound = initializes && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            var bound = casts && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {

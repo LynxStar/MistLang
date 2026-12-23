@@ -63,6 +63,30 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         Assert.Equal("Run(() => Hello())", Emit(Call(run, Lambda())));
     }
 
+    [Fact]
+    public void AValueBodyAtAResultInferredVoid_IsDiscardedBeforeTheUnitIsReturned()
+    {
+        var emitted = Emit(Call(Generic(), new LambdaExpression(HandBuiltModel.Node(), [], HandBuiltModel.Literal(model.Type("Int32"), 5L), null, false, new FunctionType([], Void))));
+
+        Assert.Matches(@"_ = 5;\s+return Standard\.Void\.Instance;", emitted);
+        Assert.DoesNotContain("return 5", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFunctionVariableAtAResultInferredVoid_IsWrappedInOneThatReturnsTheUnit()
+    {
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(
+            "Call<Void>(((System.Func<System.Action, System.Func<Void>>)(__e1 => () => { __e1(); return Standard.Void.Instance; }))(g))",
+            Emit(Call(Generic(), Variable(new FunctionType([], Void)))));
+    }
+
+    private static LocalReferenceExpression Variable(IMistType type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("g", type));
+    }
+
     private Method Generic()
     {
         var result = new TypeParameter("R", 0, new Scope(owner.Scope), declaringType: null);

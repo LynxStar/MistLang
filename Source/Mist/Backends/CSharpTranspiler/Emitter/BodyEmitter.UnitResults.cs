@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -115,7 +116,26 @@ internal static partial class BodyEmitter
                 return true;
 
             default:
-                return false;
+                if(argument.Type is not IFunctionType supplied || TaskResult.Of(supplied.ReturnType) is not null || !UnitResultSlots.HoldsItsSpelledType(argument))
+                {
+                    return false;
+                }
+
+                EmitUnitAdapter(argument, supplied, writer, diagnostics);
+                return true;
         }
+    }
+
+    private static void EmitUnitAdapter(
+        Expression value, IFunctionType function, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var held = TemporaryName();
+        var arguments = string.Join(", ", TypeNameEmitter.Expand(function.ParameterTypes).Select((_, i) => $"__arg{i}"));
+        var adapter = $"({arguments}) => {{ {held}({arguments}); {UnitReturn} }}";
+
+        writer.Append($"(({TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(value.Type)}, {UnitResultSlots.Function(function)}>)");
+        writer.Append($"({held} => {adapter}))(");
+        EmitExpression(value, writer, diagnostics);
+        writer.Append(")");
     }
 }

@@ -1,6 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -28,6 +32,20 @@ public sealed class UnitResultSlotsDecisionTests
     public void ALambdaYieldsTheUnitWhereItsBodySuppliesAnOpenResultClosedToVoid(string declared, string closed, bool isAsync, bool yields)
     {
         Assert.Equal(yields, UnitResultSlots.Yields(Lambda(closed, isAsync), Function(declared), Function(closed)));
+    }
+
+    [Theory]
+    [InlineData("void", true)]
+    [InlineData("T", false)]
+    [InlineData("bare", true)]
+    public void AFieldHoldsItsSpelledTypeUnlessItsDeclarationClosedIt(string declared, bool holds)
+    {
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("F", declared == "bare" ? open : Function(declared), OwnershipKind.Unrestricted, default) { DeclaringType = box };
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("box", box));
+
+        Assert.Equal(holds, UnitResultSlots.HoldsItsSpelledType(
+            new MemberAccessExpression(HandBuiltModel.Node(), receiver, "F", Function("void"), member: new FieldResult(field, box, []))));
     }
 
     [Theory]

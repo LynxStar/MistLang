@@ -146,7 +146,7 @@ internal static class StandardConversion
         return EmittedType.IsSame(from, to, interner) || (IsReference(from) && Exists(from, to, interner));
     }
 
-    private static bool IsReference(IMistType type)
+    internal static bool IsReference(IMistType type)
     {
         return !IsValue(type) && (type is not TypeParameter parameter
             || parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class })

@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null,
-        bool packs = false, IReadOnlySet<int>? exact = null, Expression? receiver = null,
+        bool packs = false, UnknownLocationRelay? relay = null, Expression? receiver = null,
         bool initializes = false)
     {
         if(callee?.SourceDeclaration is not null)
@@ -44,9 +44,11 @@ internal static partial class BodyEmitter
         }
 
         var collection = collected is not var (gathering, gathers) ? null
-            : exact?.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
+            : relay?.Exact.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
             : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
+        var bindsLate = LendsReadonly(parameters) && receiver is not null && DynamicOperands.Is(receiver);
+        var casts = initializes || (!bindsLate && BindsAtCompileTime(parameters, callee));
         var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;
         var written = 0;
@@ -76,9 +78,10 @@ internal static partial class BodyEmitter
 
             var index = next++;
             var argument = arguments[index];
+            var late = bindsLate && parameter is not null ? LateLocation(parameter, callee, target, relay) : null;
             if(parameter is not null)
             {
-                writer.Append(ArgumentKeywords.Prefix(parameter, callee, target));
+                writer.Append(late ?? ArgumentKeywords.Prefix(parameter, callee, target));
             }
 
             if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
@@ -89,7 +92,7 @@ internal static partial class BodyEmitter
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
             var taking = parameter ?? (collected is var (last, _) && index > last ? parameters![last] : null);
-            var bound = (initializes || callee?.ClrReceiver is not null) && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            var bound = (casts || callee?.ClrReceiver is not null) && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
             using var nominal = initializes && taking is not null ? HandingNominally(argument, taking, callee) : null;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
@@ -106,11 +109,13 @@ internal static partial class BodyEmitter
                 var passing = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
                 var reference = (trackedReference || projected) && (passing is "ref " or "in ")
                     && SameLocationType(argument.Type, closedTarget ?? parameter!.Type)
-                    ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics) : null;
-                var cast = target is not null && exact?.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
+                    ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics)
+                    : late is not null && relay?.Lends(parameter!) == true ? RenderReadonlyLocation(argument, closedTarget ?? parameter!.Type, diagnostics) : null;
+                var cast = target is not null && relay?.Exact.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
                 writer.Append(cast is null ? "" : $"(({cast})(");
                 EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference, dispatched && cast is null);
                 writer.Append(cast is null ? "" : "))");
+                writer.Append(late is null ? "" : ")");
                 if(trackedReference && !stateInCall)
                 {
                     var location = LocationOperand(argument);

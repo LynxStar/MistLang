@@ -64,7 +64,7 @@ internal static class DynamicOperands
 
     public static string? StaticType(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
     {
-        if(!Is(argument) || ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0)
+        if(!Is(argument) || TakesLocation(parameter, callee, closed))
         {
             return null;
         }
@@ -86,6 +86,12 @@ internal static class DynamicOperands
         });
     }
 
+    private static bool TakesLocation(Parameter parameter, Method? callee, IMistType? closed)
+    {
+        return ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0
+            || BorrowedCarrier.PassesLoan(parameter, callee, closed) || AsyncLentLocations.TakesCell(callee, parameter);
+    }
+
     public static bool TakesNominalClosing(Parameter parameter, Method? callee)
     {
         return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
@@ -95,7 +101,7 @@ internal static class DynamicOperands
     public static string Forwarded(Parameter parameter, Constructor constructor)
     {
         var name = ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name);
-        return Spells(parameter.Type) && ArgumentKeywords.Prefix(parameter, constructor).Length == 0 ? $"({StaticType(parameter.Type)}){name}" : name;
+        return Spells(parameter.Type) && !TakesLocation(parameter, constructor, closed: null) ? $"({StaticType(parameter.Type)}){name}" : name;
     }
 
     private static string StaticType(IMistType type)

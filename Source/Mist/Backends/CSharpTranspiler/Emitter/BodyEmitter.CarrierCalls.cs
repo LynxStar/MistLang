@@ -93,7 +93,9 @@ internal static partial class BodyEmitter
 
         var type = TypeNameEmitter.Emit(receiver);
         var arguments = EmitTypeArguments(callee.TypeArguments, slot.TypeParametersList);
-        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({cell}");
+        // An argument can assign the caller's variable, which must not change the object a class receiver calls.
+        var lent = call.Arguments.Count == 0 ? cell.ToString() : $"{AsyncLoanRuntime.PlainType(type)}.Receiving({cell})";
+        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({lent}");
         EmitWitnesses(call, writer, diagnostics, afterReceiver: true);
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");
@@ -103,7 +105,8 @@ internal static partial class BodyEmitter
     private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var method = call.Method!;
-        var callee = QualifiedCall.Callee(call)!;
+        var sibling = CellDefaults.Called(call);
+        var callee = sibling is null ? QualifiedCall.Callee(call)! : method;
         var receiver = Operands.ReceiverOf(call);
         var type = receiver is null or ThisExpression
             ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(callee.DeclaringType!)
@@ -115,8 +118,8 @@ internal static partial class BodyEmitter
             _ => [],
         };
         var selecting = receiver is ThisExpression && !QualifiedCall.RestatesOn(receiver) ? receiver.Type : type;
-        var name = QualifiedCall.RestatesOn(receiver) && QualifiedCall.RestatedAnswer(method) is Method own ? QualifiedCall.OwnName(own)
-            : QualifiedCall.Name(selecting, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+        var name = sibling ?? (QualifiedCall.RestatesOn(receiver) && QualifiedCall.RestatedAnswer(method) is Method own ? QualifiedCall.OwnName(own)
+            : QualifiedCall.Name(selecting, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name);
         writer.Append(UnsafeReach.Celled(callee, receiver, typeArguments)
             ?? $"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)

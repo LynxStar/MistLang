@@ -59,13 +59,13 @@ internal sealed class SlotAnchors : IDisposable
     public static bool Viewed(MemberType type)
     {
         return type is StructType { IsRef: false } and ({ BaseType: null } or { DeclaringType: not null }) && Own(type) is { Count: > 0 } own
-            && own.Count == SlotRoutes.ValueRouted(type).Count && type.TypeParametersList.TrueForAll(parameter => !parameter.IsPack);
+            && own.Count == SlotRoutes.ValueRouted(type).Count && (type.DeclaringType is null || type.TypeParametersList.TrueForAll(parameter => !parameter.IsPack));
     }
 
     public static bool DeclaresView(MemberType type)
     {
         var instance = UnionSpecialization.Current();
-        return Viewed(type) && (instance is null || ReferenceEquals(instance.Definition, type)) && Monomorph.InScope() is null;
+        return Viewed(type) && (instance is null || ReferenceEquals(instance.Definition, type));
     }
 
     public static string ViewName(MemberType type)

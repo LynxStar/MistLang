@@ -7,11 +7,28 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
+    private bool AddRespelled(ProgramModelClass model, HashSet<MemberType> respelled)
+    {
+        var before = respelled.Count;
+        var deriving = model.TypesByFQN.Values.OfType<ConcreteType>()
+            .Where(type => type is { OwesDeclarations: false, BaseType: not null, Assembly.Kind: not MistAssemblyKind.Ambient } && !types.ContainsKey(type));
+        respelled.UnionWith(deriving.SelectMany(RespelledAnswers.Abstracts).Where(type => !types.ContainsKey(type)));
+
+        foreach(var instance in types.Values.SelectMany(instances => instances).Where(TypeParameterOccurrences.BearsUnknown))
+        {
+            using var copy = TypeEmitter.Specializing(instance);
+            respelled.UnionWith(RespelledAnswers.Abstracts(instance).Where(type => !types.ContainsKey(type)));
+        }
+
+        return respelled.Count > before;
+    }
+
     /// <summary>
     /// A base closed with <c>unknown</c> whose constructor is handed a view of another closing. One C# generic takes the
     /// nominal closing there, which no such object is, while a copy for that closing takes <c>dynamic</c>. C# converts a

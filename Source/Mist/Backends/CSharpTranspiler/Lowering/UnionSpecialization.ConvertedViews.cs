@@ -13,17 +13,17 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
-    private static UnionSpecialization Plan(ProgramModelClass model, DiagnosticBag diagnostics)
+    private static (UnionSpecialization Plan, Withheld Reported) Plan(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
     {
         var views = new ConvertedViews(model);
-        var (plan, reported) = Attempt(model, diagnostics, views);
+        var (plan, reported) = Attempt(model, diagnostics, respelled, views);
         var refused = new HashSet<MemberType>();
         var together = true;
 
-        while(!plan.IsEndless && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
+        while(!plan.unbounded && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
         {
             var asked = together ? asking : asking.GetRange(0, 1);
-            var (widened, widenedReported) = Attempt(model, diagnostics, views.Asking(asked));
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(asked));
             if(widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
@@ -36,21 +36,21 @@ internal sealed partial class UnionSpecialization
             together = false;
         }
 
-        reported.Commit();
-        return plan;
+        return (plan, reported);
     }
 
-    private static (UnionSpecialization Plan, Withheld Reported) Attempt(ProgramModelClass model, DiagnosticBag diagnostics, ConvertedViews views)
+    private static (UnionSpecialization Plan, Withheld Reported) Attempt(
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, ConvertedViews views)
     {
         UnionSpecialization? plan = null;
-        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, views));
+        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, views));
         return (plan!, reported);
     }
 
     private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model)
     {
         var added = types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToList();
-        return !IsEndless
+        return !unbounded
             && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
             && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model))
             && new CopiedBodies(model, added.ToDictionary()).KeepMeaning();

@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,6 +23,13 @@ internal static class AsyncSlotReceiver
             && !owner.TypeParametersList.Exists(parameter => parameter.IsPack)
             && !slot.TypeParametersList.Exists(parameter => parameter.IsPack)
             ? slot : null;
+    }
+
+    public static bool RunsWritingDefault(InvocationExpression call)
+    {
+        return call is { DefaultClosing: null, Receiver: MemberAccessExpression { IsConditional: false } access }
+            && Requirement.Unrefined(TypeNameEmitter.Closed(access.Receiver.Type)) is TypeParameter
+            && Slot(call.Method) is { } slot && AsyncReceiverSignatures.IsWritingDefault(slot);
     }
 
     public static string Name(Method slot)
@@ -54,6 +63,7 @@ internal static class AsyncSlotReceiver
         }
 
         var fillers = ConformanceAnalyzer.Fillers(owner).ToList();
+        var defaults = CellDefaults.For(owner);
         var written = new HashSet<string>(StringComparer.Ordinal);
         var receiver = TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner));
         foreach(var (closing, definition, substitution, conformance) in QualifiedAnswers.Reached(owner).Where(each => InheritedAbstracts.Holds(owner, each.Closing)))
@@ -61,9 +71,16 @@ internal static class AsyncSlotReceiver
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
             foreach(var slot in definition.MethodsList)
             {
+                if(Slot(slot) is null)
+                {
+                    continue;
+                }
+
                 var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
-                var stored = answer?.Member is null or { DeclaringType: AbstractType } ? StoredDefaults.Restated(slot, owner, closing) : null;
-                if(Slot(slot) is null || (stored?.Member ?? answer?.Member) is not { } source || !AsyncStructReceiver.AcceptsStorage(source))
+                var runsDefault = answer?.Member is null or { DeclaringType: AbstractType };
+                var restated = runsDefault ? defaults.Find(entry => ReferenceEquals(entry.Method, slot) && ContextKeys.Same(entry.Closing, closing)) : null;
+                var stored = runsDefault && restated is null ? StoredDefaults.Restated(slot, owner, closing) : null;
+                if((restated?.Method ?? stored?.Member ?? answer?.Member) is not { } source || (restated is null && !AsyncStructReceiver.AcceptsStorage(source)))
                 {
                     continue;
                 }
@@ -76,9 +93,9 @@ internal static class AsyncSlotReceiver
                     continue;
                 }
 
-                var name = stored?.Name ?? QualifiedCall.OwnName(source);
+                var name = restated?.GeneratedName ?? stored?.Name ?? QualifiedCall.OwnName(source);
                 var types = MethodEmitter.ForwardingTypeArguments(slot, source);
-                var arguments = MethodEmitter.ForwardingArguments(slot, source, stored is null ? answer!.Target : null);
+                var arguments = MethodEmitter.ForwardingArguments(slot, source, restated is null && stored is null ? answer!.Target : null);
                 var tail = arguments.Length == 0 ? "" : ", " + arguments;
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.

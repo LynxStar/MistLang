@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -60,6 +61,54 @@ public sealed class ConvertedReceiverEmissionTests
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), count, twice.Name, integer);
 
         Assert.Equal(expected, Render(new InvocationExpression(HandBuiltModel.Node(), callee, [count], integer, twice, [integer])));
+    }
+
+    [Theory]
+    [InlineData("int", true)]
+    [InlineData("optional int", true)]
+    [InlineData("open T", true)]
+    [InlineData("T closed at int", true)]
+    [InlineData("T closed at a class", false)]
+    [InlineData("open T of a class", false)]
+    [InlineData("class", false)]
+    public void AMethodGroupIsWrittenAsALambdaWhereTheExtensionTakesAValue(string shape, bool respelled)
+    {
+        var integer = model.Type("Int32");
+        var text = HandBuiltModel.Class("Text");
+        var declared = new TypeParameter("T", 0, new Scope(null), null);
+        var open = new TypeParameter("U", 0, new Scope(null), null);
+        if(shape == "open T of a class")
+        {
+            open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        }
+
+        var given = shape switch
+        {
+            "int" or "T closed at int" => integer,
+            "optional int" => model.Interner.GetOrCreateUnionType([integer, model.Type("Void")]),
+            "open T" or "open T of a class" => open,
+            _ => text,
+        };
+        var generic = shape.Contains('T');
+        var block = new ExtensionBlock("x", "Probe", new Scope(null), null) { ResolvedReceiverType = generic ? declared : given };
+        var method = new Method("Twice", integer, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = new ParameterModifier(false, false, OwnershipKind.Unrestricted),
+            ProjectedBlock = block,
+            BlockClosing = generic ? TypeSubstitution.ForParameters([declared], [given]) : TypeSubstitution.Empty,
+        };
+
+        Assert.Equal(respelled, RespelledGroups.Applies(
+            new FunctionReferenceExpression(HandBuiltModel.Node(), Local(given), method, new FunctionType([], integer))));
+    }
+
+    [Fact]
+    public void AMethodGroupOverAValueCapturesItWhereTheGroupIsFormed()
+    {
+        var twice = Twice();
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), Local(twice.ReturnType), twice, new FunctionType([], twice.ReturnType));
+
+        Assert.Equal("((System.Func<int, System.Func<int>>)(__receiver => () => __receiver.Twice()))(n)", Render(group));
     }
 
     private InvocationExpression Call(Expression receiver, bool isConditional)

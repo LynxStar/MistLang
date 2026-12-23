@@ -179,6 +179,47 @@ public sealed class UnknownUnionEmissionTests
     }
 
     [Fact]
+    public void APatternConjoinedAfterAUnionTest_ReadsTheRebuiltCarrier()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var plain = Emit(Conjoined(union, union, null));
+        var bound = Emit(Conjoined(union, union, new LocalVariable("held", union)));
+
+        Assert.StartsWith("(x is var __e1 && ", plain);
+        Assert.Contains("is Union_Int32_String __e2 && ", plain);
+        Assert.Contains("__e2 is not ({ AsInt32OrNull: int })", plain);
+        Assert.Contains("is Union_Int32_String held && ", bound);
+        Assert.Contains("held is not ({ AsInt32OrNull: int })", bound);
+    }
+
+    [Theory]
+    [InlineData(false, "(x is var __e1 and 5 && ")]
+    [InlineData(true, "(x is 5 and var __e1 && ")]
+    public void AConstantConjoinedAfterAUnionTest_IsComparedWithTheObject(bool beside, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var constant = new ComparisonPattern(node, union, ComparisonKind.Equal, HandBuiltModel.Literal(model.Type("Int32"), 5L));
+        var conjoined = (ConjunctionPattern)Conjoined(union, union, null).Pattern;
+        IReadOnlyList<Pattern> operands = beside ? [.. conjoined.Operands, constant] : [conjoined.Operands[0], constant];
+
+        Assert.Contains(expected, Emit(new IsPatternExpression(node, Local("x", Unknown), new ConjunctionPattern(node, union, operands), model.Type("Boolean"))));
+    }
+
+    [Fact]
+    public void APatternConjoinedAfterAUnionTestInASwitchArm_ReadsTheRebuiltCarrier()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var text = model.Type("String");
+        var arm = new SwitchArm(HandBuiltModel.Node(), Conjoined(union, union, null).Pattern, null, new LiteralExpression(HandBuiltModel.Node(), "a", text));
+        var other = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), Unknown, null), null, new LiteralExpression(HandBuiltModel.Node(), "b", text));
+        var emitted = Emit(new SwitchExpression(HandBuiltModel.Node(), Local("x", Unknown), [arm, other], text));
+
+        Assert.StartsWith("x switch { var __e1 when ", emitted);
+        Assert.Contains("__e2 is not ({ AsInt32OrNull: int })", emitted);
+    }
+
+    [Fact]
     public void ConvertingWithAsToAUnion_AnswersTheRebuiltCarrierOrItsAbsence()
     {
         var union = new UnionType([model.Type("Int32"), model.Type("String")]);
@@ -256,6 +297,14 @@ public sealed class UnknownUnionEmissionTests
         var field = new Field("Value", held, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = box };
         return new MemberAccessExpression(HandBuiltModel.Node(), Local("box", new UnionType([box, model.Type("Void")])), field.Name, lifted,
             isConditional: true, member: new FieldResult(field, box, []));
+    }
+
+    private IsPatternExpression Conjoined(IMistType union, UnionType input, LocalVariable? binding)
+    {
+        var node = HandBuiltModel.Node();
+        var integer = model.Type("Int32");
+        var narrowed = new NegatedPattern(node, union, new TypeTestPattern(node, integer, null, integer) { UnionInput = input });
+        return new IsPatternExpression(node, Local("x", Unknown), new ConjunctionPattern(node, union, [new TypeTestPattern(node, union, binding), narrowed]), model.Type("Boolean"));
     }
 
     private static string Carrier(UnionType union)

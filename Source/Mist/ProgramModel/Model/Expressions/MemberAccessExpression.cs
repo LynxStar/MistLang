@@ -27,6 +27,8 @@ internal sealed class MemberAccessExpression(
 
     public IMistType? BoundReceiverType { get; init; }
 
+    public IMistType? PresentType { get; init; }
+
     public string MemberName { get; } = memberName;
 
     /// <summary>

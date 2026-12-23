@@ -506,11 +506,18 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        var absence = new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent);
+        if(operand is VoidLiteralExpression)
+        {
+            EmitEntering(absence, carrier, writer, diagnostics);
+            return true;
+        }
+
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
         writer.Append($" is {{ }} {present} ? {entry}({present}) : ");
-        EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
+        EmitEntering(absence, carrier, writer, diagnostics);
         writer.Append(")");
         return true;
     }

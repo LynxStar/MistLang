@@ -82,7 +82,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AnIsTestOfAPropagatedPayloadEndsTheTemporaryResultThatHoldsIt(bool isTemporary)
+    public void AnIsTestOfAPropagatedPayloadEndsItOnceWithTheTemporaryResultThatHoldsIt(bool isTemporary)
     {
         var shapes = new ResultModel();
         var carrying = shapes.Result(f.Token, shapes.Text);
@@ -93,7 +93,7 @@ public sealed class ReadonlyHeldScrutineeExitTests
 
         var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(test)), member: null);
 
-        Assert.Equal(isTemporary ? ["matched temporary"] : [], exits.Select(exit => exit.Name));
+        Assert.Equal(isTemporary ? ["propagated result"] : [], exits.Select(exit => exit.Name));
     }
 
     private List<string> Reported(string arm, bool isReadonly)

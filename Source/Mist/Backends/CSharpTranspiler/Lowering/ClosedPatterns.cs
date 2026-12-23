@@ -123,13 +123,14 @@ internal static class ClosedPatterns
     {
         var tested = Closed(TypeNameEmitter.PresentOnly(test.NarrowedType) ?? test.NarrowedType);
         var constituent = test.Constituent is { } entry ? Closed(TypeNameEmitter.PresentOnly(entry) ?? entry) : null;
+        var testsAbsence = test.TestsAbsence || ClosedArmTests.PresentBeside(test) is not null;
 
-        return ReferenceEquals(tested, test.NarrowedType) && ReferenceEquals(constituent, test.Constituent)
+        return ReferenceEquals(tested, test.NarrowedType) && ReferenceEquals(constituent, test.Constituent) && testsAbsence == test.TestsAbsence
             ? test
             : new TypeTestPattern(test.Node, tested, test.Binding, constituent, test.Refinement)
             {
                 IsFailed = test.IsFailed,
-                TestsAbsence = test.TestsAbsence,
+                TestsAbsence = testsAbsence,
                 TupleSlotConstituents = test.TupleSlotConstituents,
             };
     }

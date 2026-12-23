@@ -10,8 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-// Tier 2: the slot bridges over a hand-built `abstract IPair` whose member returns or takes `(int a, int b)`
-// and a class whose own member names the elements as a case says.
 [Trait("Tier", "2")]
 public sealed class TupleNameBridgeEmissionTests
 {

@@ -17,12 +17,8 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A type nested in a value-routed type over hand-built declarations (runtime-dependent-values design, <em>Identity by
-/// value: conversions and nested types</em>): the enclosing slot carried as the nested type's own hidden field, set
-/// from a hidden constructor parameter that every creation fills, from the enclosing instance's field or from the
-/// closing written, at one and at two levels; a test against a nested closing; the enclosing type's static storage
-/// reached through the carried value; and, on the carrier route, the nested type spelled through the enclosing C#
-/// type parameter.
+/// A type nested in a value-routed type carries the enclosing slot as a hidden field of its own
+/// (runtime-dependent-values design, <em>Identity by value: conversions and nested types</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteNestedEmissionTests

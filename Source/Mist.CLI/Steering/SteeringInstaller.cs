@@ -27,26 +27,14 @@ public sealed record SteeringInstallResult(
 public sealed record InstructionFileUpdate(string Path, ManagedBlockOutcome Outcome);
 
 /// <summary>
-/// Installs the Mist agent references bundled alongside the compiler binary into a
-/// project's <c>.mist/agents/</c> directory, and points the project's AGENTS.md at them.
-///
+/// Installs the agent references bundled beside the compiler binary into a project's
+/// <c>.mist/agents/</c> directory, and points its AGENTS.md at them, and its CLAUDE.md when one exists
+/// that does not import AGENTS.md. A broken fence in either fails the run before anything is written.
 /// <para>
-/// The installation is idempotent and user-safe. Every bundled reference file carries a
-/// sentinel marker (<see cref="ManagedMarker"/>). On each run the installer:
-/// </para>
-/// <list type="number">
-///   <item>Merges the bundled block into AGENTS.md, and into CLAUDE.md when one exists that does
-///   not import AGENTS.md, through <see cref="ManagedBlock"/>. A broken fence in either fails the
-///   run before anything is written.</item>
-///   <item>Deletes every <c>*.md</c> in the reference directory, and in the <c>.kiro/steering/</c>
-///   directory earlier versions installed into, that contains the marker.</item>
-///   <item>Copies the current bundled set in fresh, except a bundled file whose name an
-///   unmarked file already holds.</item>
-/// </list>
-/// <para>
-/// Files that do not contain the marker — the user's own — are never touched, even when one
-/// shares a bundled file's name. Running the command repeatedly converges to exactly the bundled
-/// set plus whatever the user authored.
+/// A reference file is managed when it contains <see cref="ManagedMarker"/>, whatever its name, so one
+/// renamed or dropped between versions is still removed, here and in the <c>.kiro/steering/</c>
+/// directory earlier versions installed into. An unmarked file is the user's and is never touched, even
+/// when it holds a bundled file's name, so repeated runs converge on the bundled set plus the user's own.
 /// </para>
 /// </summary>
 public static class SteeringInstaller
@@ -233,8 +221,6 @@ public static class SteeringInstaller
 
     private static Admission? RemoveManagedFiles(string directory, List<string> removed, List<string> skippedUserFiles)
     {
-        // We identify managed files by the embedded marker rather than by name, so files renamed
-        // or dropped between versions are still cleaned up — and user-authored files are left alone.
         string[] existing;
         try
         {

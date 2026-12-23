@@ -8,9 +8,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which length a test against an array or a span closing compares when the program runs
-/// (runtime-dependent-values Requirement 9.2): one written with a capture, a refinement or a dependent
-/// parameter, read from the CLR object's own length.
+/// Which length a test against an array or a span closing compares when the program runs (runtime-dependent-values
+/// Requirement 9.2).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RuntimeLengthTests

@@ -7,10 +7,9 @@ using Mist.Driver.Contracts;
 namespace Mist.Tests.Driver;
 
 /// <summary>
-/// The resolver's handling of what its restore left behind. The restore is a stub that writes, or fails to write,
-/// the <c>obj/project.assets.json</c> a <c>dotnet restore</c> of the generated project would, and package files live
-/// under a scratch folder the assets file names; the throwing stubs stand in for I/O and launch failures the
-/// temporary restore project meets, which have no seam of their own.
+/// The restore is a stub that writes, or fails to write, the <c>obj/project.assets.json</c> a <c>dotnet restore</c>
+/// would. The throwing stubs stand in for I/O and launch failures the temporary restore project meets, which have
+/// no seam of their own.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PackageRestoreOutcomeTests : IDisposable

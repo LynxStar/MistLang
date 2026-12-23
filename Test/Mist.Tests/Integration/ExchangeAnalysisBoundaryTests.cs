@@ -4,10 +4,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Integration;
 
-/// <summary>
-/// The binding to analysis boundary for the exchange operators: a valid program that uses one reaches every Stage 5 rule
-/// and comes out with no finding and no internal error.
-/// </summary>
 [Trait("Tier", "4")]
 public sealed class ExchangeAnalysisBoundaryTests : ProgramModelProbe
 {

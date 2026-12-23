@@ -11,8 +11,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A union of several present members and void is a tagged carrier, not a C# nullable, so <c>?.</c> on one asks the
-/// tag, calls on the union without void, and answers void itself where the result is such a carrier too.
+/// A union of several present members and void is a tagged carrier, not a C# nullable, so <c>?.</c> on one is spelled
+/// as a test of the tag.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class TaggedConditionalCallEmissionTests

@@ -16,10 +16,8 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// A capture that a later node reads and that no receiver or argument carries (runtime-dependent-values design,
-/// <em>Identity by value: the first delivery</em>): kept in a C# local declared before the statement that owns the
-/// capture and assigned where the type is written, so the initializer runs once and in order, and a reassignment of
-/// the named variable between the two does not reach the reader. Read by a call, by a second inference, by a method
-/// group, inside a loop, and by the call whose own argument owns it, which binds that argument first.
+/// <em>Identity by value: the first delivery</em>) is kept in a C# local, so a reassignment of the named variable
+/// between the two does not reach the reader.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteCaptureLocalEmissionTests

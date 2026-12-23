@@ -98,15 +98,13 @@ internal static class ParameterProjector
     /// <summary>
     /// The calling convention a by-ref parameter demands, which the metadata flags alone do not give.
     /// <para>
-    /// THE In FLAG IS NOT READONLY-NESS. It is set by a genuine <c>in</c>, by <c>ref readonly</c>,
-    /// and equally by <c>[In] ref</c> and <c>[In, Out] ref</c> -- interop annotations on a parameter
-    /// that stays an ordinary mutable <c>ref</c>. Only a readonly MARKER settles it: the compiler emits
-    /// IsReadOnly for <c>in</c> and RequiresLocation for <c>ref readonly</c>, and neither appears on a
-    /// mutable ref.
+    /// THE In FLAG IS NOT READONLY-NESS. <c>in</c> and <c>ref readonly</c> set it, and so do <c>[In] ref</c>
+    /// and <c>[In, Out] ref</c>, which stay mutable. Only a readonly MARKER settles it: the compiler emits
+    /// IsReadOnly for <c>in</c> and RequiresLocation for <c>ref readonly</c>.
     /// </para>
     /// <para>
-    /// Out is tested first and excludes In, because <c>[In, Out] ref</c> sets both flags and is a
-    /// <c>ref</c>: an out parameter is the one whose caller value is not live, which that is not.
+    /// Out is tested first and excludes In, because <c>[In, Out] ref</c> sets both flags and its caller
+    /// value is live, which an out parameter's is not.
     /// </para>
     /// </summary>
     private static ByRefDirection DirectionOf(ParameterInfo parameter, bool isRef)

@@ -102,9 +102,8 @@ internal static class ExtensionProjector
             return;
         }
 
-        // The receiver is the first parameter, and its CLR shape decides which of the method's
-        // type parameters belong to the block. Determined before anything is resolved, because the
-        // block's own parameters have to be in place for the receiver type to reference them.
+        // The receiver is read before anything is resolved: its CLR shape decides which type parameters
+        // belong to the block, and those have to be in place for the receiver type to reference them.
         var receiverParam = allParams[0];
         var receiverClrType = receiverParam.ParameterType.IsByRef
             ? receiverParam.ParameterType.GetElementType()!

@@ -1,5 +1,5 @@
-// Tier 3 (Component): the emitter builds its own oracle-less instance of the analysis phase's readonly
-// inference, and this pins that it agrees with the analysis.
+// The emitter builds its own oracle-less instance of the analysis phase's readonly inference, which has to agree with
+// the analysis.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;

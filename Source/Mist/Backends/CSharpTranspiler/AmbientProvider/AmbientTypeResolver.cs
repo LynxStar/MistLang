@@ -392,12 +392,10 @@ internal sealed partial class AmbientTypeResolver
     }
 
     /// <summary>
-    /// The length is an <see cref="UnknownValueType"/> over <c>int</c> because reflection carries no
-    /// length, built the same way <c>ScopeResolver.ConstructArray</c> builds it, or a CLR <c>string[]</c>
-    /// and a Mist <c>string[]</c> intern as two different types. It is specifically NOT
-    /// <c>UnknownType</c>: that is the user-facing top type, and at a dependent-value position it says the
-    /// array's LENGTH is a value of unknown type rather than an int nobody has named -- which loses the
-    /// domain that lets <c>arr.Length</c> emit as an <c>int</c>.
+    /// Reflection carries no length, so it is an <see cref="UnknownValueType"/> over <c>int</c>, built as
+    /// <c>ScopeResolver.ConstructArray</c> builds it, or a CLR <c>string[]</c> and a Mist <c>string[]</c>
+    /// intern as two different types. <c>UnknownType</c>, the user-facing top type, would lose the domain
+    /// that lets <c>arr.Length</c> emit as an <c>int</c>.
     /// </summary>
     private MistType ResolveArrayType(
         Type clrType, Scope scope, TupleElementNames? names, IReadOnlyDictionary<Type, MistType>? substitutions)

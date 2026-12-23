@@ -298,7 +298,6 @@ public sealed class CSharpCompilationDriver
             return new BackendResult(false, null, diagnostics.ToImmutableArray(), EmittedFileCount: emittedFileCount, Native: native);
         }
 
-        // Write a .runtimeconfig.json so `dotnet <dll>` knows which runtime to use
         WriteRuntimeConfig(runtimeConfigPath, RuntimeFrameworkRule.Shared(referencePaths, frameworkReferences));
 
         var deployment = RuntimeAssetDeployment.Plan(
@@ -412,7 +411,6 @@ public sealed class CSharpCompilationDriver
     private static void WriteRuntimeConfig(string path, ImmutableArray<string> sharedFrameworks)
     {
         var tfm = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
-        // Extract version like "10.0.3" from ".NET 10.0.3"
         var version = tfm.Replace(".NET ", "").Trim();
         var parts = version.Split('.');
         var majorMinor = parts.Length >= 2 ? $"{parts[0]}.{parts[1]}" : version;

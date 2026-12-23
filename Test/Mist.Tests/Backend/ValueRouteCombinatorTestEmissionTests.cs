@@ -10,9 +10,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// A test against a runtime closing under a combinator (runtime-dependent-values design, <em>Identity by value: the
-/// first delivery</em>): the pattern becomes a boolean expression over the scrutinee bound once, each test its own
-/// C# test and the predicate of the capture's kept refinement, and <c>not</c>, <c>or</c> and <c>and</c> the operators they are; a switch arm takes the
-/// expression as its guard. A test the scrutinee's own type already admits needs no comparison and keeps the C# pattern.
+/// first delivery</em>) becomes a boolean expression over the scrutinee, bound once.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteCombinatorTestEmissionTests

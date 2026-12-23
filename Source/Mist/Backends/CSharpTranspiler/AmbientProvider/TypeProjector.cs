@@ -24,8 +24,6 @@ internal static class TypeProjector
     {
         var mistName = NameFormatTranslator.ClrNameToMistName(clrType.Name);
 
-        // Each of these owns a TypeScope, built around itself, exactly as a source-declared type
-        // does: a projected type's members have to be reachable by the same lookup rules.
         var shell = clrType switch
         {
             { IsInterface: true } => (DeclaredType)new AbstractType(mistName, namespaceName, parentScope, declaringType, null),

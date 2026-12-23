@@ -269,7 +269,6 @@ public static class PackageResolver
             {
                 foreach(var library in targetEntry.Value.EnumerateObject())
                 {
-                    // Library key format: "PackageName/Version"
                     var parts = library.Name.Split('/');
                     if(parts.Length != 2)
                     {

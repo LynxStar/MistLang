@@ -15,11 +15,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// Every owner of a capture evaluates an initializer that runs code exactly once, where the type is written, whether a
-/// hidden argument consumes it or nothing does (runtime-dependent-values Requirement 1; MIST-1369): a call with a
-/// stated argument, a call through a closed type, a typed for initializer, a type test that fails, a switch arm and an
-/// <c>as</c>. A receiver written before the type runs before it, and a capture that is a plain read emits nothing. A
-/// struct receiver, an assignment's target and an argument passed by reference keep their place, and a call that
-/// yields nothing takes its capture as a statement.
+/// hidden argument consumes it or nothing does (runtime-dependent-values Requirement 1; MIST-1369).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteCaptureOwnerEmissionTests

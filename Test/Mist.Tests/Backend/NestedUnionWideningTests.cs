@@ -14,9 +14,8 @@ using static Mist.Tests.Helpers.DeclarationFragments;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// <c>Root.Outer.Middle.Inner&lt;A, B&gt;</c> stores <c>A | string</c> privately and is closed by <c>Outer</c>'s private <c>Hidden</c> and
-/// protected <c>Shown</c>. <c>Outer.Other&lt;Q&gt;</c> is closed by <c>Root</c>'s private <c>Secret</c>, so its copy moves to <c>Root</c>, and
-/// whatever its body creates is widened to assembly access.
+/// A type is widened to assembly access by closing <c>Outer.Other</c> with <c>Root</c>'s private <c>Secret</c>: that
+/// copy moves to <c>Root</c>, and its body creates the type.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class NestedUnionWideningTests

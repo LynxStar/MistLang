@@ -79,10 +79,8 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
             shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
         ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
 
-        // This loop is the single funnel for every projected shell, nested types included, so it is
-        // where they are attributed to the ambient assembly. Well-known types are absent from 'shells'
-        // -- they are Standard Library types declared in Mist source and keep the standard library
-        // assembly they were registered with.
+        // Well-known types are absent from 'shells': they are declared in Mist source and keep the standard
+        // library assembly they were registered with.
         foreach(var (_, shell) in shells)
         {
             shell.Assembly = MistAssembly.Ambient;
@@ -190,7 +188,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                     continue;
                 }
 
-                // Skip nested types — they're projected recursively from their declaring type.
                 if(clrType.IsNested)
                 {
                     continue;

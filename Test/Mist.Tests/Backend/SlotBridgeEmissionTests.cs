@@ -14,9 +14,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-// A parameterized associated type slot erases to its bound, so the interface asks for the bound and
-// the implementor returns its own nested type: an explicit implementation forwards one to the other,
-// and only in return position.
 [Trait("Tier", "2")]
 public sealed class SlotBridgeEmissionTests
 {

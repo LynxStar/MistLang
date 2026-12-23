@@ -214,7 +214,6 @@ internal static class MethodProjector
             return WithholdingReason.NonPublic;
         }
 
-        // Property and event accessors are marked as SpecialName.
         if(method.IsSpecialName)
         {
             return WithholdingReason.AccessorOrOperator;

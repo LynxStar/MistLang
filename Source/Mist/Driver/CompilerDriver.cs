@@ -258,9 +258,6 @@ public sealed class CompilerDriver : ICompilerDriver
         {
             refConfigurationBuilder.Add(proj.Configuration);
 
-            // Record the project itself alongside its files, so later
-            // stages can group units by project without inferring the
-            // grouping back out of per-unit fields.
             refProjectBuilder.Add(MistProject.FromReference(proj));
 
             foreach(var path in proj.SourcePaths)

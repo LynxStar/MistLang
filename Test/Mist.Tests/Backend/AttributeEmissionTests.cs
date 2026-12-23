@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -31,6 +32,38 @@ public sealed class AttributeEmissionTests
         parameter.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []));
 
         Assert.Equal("[System.MarkAttribute] int given", ParameterEmitter.Emit([parameter], new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void AnExtensionMethodsAttributesAreEmittedOnItsCarrierMethod()
+    {
+        var block = Extensions();
+        var method = new Method("Twice", model.Type("Int32"), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        block.MethodsList.Add(method);
+        method.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []));
+
+        var (emitted, refusals) = Emit(block);
+
+        Assert.Empty(refusals.ToImmutableArray());
+        var lines = emitted.Split('\n').Select(line => line.Trim()).ToList();
+        Assert.Equal("public static int Twice(this int self)", lines[lines.IndexOf("[System.MarkAttribute]") + 1]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DotNetFlagsOnAnExtensionMemberIsRefused(bool onProperty)
+    {
+        var block = Extensions();
+        var method = new Method("Twice", model.Type("Int32"), [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+        var property = new Property("Half", model.Type("Int32"), default) { DeclaringBlock = block, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+        block.MethodsList.Add(method);
+        block.PropertiesList.Add(property);
+        (onProperty ? property.DeclaredAttributesList : method.DeclaredAttributesList).Add(Flags(MistAssemblyKind.Ambient, offset: 13));
+
+        var (_, refusals) = Emit(block);
+
+        AssertRefused(refusals, "This declaration cannot be a flags enum. '[Flags]' applies to .NET enums only.", 13);
     }
 
     [Fact]
@@ -134,6 +167,20 @@ public sealed class AttributeEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal("[System.FlagsAttribute]\n", writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private ExtensionBlock Extensions()
+    {
+        return new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = model.Type("Int32"), CarrierName = "IntExtensions" };
+    }
+
+    private static (string Emitted, DiagnosticBag Refusals) Emit(ExtensionBlock block)
+    {
+        var writer = new CSharpWriter();
+        var refusals = new DiagnosticBag();
+        var anyEmitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, refusals, ref anyEmitted);
+        return (writer.ToString().ReplaceLineEndings("\n"), refusals);
     }
 
     private static DeclaredAttribute Flags(MistAssemblyKind kind, int offset = 0)

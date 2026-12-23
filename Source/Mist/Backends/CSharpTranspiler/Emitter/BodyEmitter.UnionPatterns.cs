@@ -52,7 +52,7 @@ internal static partial class BodyEmitter
 
         if(accessor is not null)
         {
-            writer.Append($".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(accessor), union)}");
+            writer.Append($".{TestedEntry(accessor, union)}");
         }
 
         writer.Append($" is {scratch}");
@@ -145,7 +145,7 @@ internal static partial class BodyEmitter
                 var hoisted = new List<HoistedTest>();
                 if(!HasTupleSlotAlternatives(pattern) && PatternConstituent(pattern) is { } constituent)
                 {
-                    value += $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}";
+                    value += $".{TestedEntry(constituent, union)}";
                     using var subject = EntrySubject(constituent, union);
                     EmitPattern(pattern, 0, hoisted, scratch, diagnostics, matchCarrier: false);
                 }
@@ -217,7 +217,15 @@ internal static partial class BodyEmitter
 
     private static void OpenUnionPattern(IMistType constituent, UnionType union, CSharpWriter writer)
     {
-        writer.Append($"{{ {UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}: ");
+        writer.Append($"{{ {TestedEntry(constituent, union)}: ");
+    }
+
+    internal static string TestedEntry(IMistType constituent, UnionType union)
+    {
+        var closed = TypeNameEmitter.Closed(constituent);
+        var present = TypeNameEmitter.PresentOnly(constituent);
+        return UnionCarrierNames.TestAccessor(
+            present is not null && union.Constituents.Any(entry => ConversionRelation.IsIdentity(entry, present)) ? present : closed, union);
     }
 
     private static bool HasTupleSlotAlternatives(Pattern pattern)

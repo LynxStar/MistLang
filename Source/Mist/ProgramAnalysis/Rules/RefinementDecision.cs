@@ -9,6 +9,13 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class RefinementDecision
 {
+    public static bool Satisfies(Expression value, IMistType refinement)
+    {
+        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
+
+        return Judge(value, refinement, known, LiteralValue.Of(value)) is null;
+    }
+
     public static MistDiagnostic? Judge(
         Expression value, IMistType target, Admitted known, LiteralValue? literal = null, RealSet? real = null,
         bool onConstraint = false, TimeSpan? matchLimit = null)

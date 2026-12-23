@@ -112,27 +112,13 @@ public sealed partial class StructLeaseEmissionTests
     [InlineData(true, ".Held.Inner.Next")]
     public void AStructThatOwesADropRunsItsGetterOnceInItsOwnStorage(bool nested, string read)
     {
-        var (structure, next) = Computed(Number(1));
-        structure.PropertiesList.Add(next);
-        structure.MethodsList.Add(new Method("Drop", model.Type("Void"), [], Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
-        next.Getter!.Body!.Statements = [Write(new ThisExpression(HandBuiltModel.Node(), structure), IntegerField(structure)), .. next.Getter.Body.Statements];
+        var (structure, next) = WritesAndDrops();
         var box = nested ? HandBuiltModel.OwnedStruct("Box") : structure;
         var inner = new Field("Inner", structure, default, Public) { DeclaringType = box };
-        var holder = HandBuiltModel.OwnedClass("Holder");
-        var field = new Field("Held", box, default, Public) { DeclaringType = holder };
-        var lender = new LocalVariable("holder", holder) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("holder", holder, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
         var whole = Whole(box);
-        var choice = Choose(Access(Ref(lender), field), Arm(tested(2, null), Number(3)), Arm(tested(1, whole), Peek(whole)), Fallback(box, Number(3)));
-        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("result", choice.Type), choice));
-        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
-        model.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
-        unit.Types.AddRange(nested ? [structure, box, holder] : [structure, holder]);
-        holder.MethodsList.Add(new Method("Run", model.Type("Void"), [lender.Parameter], Public with { IsStatic = true }) { DeclaringType = holder, Body = body });
 
-        using var graphs = FlowGraphs.Enter(model.Model);
-        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+        var code = EmitHeld(nested ? [structure, box] : [structure], box, Arm(tested(2, null), Number(3)), Arm(tested(1, whole), Peek(whole)));
 
-        Assert.Empty(diagnostics);
         var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = \w+(?<read>[\w.()]*\.Next)\)");
         Assert.Equal([read, read], reads.Select(found => found.Groups["read"].Value));
         _ = Assert.Single(reads.Select(found => found.Value).Distinct());
@@ -140,6 +126,30 @@ public sealed partial class StructLeaseEmissionTests
         Pattern tested(int value, LocalVariable? binding)
         {
             return nested ? Holding(box, inner, Tests(structure, next, Equal(value)), binding) : Tests(structure, next, Equal(value), binding);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, ".Held.Inner")]
+    [InlineData(true, ".Held.Inner.Item1")]
+    public void AStructOneArmWritesInPlaceIsReadInPlaceByEveryArm(bool element, string location)
+    {
+        var (structure, next) = WritesAndDrops();
+        var kept = new Field("Kept", model.Type("Int32"), default, Public) { DeclaringType = structure };
+        var box = HandBuiltModel.OwnedStruct("Box");
+        var pair = new TupleType([structure, model.Type("Int32")]);
+        var inner = new Field("Inner", element ? pair : structure, default, Public) { DeclaringType = box };
+        var whole = Whole(box);
+
+        var code = EmitHeld([structure, box], box, Arm(tested(Holding(structure, kept, Equal(0), null), null), Number(3), Ref(new LocalVariable("ready", model.Type("Boolean")))),
+            Arm(tested(Tests(structure, next, Equal(5)), null), Number(3)), Arm(tested(Holding(structure, IntegerField(structure), Equal(1), null), whole), Peek(whole)));
+
+        var reads = Regex.Matches(code, @"\(\(__e\d+ = \w+(?<read>[\w.()]*)\)");
+        Assert.Equal([$"{location}.Kept", $"{location}.Next", $"{location}.N"], reads.Select(found => found.Groups["read"].Value));
+
+        Pattern tested(Pattern test, LocalVariable? binding)
+        {
+            return Holding(box, inner, element ? Holding(pair, pair.PositionalFields[0], test, null) : test, binding);
         }
     }
 
@@ -175,7 +185,34 @@ public sealed partial class StructLeaseEmissionTests
         }
     }
 
-    private static PropertyPattern Holding(StructType owner, Field field, Pattern pattern, LocalVariable? binding)
+    private (StructType Structure, Property Next) WritesAndDrops()
+    {
+        var (structure, next) = Computed(Number(1));
+        structure.PropertiesList.Add(next);
+        structure.MethodsList.Add(new Method("Drop", model.Type("Void"), [], Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        next.Getter!.Body!.Statements = [Write(new ThisExpression(HandBuiltModel.Node(), structure), IntegerField(structure)), .. next.Getter.Body.Statements];
+        return (structure, next);
+    }
+
+    private string EmitHeld(StructType[] structures, StructType box, params SwitchArm[] arms)
+    {
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("Held", box, default, Public) { DeclaringType = holder };
+        var lender = new LocalVariable("holder", holder) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("holder", holder, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
+        var choice = Choose(Access(Ref(lender), field), [.. arms, Fallback(box, Number(3))]);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("result", choice.Type), choice));
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        model.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        unit.Types.AddRange([.. structures, holder]);
+        holder.MethodsList.Add(new Method("Run", model.Type("Void"), [lender.Parameter], Public with { IsStatic = true }) { DeclaringType = holder, Body = body });
+
+        using var graphs = FlowGraphs.Enter(model.Model);
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+        Assert.Empty(diagnostics);
+        return code;
+    }
+
+    private static PropertyPattern Holding(IMistType owner, Field field, Pattern pattern, LocalVariable? binding)
     {
         var part = new PropertySubpattern(HandBuiltModel.Node(), field.Name, pattern, field.Type, new FieldResult(field, owner, []));
         return new PropertyPattern(HandBuiltModel.Node(), owner, [part], binding);

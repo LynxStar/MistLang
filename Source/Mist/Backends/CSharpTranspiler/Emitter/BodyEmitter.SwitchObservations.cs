@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
@@ -126,9 +127,9 @@ internal static partial class BodyEmitter
             return new Group(parts, All: true);
         }
 
-        private Observation ObserveTupleElement(Observation? input, IMistType receiver, IMistType slot, int position)
+        private Observation ObserveTupleElement(Observation? input, IMistType receiver, IMistType slot, int position, bool located = false)
         {
-            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, "." + ValueTupleNesting.Path(position));
+            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, "." + ValueTupleNesting.Path(position), located);
         }
 
         private Decision? PlanGroup(IReadOnlyList<Pattern> patterns, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input, bool all)
@@ -213,18 +214,18 @@ internal static partial class BodyEmitter
                 return IntrinsicLength(receiver);
             }
 
+            var located = observesCasts && member.Member is FieldResult && TypeNameEmitter.IsValueKind(member.MemberType) && WritesPatternReceiver(member.Pattern);
             var receiverType = Unaliased(TypeNameEmitter.Closed(property.NarrowedType));
             var namedTuple = receiverType as NamedTupleType;
             var tuple = namedTuple?.Underlying ?? receiverType as TupleType;
             if(member.Member is FieldResult { Field: var field } && tuple is not null &&
                 !tuple.ElementTypes.Any(type => type is SpreadType) && tuple.DeclaredIndex(field, namedTuple?.ElementNames) is { } position)
             {
-                return ObserveTupleElement(receiver, receiverType, member.MemberType, position);
+                return ObserveTupleElement(receiver, receiverType, member.MemberType, position, located);
             }
 
             var access = ClosingProperties.Through(member.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient)
                 ?? $".{BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName)}";
-            var located = observesCasts && member.Member is FieldResult && TypeNameEmitter.IsValueKind(member.MemberType) && WritesPatternReceiver(member.Pattern);
             return ObserveMember(receiver, member.Member, member.MemberType, access, located);
         }
 
@@ -249,10 +250,11 @@ internal static partial class BodyEmitter
             IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access, bool located = false)
         {
             var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
-                Equals(read.Member, member) && read.Type == type && read.Inline == located &&
+                Equals(read.Member, member) && read.Type == type &&
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
             if(previous is not null)
             {
+                previous.Inline |= located;
                 return ReferenceEquals(previous.Receiver, receiver) ? previous : previous with { Receiver = receiver };
             }
 
@@ -350,11 +352,21 @@ internal static partial class BodyEmitter
         public sealed record Observation(Observation? Receiver, object Member, IMistType? DeclaringType,
             IReadOnlyList<ConstructedType> BaseConstructions, IMistType? Type, string Access)
         {
+            private readonly StrongBox<bool> inline = new();
+
             public string Seen { get; } = TemporaryName();
 
             public string Value { get; } = TemporaryName();
 
-            public bool Inline { get; init; }
+            /// <summary>
+            /// Every copy of an observation shares this, so an arm that writes the member in place moves the reads the
+            /// earlier arms already planned there too.
+            /// </summary>
+            public bool Inline
+            {
+                get => inline.Value;
+                set => inline.Value = value;
+            }
         }
 
         public abstract record Decision;

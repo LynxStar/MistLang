@@ -37,7 +37,7 @@ internal static class CastOperatorEmitter
 
         var method = OperatorMethods.Applies(castOperator);
         using var reach = method ? null : SlotReach.OfOperator(castOperator);
-        var modifiers = MemberModifierEmitter.Emit(castOperator.Modifiers, emitReadonly: false);
+        var modifiers = MemberModifierEmitter.Emit(OperatorMethods.Modifiers(castOperator), emitReadonly: false);
         var kind = castOperator.IsImplicit ? "implicit" : "explicit";
         var nullableCopy = castOperator.CopiesClone && TypeNameEmitter.IsReferenceKind(castOperator.TargetType);
         var targetType = nullableCopy ? TypeNameEmitter.EmitOptional(castOperator.TargetType) : TypeNameEmitter.Emit(castOperator.TargetType);

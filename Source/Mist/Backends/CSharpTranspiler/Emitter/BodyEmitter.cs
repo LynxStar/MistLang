@@ -2020,6 +2020,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var elements = CopyChangedElements(isPattern.Scrutinee, diagnostics);
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
         var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
 
@@ -2129,7 +2130,7 @@ internal static partial class BodyEmitter
     /// A condition written beside a pattern because no C# pattern can express it: an enum variant, for one, lowers to a
     /// static readonly field, where a C# pattern admits only a compile-time constant.
     /// </summary>
-    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
+    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false, bool Binds = false);
 
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
@@ -2328,6 +2329,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var kept = KeepReads(pattern is ConjunctionPattern or PropertyPattern && WritesTestedCopy(pattern));
         var parenthesize = PatternPrecedence(pattern) < combinatorPrecedence;
 
         if(parenthesize)

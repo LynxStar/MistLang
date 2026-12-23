@@ -20,11 +20,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConstraintEmitter
 {
-    public static void Emit(IReadOnlyList<TypeParameter> typeParameters, CSharpWriter writer, bool liftSlots = false, bool overriding = false)
+    public static void Emit(IReadOnlyList<TypeParameter> typeParameters, CSharpWriter writer, bool liftSlots = false, bool overriding = false, AbstractType? inheriting = null)
     {
         writer.Indent();
 
-        foreach(var line in Lines(typeParameters, liftSlots, overriding))
+        foreach(var line in Lines(typeParameters, liftSlots, overriding, inheriting: inheriting))
         {
             writer.WriteLine(line);
         }
@@ -32,7 +32,8 @@ internal static class ConstraintEmitter
         writer.Dedent();
     }
 
-    public static List<string> Lines(IReadOnlyList<TypeParameter> typeParameters, bool liftSlots, bool overriding = false, ISet<TypeParameter>? released = null)
+    public static List<string> Lines(IReadOnlyList<TypeParameter> typeParameters, bool liftSlots, bool overriding = false, ISet<TypeParameter>? released = null,
+        AbstractType? inheriting = null)
     {
         var lines = new List<string>();
         var declaresSlots = typeParameters.Any(parameter => parameter is AssociatedType);
@@ -58,7 +59,9 @@ internal static class ConstraintEmitter
             // that a fill promises no more than its slot is NativeSlotFills' to decide.
             var parts = overriding
                 ? [.. Parts(parameter, liftSlots).Where(part => part is "class" or "struct")]
-                : Parts(parameter, liftSlots, released);
+                : parameter is TypeSlot slot && inheriting is not null && !ReferenceEquals(slot.DeclaringType, inheriting)
+                    ? InheritedParts(slot, inheriting, liftSlots)
+                    : Parts(parameter, liftSlots, released);
 
             // The witness is what makes a dependent parameter carry a value at all, so it is added
             // here rather than declared in Mist -- there is no Mist constraint that spells it.
@@ -78,6 +81,19 @@ internal static class ConstraintEmitter
         }
 
         return lines;
+    }
+
+    private static List<string> InheritedParts(TypeSlot slot, AbstractType inheriting, bool liftSlots)
+    {
+        var parts = new List<string>();
+
+        foreach(var closing in SlotLift.InheritedClosings(inheriting, slot))
+        {
+            using var closed = TypeNameEmitter.Substituting(closing);
+            parts.AddRange(Parts(slot, liftSlots));
+        }
+
+        return [.. parts.Distinct(StringComparer.Ordinal).OrderBy(part => part == "new()")];
     }
 
     public static List<string> Parts(TypeParameter parameter, bool liftSlots, ISet<TypeParameter>? released = null)

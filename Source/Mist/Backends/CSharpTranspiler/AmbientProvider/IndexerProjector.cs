@@ -89,13 +89,12 @@ internal static class IndexerProjector
         var getter = IsVisibleMethod(prop.GetMethod)
             ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!), OwnModifiers = trusted?.Promised(prop.GetMethod!, modifiers) }
             : null;
-        var setter = IsVisibleMethod(prop.SetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.SetMethod!) } : null;
 
         var projected = new Indexer(resolvedType, parameters, modifiers)
         {
             DeclaringType = memberType,
             Getter = getter,
-            Setter = setter,
+            Setter = PropertyProjector.CreateSetter(prop),
             SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 

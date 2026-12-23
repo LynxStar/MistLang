@@ -65,6 +65,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
+            if(node is Expression called && UnknownViewReferences.LostWrite(called) is { } lost)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+            }
+
             switch(node)
             {
                 case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:

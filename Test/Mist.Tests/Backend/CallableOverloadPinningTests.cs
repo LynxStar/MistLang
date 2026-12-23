@@ -361,6 +361,21 @@ public sealed class CallableOverloadArgumentEmissionTests
     }
 
     [Fact]
+    public void AFunctionValueIsConstructedForAClrParameterWhoseTypeParameterClosesAtADelegate()
+    {
+        var nominal = Nominal();
+        var owner = HandBuiltModel.Class("Calls");
+        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
+        var add = new Method("Add", owner, [new Parameter("item", parameter)],
+            new MemberModifiers { IsStatic = true, IsClrProjected = true })
+        { DeclaringType = owner };
+        owner.MethodsList.Add(add);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("f", Function()));
+
+        Assert.Equal("Add(new Predicate(f.Invoke))", Emit(Call(add, value, nominal)));
+    }
+
+    [Fact]
     public void ANominalValueCallKeepsItsCallableTargetWithoutBecomingAnOverloadedMethodCall()
     {
         var function = Function();

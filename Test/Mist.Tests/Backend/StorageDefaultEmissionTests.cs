@@ -106,6 +106,38 @@ public sealed class StorageDefaultEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AQualifiedAutoProperty_IsZeroedUnderItsHiddenNameBesideAnInitializedPlainOne(bool isStruct)
+    {
+        ConcreteType holder = isStruct ? HandBuiltModel.Struct("Holder") : HandBuiltModel.Class("Holder");
+        var plain = AutoProperty("Held", integer);
+        plain.Initializer = HandBuiltModel.Literal(integer, 5L);
+        holder.PropertiesList.Add(plain);
+        holder.PropertiesList.Add(Qualified(holder, "Held"));
+
+        var emitted = Emit(holder);
+
+        Assert.Contains("this.__Held_Holder0 = default(int);", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("this.Held", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAncestorsQualifiedProperty_IsAssignedBesideADerivedStructsPlainOne()
+    {
+        var meter = HandBuiltModel.Struct("Meter");
+        meter.PropertiesList.Add(Qualified(meter, "Reading"));
+        var gauge = HandBuiltModel.Struct("Gauge");
+        gauge.BaseType = meter;
+        gauge.PropertiesList.Add(AutoProperty("Reading", integer));
+
+        var emitted = Emit(gauge);
+
+        Assert.Contains("this.__Reading_Meter0 = default(int);", emitted, StringComparison.Ordinal);
+        Assert.Contains("this.Reading = default(int);", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void PropertyWithAnAccessorOfItsOwn_IsAssignedThroughItsDeclaredBackingField(bool isStruct)
     {
         ConcreteType holder = isStruct ? HandBuiltModel.Struct("Holder") : HandBuiltModel.Class("Holder");
@@ -155,6 +187,20 @@ public sealed class StorageDefaultEmissionTests
         var inner = HandBuiltModel.Class("Inner");
         inner.FieldsList.Add(new Field("Value", integer, OwnershipKind.Unrestricted, Public) { Initializer = HandBuiltModel.Literal(integer, 7L) });
         return inner;
+    }
+
+    private Property Qualified(ConcreteType owner, string name)
+    {
+        var contract = new AbstractType("IHeld", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        contract.PropertiesList.Add(new Property(name, integer, Public) { DeclaringType = contract, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() });
+        owner.BaseAbstractTypes.Add(contract);
+        return new Property(name, integer, Public with { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = owner,
+            ImplementedClosing = contract,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
     }
 
     private static Property AutoProperty(string name, IMistType type, bool getOnly = false, bool isStatic = false)

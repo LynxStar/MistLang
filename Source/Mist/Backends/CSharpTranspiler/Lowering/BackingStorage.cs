@@ -19,23 +19,33 @@ internal static class BackingStorage
     {
         return property is { Modifiers.IsIntrinsic: false, HasBackingStorage: true }
             && (IsSetOnly(property) || !(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)))
-            ? $"__{property.Name}_field"
+            ? $"__{MemberName(property)}_field"
             : null;
     }
 
     public static string MetadataName(Property property)
     {
-        return DeclaredField(property) ?? $"<{property.Name}>k__BackingField";
+        return DeclaredField(property) ?? $"<{MemberName(property)}>k__BackingField";
     }
 
     public static string Slot(Property property)
     {
-        return DeclaredField(property) ?? property.Name;
+        return DeclaredField(property) ?? MemberName(property);
     }
 
     public static string Slot(InstanceStorage storage)
     {
-        return storage.Property is { } property && DeclaredField(property) is { } field ? field : IdentifierSpelling.Of(storage.Name);
+        return storage.Property is { } property && DeclaredField(property) is { } field ? field : IdentifierSpelling.Of(MemberName(storage));
+    }
+
+    public static string MemberName(Property property)
+    {
+        return property.ImplementedClosing is null ? property.Name : QualifiedCall.HiddenName(property);
+    }
+
+    public static string MemberName(InstanceStorage storage)
+    {
+        return storage.Property is { } property ? MemberName(property) : storage.Name;
     }
 
     private static bool IsSetOnly(Property property)

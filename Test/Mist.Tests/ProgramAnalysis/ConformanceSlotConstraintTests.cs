@@ -70,6 +70,30 @@ public sealed class ConformanceSlotConstraintTests
         Judge(new KeywordConstraint(TypeParameterConstraintKind.Class), filler, admitted, "class");
     }
 
+    [Theory]
+    [InlineData("Int32", true)]
+    [InlineData("String", false)]
+    public void AConstructorConstraintOverASlotWithTypeParametersIsClosedOnWhatFillsThatSlot(string taken, bool admitted)
+    {
+        var slotted = fragment.Abstract("ISlotted");
+        var holding = new TypeSlot("Held<>", 0, slotted.Scope, slotted);
+        _ = DeclarationFragments.Parameter(holding, slotted.Scope, "X");
+        var slot = new TypeSlot("Item", 1, slotted.Scope, slotted);
+        slot.ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [Integer])]));
+        slotted.TypeSlotsList.AddRange([holding, slot]);
+        var box = HandBuiltModel.Class("Box<>");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "V");
+        var conformer = fragment.Class("Thing");
+        conformer.BaseAbstractTypes.Add(slotted);
+        var alias = fragment.Alias("Held<>", box, conformer);
+        alias.AliasedType = new ConstructedType(box, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        _ = fragment.Alias("Item", Constructed(Accessibility.Public, new Parameter("held", new ConstructedType(box, [fragment.Built.Type(taken)]))), conformer);
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+
+        Assert.Equal(admitted ? [] : ["MIST0192"], findings.Select(finding => finding.Number.Value));
+    }
+
     private void Judge(TypeParameterConstraint constraint, string filler, bool admitted, string spelled)
     {
         var slotted = fragment.Abstract("ISlotted");

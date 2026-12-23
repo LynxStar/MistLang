@@ -126,7 +126,7 @@ internal static class ConstructorConstraintInterfaces
     public static string Arguments(ConstructorWitness witness)
     {
         return string.Join(", ", witness.Factory.Select((type, i) =>
-            !ReferenceEquals(type, witness.Declared[i]) && IsOpen(witness.Declared[i])
+            !ReferenceEquals(type, witness.Declared[i]) && (IsOpen(witness.Declared[i]) || AppliedSlotLifts.Erased(witness.Signature[i]) is not null)
                 ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
                 : $"arg{i}"));
     }
@@ -149,12 +149,17 @@ internal static class ConstructorConstraintInterfaces
 
     public static bool IsConfined(IReadOnlyList<IMistType> signature)
     {
-        return signature.Any(type => !IsOpen(type) && !CarrierVisibility.IsPublic(type));
+        return signature.Any(type => !IsOpen(type) && !CarrierVisibility.IsPublic(Spelled(type)));
     }
 
     public static bool IsOpen(IMistType type)
     {
-        return TypeParameterReach.Collect(type).Count > 0;
+        return TypeParameterReach.Collect(Spelled(type)).Count > 0;
+    }
+
+    private static IMistType Spelled(IMistType type)
+    {
+        return type is ConstructedType ? SlotLift.Erased(type) ?? type : type;
     }
 
     private static string Identifier(IMistType type)

@@ -86,6 +86,33 @@ public sealed class SlotConstructorClosureTests
         Assert.Contains("public class Word : Mist.Emission.CSharp.__IConstruct_0<Word, int>", Emit(word));
     }
 
+    [Fact]
+    public void AConstructorConstraintOverASlotWithTypeParametersIsAnsweredThroughTheBoundThatSpellsTheSlot()
+    {
+        var bound = new AbstractType("IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };
+        var held = Declare("Held<>");
+        _ = DeclarationFragments.Parameter(held, held.Scope, "X");
+        held.BaseAbstractTypes.Add(bound);
+        var holding = new TypeSlot("Hold<>", 0, contract.Scope, contract);
+        _ = DeclarationFragments.Parameter(holding, contract.Scope, "X");
+        holding.ConstraintsList.Add(new TypeConstraint(bound));
+        contract.TypeSlotsList.Insert(0, holding);
+        contract.TypeSlotsList[1].ConstraintsList.Clear();
+        contract.TypeSlotsList[1].ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [built.Type("Int32")])]));
+        word.ConstructorsList[0].ParametersList[0].Type = new ConstructedType(held, [built.Type("Int32")]);
+        var words = Declare("Words");
+        Fill(words);
+        var alias = new TypeAlias("Hold<>", "Probe", new Scope(null), words, null!);
+        alias.AliasedType = new ConstructedType(held, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        words.NestedTypes.Add(alias);
+
+        var lines = Emit(word);
+
+        Assert.Contains("public class Word : Mist.Emission.CSharp.__IConstruct_Probe_dIHeld<Word>", lines);
+        Assert.Contains("public static Word __New(Probe.IHeld arg0)", lines);
+        Assert.Contains("return new Word((Probe.Held<int>)(object)arg0);", lines);
+    }
+
     private ClassType Declare(string name)
     {
         var type = new ClassType(name, "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = source, Modifiers = DeclarationFragments.Public };

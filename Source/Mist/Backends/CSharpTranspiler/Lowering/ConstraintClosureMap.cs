@@ -112,5 +112,28 @@ internal sealed class ConstraintClosureMap
 /// <param name="Closed">The same signature as a closing use fills it.</param>
 internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared)
 {
-    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) => ConstructorConstraintInterfaces.IsOpen(type) ? Declared[i] : Closed[i])];
+    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
+        AppliedSlotLifts.Erased(type) is { } bound ? View(Declared[i], SlotLift.Definition(bound))
+            : ConstructorConstraintInterfaces.IsOpen(type) ? Declared[i] : Closed[i])];
+
+    private static IMistType View(IMistType declared, IMistType bound)
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>([declared]);
+
+        while(pending.TryDequeue(out var type))
+        {
+            if(ReferenceEquals(SlotLift.Definition(type), bound))
+            {
+                return type;
+            }
+
+            foreach(var wider in seen.Add(SlotLift.Definition(type)) ? ConversionRelation.Bases(type) : [])
+            {
+                pending.Enqueue(wider);
+            }
+        }
+
+        return declared;
+    }
 }

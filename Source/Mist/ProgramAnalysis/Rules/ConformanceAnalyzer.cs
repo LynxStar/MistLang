@@ -41,7 +41,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             foreach(var (closing, abstractType, substitution) in reached)
             {
                 CheckSlots(context, inference, signatures, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
-                CheckTypeSlots(context, concrete, node, abstractType, substitution, conformance: null);
+                CheckTypeSlots(context, concrete, node, closing, abstractType, substitution, conformance: null);
             }
 
             CheckConformances(context, inference, signatures, slotViews, concrete, fillers);
@@ -94,7 +94,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             foreach(var (closing, abstractType, substitution) in conformed)
             {
                 CheckSlots(context, inference, signatures, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
-                CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution, conformance);
+                CheckTypeSlots(context, concrete, conformance.DeclarationNode, closing, abstractType, substitution, conformance);
             }
         }
     }
@@ -456,7 +456,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     private static void CheckTypeSlots(
-        AnalysisContext context, ConcreteType concrete, SyntaxNode at, AbstractType abstractType, TypeSubstitution substitution, ConformanceDeclaration? conformance)
+        AnalysisContext context, ConcreteType concrete, SyntaxNode at, IMistType closing, AbstractType abstractType, TypeSubstitution substitution, ConformanceDeclaration? conformance)
     {
         foreach(var slot in abstractType.TypeSlotsList)
         {
@@ -481,12 +481,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var constraint in slot.ConstraintsList)
             {
-                var satisfied = constraint switch
+                var satisfied = Filled(constraint, closing, substitution, concrete, context.Model.TypeInterner) switch
                 {
                     TypeConstraint typed => ConversionClassifier.Classify(judged, substitution.Apply(typed.ConstraintType, context.Model.TypeInterner), context.Model.TypeInterner)
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,
-                    KeywordConstraint { Kind: TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct } or ConstructorConstraint
-                        => ConstraintAnalyzer.Admits(judged, constraint, substitution, context.Model.TypeInterner, context.Model.Clones),
+                    var filled and (KeywordConstraint { Kind: TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct } or ConstructorConstraint)
+                        => ConstraintAnalyzer.Admits(judged, filled, substitution, context.Model.TypeInterner, context.Model.Clones),
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Stampable } => Stampability.IsStampable(judged),
                     _ => true,
                 };
@@ -501,6 +501,25 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(abstractType), new NameValue(MistType.StripArity(slot.Name)));
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// <see cref="TypeSlots.Closing"/> binds no slot that has type parameters, so a constructor constraint that takes
+    /// one is closed here on what the conformer fills it with. Only a whole input is: C# spells the slot as its bound,
+    /// and a constructed type over that bound is another type than the one over the filler.
+    /// </summary>
+    private static TypeParameterConstraint Filled(
+        TypeParameterConstraint constraint, IMistType closing, TypeSubstitution substitution, ConcreteType conformer, TypeInterner interner)
+    {
+        return constraint is ConstructorConstraint constructor && constructor.ParameterTypes.Any(appliesSlot)
+            ? new ConstructorConstraint([.. constructor.ParameterTypes.Select(type =>
+                appliesSlot(type) ? TypeSlots.Applied(substitution.Apply(type, interner), closing, conformer) : type)])
+            : constraint;
+
+        static bool appliesSlot(IMistType type)
+        {
+            return type is ConstructedType { Definition: TypeSlot };
         }
     }
 

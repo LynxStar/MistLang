@@ -228,7 +228,7 @@ public sealed class QualifiedDefaultRestatementTests
         var diagnostics = new DiagnosticBag();
 
         MethodEmitter.Emit(tick, emitReadonly: false, writer, diagnostics);
-        structure.BaseAbstractTypes.RemoveAll(type => ReferenceEquals(type, shape.OfText));
+        _ = structure.BaseAbstractTypes.RemoveAll(type => ReferenceEquals(type, shape.OfText));
         var held = new LocalVariable("held", structure);
         BodyEmitter.EmitBlock(HandBuiltModel.Block(new LocalDeclarationStatement(held, CloneFragments.New(structure)),
             new ExpressionStatement(CloneFragments.Call(shape.Contract.MethodsList.Single(), new LocalReferenceExpression(HandBuiltModel.Node(), held), 40))), writer, diagnostics);

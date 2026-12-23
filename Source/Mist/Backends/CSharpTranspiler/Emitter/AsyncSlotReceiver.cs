@@ -77,8 +77,10 @@ internal static class AsyncSlotReceiver
                 }
 
                 var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
-                var restated = answer is null or { Member.DeclaringType: AbstractType } ? defaults.Find(entry => ReferenceEquals(entry.Method, slot) && ContextKeys.Same(entry.Closing, closing)) : null;
-                if(restated is null && !AsyncStructReceiver.AcceptsStorage(answer?.Member))
+                var runsDefault = answer?.Member is null or { DeclaringType: AbstractType };
+                var restated = runsDefault ? defaults.Find(entry => ReferenceEquals(entry.Method, slot) && ContextKeys.Same(entry.Closing, closing)) : null;
+                var stored = runsDefault && restated is null ? StoredDefaults.Restated(slot, owner, closing) : null;
+                if((restated?.Method ?? stored?.Member ?? answer?.Member) is not { } source || (restated is null && !AsyncStructReceiver.AcceptsStorage(source)))
                 {
                     continue;
                 }
@@ -91,10 +93,9 @@ internal static class AsyncSlotReceiver
                     continue;
                 }
 
-                var source = restated?.Method ?? answer!.Member;
-                var name = restated?.GeneratedName ?? (source.ImplementedClosing is null ? OverloadNames.Spelled(source) : QualifiedCall.HiddenName(source));
+                var name = restated?.GeneratedName ?? stored?.Name ?? QualifiedCall.OwnName(source);
                 var types = MethodEmitter.ForwardingTypeArguments(slot, source);
-                var arguments = MethodEmitter.ForwardingArguments(slot, source, restated is null ? answer!.Target : null);
+                var arguments = MethodEmitter.ForwardingArguments(slot, source, restated is null && stored is null ? answer!.Target : null);
                 var tail = arguments.Length == 0 ? "" : ", " + arguments;
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.

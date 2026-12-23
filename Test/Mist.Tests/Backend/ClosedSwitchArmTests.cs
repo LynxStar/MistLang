@@ -318,6 +318,32 @@ public sealed class ClosedSwitchArmTests
         Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, union));
     }
 
+    [Theory]
+    [InlineData("String", 2)]
+    [InlineData("Int32", 3)]
+    public void ACatchAllAfterTuplesOfBothHalvesOfAnOptionalTheClosingMade_IsLeftOut(string closing, int reached)
+    {
+        var node = HandBuiltModel.Node();
+        var absence = built.Type("Void");
+        var union = new UnionType([open, built.Type("String"), absence]);
+        var pair = new TupleType([union, built.Type("Int32")]);
+        var arms = new[]
+        {
+            Arm(new TuplePattern(node, [tested(absence), tested(built.Type("Int32"), throughUnion: false)], pair, testedType: null, binding: null)),
+            Arm(new TuplePattern(node, [tested(built.Type("String")), tested(built.Type("Int32"), throughUnion: false)], pair, testedType: null, binding: null)),
+            Arm(new CatchAllPattern(node, pair, null)),
+        };
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, pair));
+
+        TypeTestPattern tested(IMistType type, bool throughUnion = true)
+        {
+            return new TypeTestPattern(node, type, null, throughUnion ? type : null) { UnionInput = throughUnion ? union : null };
+        }
+    }
+
     private SwitchArm Nested(string shape, IMistType tested, int beside = 1, Field? member = null)
     {
         var node = HandBuiltModel.Node();

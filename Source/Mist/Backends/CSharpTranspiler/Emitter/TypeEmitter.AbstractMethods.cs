@@ -70,14 +70,34 @@ internal static partial class TypeEmitter
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false, IMistType? receiver = null)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false,
+        StoredDefaults.Entry? stored = null, IMistType? cell = null)
     {
+        if(stored is { Member.Modifiers.IsAsync: false })
+        {
+            EmitSlot(method, writer, diagnostics, prefix, name, owner, constraints, abstractSignature);
+            writer.WriteBlankLine();
+        }
+
+        var receiver = stored is null ? cell : RespelledGroups.OpenOwner(stored.Receiver);
+        var lent = stored?.Member ?? AsyncPromotion.Declaration(method);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
         List<string> lines;
         using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
         {
-            signature = MethodEmitter.EmitSignature(method, diagnostics, name, receiver: receiver);
+            if(stored is not null)
+            {
+                if(stored.Member.Modifiers.IsAsync)
+                {
+                    MethodEmitter.EmitCopyingForm(method, receiver!, name, prefix, fills: false, writer, diagnostics, stored.Member);
+                }
+
+                prefix += "static ";
+            }
+
+            signature = MethodEmitter.EmitSignature(method, diagnostics, name,
+                leadingParameter: receiver is null ? null : $"{BodyEmitter.AsyncReceiverLoanType(receiver, lent)} {ReceiverSpelling.Carrier}");
             lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
         }
 
@@ -98,16 +118,10 @@ internal static partial class TypeEmitter
 
         using(writer.Block())
         using(BodyEmitter.Releasing(released))
+        using(receiver is null ? null : ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(lent)))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }
-    }
-
-    private static void EmitCellDefault(Method method, string name, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var receiver = RespelledGroups.OpenOwner(owner);
-        using var carried = ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(method));
-        EmitSlot(method, writer, diagnostics, "private static ", name, owner, receiver: receiver);
     }
 
     /// <summary>

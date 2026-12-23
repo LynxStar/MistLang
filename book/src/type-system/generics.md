@@ -146,6 +146,8 @@ At the call site, you supply each type argument in order:
 
 Multiple type parameters are common for collection-like types (dictionaries, result types) and mapping functions. The type parameters are positional — `KeyValueStore<string, int>` means `K` is `string` and `V` is `int`.
 
+A type parameter is a name of the type that declares it, so no field, property or method declared in that type may share it: `struct Der<U> { public int U() { return 1; } }` is refused (`MIST0724`). A member the type inherits, or takes as an abstract's default, may.
+
 ## Type Argument Inference
 
 When you call a generic method, the compiler can often deduce the type arguments from the types of the arguments you pass. This means you can omit the angle brackets entirely and let the compiler figure out the concrete types.

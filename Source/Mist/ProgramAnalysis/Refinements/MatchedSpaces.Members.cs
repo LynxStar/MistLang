@@ -112,7 +112,7 @@ internal static partial class MatchedSpaces
         return boxes.Meet(shape, [box]);
     }
 
-    private static object? Storage(LookupResult member)
+    internal static object? Storage(LookupResult member)
     {
         return member switch
         {

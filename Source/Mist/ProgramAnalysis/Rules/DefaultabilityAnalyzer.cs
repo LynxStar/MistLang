@@ -95,7 +95,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
         return type switch
         {
             RefinedType refined => StorageDefaults.Fills(refined),
-            EnumType { MembersList: var variants } => variants.Exists(variant => variant.IsDefault),
+            _ when EnumClosings.Declared(type) is { MembersList: var variants } => variants.Exists(variant => variant.IsDefault),
             _ => Defaultability.HasDefault(type),
         };
     }

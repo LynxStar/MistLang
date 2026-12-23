@@ -534,7 +534,7 @@ internal static partial class DropInsertion
 
         var kept = ReleasedParameters(constructor, body, LocalLifetimes.Plan(body, constructor))
             .Where(owed => RelevantHandoffs.Follows(owed.Parameter, body)).Select(owed => (owed.Parameter, LifetimeRelease.AtExit));
-        return [.. released.Concat(kept).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Item1))];
+        return [.. released.Concat(kept).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter))];
     }
 
     private static Func<Expression, bool> Same(LocalVariable local)

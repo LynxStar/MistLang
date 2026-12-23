@@ -366,6 +366,83 @@ public sealed class ChainGuardTests
         Assert.Matches(@"try\s*\{[^}]*this\.Risky = [^}]*\}\s*catch\s*\{\s*a\.Drop\(\);\s*throw;", emitted);
     }
 
+    [Fact]
+    public void AClauseWhoseBaseIsOutsideTheProgramLeavesItsEndsWithTheMethodThatCreatesTheObject()
+    {
+        var source = Chaining(Declared(parent, new Parameter("m", f.Int32), new Parameter("n", f.Int32)), [owned], f.Call(f.Risky), HandBuiltModel.Literal(f.Int32, 3));
+        using var guards = GuardingOnly(source);
+
+        var emitted = Emit(source);
+
+        Assert.Matches($@" : base\(MistOwnership\.LentEnds\.Left<int>\(.*new MistOwnership\.LentEnds\(\(\) => \{{ a\.Drop\(\); {Ends}\.End\(\); \}}, {Ends}\.Creation\)\), 3\)\s*\{{\s*{Ends}\.Arrived\(\);", emitted);
+        Assert.Matches(@"static Derived ǀnew_Derived\(Token a\)\s*\{\s*var (?<made>\w+) = new MistOwnership\.LentEnds\.Created\(\);\s*try\s*\{\s*return new Derived\(a, new MistOwnership\.LentEnds\(null, \k<made>\)\);\s*\}\s*catch\s*\{\s*\k<made>\.End\(\);\s*throw;", emitted);
+        var creating = new CSharpWriter();
+        BodyEmitter.EmitExpression(Creating(source, f.New(1)), creating, new DiagnosticBag());
+        Assert.Equal("Probe.Derived.ǀnew_Derived(new Token(1))", creating.ToString().Trim());
+    }
+
+    [Fact]
+    public void AClauseThatCannotThrowAheadOfAnOutsideBaseLeavesItsEndsAsItIsEntered()
+    {
+        var source = Chaining(Declared(parent, new Parameter("n", f.Int32)), [owned], HandBuiltModel.Literal(f.Int32, 3));
+        using var guards = GuardingOnly(source);
+
+        var emitted = Emit(source);
+
+        Assert.Matches($@"Derived\(Token a, MistOwnership\.LentEnds {Ends}\) : this\(a, {Ends}, .*\.Leaving\(\)\)", emitted);
+        Assert.Contains(" : base(3)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHierarchyCreatesThroughOneMethodPerConstructorThatReachesAnOutsideBase()
+    {
+        var reaching = Chaining(Declared(parent, new Parameter("n", f.Int32)), [new Parameter("n", f.Int32)], f.Call(f.Risky));
+        var leaf = HandBuiltModel.Class("Leaf", (ClassType)reaching.DeclaringType!);
+        var source = new Constructor("Leaf", leaf, [owned], new MemberModifiers())
+        {
+            DeclaringType = leaf,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = reaching,
+            ChainParameterTypes = [f.Int32],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 3));
+        leaf.ConstructorsList.Add(source);
+        using var guards = Guarding((ConcreteType)reaching.DeclaringType!, leaf);
+
+        Assert.Equal("ǀnew_Leaf", ChainGuards.Factory(source));
+        Assert.Null(ChainGuards.Factory(reaching));
+        Assert.Contains($" : base(3, new MistOwnership.LentEnds(() => {{ a.Drop(); {Ends}.End(); }}, {Ends}.Creation))", Emit(source), StringComparison.Ordinal);
+        Assert.Contains($"{Ends}.Arrived();", Emit(reaching), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("nothing is held")]
+    [InlineData("the base is in the program")]
+    [InlineData("the base is Object")]
+    public void AConstructorIsCreatedDirectlyWhere(string shape)
+    {
+        var source = Chaining(Declared(shape == "the base is Object" ? new ClassType("Object", "System", new Scope(null), null, null) : parent),
+            shape == "nothing is held" ? [new Parameter("n", f.Int32)] : [owned]);
+        using var guards = shape == "the base is in the program" ? Guarding(source) : GuardingOnly(source);
+
+        Assert.Null(ChainGuards.Factory(source));
+        Assert.DoesNotContain("ǀnew_", Emit(source), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHostedArgumentTakesAParamsCollectionAheadOfTheEnds()
+    {
+        var collected = Collecting();
+        var source = Chaining(Declared(parent, new Parameter("n", f.Int32)), [owned, collected], f.Call(f.Lend, LifetimeFragments.Ref(collected)));
+        using var guards = GuardingOnly(source);
+
+        var emitted = Emit(source);
+
+        Assert.Contains("Derived(Token a, params int[] rest)", emitted, StringComparison.Ordinal);
+        Assert.Matches($@"static \w+ __ChainArgument\d+\(Token a, int\[\] rest, MistOwnership\.LentEnds {Ends}\)", emitted);
+    }
+
     [Theory]
     [InlineData(Accessibility.Private, "private ")]
     [InlineData(Accessibility.Protected, "private protected ")]
@@ -404,6 +481,16 @@ public sealed class ChainGuardTests
         }
 
         return Guarding([.. types]);
+    }
+
+    private IDisposable GuardingOnly(Constructor source)
+    {
+        return Guarding((ConcreteType)source.DeclaringType!);
+    }
+
+    private static NewExpression Creating(Constructor constructor, params Expression[] arguments)
+    {
+        return new NewExpression(HandBuiltModel.Node(), (ConcreteType)constructor.DeclaringType!, [.. arguments], constructor, [], [.. constructor.ParametersList.Select(parameter => parameter.Type)]);
     }
 
     private IDisposable Guarding(params ConcreteType[] types)

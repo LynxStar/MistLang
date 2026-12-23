@@ -146,7 +146,7 @@ internal static class ChainOperands
             ends.Add($"{ChainGuards.Ends}.End();");
         }
 
-        var passed = $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+        var passed = $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }}{ChainGuards.Carried(constructor)})";
         return located.Count == 0 ? passed : $"({string.Join(" & ", located)} ? {passed} : default)";
     }
 
@@ -257,7 +257,7 @@ internal static class ChainOperands
         }
     }
 
-    private static Parameter? ParameterAt(Constructor chained, int count, int index)
+    internal static Parameter? ParameterAt(Constructor chained, int count, int index)
     {
         var slot = ValuePack.SlotOf(chained.ParametersList, count, index);
         return slot < chained.ParametersList.Count ? chained.ParametersList[slot] : null;

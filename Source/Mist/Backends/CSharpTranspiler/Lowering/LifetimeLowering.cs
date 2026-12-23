@@ -766,13 +766,54 @@ internal static class LifetimeLowering
             if(endsLent)
             {
                 writer.WriteBlankLine();
-                writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends)");
+                writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends, LentEnds.Created? creation = null)");
                 using(writer.Block())
                 {
                     writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}]");
                     writer.WriteLine("private static (LentEnds Ends, int Left) entering;");
                     writer.WriteBlankLine();
-                    writer.WriteLine("public void End() => ends?.Invoke();");
+                    writer.WriteLine("public Created? Creation => creation;");
+                    writer.WriteBlankLine();
+                    writer.WriteLine("public void End()");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("creation?.Leave(null);");
+                        writer.WriteLine("ends?.Invoke();");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine("public void Arrived() => creation?.Leave(null);");
+                    writer.WriteBlankLine();
+                    writer.WriteLine("public LentEnds Leaving()");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("creation?.Leave(ends);");
+                        writer.WriteLine("return this;");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine("public static T Left<T>(T value, LentEnds ends) where T : allows ref struct");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("_ = ends.Leaving();");
+                        writer.WriteLine("return value;");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine("internal sealed class Created");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"private {TypeNames.Of("System.Action")}? left;");
+                        writer.WriteLine($"public void Leave({TypeNames.Of("System.Action")}? ends) => left = ends;");
+                        writer.WriteLine("public void End()");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("var ends = left;");
+                            writer.WriteLine("left = null;");
+                            writer.WriteLine("ends?.Invoke();");
+                        }
+                    }
+
                     writer.WriteBlankLine();
                     var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
                     writer.WriteLine("public static bool Locate<T>(scoped in T slot, out nint address) where T : allows ref struct");

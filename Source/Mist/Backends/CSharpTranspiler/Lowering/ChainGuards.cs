@@ -17,13 +17,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// overload is never more accessible than the original, whose parameter types need be no wider than it is. A field
 /// initializer runs ahead of that body and can read no parameter, so the clause also leaves the end on the thread
 /// for exactly as many initializers as the constructed type guards. A static constructor would run between the two,
-/// so it is made to run first. A base from outside the program stays unguarded.
+/// so it is made to run first.
 /// <para>
 /// A constructor that owns a parameter has the same gap ahead of its own initializers, so it is reached through one
 /// more overload, which can name the parameter and leaves its end on the thread the same way.
 /// </para>
 /// </summary>
-internal sealed class ChainGuards : IDisposable
+internal sealed partial class ChainGuards : IDisposable
 {
     public const string Ends = "ǀends";
     private const string Entered = "ǀentered";
@@ -70,6 +70,7 @@ internal sealed class ChainGuards : IDisposable
             }
         }
 
+        EnterOutside(types.SelectMany(type => type.ConstructorsList), found);
         guarded = found;
         owning = types.SelectMany(type => type.ConstructorsList).Where(OwnsAheadOfInitializers).ToHashSet<Constructor>(ReferenceEqualityComparer.Instance);
         initializers = new Dictionary<ConcreteType, HashSet<object>>(ReferenceEqualityComparer.Instance);
@@ -111,9 +112,10 @@ internal sealed class ChainGuards : IDisposable
             yield return (Ends, $"default({Type})", Accessibility(constructor));
         }
 
-        if(owning?.Contains(constructor) == true)
+        var bare = Leaves(constructor) && LeavingArgument(constructor) is null;
+        if(bare || owning?.Contains(constructor) == true)
         {
-            yield return (Entered, $"{ChainOperands.EndsAtEntry(constructor)}.Entering({Count(constructor)})", "private ");
+            yield return (Entered, $"{ChainOperands.EndsAtEntry(constructor)}.Entering({Count(constructor)}){(bare ? ".Leaving()" : "")}", "private ");
         }
     }
 
@@ -148,6 +150,8 @@ internal sealed class ChainGuards : IDisposable
         guarded = outer;
         owning = outerOwning;
         initializers = outerInitializers;
+        created = outerCreated;
+        carrying = outerCarrying;
     }
 
     private static bool RunsInitializers(Constructor constructor)

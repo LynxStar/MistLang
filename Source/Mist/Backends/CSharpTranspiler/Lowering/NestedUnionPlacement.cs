@@ -209,7 +209,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var constraints = UnionSpecialization.Specializes(definition) ? []
             : definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList).OfType<ConstructorConstraint>();
         var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly, copy) ? ConstructorWitnesses.Stored(concrete) : [];
-        return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature))
+        return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature.Append(factory.Parameter)))
             .Concat(definition.NestedTypes.OfType<MemberType>()
                 .Where(nested => !(exposedOnly && IsHidden(definition, nested.Modifiers.Accessibility, copy)) && !UnionSpecialization.Specializes(nested))
                 .SelectMany(nested => ConstructorInputs(nested, exposedOnly, copy)));

@@ -317,6 +317,21 @@ public sealed class NestedUnionSpecializationTests
     }
 
     [Theory]
+    [InlineData(Accessibility.Public, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Private, "Probe.Outer.Middle.Inner__")]
+    public void TheArgumentAnExposedConstructorsFactoryBuildsMovesTheCopy(Accessibility access, string prefix)
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        inner.TypeParametersList[0].ConstraintsList.Add(new ConstructorConstraint([integer]));
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public with { Accessibility = access }) { DeclaringType = inner });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true, "Probe.Outer.Middle.Inner__")]
     [InlineData(false, "Probe.Outer.__MistUnion")]
     public void AProtectedConstructorsFactoryMovesTheCopyOnlyWhenItDoesNotDeriveFromTheArgumentsOwner(bool derives, string prefix)

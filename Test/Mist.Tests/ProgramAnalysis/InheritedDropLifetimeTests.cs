@@ -218,6 +218,67 @@ public sealed class InheritedDropLifetimeTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("base of a class that drops", true)]
+    [InlineData("subclass of that base", true)]
+    [InlineData("optional field", true)]
+    [InlineData("nothing to drop", false)]
+    [InlineData("struct with an optional field", false)]
+    public void ARelevantClassIsFollowedWhereItsReleaseIsSynthesized(string shape, bool followed)
+    {
+        var type = Synthesizing(shape);
+
+        Assert.Empty(PurityJudge.Drops(type, awaitable: false));
+        Assert.Equal(followed, LocalLifetimes.IsRelevant(type));
+        Assert.False(LocalLifetimes.RunsKnownRelevantDrop(type));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("base of a class that drops")]
+    [InlineData("optional field")]
+    public void ARelevantValueEndsWhereItsHolderDoesWhenItsReleaseIsSynthesized(string shape)
+    {
+        var type = Synthesizing(shape);
+        var make = new Method("Make", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var discarded = f.Call(make);
+        var local = f.Local("a", type);
+        var assignment = Assign(local, f.Call(make));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+            Run(discarded), Declare(local, f.Call(make)), Run(assignment), Run(f.Call(Taking(type), Ref(local)))));
+
+        Assert.True(plan.EndsAtStatement(discarded));
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(local, owner);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(local));
+    }
+
+    private ConcreteType Synthesizing(string shape)
+    {
+        ConcreteType type = shape.StartsWith("struct", StringComparison.Ordinal) ? HandBuiltModel.Struct("S") : HandBuiltModel.Class("A");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        if(shape.EndsWith("optional field", StringComparison.Ordinal))
+        {
+            type.FieldsList.Add(new Field("Held", f.Optional(f.Shared), OwnershipKind.Unrestricted, default) { DeclaringType = type });
+        }
+        else if(shape != "nothing to drop")
+        {
+            type.DropsInSubclass = true;
+        }
+
+        if(shape != "subclass of that base")
+        {
+            return type;
+        }
+
+        var derived = HandBuiltModel.Class("B");
+        derived.Modifiers = type.Modifiers;
+        derived.BaseType = type;
+        return derived;
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("base", true)]
     [InlineData("middle", true)]
     [InlineData("optional", true)]

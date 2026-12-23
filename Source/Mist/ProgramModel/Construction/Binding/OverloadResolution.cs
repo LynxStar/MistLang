@@ -489,7 +489,7 @@ internal static partial class OverloadResolution
 
     /// <summary>
     /// Whether the tied candidates can be told apart in a message. They cannot when two render
-    /// identically and no parameter names two declarations that only share a simple name, which means
+    /// identically and neither a parameter nor a constraint names two declarations that only share a simple name, which means
     /// <see cref="ConversionRelation.IsIdentity"/> failed to separate types that a fully qualified name
     /// does not distinguish -- a lifted value's type among them. Refusing a call on that basis would
     /// report a tie between two signatures the user sees as one, so the call is bound instead.
@@ -503,7 +503,8 @@ internal static partial class OverloadResolution
 
     private static bool TakeDistinctDeclarations(IOverload left, IOverload right)
     {
-        return left.ParametersList.Zip(right.ParametersList).Any(pair => DistinctDeclarations.Among(pair.First.Type, pair.Second.Type));
+        return left.ParametersList.Zip(right.ParametersList).Any(pair => DistinctDeclarations.Among(pair.First.Type, pair.Second.Type))
+            || (OverloadFailure.SpellsConditions(left) && !OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right)));
     }
 
     /// <summary>

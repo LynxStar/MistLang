@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -11,7 +12,7 @@ internal static partial class BodyEmitter
     {
         var payload = TypeNameEmitter.Closed(source.Type);
         if((source is CoalesceExpression coalesce && ReachedField(coalesce, readOnly) is not null && SameLocationType(coalesce.Right.Type, source.Type))
-            || !CanRestoreAsyncPayload(payload) || ContainsAwait(source) || PlanLender(source, stack: true) is not { } lender
+            || !LendingConvention.LocatedStruct(payload) || TypeNameEmitter.IsReferenceKind(payload) || ContainsAwait(source) || PlanLender(source, stack: true) is not { } lender
             || !AcceptsOptionalLender(lender, payload) || !NeedsOptionalAdapter(lender))
         {
             return false;
@@ -89,7 +90,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"new {type}({direction} ");
-        if(leaf.HasLender)
+        if(leaf.HasLender || NeedsHeldLocation(leaf.Operand))
         {
             EmitLocation(leaf.Operand, writer, diagnostics, readOnly);
         }

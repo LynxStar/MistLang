@@ -166,6 +166,7 @@ internal static partial class BodyEmitter
     {
         var argument = arguments[index];
         var keyword = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
+        var lent = OpenLentTasks(arguments, index, parameter, closedTarget ?? parameter?.Type, callee, keyword, writer);
         EmitArgumentHandoff(argument, closedTarget ?? parameter?.Type ?? argument.Type, keyword, () =>
         {
             if(closedTarget is null)
@@ -178,6 +179,7 @@ internal static partial class BodyEmitter
             EmitFilling(argument, closedTarget,
                 () => EmitAsyncLoanFilling(argument, closedTarget, cell, emit, writer, diagnostics), writer, diagnostics);
         }, writer, parameter, callee);
+        writer.Append(lent);
 
         void emit()
         {

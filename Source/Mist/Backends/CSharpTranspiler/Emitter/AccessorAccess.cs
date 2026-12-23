@@ -28,7 +28,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
 
     public static Accessibility Level(PropertyAccessor accessor, Accessibility declared, MemberType? declaring, object member)
     {
-        return StructAccessibility.Of(accessor.Accessibility == Accessibility.Public ? declared : accessor.Accessibility, declaring, member);
+        return MemberAccessibility.Of(accessor.Accessibility == Accessibility.Public ? declared : accessor.Accessibility, declaring, member);
     }
 
     private static AccessorAccess Of(Accessibility declared, PropertyAccessor? getter, PropertyAccessor? setter, MemberType? declaring, bool holder, object member,
@@ -36,7 +36,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
     {
         if((getter ?? setter) is not { } first || (setter ?? getter) is not { } second)
         {
-            return new AccessorAccess(Spelled(StructAccessibility.Of(declared, declaring, member)), "", "");
+            return new AccessorAccess(Spelled(MemberAccessibility.Of(declared, declaring, member)), "", "");
         }
 
         var (read, write) = (reached(first), reached(second));

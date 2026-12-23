@@ -101,9 +101,12 @@ internal static class BaseMembers
         return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList(), InPattern: true);
     }
 
-    public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
+    public static string PatternName(PropertyPattern pattern, PropertySubpattern subpattern)
     {
-        return PatternForwarder(SlotBases.Matched(pattern), subpattern.Member);
+        var matched = SlotBases.Matched(pattern);
+        return PatternForwarder(matched, subpattern.Member)
+            ?? (subpattern.Member is PropertyResult { Property: var property } ? QualifiedCall.Name(matched, property) : null)
+            ?? IdentifierSpelling.Of(subpattern.MemberName);
     }
 
     public static string? PatternForwarder(IMistType matched, LookupResult member)

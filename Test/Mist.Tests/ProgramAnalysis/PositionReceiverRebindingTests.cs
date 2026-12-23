@@ -139,6 +139,17 @@ public sealed class PositionReceiverRebindingTests
         }
     }
 
+    [Fact]
+    public void AReadonlySpansElementIsLentAsACopy()
+    {
+        var borrow = Static("Borrow", f.Void, new Parameter("r", token, new ParameterModifier(false, false, OwnershipKind.Borrowed)));
+        var definition = new StructType("ReadOnlySpan<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var span = Ref(new LocalVariable("s", new ConstructedType(definition, [token])));
+        var element = new IndexExpression(HandBuiltModel.Node(), span, HandBuiltModel.Literal(f.Int32, 0L), token);
+
+        Assert.Empty(f.Model.Analyze(new PositionAnalyzer(), Call(borrow, element)));
+    }
+
     [Theory]
     [InlineData("owned struct", null)]
     [InlineData("linear struct", "MIST0207")]

@@ -385,6 +385,7 @@ internal static class LentValues
             }
 
             if(node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
+                && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
                 && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee) && !lent.Contains(test.Scrutinee))
             {
                 lent.Add(test.Scrutinee);

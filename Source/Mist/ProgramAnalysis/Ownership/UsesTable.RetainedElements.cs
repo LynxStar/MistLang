@@ -118,7 +118,7 @@ internal static partial class UsesTable
     {
         return (OwnedTypes.IsCopyable(active, view.Clones) || OwnedTypes.Unwrapped(active) is ConcreteType)
             && BorrowedElements.Lease(active) is null && !view.IsOwnedValue(active) && !TaskResult.Awaits(active) && !LocalLifetimes.IsTracked(active)
-            && !LocalLifetimes.IsRelevant(active) && !LocalLifetimes.IsScoped(active) && !PurityJudge.Drops(active, awaitable: false).Any();
+            && !LocalLifetimes.RunsKnownRelevantDrop(active) && !LocalLifetimes.IsScoped(active) && !PurityJudge.Drops(active, awaitable: false).Any();
     }
 
     private static bool InvalidatesSlotFacts(FlowStep step, BodyView view)

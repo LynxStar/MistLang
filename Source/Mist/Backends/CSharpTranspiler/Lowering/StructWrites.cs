@@ -24,6 +24,22 @@ internal static class StructWrites
         return Reached(new Stack<object>([property]));
     }
 
+    public static bool ByMember(object member)
+    {
+        var filled = member switch
+        {
+            Property { DeclaringType: AbstractType } property => ReadonlyInference.Declared(property.Getter, property.Modifiers),
+            Indexer { DeclaringType: AbstractType } indexer => ReadonlyInference.Declared(indexer.Getter, indexer.Modifiers),
+            _ => null as MemberModifiers?,
+        };
+        return filled is { IsReadonly: false, IsPure: false } || Reached(new Stack<object>([member]));
+    }
+
+    public static IEnumerable<object> Members(IndexExpression index)
+    {
+        return new object?[] { index.Indexer, index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }.OfType<object>();
+    }
+
     public static bool To(LocalVariable local, IEnumerable<object> code)
     {
         var members = new Stack<object>();
@@ -104,8 +120,7 @@ internal static class StructWrites
             PropertyReferenceExpression { Property: var property } when RunsOn(null, !property.Modifiers.IsStatic, local) => [property],
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access when Holds(access.Receiver, local) => [property],
             ExtensionPropertyAccessExpression access when Holds(access.Receiver, local) => [access.Property],
-            IndexExpression index when Holds(index.Receiver, local) =>
-                new object?[] { index.Indexer, index.FromEnd?.Count, index.Slice?.Count, index.Slice?.Indexer, index.Slice?.Method }.OfType<object>(),
+            IndexExpression index when Holds(index.Receiver, local) => Members(index),
             CloneExpression clone when Holds(clone.Source, local) && PurityJudge.CloneOf(clone.Type) is { } method => [method],
             IsPatternExpression test when Holds(test.Scrutinee, local) => Tested([test.Pattern]),
             SwitchExpression choice when Holds(choice.Scrutinee, local) => Tested(choice.Arms.Select(arm => arm.Pattern)),

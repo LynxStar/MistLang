@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -1333,6 +1334,11 @@ internal static partial class BodyEmitter
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
+            case CastExpression { Operator: null, IsConditional: false } cast when IsDecomposed(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => $"(({TypeNameEmitter.Emit(cast.Type)}){RenderDecomposed(cast.Operand, cast.Type, diagnostics)})", diagnostics));
+                break;
+
             case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
                 when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
@@ -2019,6 +2025,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var elements = CopyChangedElements(isPattern.Scrutinee, diagnostics);
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
         var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
 
@@ -2093,24 +2100,42 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitVariantComparison(
-        Expression scrutinee, Expression variant, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression scrutinee, ComparisonPattern variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
         writer.Append("(");
-        writer.Append(VariantTest(RenderAt(scrutinee, variant is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal), diagnostics), variant, diagnostics));
+        writer.Append(VariantTest(RenderAt(scrutinee, precedence, diagnostics), variant, diagnostics));
         writer.Append(")");
     }
 
-    private static string VariantTest(string value, Expression variant, DiagnosticBag diagnostics)
+    private static string VariantTest(string value, ComparisonPattern comparison, DiagnosticBag diagnostics)
     {
+        var variant = ClrEnumNumber.ComparedVariant(comparison);
+
+        if(ComparesOnlyPresent(comparison))
+        {
+            var present = TemporaryName();
+            return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
+    }
+
+    private static bool ComparesOnlyPresent(ComparisonPattern comparison)
+    {
+        var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
+
+        return OptionalUnion.InnerType(compared) is { } present
+            && ConversionRelation.CloneSourceOf(ConversionRelation.Unrefined(present)) is not null
+            && !EmittedEquality.Exists(compared, (EnumType)comparison.Bound.Type, interner: null);
     }
 
     /// <summary>
     /// A condition written beside a pattern because no C# pattern can express it: an enum variant, for one, lowers to a
     /// static readonly field, where a C# pattern admits only a compile-time constant.
     /// </summary>
-    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
+    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false, bool Binds = false);
 
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
@@ -2261,12 +2286,9 @@ internal static partial class BodyEmitter
     /// <c>flag == d is Direction.North</c> written bare would re-associate to <c>(flag == d) == Direction.North</c>.
     /// </para>
     /// </summary>
-    private static Expression? EnumVariantTested(Pattern pattern)
+    private static ComparisonPattern? EnumVariantTested(Pattern pattern)
     {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison
-            ? ClrEnumNumber.ComparedVariant(comparison)
-            : null
-            ;
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison ? comparison : null;
     }
 
     /// <summary>
@@ -2312,6 +2334,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var kept = KeepReads(pattern is ConjunctionPattern or PropertyPattern && WritesTestedCopy(pattern));
         var parenthesize = PatternPrecedence(pattern) < combinatorPrecedence;
 
         if(parenthesize)
@@ -2451,7 +2474,8 @@ internal static partial class BodyEmitter
         // nothing binds a temporary for the comparison's sake.
         var compared = Compared(typeTest.NarrowedType);
         var deferred = DeferPatternCopy(typeTest.Binding, hoisted, Declaring(typeTest));
-        var designation = typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null;
+        var designation = BindPresentOnly(typeTest.Binding, typeTest.NarrowedType, hoisted)
+            ?? (typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null);
         var bound = deferred ?? (compared && designation is null or "_" ? TemporaryName() : designation);
         var copied = deferred is null ? CopiedBinding(typeTest) : $"var {deferred}";
 
@@ -2693,6 +2717,7 @@ internal static partial class BodyEmitter
         PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var bound = DeferPatternCopy(property.Binding, hoisted)
+            ?? (property.TypeTest is { } heading ? BindPresentOnly(property.Binding, heading.NarrowedType, hoisted) : null)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)
         {

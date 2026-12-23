@@ -29,8 +29,8 @@ internal static class CarriedOperator
 
     public static bool Applies(Operator? op)
     {
-        return op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || OperatorMethods.Applies(op) || BorrowsAtLocation(op));
+        return OperatorMethods.Applies(op) || (op is { Modifiers.IsIntrinsic: false }
+            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op)));
     }
 
     public static bool BorrowsAtLocation(Operator op)

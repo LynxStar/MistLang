@@ -93,7 +93,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
                 ? OwnedTypes.CanCarryLinear(argument) : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear })
             && !TaskResult.IsTask(type)
-            && PurityJudge.Drops(type, awaitable: false).Any();
+            && (PurityJudge.Drops(type, awaitable: false).Any() || (PurityJudge.DefinitionOf(type) is ConcreteType declared && FlowGraphs.Shared.SynthesizesDrop(declared)));
     }
 
     internal static bool IsRelevant(IMistType type)

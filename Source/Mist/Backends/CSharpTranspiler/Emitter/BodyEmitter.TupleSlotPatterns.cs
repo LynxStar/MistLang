@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
         }
         else if(binding is not null)
         {
-            hoisted.Add(new HoistedTest($"({value} is var {LocalNames.Of(binding)})"));
+            hoisted.Add(new HoistedTest($"({value} is var {LocalNames.Of(binding)})", Binds: true));
         }
 
         return true;

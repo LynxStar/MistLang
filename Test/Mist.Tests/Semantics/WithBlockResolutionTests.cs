@@ -383,7 +383,7 @@ public sealed class WithBlockResolutionTests
 
         Assert.Equal(refusal, fragment.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
         var mappings = Assert.Single(conformer.ConformancesList).Mappings.Cast<MethodMapping>().ToList();
-        Assert.Equal<Method>(refusal is null ? [pack] : [], mappings.Select(mapping => mapping.Source));
+        Assert.Equal(refusal is null ? [pack] : [], mappings.Select(mapping => mapping.Source));
         Assert.All(mappings, mapping => Assert.Same(slot, Assert.IsType<ConstructedType>(mapping.Target.ReturnType).Definition));
     }
 

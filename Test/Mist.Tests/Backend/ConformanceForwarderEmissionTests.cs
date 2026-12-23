@@ -85,7 +85,7 @@ public sealed class ConformanceForwarderEmissionTests
         var slotted = new ConstructedType(held, [text]);
         var crate = new ClassType("Crate", "Probe", new Scope(null), null, null) { Assembly = Source };
         var conformer = new ClassType("Store", "Probe", new Scope(null), null, null) { Assembly = Source };
-        var (wrap, pack) = (Act("Wrap", contract, slotted), Act("Pack", conformer, crate));
+        var (wrap, pack) = (act("Wrap", contract, slotted), act("Pack", conformer, crate));
         var current = new Property("Current", slotted, DeclarationFragments.Public)
         {
             DeclaringType = contract,
@@ -114,7 +114,7 @@ public sealed class ConformanceForwarderEmissionTests
         var number = BackendDiagnostics.ParameterizedTypeSlotInParameter.Number;
         Assert.Equal(taken ? [(number, "held"), (number, "value")] : [], refused);
 
-        Method Act(string name, MemberType owner, IMistType type)
+        Method act(string name, MemberType owner, IMistType type)
         {
             return new Method(name, type, taken ? [new Parameter("held", type)] : [], DeclarationFragments.Public) { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node() };
         }

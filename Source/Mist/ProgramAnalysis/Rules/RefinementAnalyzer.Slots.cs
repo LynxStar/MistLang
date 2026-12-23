@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,6 +16,14 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class RefinementAnalyzer
 {
+    private static void NeedTuple(AnalysisContext context, Expression value, IMistType target)
+    {
+        if(TupleEntry.Of(value, target, context.Refinements.Proves) is { Constituent: null, Refused: var refused })
+        {
+            RefinementFindings.ReportUnreadable(context, value, refused, DiagnosticSnapshot.Type(target), value, onConstraint: null);
+        }
+    }
+
     private sealed partial class Proving
     {
         private readonly Dictionary<Expression, FactState> evaluated = new(ReferenceEqualityComparer.Instance);
@@ -22,7 +32,7 @@ internal sealed partial class RefinementAnalyzer
 
         private HashSet<Expression>? parts;
 
-        public void Judge(FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites, IReadOnlyList<Parameter>? parameters = null)
+        public void Judge(FlowGraph graph, FactState entry, TupleRefinementSites tupleSites, IReadOnlyList<Parameter>? parameters = null)
         {
             var needsReplay = written?.HasSitesInOrBelow(graph) == true || NeedsFacts(graph, tupleSites);
             NestedEntries? nestedEntries = null;
@@ -63,7 +73,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void JudgeNested(object node, FlowGraph graph, FactState entry, ILookup<Expression, IMistType> tupleSites)
+        private void JudgeNested(object node, FlowGraph graph, FactState entry, TupleRefinementSites tupleSites)
         {
             var function = (node as LocalFunctionStatement)?.Function;
             new Proving(context, lifted, effects, holders, matchLimit, budget, alternativeCap, sites, written, SlotIdentity.ReturnSite(function))
@@ -112,6 +122,13 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
+            if(read.Conversion is { } conversion && EntersRefined(conversion))
+            {
+                NeedRefinement(
+                    state, conversion.Operand, conversion.ParameterType!, read.Source,
+                    onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
+            }
+
             if(OwesRefinement(read))
             {
                 NeedRefinement(
@@ -122,12 +139,12 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool OwesElement(ElementRead read)
         {
-            return (read.Conversion is null && SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
+            return (read.Conversion is { } conversion ? EntersRefined(conversion) : SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
         }
 
         private static bool OwesRefinement(ElementRead read)
         {
-            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type)
+            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && (Refined(read.Variable.Type) || TupleEntry.HoldsRefinedSlot(read.Variable.Type)) && !ReferenceEquals(read.Element, read.Variable.Type)
                 && !PlainConstituent.Takes(read.Variable.Type, read.Value, PlainEntry.Conversion);
         }
 
@@ -233,6 +250,40 @@ internal sealed partial class RefinementAnalyzer
             Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable)
         {
             public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
+        }
+
+        // Where C# converts the value by itself it can select a refined constituent other than the one proven.
+        private void EnterProven(
+            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, object? position)
+        {
+            if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
+            {
+                return;
+            }
+
+            var converted = PlainConstituent.Converted(value, union);
+            if(converted is not null && (Requirement.Refined(converted) is null || meets(converted)))
+            {
+                return;
+            }
+
+            var proven = considered.Where(meets).ToList();
+            if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
+            {
+                context.Refinements.Enter(position ?? value, entered, target);
+            }
+
+            bool meets(IMistType constituent)
+            {
+                return Meets(state, value, constituent, reading, measured);
+            }
+        }
+
+        private bool Meets(FactState state, Expression value, IMistType constituent, Reading reading, Expression? measured)
+        {
+            var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
+            return ProveRefinement(state, value, constituent, reading, measured) is Proven
+                || AnySatisfied(Known(state, value), [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
         }
     }
 }

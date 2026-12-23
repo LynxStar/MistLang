@@ -95,6 +95,58 @@ public sealed class ConformanceSlotConstraintTests
     }
 
     [Theory]
+    [InlineData("class", true)]
+    [InlineData("class with a constructor outside the bound", true)]
+    [InlineData("parameter over the bound that fills the slot", true)]
+    [InlineData("parameter over the type that fills the slot", false)]
+    [InlineData("internal bound", false)]
+    [InlineData("private input beside the slot", false)]
+    [InlineData("class with a second constructor under the bound", false)]
+    [InlineData("class with a constructor taking the bound", false)]
+    public void AConstructorConstraintOverASlotWithTypeParametersIsClosedOnlyWhereTheBoundNamesTheSameConstructor(string filler, bool admitted)
+    {
+        var bound = fragment.Abstract("IHeld");
+        bound.Modifiers = bound.Modifiers with { Accessibility = filler == "internal bound" ? Accessibility.Internal : Accessibility.Public };
+        var box = HandBuiltModel.Class("Box<>");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "V");
+        box.BaseAbstractTypes.Add(bound);
+        IMistType held = filler == "parameter over the bound that fills the slot" ? bound : new ConstructedType(box, [Integer]);
+        var hidden = fragment.Class("Hidden", access: Accessibility.Private);
+        IMistType[] beside = filler == "private input beside the slot" ? [hidden] : [];
+
+        var slotted = fragment.Abstract("ISlotted");
+        var holding = new TypeSlot("Held<>", 0, slotted.Scope, slotted);
+        _ = DeclarationFragments.Parameter(holding, slotted.Scope, "X");
+        holding.ConstraintsList.Add(new TypeConstraint(bound));
+        var slot = new TypeSlot("Item", 1, slotted.Scope, slotted);
+        slot.ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [Integer]), .. beside]));
+        slotted.TypeSlotsList.AddRange([holding, slot]);
+        var conformer = fragment.Class("Thing");
+        conformer.BaseAbstractTypes.Add(slotted);
+        var alias = fragment.Alias("Held<>", box, conformer);
+        var applied = DeclarationFragments.Parameter(alias, alias.Scope, "Y");
+        alias.AliasedType = ReferenceEquals(held, bound) ? bound : new ConstructedType(box, [applied]);
+        IMistType? second = filler switch
+        {
+            "class with a constructor outside the bound" => Integer,
+            "class with a second constructor under the bound" => new ConstructedType(box, [fragment.Built.Type("String")]),
+            "class with a constructor taking the bound" => bound,
+            _ => null,
+        };
+        var made = Constructed(Accessibility.Public, [new Parameter("held", held), .. beside.Select(type => new Parameter("beside", type))]);
+        if(second is not null)
+        {
+            made.ConstructorsList.Add(new Constructor(made.Name, made, [new Parameter("other", second)], DeclarationFragments.Public) { DeclaringType = made });
+        }
+
+        _ = fragment.Alias("Item", filler.StartsWith("parameter", StringComparison.Ordinal) ? Parameter(new ConstructorConstraint([held])) : made, conformer);
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+
+        Assert.Equal(admitted ? [] : ["MIST0192"], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData(false, 1, 0)]
     [InlineData(false, 2, 1)]
     [InlineData(true, 1, 0)]

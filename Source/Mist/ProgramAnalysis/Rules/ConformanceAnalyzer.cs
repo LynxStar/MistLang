@@ -481,7 +481,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var constraint in slot.ConstraintsList)
             {
-                var satisfied = Filled(constraint, closing, substitution, concrete, context.Model.TypeInterner) switch
+                var satisfied = AppliedSlotConstraints.Closed(constraint, judged, closing, substitution, concrete, context.Model.TypeInterner) switch
                 {
                     TypeConstraint typed => ConversionClassifier.Classify(judged, substitution.Apply(typed.ConstraintType, context.Model.TypeInterner), context.Model.TypeInterner)
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,
@@ -501,25 +501,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(abstractType), new NameValue(MistType.StripArity(slot.Name)));
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// <see cref="TypeSlots.Closing"/> binds no slot that has type parameters, so a constructor constraint that takes
-    /// one is closed here on what the conformer fills it with. Only a whole input is: C# spells the slot as its bound,
-    /// and a constructed type over that bound is another type than the one over the filler.
-    /// </summary>
-    private static TypeParameterConstraint Filled(
-        TypeParameterConstraint constraint, IMistType closing, TypeSubstitution substitution, ConcreteType conformer, TypeInterner interner)
-    {
-        return constraint is ConstructorConstraint constructor && constructor.ParameterTypes.Any(appliesSlot)
-            ? new ConstructorConstraint([.. constructor.ParameterTypes.Select(type =>
-                appliesSlot(type) ? TypeSlots.Applied(substitution.Apply(type, interner), closing, conformer) : type)])
-            : constraint;
-
-        static bool appliesSlot(IMistType type)
-        {
-            return type is ConstructedType { Definition: TypeSlot };
         }
     }
 

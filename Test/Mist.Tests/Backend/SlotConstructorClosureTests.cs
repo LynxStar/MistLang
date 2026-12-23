@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -86,13 +87,24 @@ public sealed class SlotConstructorClosureTests
         Assert.Contains("public class Word : Mist.Emission.CSharp.__IConstruct_0<Word, int>", Emit(word));
     }
 
-    [Fact]
-    public void AConstructorConstraintOverASlotWithTypeParametersIsAnsweredThroughTheBoundThatSpellsTheSlot()
+    [Theory]
+    [InlineData(false, "__IConstruct_Probe_dIHeld<Word>", "Probe.IHeld")]
+    [InlineData(true, "__IConstruct_0<Word, Probe.IHeld<int>>", "Probe.IHeld<int>")]
+    public void AConstructorConstraintOverASlotWithTypeParametersIsAnsweredThroughTheBoundThatSpellsTheSlot(bool overTheAbstractsParameter, string answered, string input)
     {
-        var bound = new AbstractType("IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };
+        var declared = new AbstractType(overTheAbstractsParameter ? "IHeld<>" : "IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };
+        IMistType bound = declared;
+        MistType inherited = declared;
+        if(overTheAbstractsParameter)
+        {
+            _ = DeclarationFragments.Parameter(declared, declared.Scope, "W");
+            bound = new ConstructedType(declared, [written]);
+            inherited = new ConstructedType(declared, [built.Type("Int32")]);
+        }
+
         var held = Declare("Held<>");
         _ = DeclarationFragments.Parameter(held, held.Scope, "X");
-        held.BaseAbstractTypes.Add(bound);
+        held.BaseAbstractTypes.Add(inherited);
         var holding = new TypeSlot("Hold<>", 0, contract.Scope, contract);
         _ = DeclarationFragments.Parameter(holding, contract.Scope, "X");
         holding.ConstraintsList.Add(new TypeConstraint(bound));
@@ -108,8 +120,8 @@ public sealed class SlotConstructorClosureTests
 
         var lines = Emit(word);
 
-        Assert.Contains("public class Word : Mist.Emission.CSharp.__IConstruct_Probe_dIHeld<Word>", lines);
-        Assert.Contains("public static Word __New(Probe.IHeld arg0)", lines);
+        Assert.Contains($"public class Word : Mist.Emission.CSharp.{answered}", lines);
+        Assert.Contains($"public static Word __New({input} arg0)", lines);
         Assert.Contains("return new Word((Probe.Held<int>)(object)arg0);", lines);
     }
 

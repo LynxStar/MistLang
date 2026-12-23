@@ -2275,7 +2275,7 @@ internal static partial class BodyEmitter
             var present = PresentName(drop);
             writer.Append("(");
             EmitSubExpression(task, PrefixPrecedence, writer, diagnostics);
-            writer.Append($" is {{ }} {present} ? {Awaited(present)} : default({TypeNameEmitter.Emit(drop.Type)}))");
+            writer.Append($" is {{ }} {present} ? {Awaited(present)} : {RenderAbsentCall(drop, diagnostics)})");
             return;
         }
 

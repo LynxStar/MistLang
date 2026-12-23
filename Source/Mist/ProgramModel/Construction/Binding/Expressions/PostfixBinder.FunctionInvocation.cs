@@ -57,13 +57,13 @@ internal static partial class PostfixBinder
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
 
-        return AutoDrop(
-            new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
-            {
-                InvokeMethod = invoke,
-                Captures = captures,
-                WrittenRef = writtenRef,
-                EmptySpreads = emptySpreads,
-            }, ctx, context);
+        var invocation = new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
+        {
+            InvokeMethod = invoke,
+            Captures = captures,
+            WrittenRef = writtenRef,
+            EmptySpreads = emptySpreads,
+        };
+        return TaskResult.IsTask(returnType) ? AutoDrop(invocation, ctx, context) : invocation;
     }
 }

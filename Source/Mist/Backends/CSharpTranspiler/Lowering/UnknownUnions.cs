@@ -44,7 +44,7 @@ internal static class UnknownUnions
         return value switch
         {
             MemberAccessExpression { IsConditional: true, Receiver: var receiver } => TaggedOptional.VoidArm(receiver.Type) is null,
-            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } call => !BodyEmitter.NeedsConditionalBranch(call),
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } call => TaskResult.Dropped(call) is null && !BodyEmitter.NeedsConditionalBranch(call),
             _ => false,
         };
     }

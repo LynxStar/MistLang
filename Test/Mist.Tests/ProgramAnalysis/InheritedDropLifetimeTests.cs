@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -118,9 +119,30 @@ public sealed class InheritedDropLifetimeTests
         Assert.Empty(DropInsertion.ReleasedParameters(constructor, constructor.Body, plan));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAssignmentToAPatternBindingEndsTheValueItTookWhereItsDropIsInherited()
+    {
+        var type = f.Inheriting(isStruct: true);
+        var source = f.Local("d", type);
+        var binding = f.Local("t", type, OwnershipKind.Owned);
+        var assignment = Assign(binding, Made(type));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+            Declare(source, Made(type)), new IfStatement(Moving(Ref(source), binding), HandBuiltModel.Block(Run(assignment)), null)));
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(binding, owner);
+    }
+
     private Method Taking(MemberType type)
     {
         return new Method("Take", f.Void, [Owned("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+    }
+
+    private IsPatternExpression Moving(Expression scrutinee, LocalVariable binding)
+    {
+        return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, new TypeTestPattern(HandBuiltModel.Node(), binding.Type, binding) { MovesScrutinee = true }, f.Boolean);
     }
 
     private static StructType Linear(string name, ConcreteType? parent = null)

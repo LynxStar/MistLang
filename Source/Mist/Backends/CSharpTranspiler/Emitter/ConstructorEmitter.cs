@@ -22,7 +22,7 @@ internal static class ConstructorEmitter
     /// <param name="nameOverride">
     /// The emitted constructor name when the constructor is written into a type other than the
     /// one that declared it -- a newtype duplicating its source's members emits them under its
-    /// own name. Null emits under the declaring type's name.
+    /// own name.
     /// </param>
     public static void Emit(
         Constructor constructor,

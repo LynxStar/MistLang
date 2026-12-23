@@ -6,12 +6,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// Flattening leaves the derived struct with no type relationship to what it absorbed, so the
-/// assignability Mist's inheritance implies has to be supplied explicitly.
-/// <para>
-/// A copy, not a reinterpretation. The offsets are not ours to rely on -- see
-/// <see cref="FlattenedStruct.Fields"/> -- and a conversion has to produce a value independent of
-/// its source in any case.
-/// </para>
+/// assignability Mist's inheritance implies has to be supplied explicitly. It is a copy because a
+/// conversion's value is independent of its source, and because <see cref="FlattenedStruct.Fields"/>
+/// rules out reinterpreting one.
 /// </summary>
 internal static class StructConversionEmitter
 {

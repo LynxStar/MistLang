@@ -374,8 +374,7 @@ internal sealed partial class Origins
     }
 
     // A verified Fresh Clone() result is the scope's own, as a construction is (ownership-v3 Requirement 6.4). A written
-    // one is verified by the ownership check's own walk of that Clone() body, read here from the signature it publishes;
-    // while the check is being made it has published nothing, so to the purity it asks for then no written Clone() is.
+    // Clone() counts once the ownership check has published its signature, so none does while that check is being made.
     private static bool IsVerifiedClone(Method method)
     {
         return CloneCalls.IsVerified(method, FlowGraphs.Shared.Check()?.Signatures);

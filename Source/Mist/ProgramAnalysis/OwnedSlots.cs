@@ -10,9 +10,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Which fields are Owning_Slots (ownership-v3 Requirement 1.5, owned-fields Requirement 3): every instance field of
-/// an Owned_Type, read off the declaration and its bases, and every element of an owned tuple, which needs the holder
-/// because a tuple's element fields declare no type.
+/// The fields that are Owning_Slots (ownership-v3 Requirement 1.5, owned-fields Requirement 3). An owned tuple's element
+/// needs the holder to be told, because a tuple's element fields have no declaring type.
 /// </summary>
 internal static class OwnedSlots
 {

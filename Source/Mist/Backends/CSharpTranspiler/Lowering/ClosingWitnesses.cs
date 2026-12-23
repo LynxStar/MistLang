@@ -24,7 +24,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// test and the stamp; two witnesses of one C# type are the same closing exactly when their values are equal. A
 /// witnessed type has no constructor a C# constructor constraint could call, so a parameter some closing fills with
 /// one, or with a parameter so filled, declares none in C# and builds only through its constructor witness, whose
-/// factory supplies the witness. A declaration no such closing reaches keeps the C# it has always had.
+/// factory supplies the witness.
 /// A parameter of a type with static storage that <see cref="LengthClosings"/> finds filled at two lengths of one C#
 /// type takes a witness too, and so does each parameter that passes it a length. Its witness holds the lengths apart
 /// from the values, because static storage is one per closing and a test does not ask an array's length. A type witnessed

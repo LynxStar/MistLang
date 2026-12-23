@@ -15,8 +15,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// The one pass that builds the signature of everything that can be called (ownership-v3 design, "Signatures"). It
 /// is the only code that reads a body for an ownership fact about a member, and it reads each body as that member's
 /// own: a call inside it is judged by <see cref="BodyCheck"/> from the signatures this pass has so far, never from
-/// the called member's body (Requirement 21.5). Two fixpoints run over the whole program and both end before any
-/// body is checked for a report. In the first a level and a context read only rise, which the pass enforces by
+/// the called member's body (Requirement 21.5). Two fixpoints run over the whole program, and both end before
+/// anything is reported. In the first a level and a context read only rise, which the pass enforces by
 /// keeping the higher of what a signature had and what its body proved, so it ends whatever a body proves from one
 /// round to the next. It runs with "every return is Fresh" at its starting answer, true, which no row reads; the
 /// second fixpoint then lets that answer fall, asking again only of the bodies that still hold it. In every round a

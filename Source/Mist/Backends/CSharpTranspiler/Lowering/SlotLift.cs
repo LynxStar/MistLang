@@ -15,12 +15,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// would need a higher-kinded parameter, so it erases to its bound. A generic method can lift a
 /// particular application from its signature because that application stands for one type.
 /// <para>
-/// A lifted parameter is named for its slot rather than being prefixed, which is what lets a member
-/// signature go on emitting a slot-typed member through <see cref="Emitter.TypeNameEmitter"/>'s
-/// ordinary type-parameter path with no substitution anywhere. Renaming would instead put a
-/// rewrite on every position a type can occupy, and the name is already the one Mist resolves --
-/// inside the abstract, the slot shadows an outer type of the same name, so a parameter carrying
-/// the slot's name reproduces the scoping the source already has rather than inventing one.
+/// A lifted parameter is named for its slot rather than being prefixed, so a slot-typed member is
+/// emitted through <see cref="Emitter.TypeNameEmitter"/>'s ordinary type-parameter path, with no
+/// rewrite at each position a type can occupy, and the parameter shadows an outer type of the same
+/// name as the slot does in Mist.
 /// </para>
 /// </summary>
 internal static class SlotLift

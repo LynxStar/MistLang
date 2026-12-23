@@ -143,6 +143,59 @@ public sealed class ExposureDecisionTests
         Expect(Exposures.Of(account), refused ? "return type" : null, "Read");
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Private, "a copy", true)]
+    [InlineData(Accessibility.Public, Accessibility.Private, "a called clone", true)]
+    [InlineData(Accessibility.Public, Accessibility.Private, "an uncalled clone", false)]
+    [InlineData(Accessibility.Public, Accessibility.Private, "nothing", false)]
+    [InlineData(Accessibility.Private, Accessibility.Private, "a copy", false)]
+    [InlineData(Accessibility.Public, Accessibility.Public, "a copy", false)]
+    public void ANewtypeExposesItsSourceOnlyThroughAConversionThatIsWritten(Accessibility access, Accessibility exposed, string converts, bool refused)
+    {
+        var fragments = new DeclarationFragments();
+        var bank = fragments.Class("Bank");
+        var note = fragments.Class("Note", bank, exposed);
+        var clone = fragments.Class("Nt", bank, access);
+        clone.NewtypeDeclaration = DeclarationFragments.At<NewtypeDeclarationNode>();
+        clone.CloneSource = note;
+        clone.CloneSourceType = note;
+
+        if(converts != "nothing")
+        {
+            clone.CastOperatorsList.Add(new CastOperator(note, new Parameter("value", clone), isImplicit: false, DeclarationFragments.Public)
+            {
+                CopiesClone = converts == "a copy",
+                ClonesThrough = converts == "a copy" ? null : DeclarationFragments.Method(note, "Clone", note),
+                IsCalled = converts == "a called clone",
+            });
+        }
+
+        var found = Exposures.Of(clone).Where(exposure => exposure.IsRefused).ToList();
+
+        Expect(found, refused ? "source type" : null, "Nt");
+        Assert.All(found, exposure => Assert.Same(clone.NewtypeDeclaration, exposure.By.At));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Protected, Accessibility.Private, false)]
+    [InlineData(Accessibility.Public, Accessibility.Private, true)]
+    [InlineData(Accessibility.Public, Accessibility.Protected, true)]
+    public void ANewtypeProtectedInAStructMayStandOverThatStructsPrivateType(Accessibility access, Accessibility exposed, bool refused)
+    {
+        var holder = new StructType("Holder", "Refusal", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var note = new StructType("Note", "Refusal", new Scope(null), holder, null) { Modifiers = DeclarationFragments.Public with { Accessibility = exposed } };
+        var clone = new StructType("Nt", "Refusal", new Scope(null), holder, null)
+        {
+            Modifiers = DeclarationFragments.Public with { Accessibility = access },
+            NewtypeDeclaration = DeclarationFragments.At<NewtypeDeclarationNode>(),
+            CloneSource = note,
+            CloneSourceType = note,
+        };
+        clone.CastOperatorsList.Add(new CastOperator(note, new Parameter("value", clone), isImplicit: true, DeclarationFragments.Public) { CopiesClone = true });
+
+        Expect(Exposures.Of(clone), refused ? "source type" : null, "Nt");
+    }
+
     private static ClassType Hidden(Accessibility access)
     {
         var hidden = HandBuiltModel.Class("Hidden");

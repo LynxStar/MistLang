@@ -106,7 +106,7 @@ internal static partial class TypeEmitter
             : null;
         using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
-            : null;
+            : UnsafeReach.EnterApart(type, diagnostics);
         using var absorbing = UnsafeReach.Absorbing(type, diagnostics);
         using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
@@ -320,7 +320,7 @@ internal static partial class TypeEmitter
                 EmitMethod(method, type, readonlyMembers.OnMethod(method), writer, diagnostics);
             }
 
-            foreach(var castOperator in concrete?.CastOperatorsList.Where(castOperator => castOperator is not { ClonesThrough: not null, IsCalled: false }) ?? [])
+            foreach(var castOperator in concrete?.CastOperatorsList.Where(castOperator => castOperator.IsWritten) ?? [])
             {
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);
@@ -436,7 +436,7 @@ internal static partial class TypeEmitter
                         }
                         else
                         {
-                            var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? generated
+                            var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? UnionSpecialization.Copied(generated, arguments)
                                 : inherited is { Explicit: false, GeneratedName: null } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
                                     ? AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method) : null;
                             if(forwarded is not null)
@@ -445,7 +445,7 @@ internal static partial class TypeEmitter
                             }
 
                             EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName is { } own ? UnionSpecialization.Copied(own, arguments) : null);
                         }
 
                         ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
@@ -581,7 +581,8 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
-        if(generatedName is not null && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access)
+        if(generatedName is not null && UnionSpecialization.CopyOf(method) is null
+            && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access)
         {
             accessibility = MemberModifierEmitter.Spell(access);
         }

@@ -53,7 +53,10 @@ internal sealed class MethodMapping(Method source, Method target, IMistType decl
 {
     public Method Source { get; } = source;
 
+    /// <summary>The slot with the abstract's arguments applied, which is a copy of <see cref="DeclaredSlot"/> when they change it.</summary>
     public Method Target { get; } = target;
+
+    public Method DeclaredSlot { get; init; } = target;
 
     public MappedMethodDispatch? Dispatch { get; init; }
 }

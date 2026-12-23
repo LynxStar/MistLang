@@ -2415,7 +2415,9 @@ collision with main.
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs
   the static constructor of" or "it runs the initializer of", and `{through}`
-  names the called member the use sits in.
+  names the called member the use sits in. A closing written with `unknown` is
+  judged by the slots of the type that declares the member (Requirement 7.4),
+  and a member it admits is called with a placeholder in each such slot.
 - `AbstractClosingAmbiguous`, Stage 4: "'{source}' converts to '{target}'
   through more than one of its closings: {closings}." (Requirement 11.3).
 - `AbstractClosingNeedsExactClass`, Stage 4: "'{source}' may be a subclass with

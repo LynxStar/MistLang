@@ -78,16 +78,19 @@ public sealed class AbsorbedNestedTypeTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(Accessibility.Private, "return ((Probe.Outer.Root)this);")]
-    [InlineData(Accessibility.Public, "return this;")]
-    public void ThisEntersAnAbstractThroughTheBaseOnlyWhereTheDerivedStructCannotListIt(Accessibility access, string expected)
+    [InlineData(Accessibility.Private, "conversion", "return ((Probe.Outer.Root)this);")]
+    [InlineData(Accessibility.Public, "conversion", "return this;")]
+    [InlineData(Accessibility.Private, "pattern", "return ((Probe.Outer.Root)this) is ")]
+    [InlineData(Accessibility.Public, "pattern", "return this is ")]
+    public void ThisEntersAnAbstractThroughTheBaseOnlyWhereTheDerivedStructCannotListIt(Accessibility access, string use, string expected)
     {
         named.Modifiers = new MemberModifiers { Accessibility = access };
         root.BaseAbstractTypes.Add(named);
-        Name(root, "conversion");
+        Name(root, use);
         var leaf = Leaf(outer: null);
         var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
 
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
         TypeEmitter.Emit(leaf, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
 
         Assert.Empty(diagnostics.ToImmutableArray());
@@ -100,6 +103,7 @@ public sealed class AbsorbedNestedTypeTests
         var integer = built.Type("Int32");
         var (result, value) = member switch
         {
+            "pattern" => (built.Type("Boolean"), new IsPatternExpression(node, new ThisExpression(node, owner), PatternFragments.Test(named), built.Type("Boolean"))),
             "conversion" => (named, new ThisExpression(node, owner)),
             "signature" => (named, new DefaultExpression(node, named)),
             "body" or "redeclared" => (integer, new TypeLiteralExpression(node, named, integer)),

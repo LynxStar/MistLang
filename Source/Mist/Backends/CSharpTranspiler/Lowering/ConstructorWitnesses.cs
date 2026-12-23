@@ -188,6 +188,29 @@ internal static partial class ConstructorWitnesses
         return [.. passed, .. native];
     }
 
+    public static IReadOnlyList<PassedFactory> RestatedProducts(ConcreteType declaring, ConstructedType closing)
+    {
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        return [.. Stored(declaring).Select(witness => (Bound: Bind(witness, substitution), Source: Name(witness)))
+            .Where(factory => factory.Bound.Product is not TypeParameter)
+            .Select(factory => new PassedFactory(factory.Bound.Product, factory.Bound.Signature, factory.Source))];
+    }
+
+    public static (ConstructorFactoryWitness Witness, string Source)? Restated(NewExpression creation)
+    {
+        return !creation.IsLeftToCSharp && creation.Type is TypeParameter declared
+            && Select(declared, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList()) is { } witness
+            && RestatedSource(ClosedProduct(declared), witness.Signature.Select(TypeNameEmitter.Closed).ToList()) is { } source
+            ? (witness, source) : null;
+    }
+
+    private static string? RestatedSource(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        return SlotReach.Construction(product, signature) is { } source && CreationInputs(product).Any(input =>
+            (input.Factory is { } factory ? SlotReach.Factory(factory) : SlotReach.Default(input.Parameter)) is null)
+            ? source : null;
+    }
+
     private static IMistType Built(IMistType product)
     {
         return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner) : product;
@@ -313,7 +336,7 @@ internal static partial class ConstructorWitnesses
         foreach(var witness in witnesses)
         {
             var (product, signature, forwarded) = Bind(witness, substitution);
-            var factory = forwarded is null ? Factory(product, signature, visiting, depth, witnessReceiver)
+            var factory = forwarded is null ? RestatedSource(product, signature) ?? Factory(product, signature, visiting, depth, witnessReceiver)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {
@@ -471,7 +494,7 @@ internal static partial class ConstructorWitnesses
         }
     }
 
-    private static bool Same(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
+    internal static bool Same(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
     {
         return left.Count == right.Count && left.Zip(right)
             .All(pair => ConversionRelation.IsIdentity(TypeNameEmitter.Closed(pair.First), TypeNameEmitter.Closed(pair.Second)));
@@ -479,6 +502,8 @@ internal static partial class ConstructorWitnesses
 }
 
 internal sealed record ConstructorFactoryWitness(TypeParameter Parameter, IReadOnlyList<IMistType> Signature, int Index);
+
+internal sealed record PassedFactory(IMistType Product, IReadOnlyList<IMistType> Signature, string Source);
 
 internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal, string Field, Func<string> Render)
 {

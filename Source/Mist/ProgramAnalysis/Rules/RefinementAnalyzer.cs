@@ -253,10 +253,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 RefinementFindings.Case(null));
         }
 
-        // What is known of the value that meets an array's or a span's slot. `^k` names the position
-        // `Length - k`, so its knowledge is the length less every k it may be, and below Length by
-        // construction whenever every k is at least one -- the prover then asks of it what it asks of
-        // any other index, and never learns what `^` means. Null for an index the slot's type refuses.
+        // What is known of the position an array's or a span's slot is indexed at. `^k` names `Length - k`, so that is
+        // the length less every k it may be, and below Length whenever every k is at least one. Null for an index the
+        // slot's type refuses.
         private Knowledge? Reaching(FactState state, IndexExpression index, Admitted? length)
         {
             if(index.Index is not UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } && !RangeBound.IsIndex(index.Index.Type))

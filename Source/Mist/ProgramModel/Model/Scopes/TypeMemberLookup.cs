@@ -449,8 +449,8 @@ internal static class TypeMemberLookup
     }
 
     /// <summary>
-    /// Coarser than C#: internal and protected are not distinguished, because the model has no
-    /// assembly boundary to measure internal against.
+    /// Only an inherited private member is hidden here. <see cref="AccessibilityAnalyzer"/> judges every
+    /// other restriction, on the member lookup found.
     /// </summary>
     private static bool IsVisible(Accessibility accessibility, int depth)
     {

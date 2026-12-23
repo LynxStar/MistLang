@@ -6,8 +6,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 1: TypeSlots over an abstract IBag declaring `type Element;` and `type Pair<T>;`, filled by types
-// and aliases nested in hand-built conformers.
+// The slots of an abstract IBag declaring `type Element;` and `type Pair<T>;`.
 [Trait("Tier", "1")]
 public sealed class TypeSlotFillerTests
 {

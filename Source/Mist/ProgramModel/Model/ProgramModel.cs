@@ -43,10 +43,6 @@ public sealed class ProgramModel : IProgramModel
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN => typesByFQN;
 
-    /// <summary>
-    /// Interns synthetic types (unions, constructed types) so structurally identical references share
-    /// one instance.
-    /// </summary>
     internal TypeInterner TypeInterner { get; private set; } = new();
 
     internal ConstraintClosureRegistry ConstructorConstraintClosures { get; private set; } = new();

@@ -68,6 +68,8 @@ public sealed class ProgramModelBuilder
 
         void completeDomain(TypeParameter parameter)
         {
+            // A domain can name an alias and an alias body can need a slot's domain. Take the slot
+            // out of the pending set before resolving it so this dependency cannot re-enter it.
             if(pendingDomains.Remove(parameter))
             {
                 context.Domains.Resolve(parameter, DeclarationOf(parameter.DeclaringType));
@@ -85,8 +87,6 @@ public sealed class ProgramModelBuilder
             }
         }
 
-        // A domain can name an alias and an alias body can need a slot's domain. Take the slot
-        // out of the pending set before resolving it so this dependency cannot re-enter it.
         foreach(var typeDef in parameterizedTypes)
         {
             foreach(var parameter in typeDef.TypeParametersList)
@@ -283,10 +283,6 @@ public sealed class ProgramModelBuilder
         }
     }
 
-    /// <summary>
-    /// The syntax a type was declared by, for a diagnostic that has a type in hand and needs a
-    /// place to point. Null for a type with no Mist declaration, which is every ambient one.
-    /// </summary>
     private static Storm.Runtime.SyntaxNode? DeclarationOf(MistType? type)
     {
         return type switch

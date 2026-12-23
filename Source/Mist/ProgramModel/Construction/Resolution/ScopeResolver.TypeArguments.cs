@@ -126,10 +126,8 @@ internal sealed partial class ScopeResolver
     }
 
     /// <summary>
-    /// Lifts an integral type argument as an <c>int</c>. Every integral value the
-    /// TypeArgument grammar admits sits in the int domain — dependent parameters are
-    /// constrained by refinements over int, such as <c>ZeroOrPositiveInt</c> — so the
-    /// lifted type does not vary with the literal's spelling.
+    /// An integral argument lifts as an <c>int</c> whatever slot it closes, so the lifted type does not
+    /// vary with the literal's spelling; <see cref="TypeInterner.ReadOf"/> restores the slot's primitive.
     /// </summary>
     public IMistType LiftInt(long value)
     {

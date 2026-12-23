@@ -9,9 +9,7 @@ using static Mist.Tests.Helpers.PatternAssignmentFixture;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// The enclosing storage each local function reads (local-functions Requirement 5.2): its own captures, those a
-/// lambda or async block inside it creates, and those of every function it enters, to a fixpoint; never its own
-/// names, a nested function it only declares, or the storage receiver of a field it reads.
+/// local-functions Requirement 5.2; <see cref="LocalFunctionReads"/> documents what contributes.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class LocalFunctionReadsDecisionTests

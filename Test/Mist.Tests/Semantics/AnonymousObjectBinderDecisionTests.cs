@@ -7,16 +7,13 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: AnonymousObjectBinder's chain through the expression and postfix binders, over hand-built
-// syntax fragments and hand-built types; nothing upstream of binding runs.
 [Trait("Tier", "2")]
 public sealed class AnonymousObjectBinderDecisionTests
 {
     private readonly BindingFragments f = new();
 
     /// <summary>
-    /// A projection is named by the member it ends in (anonymous-types requirement 1.3), and a
-    /// conditional access `r?.P` ends in the member `P` just as `r.P` does, as in C#'s anonymous types.
+    /// Anonymous-types requirement 1.3; C#'s anonymous types name `r?.P` as they name `r.P`.
     /// </summary>
     [Fact]
     public void AConditionalAccessProjectionIsNamedForTheMemberItReads()
@@ -40,10 +37,8 @@ public sealed class AnonymousObjectBinderDecisionTests
     }
 
     /// <summary>
-    /// A projection with no access suffix is named only when it is a bare identifier; a literal or a
-    /// parenthesized identifier has no name to borrow (requirement 10.2, MIST0416). The name is decided
-    /// before any value binds, so the refusal is the literal's only report: the member written after it,
-    /// whose value names nothing declared, is never bound.
+    /// Requirement 10.2. The refusal is the literal's only report: the member written after it, whose
+    /// value names nothing declared, is never bound.
     /// </summary>
     [Theory]
     [InlineData("literal")]
@@ -70,10 +65,8 @@ public sealed class AnonymousObjectBinderDecisionTests
     }
 
     /// <summary>
-    /// An anonymous literal declares no shape, so a member's value binds with no target type even where
-    /// the literal itself has one: a bare `default` member cannot borrow the outer type and is reported
-    /// (MIST0379), whether that outer target was sound or already failed, and the member's type is the
-    /// error type (requirement 10.5). The outer target is back in force once the literal is bound.
+    /// An anonymous literal declares no shape, so a bare `default` member has no type to borrow
+    /// (requirement 10.5), whether the literal's own target was sound or already failed.
     /// </summary>
     [Theory]
     [InlineData(false)]

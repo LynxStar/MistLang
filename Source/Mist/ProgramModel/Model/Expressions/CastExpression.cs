@@ -13,11 +13,6 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// <see cref="CastOperatorSelection"/> rather than left to the emitted C#, which
 /// chooses among operators by rules of its own.
 /// <para>
-/// No emitter reads it. C# refuses to call a conversion operator by name (CS0571), leaving a cast as
-/// the only spelling and Roslyn to resolve it again, so the two answers agree by coincidence. The
-/// field is what a second backend, or a rule refusing an illegal cast, would read.
-/// </para>
-/// <para>
 /// A cast is sugar for calling a conversion function, so its type is that function's return type
 /// rather than the type written. The two part for a declared operator whose result only widens into the
 /// written type, and for an enum reached from a value that is not already one: the enum's lookup function

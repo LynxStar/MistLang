@@ -10,9 +10,6 @@ internal sealed record WellKnownType(string Name, string Namespace, string? Keyw
     public string FullyQualifiedName { get; } = $"{Namespace}.{Name}";
 }
 
-/// <summary>
-/// Single source of truth for every well-known Mist type: its names live here and nowhere else.
-/// </summary>
 internal static class WellKnownTypes
 {
     public static readonly WellKnownType Int32 = new("Int32", "Standard", "int");
@@ -47,8 +44,8 @@ internal static class WellKnownTypes
     public static readonly WellKnownType Array = new("Array<,>", "Standard", Keyword: null);
 
     /// <summary>
-    /// The length-indexed spans. Like <see cref="Array"/> they carry a dependent length that has no
-    /// runtime witness, so the backend spells them without it -- see <c>LengthErasure</c>.
+    /// Like <see cref="Array"/>, the spans carry a dependent length, which the backend spells them
+    /// without -- see <c>LengthErasure</c>.
     /// </summary>
     public static readonly WellKnownType Span = new("Span<,>", "Standard", Keyword: null);
 
@@ -73,7 +70,7 @@ internal static class WellKnownTypes
     ];
 
     /// <summary>
-    /// The shells the Standard Library must provide for the program model to function.
+    /// Not every type above: Index, Range and the generic types outside the task family are left out.
     /// </summary>
     public static readonly IReadOnlyList<WellKnownType> AllStandardTypes =
     [

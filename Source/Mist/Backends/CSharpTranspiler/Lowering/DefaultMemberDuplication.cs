@@ -235,7 +235,7 @@ internal static class DefaultMemberDuplication
             MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
             FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
             InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
-            _ => ((Method?)null, (Expression?)null),
+            _ => (null, null),
         };
 
         return called is not null && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);

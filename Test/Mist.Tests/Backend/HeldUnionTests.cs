@@ -224,6 +224,19 @@ public sealed class HeldUnionTests
         Assert.Equal("(value).Payload", CastLowering.Implicit(ToUnknown(Union()), "value"));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AFilledParameterConvertedToAnOptionalOfUnknown_IsAbsentWhereItsCarrierHoldsVoid()
+    {
+        var optional = new UnionType([UnknownType.Instance, model.Type("Void")]);
+        using var held = HeldUnions.Enter([open], [open]);
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal("(MistUnion.Held(value) is var __e1 && __e1 is Standard.Void ? null : __e1)", UnknownUnions.Widening(open, optional, "value"));
+        Assert.Equal([open], HeldUnions.Boxed(open, optional));
+        Assert.Same(open, HeldUnions.Entered(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), optional));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Int32")]

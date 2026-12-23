@@ -397,9 +397,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnknownUnions.Entering(value, slot, "") is not null)
+        if(UnknownUnions.Reading(value, slot) is { } payload)
         {
-            writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
+            writer.Append($"{payload.Opening}{Render(value, diagnostics)}{payload.Closing}");
             return;
         }
 

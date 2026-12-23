@@ -18,12 +18,37 @@ internal static class UnknownUnions
 
     public static (string Opening, string Closing)? Reading(IMistType? from, IMistType? to)
     {
-        return from is null || !Widens(from, to) ? null : Carrier(from) is not null ? ("(", ").Payload") : HeldUnions.Reading;
+        if(from is null || !Widens(from, to))
+        {
+            return null;
+        }
+
+        return OptionalUnion.InnerType(Unaliased(to!)) is not null ? ReadingPresent(from)
+            : Carrier(from) is not null ? ("(", ").Payload")
+            : HeldUnions.Reading;
+    }
+
+    private static (string Opening, string Closing) ReadingPresent(IMistType from)
+    {
+        var held = BodyEmitter.TemporaryName();
+        if(Carrier(from) is null)
+        {
+            var (opening, closing) = HeldUnions.Reading;
+            return ($"({opening}", $"{closing} is var {held} && {held} is {TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)} ? null : {held})");
+        }
+
+        return TaggedOptional.VoidArm(from) is { } tag ? ("((", $") is {{ Is{tag}: false }} {held} ? {held}.Payload : null)") : ("(", ").Payload");
     }
 
     public static bool Widens(IMistType from, IMistType? to)
     {
-        return to is not null && Unaliased(to) is UnknownType && (Carrier(from) is not null || HeldUnions.Boxes(Unaliased(from)));
+        return to is not null && HoldsUnknown(to) && (Carrier(from) is not null || HeldUnions.Boxes(Unaliased(from)));
+    }
+
+    public static bool HoldsUnknown(IMistType type)
+    {
+        var plain = Unaliased(type);
+        return (OptionalUnion.InnerType(plain) is { } present ? Unaliased(present) : plain) is UnknownType;
     }
 
     public static string? Entering(Expression value, IMistType? slot, string text)
@@ -33,20 +58,11 @@ internal static class UnknownUnions
 
     public static (string Opening, string Closing)? Reading(Expression value, IMistType? slot)
     {
-        var from = value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type;
+        var selected = NullableCarriers.Of(value);
+        var from = selected ?? (value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type);
         return Reading(from, slot) is var (opening, closing)
-            ? (opening, IsNullableCarrier(value) && Carrier(from) is not null ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
+            ? (opening, selected is not null && closing.StartsWith(").", StringComparison.Ordinal) ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
             : null;
-    }
-
-    private static bool IsNullableCarrier(Expression value)
-    {
-        return value switch
-        {
-            MemberAccessExpression { IsConditional: true, Receiver: var receiver } => TaggedOptional.VoidArm(receiver.Type) is null,
-            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } call => !BodyEmitter.NeedsConditionalBranch(call),
-            _ => false,
-        };
     }
 
     public static UnionType? Carrier(IMistType type)

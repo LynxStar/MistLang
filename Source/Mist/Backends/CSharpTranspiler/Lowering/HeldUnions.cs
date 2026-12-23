@@ -126,7 +126,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static IEnumerable<TypeParameter> Boxed(IMistType from, IMistType to)
     {
-        if(BodyEmitter.Unaliased(to) is UnknownType)
+        if(UnknownUnions.HoldsUnknown(to))
         {
             return Stored(BodyEmitter.Unaliased(from)) is { } parameter ? [parameter] : [];
         }
@@ -138,7 +138,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static TypeParameter? Entered(Pattern test, IMistType? subject)
     {
-        return subject is not null && BodyEmitter.Unaliased(subject) is UnknownType && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
+        return subject is not null && UnknownUnions.HoldsUnknown(subject) && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
             ? parameter
             : null;
     }

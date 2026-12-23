@@ -15,7 +15,7 @@ internal static partial class BodyEmitter
         }
 
         // Beside a test already made of the held object, the pattern meets that object and not the carrier its type names.
-        return held is UnknownType
+        return UnknownUnions.HoldsUnknown(held)
             ? HeldUnions.IsTested(pattern.NarrowedType)
             : HeldUnions.Decides(pattern, held) && BooleanPatternConditions.Requires(pattern, held, patternSubject);
     }

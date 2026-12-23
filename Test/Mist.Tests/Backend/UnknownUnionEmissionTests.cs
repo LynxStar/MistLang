@@ -3,9 +3,11 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -51,6 +53,28 @@ public sealed class UnknownUnionEmissionTests
         Assert.Equal("holder.Value = (u).Payload", Emit(new AssignmentExpression(HandBuiltModel.Node(), field, source, Unknown)));
         Assert.Equal("return (u).Payload;", Statement(new ReturnStatement(source, Unknown)));
         Assert.Equal("Holder.Accept((u).Payload)", Emit(call));
+    }
+
+    [Fact]
+    public void AnOptionalOfUnknown_HoldsThePayloadAndIsAbsentWhereTheUnionHoldsVoid()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var slot = new LocalVariable("x", new UnionType([Unknown, model.Type("Void")]));
+
+        Assert.Equal("object? x = (u).Payload;", Statement(new LocalDeclarationStatement(slot, Local("u", union))));
+        Assert.Equal("object? x = ((o) is { IsVoid: false } __e1 ? __e1.Payload : null);", Statement(new LocalDeclarationStatement(slot, Local("o", tagged))));
+    }
+
+    [Theory]
+    [InlineData(false, "(box?.Value)?.Payload")]
+    [InlineData(true, "((box?.Value) is { IsVoid: false } __e1 ? __e1.Payload : null)")]
+    public void AUnionReadThroughAnOptional_EntersAnOptionalOfUnknownAsItsOwnCarrierHoldsIt(bool holdsVoid, string expected)
+    {
+        var tagged = new UnionType([model.Type("Int32"), model.Type("String"), model.Type("Void")]);
+        var read = ThroughAnOptional(holdsVoid ? tagged : new UnionType([.. tagged.Constituents.Take(2)]), tagged);
+
+        Assert.Equal($"object? x = {expected};", Statement(new LocalDeclarationStatement(new LocalVariable("x", new UnionType([Unknown, model.Type("Void")])), read)));
     }
 
     [Fact]
@@ -179,6 +203,14 @@ public sealed class UnknownUnionEmissionTests
             new TypeTestPattern(HandBuiltModel.Node(), type, new LocalVariable(binding, type), constituent), model.Type("Boolean")));
     }
 
+    private MemberAccessExpression ThroughAnOptional(UnionType held, UnionType lifted)
+    {
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("Value", held, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = box };
+        return new MemberAccessExpression(HandBuiltModel.Node(), Local("box", new UnionType([box, model.Type("Void")])), field.Name, lifted,
+            isConditional: true, member: new FieldResult(field, box, []));
+    }
+
     private static string Carrier(UnionType union)
     {
         var writer = new CSharpWriter();
@@ -204,6 +236,7 @@ public sealed class UnknownUnionEmissionTests
 
     private static string Statement(Statement statement)
     {
+        BodyEmitter.ResetTemporaries();
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.EmitStatement(statement, writer, diagnostics);

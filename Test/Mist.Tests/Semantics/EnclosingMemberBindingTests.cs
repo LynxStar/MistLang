@@ -221,6 +221,30 @@ public sealed class EnclosingMemberBindingTests
         Assert.Same(closing, Assert.IsType<ConstructedType>(named.ReferencedType).Enclosing);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("another closing")]
+    [InlineData("its own closing")]
+    [InlineData("no base")]
+    public void ABareNestedTypeNamedInAClassNestedBesideIt_IsClosedByTheBaseItIsInheritedThrough(string basis)
+    {
+        var beside = new ClassType("Beside", "Probe", outer.Scope, outer, null)
+        {
+            BaseType = basis switch
+            {
+                "another closing" => closing,
+                "its own closing" => built.Interner.GetOrCreateConstructedType(outer, outer.TypeParametersList),
+                _ => null,
+            },
+        };
+        outer.NestedTypes.Add(beside);
+
+        var named = Assert.IsType<TypeReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Own"), Within(beside.Scope), context));
+
+        Assert.Same(basis == "another closing" ? built.Interner.GetOrCreateConstructedType(own, [], closing) : own, named.ReferencedType);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private CloneScope CloneWithin(ConstructedType enclosing)
     {
         return new CloneScope(outer.Scope, own, new Scope(null)) { Clone = near, Itself = near, Arguments = [], Enclosing = enclosing };

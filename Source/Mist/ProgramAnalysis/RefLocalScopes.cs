@@ -187,6 +187,7 @@ internal sealed class RefLocalScopes
             null => 0,
             _ when call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } taken }
                 => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
+            _ when call.Signature is { ClrReceiver: { IsRef: false, IsScoped: true } } => 0,
             { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
             _ => ValueDepth(receiver),
         };
@@ -207,7 +208,7 @@ internal sealed class RefLocalScopes
 
     private int LentDepth(Expression argument, ParameterModifier modifier, int receiver)
     {
-        var lent = modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(argument, modifier.IsScoped ? 0 : receiver) : 0;
-        return Math.Max(lent, ValueDepth(argument));
+        var lent = !modifier.IsScoped && modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(argument, receiver) : 0;
+        return modifier is { IsScoped: true, IsRef: false } ? 0 : Math.Max(lent, ValueDepth(argument));
     }
 }

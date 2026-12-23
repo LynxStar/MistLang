@@ -13,8 +13,8 @@ namespace Mist.ProgramAnalysis.Handling;
 
 /// <summary>
 /// Which variables each value of one member's body may be held by or be reached from. A local holds what the paths to a use of
-/// it may have put there, so reassigning it ends what it held. What the member stores in its own instance is followed by the name of the field, in any order,
-/// while a value stored in any other object is not followed.
+/// it may have put there, so reassigning it ends what it held. What the member stores in its own instance is followed by
+/// field name, in any order; a value stored in any other object is not followed.
 /// </summary>
 internal sealed partial class HeldValues
 {

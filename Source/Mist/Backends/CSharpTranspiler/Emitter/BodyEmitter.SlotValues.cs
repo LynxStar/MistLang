@@ -168,6 +168,12 @@ internal static partial class BodyEmitter
         return values;
     }
 
+    private static List<string> CreationSlotValues(IMistType written, DiagnosticBag diagnostics)
+    {
+        using var leaving = SlotReach.OfPassed(written);
+        return SlotValues(Unaliased(TypeNameEmitter.Closed(written)), diagnostics);
+    }
+
     internal static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
     {
         return SlotRoutes.Argument(closing, parameter) ?? parameter;

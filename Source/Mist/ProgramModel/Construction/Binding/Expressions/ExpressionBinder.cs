@@ -509,6 +509,11 @@ internal static class ExpressionBinder
     {
         var constructed = type as ConstructedType;
 
+        if(type is RefinedType && ConversionRelation.Unrefined(type) is ConcreteType scalar && Scalars.Contains(scalar.FullyQualifiedName))
+        {
+            return (arguments, ImplicitConstruction(scalar, arguments, node, context, scalar));
+        }
+
         if(ConstructionTarget(type) is not ConcreteType definition)
         {
             return (arguments, new OverloadChoice<Constructor> { Selected = null });
@@ -520,7 +525,10 @@ internal static class ExpressionBinder
                 ?? ImplicitConstruction(definition, arguments, node, context, Definition(type)));
         }
 
-        (arguments, var choice) = ChooseConstructor(declared, arguments, argumentIsRef, constructed, written, ctx, context);
+        (arguments, var choice) = ArrayArguments.Choose(arguments, written, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
+            declared, tried, constructed, null, context.ProgramModel.TypeInterner,
+            argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
+            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays));
 
         if(choice.Selected is null)
         {

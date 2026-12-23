@@ -19,6 +19,11 @@ internal sealed class CompositeApplicationRegistry
 
     public IReadOnlyList<CompositeApplication> Applications => applications;
 
+    public void Absorb(CompositeApplicationRegistry attempted)
+    {
+        applications.AddRange(attempted.applications);
+    }
+
     public void Record(CompositeKind kind, IReadOnlyList<IMistType> parts, SyntaxNode node, Scope? boundIn = null, bool fromLiteral = false)
     {
         applications.Add(new CompositeApplication(kind, parts, node, boundIn, FromLiteral: fromLiteral));

@@ -265,7 +265,7 @@ internal static partial class BodyEmitter
         location = dispatched ? $"(({TypeNameEmitter.Dynamic}){location})" : location;
         var tests = new List<string>
         {
-            $"{shared(null, UnsafeReach.Count(list, location) ?? ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{(dispatched ? "(int)" : "")}{location}.{CountName(list)}").Text} is var {size}",
+            $"{shared(null, UnsafeReach.Count(list, location) ?? ConstrainedCount(list, location) ?? ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{(dispatched ? "(int)" : "")}{location}.{CountName(list)}").Text} is var {size}",
             $"{size} {(slice < 0 ? "==" : ">=")} {FixedSize(list)}",
         };
         for(var i = 0; i < list.Elements.Count; i++)
@@ -288,9 +288,17 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static string? ConstrainedCount(ListPattern list, string location)
+    {
+        return QualifiedCall.ThroughConstraint(list.NarrowedType, list.CountMember?.Property) is { } closing
+            ? $"(({TypeNameEmitter.Emit(closing)}){location}).{CountName(list)}" : null;
+    }
+
     private static string CountName(ListPattern list)
     {
         return list.CountMember is { } member && BaseMembers.PatternForwarder(SlotBases.Matched(list), member) is { } forwarder ? forwarder
+            : QualifiedCall.IsConstrainedInCopy(list.NarrowedType, list.CountMember?.Property)
+                && QualifiedCall.Name(list.NarrowedType, list.CountMember!.Property) is { } named ? named
             : (PatternCalls.CountOf(list) ?? Indexability.Count(OptionalPatternSubject(list.NarrowedType) ?? list.NarrowedType, scope: null)?.Property) is { } count
                 ? IdentifierSpelling.Of(count.Name) : "Length";
     }

@@ -14,6 +14,8 @@ internal sealed class PropertyAccessor
 
     public bool HasNativeBody { get; init; }
 
+    public bool IsClrReadonly { get; init; }
+
     /// <summary>
     /// The default, <see cref="Accessibility.Public"/>, inherits the property's accessibility.
     /// </summary>

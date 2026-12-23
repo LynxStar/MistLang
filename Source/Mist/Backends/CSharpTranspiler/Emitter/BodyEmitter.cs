@@ -1353,7 +1353,11 @@ internal static partial class BodyEmitter
             case BinaryExpression binary when NarrowArithmetic.Promotes(binary.Type):
                 writer.Append(NarrowArithmetic.Spell(
                     binary.Type,
-                    $"{RenderOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
+                    RenderOperation(binary, diagnostics)));
+                break;
+
+            case BinaryExpression binary when RespelledOperands.Result(binary) is { } spelling:
+                writer.Append($"(({spelling})({RenderOperation(binary, diagnostics)}))");
                 break;
 
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { Modifiers.IsIntrinsic: true } } chain
@@ -2368,6 +2372,15 @@ internal static partial class BodyEmitter
         return scratch.ToString();
     }
 
+    private static string RenderOperation(BinaryExpression binary, DiagnosticBag diagnostics)
+    {
+        IReadOnlyList<Expression> operands = [binary.Left, binary.Right];
+        var precedence = GetPrecedence(binary.OperatorKind);
+        var left = RenderOperand(operands, 0, binary.Operator, binary.ParameterTypes, precedence, diagnostics);
+        var right = RenderOperand(operands, 1, binary.Operator, binary.ParameterTypes, precedence + 1, diagnostics);
+        return $"{left} {MapBinaryOperator(binary.OperatorKind)} {right}";
+    }
+
     private static string RenderOperand(
         IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, DiagnosticBag diagnostics)
     {
@@ -2542,7 +2555,8 @@ internal static partial class BodyEmitter
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
                 break;
 
-            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || (hoisted is not null && ReadsClosingProperty(list)):
+            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType)
+                || QualifiedCall.IsConstrainedInCopy(list.NarrowedType, list.CountMember?.Property) || (hoisted is not null && ReadsClosingProperty(list)):
                 EmitListByClosing(list, hoisted, writer, diagnostics);
                 break;
 

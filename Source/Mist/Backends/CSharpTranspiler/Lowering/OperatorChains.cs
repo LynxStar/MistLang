@@ -52,6 +52,24 @@ internal static class OperatorChains
         return present is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(present) is not null;
     }
 
+    public static IReadOnlyList<IMistType>? ToValueOf(IMistType from, IMistType held)
+    {
+        var steps = new List<IMistType>();
+
+        for(var next = Next(Plain(from)); next is not null; next = Next(Plain(next)))
+        {
+            steps.Add(next);
+            var value = Plain(next);
+
+            if(value is not EnumType && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null)))
+            {
+                return steps;
+            }
+        }
+
+        return null;
+    }
+
     private static bool Holds(IMistType target, IMistType held)
     {
         return ConversionRelation.IsWithinAsItself(held, target)

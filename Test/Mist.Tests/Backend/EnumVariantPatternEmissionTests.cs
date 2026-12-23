@@ -116,6 +116,49 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
     }
 
+    [Theory]
+    [InlineData("Point", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Point?", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Point", "MorePoints", "(object.Equals(x, (Probe.Point)(Probe.Points)Probe.MorePoints.North))")]
+    [InlineData("IHas", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Nearer", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Size", "Sizes", "(object.Equals(x, (Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Money", "Monies", "(x == Probe.Monies.North)")]
+    [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Points", "Points", "(x == Probe.Points.North)")]
+    [InlineData("unknown", "Points", "(x == Probe.Points.North)")]
+    public void AVariantHoldingAnObjectIsComparedByValue(string input, string constant, string expected)
+    {
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
+        var (point, nearer, size, money) = (HandBuiltModel.Class("Point"), HandBuiltModel.Class("Nearer"), HandBuiltModel.Struct("Size"), HandBuiltModel.Class("Money"));
+        point.BaseAbstractTypes.Add(contract);
+        money.BaseAbstractTypes.Add(contract);
+        nearer.BaseType = point;
+        (point.Assembly, nearer.Assembly, size.Assembly, money.Assembly) = (direction.Assembly, direction.Assembly, direction.Assembly, direction.Assembly);
+        money.OperatorsList.Add(new Operator(
+            OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", money), new Parameter("right", money)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = money,
+        });
+        var points = over("Points", point);
+        var declared = new IMistType[] { contract, point, nearer, size, money, points, over("MorePoints", points), over("Sizes", size), over("Monies", money) }
+            .ToDictionary(type => type.Name);
+        declared["unknown"] = UnknownType.Instance;
+        var compared = declared[input.TrimEnd('?')];
+        var held = input.EndsWith('?') ? new UnionType([compared, built.Type("Void")]) : compared;
+        var named = (EnumType)declared[constant];
+        var member = new EnumMember("North", true, Number(0));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(),
+            new TypeReferenceExpression(HandBuiltModel.Node(), named), "North", named, member: new EnumMemberResult(member, named));
+
+        Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+
+        EnumType over(string name, IMistType underlying)
+        {
+            return new EnumType(name, "Probe", null, null, null) { UnderlyingType = underlying, Assembly = direction.Assembly };
+        }
+    }
+
     [Fact]
     public void AVariantInAListPosition_IsHoistedBesideTheListPattern()
     {

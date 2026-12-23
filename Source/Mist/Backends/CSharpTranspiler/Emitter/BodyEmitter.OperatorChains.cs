@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,6 +43,11 @@ internal static partial class BodyEmitter
         var present = OptionalUnion.InnerType(compared);
         var held = ConversionRelation.Unrefined(Unaliased(present ?? compared));
 
+        if(ValueTest(value, held, variant, diagnostics) is { } equated)
+        {
+            return equated;
+        }
+
         if(held is not UnionType && !OperatorChains.EntersInterface(held) && EnteringChain(variant.Type, held) is var (entering, entered))
         {
             return $"{value} == (({TypeNameEmitter.Emit(held)}){entering}{RenderAt(variant, PrefixPrecedence, diagnostics)}{entered})";
@@ -58,6 +64,41 @@ internal static partial class BodyEmitter
         var test = $"{reached} == {Render(variant, diagnostics)}";
 
         return present is null ? test : $"{value} is {{ }} {read} && {test}";
+    }
+
+    /// <summary>
+    /// C# finds no <c>==</c> for a class, a struct or an abstract that declares none, or finds one that compares
+    /// references, where the test is one of values (enum-readonly-restriction Requirement 5.8). An operator only the
+    /// variant's class declares still decides, for a value of that class. A place spelled <c>dynamic</c> is left out: it
+    /// may hold the variant itself.
+    /// </summary>
+    private static string? ValueTest(string value, IMistType held, Expression variant, DiagnosticBag diagnostics)
+    {
+        if(EmittedType.Definition(held) is not (ClassType or StructType or AbstractType) || EmittedType.IsPrimitive(held)
+            || ConversionRelation.CloneSourceOf(held) is not null || ConversionRelation.IsWithinAsItself(variant.Type, held)
+            || TypeNameEmitter.Emit(held) == TypeNameEmitter.Dynamic
+            || OperatorChains.ToValueOf(variant.Type, held) is not { } steps || ComparesWith(held, steps[^1], variant.Type))
+        {
+            return null;
+        }
+
+        var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
+        var constant = $"{casts}{RenderAt(variant, PrefixPrecedence, diagnostics)}";
+
+        if(ComparesWith(steps[^1], steps[^1], variant.Type))
+        {
+            var narrowed = TemporaryName();
+            return $"{value} is {TypeNameEmitter.EmitAsPatternType(steps[^1])} {narrowed} && {narrowed} == ({constant})";
+        }
+
+        return $"object.Equals({value}, {constant})";
+    }
+
+    private static bool ComparesWith(IMistType left, IMistType value, IMistType variant)
+    {
+        return OperatorSelection.DeclaredOn(left, OperatorKind.EqualEqual, arity: 2, interner: null).Any(candidate =>
+            ConversionRelation.IsWithinAsItself(left, candidate.ParameterTypes[0])
+            && (ConversionRelation.IsWithinAsItself(value, candidate.ParameterTypes[1]) || ConversionRelation.IsWithinAsItself(variant, candidate.ParameterTypes[1])));
     }
 
     private static bool LeavesByOneOperator(IMistType held, IMistType variant)

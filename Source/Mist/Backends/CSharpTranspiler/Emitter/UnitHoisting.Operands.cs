@@ -47,7 +47,7 @@ internal static partial class UnitHoisting
             ResultConstructionExpression construction => [new Operand(construction.Payload)],
             ResultPropagationExpression propagation => [new Operand(propagation.Operand)],
             AsExpression asExpression => [new Operand(asExpression.Operand)],
-            IsPatternExpression isPattern => [new Operand(isPattern.Scrutinee)],
+            IsPatternExpression isPattern => [new Operand(isPattern.Scrutinee, ResumesSelection: BodyEmitter.ResumesSelectedOptional(isPattern.Scrutinee))],
             CloneExpression clone => [new Operand(clone.Source)],
             SpreadExpression spread => [new Operand(spread.Operand, Reading: Reading.Fixed)],
             SpreadSourceExpression source => [new Operand(source.Operand)],
@@ -62,7 +62,8 @@ internal static partial class UnitHoisting
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],
             SwitchExpression switchExpression =>
-                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression)),
+                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression),
+                    ResumesSelection: BodyEmitter.ResumesSelectedOptional(switchExpression.Scrutinee)),
                     .. switchExpression.Arms.SelectMany(Arm)],
             RangeExpression range => [.. new[] { range.Start, range.End }.OfType<Expression>().Select(bound => new Operand(bound))],
             _ => [],

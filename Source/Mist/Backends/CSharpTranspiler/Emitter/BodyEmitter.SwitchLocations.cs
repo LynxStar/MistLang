@@ -46,7 +46,8 @@ internal static partial class BodyEmitter
         if(LeavesOutliveSelection(choice.Scrutinee)
             && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any()))
         {
-            storage = new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice));
+            var (selected, isBorrow) = PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice);
+            storage = isBorrow ? new PatternStorage($"{selected}.Value", Loan: selected) : new PatternStorage(selected);
             return null;
         }
 

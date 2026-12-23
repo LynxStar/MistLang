@@ -33,8 +33,11 @@ internal static partial class UnitHoisting
     [ThreadStatic]
     private static Block? body;
 
+    [ThreadStatic]
+    private static bool? bodyAwaits;
+
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null, string? Borrow = null)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -57,6 +60,11 @@ internal static partial class UnitHoisting
     internal static string? EnteredArgument(Expression expression)
     {
         return ReplacementOf(expression) is { Entered: true } value ? value.Text : null;
+    }
+
+    internal static string? BorrowOf(Expression expression)
+    {
+        return ReplacementOf(expression)?.Borrow;
     }
 
     internal static bool HoldsPosition(IndexExpression index)
@@ -82,7 +90,13 @@ internal static partial class UnitHoisting
         }
 
         body = block;
+        bodyAwaits = null;
         return new Body();
+    }
+
+    internal static bool BodyAwaits()
+    {
+        return body is not null && (bodyAwaits ??= BodyEmitter.ContainsAwait(body));
     }
 
     internal static bool MayExposeLocation(LocalVariable local, IReadOnlyList<Expression> later)
@@ -562,6 +576,13 @@ internal static partial class UnitHoisting
                 return false;
             }
 
+            if(operand.ResumesSelection)
+            {
+                _ = spilled.Add(expression);
+                Steps.Add(new Step(expression, StepKind.PrepareSelectedLocation));
+                return true;
+            }
+
             if(index < suspension && operand.CarrierSelection is { } carrier)
             {
                 _ = spilled.Add(expression);
@@ -580,11 +601,18 @@ internal static partial class UnitHoisting
             }
 
             var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones, spillAwait);
-            if(hoisted && operand.Loan is { } loan && Steps[^1] is { Kind: StepKind.LowerLocation } lowered
-                && ReferenceEquals(lowered.Expression, BodyEmitter.LocationOperand(expression)) && BodyEmitter.SelectsOtherTypes(expression, lowered.Expression.Type))
+            if(hoisted && Steps[^1] is { Kind: StepKind.LowerLocation } lowered && ReferenceEquals(lowered.Expression, BodyEmitter.LocationOperand(expression)))
             {
-                _ = spilled.Add(expression);
-                Steps[^1] = lowered with { Argument = loan };
+                if(operand.Loan is { } loan && BodyEmitter.SelectsOtherTypes(expression, lowered.Expression.Type))
+                {
+                    _ = spilled.Add(expression);
+                    Steps[^1] = lowered with { Argument = loan };
+                }
+                else if(BodyEmitter.SelectedOptionalPayload(expression) is not null)
+                {
+                    _ = spilled.Add(expression);
+                    Steps[^1] = lowered with { Argument = new ArgumentBinding(expression.Type, null, null) };
+                }
             }
 
             if((index != suspension && !deferral) || (sequencingClones && ArgumentCloneSource(operand) is not null)
@@ -844,7 +872,7 @@ internal static partial class UnitHoisting
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
         Expression? ResumableLocation = null, bool CaptureValue = false, ArgumentBinding? Loan = null, bool CopiesOnEntry = false,
         bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false,
-        IndexExpression? Counted = null)
+        IndexExpression? Counted = null, bool ResumesSelection = false)
     {
         public bool WrapsLoan => Loan is not null;
     }
@@ -878,6 +906,11 @@ internal static partial class UnitHoisting
             string? selectedRelease = null, string? construction = null)
         {
             Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction));
+        }
+
+        public void BindBorrow(Expression expression, string loan)
+        {
+            Bind(expression, new Replacement($"{loan}.Value", false, false, false, null, Borrow: loan));
         }
 
         public void BindPosition(Expression index, string text)

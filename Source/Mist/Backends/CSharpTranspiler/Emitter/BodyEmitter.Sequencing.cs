@@ -252,7 +252,16 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.PrepareSelectedLocation)
             {
-                hoisting.Bind(step.Expression, PrepareSelectedLocation(step.Expression, writer, diagnostics), isLocation: true);
+                var (selected, isBorrow) = PrepareSelectedLocation(step.Expression, writer, diagnostics);
+                if(isBorrow)
+                {
+                    hoisting.BindBorrow(step.Expression, selected);
+                }
+                else
+                {
+                    hoisting.Bind(step.Expression, selected, isLocation: true);
+                }
+
                 continue;
             }
 
@@ -295,6 +304,12 @@ internal static partial class BodyEmitter
                 var loan = location ? step.Argument : null;
                 if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction, enclosing, loan) is { } result)
                 {
+                    if(loan is { Parameter: null })
+                    {
+                        hoisting.BindBorrow(step.Expression, result);
+                        continue;
+                    }
+
                     hoisting.Bind(step.Expression, result, isLocation: location, entered: loan is not null, selectedRelease: selectedRelease, construction: construction);
                 }
 
@@ -466,7 +481,7 @@ internal static partial class BodyEmitter
 
         if(SelectedStruct(source) is { } selected && NeedsResumableSelection(selected))
         {
-            return RenderSelectedField(source, selected, PrepareSelectedLocation(selected, writer, diagnostics), diagnostics);
+            return RenderSelectedField(source, selected, PrepareSelectedLocation(selected, writer, diagnostics).Text, diagnostics);
         }
 
         if(ResumeSelection(source, writer, diagnostics, later) is { } selection)

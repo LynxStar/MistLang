@@ -53,6 +53,11 @@ internal static partial class BodyEmitter
             return new PatternStorage($"{loan}.Value", Carrier: local.Local.Type, Loan: loan);
         }
 
+        if(UnitHoisting.BorrowOf(scrutinee) is { } borrow)
+        {
+            return new PatternStorage($"{borrow}.Value", Loan: borrow);
+        }
+
         if(source is LocalReferenceExpression reference && AsyncOptionalLoanName(reference.Local) is { } optional)
         {
             return AsyncOptionalPayload(reference) ? new PatternStorage($"{optional}.Member", Stable: true)

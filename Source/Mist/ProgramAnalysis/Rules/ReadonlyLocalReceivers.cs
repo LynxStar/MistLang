@@ -11,6 +11,14 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal readonly record struct ReadonlyCall(MistDiagnostic Diagnostic, string Member, string Receiver);
 
+internal readonly record struct HeldReceiver(string Description, bool ByConstraint = false)
+{
+    public bool Admits(object? member)
+    {
+        return ByConstraint && !ValueWrites.By(member);
+    }
+}
+
 internal static partial class ReadonlyLocalReceivers
 {
     public static ReadonlyHit? WriteOf(Expression expression)
@@ -39,7 +47,7 @@ internal static partial class ReadonlyLocalReceivers
     {
         var (method, receiver) = CallOf(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
-        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe);
+        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe: describe);
     }
 
     /// <summary>
@@ -82,65 +90,71 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters, clones, describe);
-
-        if(receiverName is null)
+        if(HeldBy(receiver, expression, includeDirectParameters, clones, describe: describe) is not { } held)
         {
             return null;
         }
 
         return expression switch
         {
-            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property)
-                => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, receiverName),
-            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property)
-                => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, receiverName),
-            IndexExpression index => ReadIndex(receiverName, index, propertyIsReadonly, indexerIsReadonly),
+            MemberAccessExpression { Member: PropertyResult { Property: { Getter: not null } property } } when !propertyIsReadonly(property) && !held.Admits(property)
+                => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
+            ExtensionPropertyAccessExpression { Property: { Getter: not null } property } when !propertyIsReadonly(property) && !held.Admits(property)
+                => new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, property.Name, held.Description),
+            IndexExpression index => ReadIndex(held, index, propertyIsReadonly, indexerIsReadonly),
             _ => null,
         };
     }
 
     private static ReadonlyCall? ReadIndex(
-        string receiver, IndexExpression index, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+        HeldReceiver held, IndexExpression index, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
         var count = index.FromEnd?.Count ?? index.Slice?.Count;
-        var name = count is not null && !propertyIsReadonly(count) ? count.Name
-            : index.Indexer is { Getter: not null } indexer && !indexerIsReadonly(indexer) ? "this[]" : null;
-        return name is null ? null : new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, receiver);
+        var name = count is not null && !propertyIsReadonly(count) && !held.Admits(count) ? count.Name
+            : index.Indexer is { Getter: not null } indexer && !indexerIsReadonly(indexer) && !held.Admits(indexer) ? "this[]" : null;
+        return name is null ? null : new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, held.Description);
     }
 
     private static ReadonlyCall? MutableMember<T>(
         Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false,
-        CloneDerivation? clones = null, Func<Expression, string?>? describe = null)
+        CloneDerivation? clones = null, bool includeConstrained = true, Func<Expression, string?>? describe = null)
         where T : class
     {
-        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones, describe);
-        if(description is null || (member is not null && isReadonly(member)))
+        if(HeldBy(receiver, access, includeDirectParameters, clones, includeConstrained, describe) is not { } held || (member is not null && isReadonly(member)) || held.Admits(member))
         {
             return null;
         }
 
-        return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, description);
+        return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, held.Description);
     }
 
-    private static string? DescribeReceiver(
-        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null,
+    private static HeldReceiver? HeldBy(
+        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null, bool includeConstrained = true,
         Func<Expression, string?>? describe = null)
     {
         if(receiver is null || describe is not null)
         {
-            return receiver is null ? null : describe!(receiver);
+            return receiver is not null && describe!(receiver) is { } described ? new HeldReceiver(described) : null;
         }
 
         if(RootOf(receiver) is { } root)
         {
-            return ReadonlyReceiverPath.Describe(receiver, root, "local variable");
+            return new HeldReceiver(ReadonlyReceiverPath.Describe(receiver, root, "local variable"));
         }
 
-        return ReadonlyParameterReceivers.PathOf(receiver) is { } path
-            && (path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access))
-                || (includeDirectParameters && (clones is null || !ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones))))
-            ? ReadonlyParameterReceivers.Describe(receiver, path.Root)
+        if(ReadonlyParameterReceivers.PathOf(receiver) is { } path)
+        {
+            var leased = clones is not null && ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones);
+            if(path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access)) || (includeDirectParameters && !leased))
+            {
+                return new HeldReceiver(ReadonlyParameterReceivers.Describe(receiver, path.Root));
+            }
+
+            includeConstrained &= !leased;
+        }
+
+        return includeDirectParameters && includeConstrained && ReadonlyConstrainedReceivers.ParameterOf(receiver) is { } parameter
+            ? new HeldReceiver(ReadonlyConstrainedReceivers.Describe(parameter), ByConstraint: true)
             : null;
     }
 

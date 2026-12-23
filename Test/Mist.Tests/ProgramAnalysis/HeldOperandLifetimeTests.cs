@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -62,16 +63,55 @@ public sealed class HeldOperandLifetimeTests
     }
 
     [Fact]
-    public void AFreshLeafOfASelectionIsNotHeld()
+    public void AFreshLeafOfASelectionIsHeldAndANamedOneStaysItsOwners()
     {
         var fresh = f.New(1);
-        var optional = new UnionType([f.Token, f.Void]);
-        var selection = new CoalesceExpression(HandBuiltModel.Node(), Ref(f.Local("spare", optional)), fresh, f.Token);
-        var call = f.Call(f.Pair, selection, f.Call(f.Risky));
+        var spare = Ref(f.Local("spare", new UnionType([f.Token, f.Void])));
+        var later = f.Call(f.Risky);
+        var call = f.Call(f.Pair, new CoalesceExpression(HandBuiltModel.Node(), spare, fresh, f.Token), later);
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(call)));
 
-        Assert.False(plan.HoldsOperand(fresh));
-        Assert.Empty(HeldOperands.Of(call));
+        Assert.Equal([fresh], HeldOperands.Of(call));
+        Assert.True(plan.HoldsOperand(fresh));
+        Assert.Equal([new LifetimeMark(fresh, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData("call")]
+    [InlineData("construction")]
+    [InlineData("array")]
+    [InlineData("deconstruction")]
+    public void EachFreshLeafOfASwitchIsHeldUntilTheLastLaterOperandThatMayThrowHasRun(string taker)
+    {
+        var first = f.New(1);
+        var second = f.New(2);
+        var (statement, later) = Taking(taker, f.Selected("switch", first, second), mayThrow: true);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+
+        Assert.True(plan.HoldsOperand(first));
+        Assert.True(plan.HoldsOperand(second));
+        Assert.Equal(
+            [new LifetimeMark(first, Owned: false, AtArgument: true), new LifetimeMark(second, Owned: false, AtArgument: true)],
+            plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData("call")]
+    [InlineData("construction")]
+    [InlineData("array")]
+    [InlineData("deconstruction")]
+    public void AnOnlyArmsOwnBindingIsHeldWhereTheArmYieldsIt(string taker)
+    {
+        var binding = f.Local("selected", ownership: OwnershipKind.Owned);
+        var yielded = Ref(binding);
+        var single = new SwitchExpression(HandBuiltModel.Node(), f.New(1),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, binding), null, yielded)], f.Token);
+        var (statement, later) = Taking(taker, single, mayThrow: true);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+
+        Assert.True(plan.HoldsOperand(yielded));
+        Assert.Equal([new LifetimeMark(yielded, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
     [Theory]

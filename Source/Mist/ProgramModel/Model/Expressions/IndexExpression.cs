@@ -39,5 +39,10 @@ internal sealed class IndexExpression(
 
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
+    /// <summary>
+    /// Whether an earlier slot of the same spread reached this very element, so its bounds are judged there.
+    /// </summary>
+    public bool IsRepeated { get; init; }
+
     public override IMistType Type { get; } = type;
 }

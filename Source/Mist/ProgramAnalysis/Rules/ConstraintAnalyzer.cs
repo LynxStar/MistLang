@@ -393,7 +393,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return ConversionClassifier.Classify(argument, constraint, interner) switch
         {
             ConversionKind.Identity or ConversionKind.Unclassified => true,
-            ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint),
+            ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint)
+                && !InheritedAbstracts.Withholds(argument, constraint),
             _ => false,
         };
     }

@@ -61,7 +61,9 @@ internal static partial class UnitHoisting
             AnonymousObjectExpression anonymous => [.. anonymous.Values.Select(value => new Operand(value))],
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],
-            SwitchExpression switchExpression => [new Operand(switchExpression.Scrutinee), .. switchExpression.Arms.SelectMany(Arm)],
+            SwitchExpression switchExpression =>
+                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression)),
+                    .. switchExpression.Arms.SelectMany(Arm)],
             RangeExpression range => [.. new[] { range.Start, range.End }.OfType<Expression>().Select(bound => new Operand(bound))],
             _ => [],
         };
@@ -271,16 +273,17 @@ internal static partial class UnitHoisting
             var reading = ArgumentReading(parameters, slot, method, argument);
             var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
             var target = targets is not null && slot < targets.Count ? targets[slot] : parameter?.Type;
-            var wrapsLoan = parameter is not null && BorrowedCarrier.PassesLoan(parameter, method, target);
-            var carrierSelection = wrapsLoan && parameter is not null && ArgumentKeywords.BorrowsByRef(parameter, method)
-                && target is not null && BodyEmitter.IsSuspendingCarrierSelection(argument, target)
+            var loan = parameter is not null && target is not null && BorrowedCarrier.PassesLoan(parameter, method, target)
                 ? new ArgumentBinding(target, parameter, method) : null;
-            var copiesOnEntry = reading == Reading.Value && !wrapsLoan && parameter is not null
+            var carrierSelection = loan is not null && parameter is not null && ArgumentKeywords.BorrowsByRef(parameter, method)
+                && BodyEmitter.IsSuspendingCarrierSelection(argument, loan.Type)
+                ? loan : null;
+            var copiesOnEntry = reading == Reading.Value && loan is null && parameter is not null
                 && !AsyncLentLocations.TakesCell(method, parameter)
                 && BodyEmitter.ClonesLentArgument(argument, parameter);
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
-                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan, CarrierSelection: carrierSelection, Argument: i)
-                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection, Argument: i);
+                ? new Operand(argument, conditional, CaptureValue: true, Loan: loan, CarrierSelection: carrierSelection, Argument: i)
+                : new Operand(argument, conditional, reading, Loan: loan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection, Argument: i);
         });
     }
 
@@ -347,7 +350,7 @@ internal static partial class UnitHoisting
 
     private static Operand IndexArgument(IndexExpression index)
     {
-        return new Operand(index.Index, Reading: ArgumentReading(index.Indexer?.ParametersList, 0));
+        return new Operand(index.Index, Reading: ArgumentReading(index.Indexer?.ParametersList, 0), Counted: BodyEmitter.CountOf(index) is null ? null : index);
     }
 
     private static IEnumerable<Operand> Target(Expression target)

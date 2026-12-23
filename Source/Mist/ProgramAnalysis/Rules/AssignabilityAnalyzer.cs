@@ -59,6 +59,14 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression call when context.HasFailure(call.Receiver):
                     continue;
+
+                case InvocationExpression { Receiver: MemberAccessExpression access, Method: { Modifiers.IsStatic: false } method }:
+                    CheckExtension(context, access.Receiver, method);
+                    break;
+
+                case ExtensionPropertyAccessExpression { Property: { Modifiers.IsStatic: false } property } access:
+                    CheckExtension(context, access.Receiver, property);
+                    break;
             }
 
             foreach(var target in ValueTargets.Of(node, interner))
@@ -104,6 +112,15 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             {
                 ReportUnwritten(context, unwritten);
             }
+        }
+    }
+
+    private static void CheckExtension(AnalysisContext context, Expression receiver, object member)
+    {
+        if(PositionDecision.ExtensionReceiver(member) is { Type: var target } && InheritedAbstracts.Withholds(receiver.Type, target, toOpen: true))
+        {
+            context.Report(ProgramAnalysisDiagnostics.NoImplicitConversion, receiver.Node, [receiver],
+                DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(target));
         }
     }
 

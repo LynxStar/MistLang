@@ -15,7 +15,7 @@ internal static class AsyncSlotBridgeEmitter
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
-        var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
+        var bridged = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>()
             .Select(mapping => MethodEmitter.Forwarder(mapping,
                 $"{TypeNameEmitter.Emit(mapping.Declarer)}.{OverloadNames.Spelled(mapping.Target)}", diagnostics))
             .Select(form => form.Signature)

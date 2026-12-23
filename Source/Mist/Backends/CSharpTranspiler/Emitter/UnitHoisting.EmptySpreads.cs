@@ -1,6 +1,4 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
@@ -95,13 +93,6 @@ internal static partial class UnitHoisting
 
     private sealed partial class Planner
     {
-        private static bool ReadsTargetAhead(Expression? owner, List<Operand> operands)
-        {
-            return owner is CompoundAssignmentExpression { IncrementForm: IncrementForm.None, Value: not FlagChangeExpression } compound
-                && !ReplaysPattern(compound, operands) && !BodyEmitter.ReturnsLocation(compound.Target) && RunsEmptySpread(compound.Value)
-                && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
-        }
-
         public IReadOnlyList<Step> InlineAhead(List<Operand> operands, int last)
         {
             for(var i = 0; i <= last; i++)

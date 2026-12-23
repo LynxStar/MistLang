@@ -96,11 +96,11 @@ internal static partial class UnitHoisting
                 || Operands(expression).Exists(operand => MayStore(operand.Expression)));
     }
 
-    private static Expression? CompoundTargetReadFirst(Expression? owner)
+    private static bool ReadsCompoundFirst(CompoundAssignmentExpression compound)
     {
-        return owner is CompoundAssignmentExpression { Target: var target, Value: not FlagChangeExpression } && target is MemberAccessExpression or IndexExpression
-            && !OwnedTypes.IsOwnedValue(target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
-            ? target : null;
+        return compound.IncrementForm == IncrementForm.None
+            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+            && (compound.Target is not LocalReferenceExpression || MayChange(new Operand(compound.Target), [new Operand(compound.Value)]));
     }
 
     private static bool IsPlace(Operand operand, Expression? owner)
@@ -242,5 +242,41 @@ internal static partial class UnitHoisting
         }
 
         return installed.Contains(local);
+    }
+
+    private sealed partial class Planner
+    {
+        private IEnumerable<Step> TargetReadFirst(Expression? owner, bool findsPlaceAgain)
+        {
+            var (target, value) = owner switch
+            {
+                AssignmentExpression { IsCoalescing: false } assignment => (assignment.Target, assignment.Value),
+                CompoundAssignmentExpression { Value: not FlagChangeExpression } compound => (compound.Target, compound.Value),
+                _ => (null, null),
+            };
+            if(target is null || value is null)
+            {
+                return [];
+            }
+
+            var steps = new List<Step>();
+            if(!findsPlaceAgain && BodyEmitter.LocationResult(target) is { } location)
+            {
+                if(BodyEmitter.ContainsAwait(value) || Substitution(target) is not null || !spilled.Add(target))
+                {
+                    return [];
+                }
+
+                steps.Add(new Step(target, StepKind.SpillLocation, ReadOnly: location.ReturnsReadonlyRef, ScopedLocation: false));
+            }
+
+            if(owner is CompoundAssignmentExpression update && ReadsCompoundFirst(update)
+                && !Steps.Exists(step => step.Kind == StepKind.ReadCompoundTarget && ReferenceEquals(step.Expression, target)))
+            {
+                steps.Add(new Step(target, StepKind.ReadCompoundTarget));
+            }
+
+            return steps;
+        }
     }
 }

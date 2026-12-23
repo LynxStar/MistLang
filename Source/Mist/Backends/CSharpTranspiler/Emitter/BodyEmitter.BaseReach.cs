@@ -3,9 +3,11 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -68,7 +70,7 @@ internal static partial class BodyEmitter
     private static void EmitReachedIndex(IndexExpression index, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var receiver = index.Receiver;
-        var replayed = index.FromEnd is null || IsBoundCallOperand(receiver)
+        var replayed = index.FromEnd is null || UnitHoisting.HoldsPosition(index) || IsBoundCallOperand(receiver)
             || (IsPlainRead(receiver) && (CountedIndexDistance(index) is LiteralExpression || BaseMembers.UsesConstraint(receiver.Type, reach)));
         IDisposable? location = null;
 
@@ -106,9 +108,9 @@ internal static partial class BodyEmitter
             writer.Append($"{marker}, ");
         }
 
-        if(BaseMembers.CountRead(index, receiver) is { } counted)
+        if(!UnitHoisting.HoldsPosition(index) && BaseMembers.CountRead(index, receiver) is { } counted)
         {
-            writer.Append(CountedOffset(index, RenderAt(counted, PostfixPrecedence, diagnostics), diagnostics));
+            writer.Append(CountedOffset(index, CountedIndexDistance(index), RenderAt(counted, PostfixPrecedence, diagnostics), diagnostics));
         }
         else
         {
@@ -118,9 +120,29 @@ internal static partial class BodyEmitter
         writer.Append("]");
     }
 
-    private static string CountedOffset(IndexExpression index, string count, DiagnosticBag diagnostics)
+    private static string CountedPosition(IndexExpression index, DiagnosticBag diagnostics)
     {
-        if(CountedIndexDistance(index) is not { } distance || IsBoundCallOperand(index.Index))
+        return CountedOffset(index, WrittenDistance(index), RenderCount(index, CountOf(index)!, diagnostics), diagnostics);
+    }
+
+    internal static Property? CountOf(IndexExpression index)
+    {
+        return index.FromEnd is { } counted ? counted.Count
+            : index is { Indexer: null, Slice: null } && Indexability.IsIndex(index.Index.Type) && !StorageLocations.HoldsElements(index.Receiver.Type)
+                ? Indexability.Count(index.Receiver.Type, scope: null)?.Property
+                : null;
+    }
+
+    private static string RenderCount(IndexExpression index, Property count, DiagnosticBag diagnostics)
+    {
+        return Based(index) is not null && BaseMembers.CountRead(index, index.Receiver) is { } read
+            ? RenderAt(read, PostfixPrecedence, diagnostics)
+            : $"{RenderAt(index.Receiver, PostfixPrecedence, diagnostics)}.{IdentifierSpelling.Of(count.Name)}";
+    }
+
+    private static string CountedOffset(IndexExpression index, Expression? distance, string count, DiagnosticBag diagnostics)
+    {
+        if(distance is null || IsBoundCallOperand(index.Index))
         {
             return $"(({TypeNameEmitter.Emit(index.Index.Type)})({RenderAt(index.Index, AssignmentPrecedence, diagnostics)})).GetOffset({count})";
         }

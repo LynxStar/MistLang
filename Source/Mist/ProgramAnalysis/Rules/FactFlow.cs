@@ -63,6 +63,12 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.Assume, Node: Expression condition }:
                 return Learn(state, condition, step.Holds);
 
+            case { Kind: FlowStepKind.Match, Node: SwitchArm arm, SelectionTarget: { } matched }:
+                return Tested(state, matched, arm, holds: true);
+
+            case { Kind: FlowStepKind.End, Holds: false, RejectedGuard: false, Node: SwitchArm arm, SelectionTarget: { } passed }:
+                return Tested(state, passed, arm, holds: false);
+
             case { Kind: FlowStepKind.Bind, Variable: { } bound } when state.PatternSources.TryGetValue(bound, out var scrutinee):
                 return Give(state, bound, scrutinee, matched: true);
 
@@ -129,6 +135,9 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.End, Holds: true, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
                 return Select(state, selection, arm.Result);
 
+            case { Kind: FlowStepKind.Run, Node: IsPatternExpression }:
+                return Asked(state, step);
+
             case { Kind: FlowStepKind.Run, Node: NewExpression creation }:
                 return ApplyWrites(state, creation);
 
@@ -147,7 +156,7 @@ internal sealed partial class FactFlow(
                     state = ApplyWrites(state, expression);
                 }
 
-                var term = reading.Read(ref state, expression);
+                var term = Answer(ref state, step) ?? reading.Read(ref state, expression);
                 if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
                 {
                     state = CarrySlots(state, term, expression, tuple, expression.Type);
@@ -159,7 +168,7 @@ internal sealed partial class FactFlow(
                     Bindings = expression is SwitchExpression && created.Bindings.Get(expression) is not null ? created.Bindings.Remove([expression]) : created.Bindings,
                     Results = created.Results.SetItem(expression, term),
                 };
-                return RangeProof.AfterEvaluation(state, expression, reading);
+                return Asked(Kept(RangeProof.AfterEvaluation(state, expression, reading), expression), step);
 
             default:
                 return state;
@@ -642,57 +651,14 @@ internal sealed partial class FactFlow(
                 state = RememberLength(state, comparison.Right, comparison.Left, Mirrored(positive ? kind : Flipped(kind)));
             }
         }
-        else if(condition is IsPatternExpression test && IntegralTypes.Range(test.Scrutinee.Type) is not null && Requirement.Of(test.Pattern) is { } required)
+        else if(condition is IsPatternExpression test)
         {
-            var term = reading.Read(ref state, test.Scrutinee);
-            var current = state;
-            var denial = ContractReader.Denial(required, term, bound => reading.Symbol(ref current, bound));
-            state = current;
-            if(denial is not null)
-            {
-                if(!holds)
-                {
-                    state = state with { Bag = state.Bag.AddAlternatives(denial) };
-                }
-                else
-                {
-                    state = state with { Bag = state.Bag.AddAlternatives(ContractReader.Intervals(required.Values, term)) };
-                    foreach(var bound in required.Bounds)
-                    {
-                        if(reading.Symbol(ref state, bound) is { } symbol)
-                        {
-                            state = state with { Bag = state.Bag.Add(ContractReader.Compare(term, bound.Kind, symbol)) };
-                        }
-                    }
-                }
-            }
-        }
-        else if(condition is IsPatternExpression realTest && RealRequirement.KindOf(realTest.Scrutinee.Type) is { } realKind
-            && RealRequirement.Of(realTest.Pattern, realKind) is { } matched)
-        {
-            if(RealFacts.Within(holds ? matched : matched.Not(), reading.Read(ref state, realTest.Scrutinee)) is { } within)
-            {
-                state = state with { Bag = within is [var only] ? only.Facts.Aggregate(state.Bag, (bag, fact) => bag.Add(fact)) : state.Bag.AddAlternatives(within) };
-            }
-        }
-        else if(condition is IsPatternExpression textTest && holds && IsString(textTest.Scrutinee.Type) && Matching.Stated(textTest.Pattern) is { Length: > 0 } patterns
-            && reading.Read(ref state, textTest.Scrutinee) is { Constant.IsZero: true, Variables: [var text] } read && read.Multipliers[0].IsOne)
-        {
-            var witness = FactReading.Fresh(ref state, textTest.Scrutinee.Type, RefinementFindings.Display(textTest.Scrutinee), textTest.Node);
-            state = state with
-            {
-                Bag = state.Bag.Add(new Fact(new Term(witness).Subtract(new Term(text)), Relation.Equal)),
-                Details = state.Details.SetItem(witness, Knowledge.Unknown with { Matches = [.. patterns] }),
-            };
+            state = LearnPattern(state, new Subject(test.Scrutinee), test.Pattern, test.Node, holds);
         }
         else if(condition is LocalReferenceExpression { Type.FullyQualifiedName: "Standard.Boolean" } boolean)
         {
             var term = reading.Read(ref state, boolean);
             state = state with { Bag = state.Bag.Add(new Fact(term.Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
-        }
-        else if(condition is IsPatternExpression patternTest)
-        {
-            state = SlotReads.LearnPattern(state, reading, patternTest, holds);
         }
 
         return LearnSide(state, condition, holds);

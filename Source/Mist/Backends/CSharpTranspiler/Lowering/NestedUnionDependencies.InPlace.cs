@@ -32,7 +32,7 @@ internal sealed partial class NestedUnionDependencies
         foreach(var instance in instances.Where(instance => instance.TypeArguments.Any(NamesRestricted)))
         {
             var places = Places(instance).ToList();
-            foreach(var type in Written(instance, bodies.Value).SelectMany(Named).Where(type => !Reaches(places, type)))
+            foreach(var type in Written(instance, bodies.Value, copy: null).SelectMany(Named).Where(type => !Reaches(places, type)))
             {
                 yield return type;
             }
@@ -78,7 +78,7 @@ internal sealed partial class NestedUnionDependencies
         {
             yield return place;
             var instance = place as ConstructedType;
-            place = instance is not null && Specialized(instance) is not null && (Placement(instance) ?? NestedUnionPlacement.ForPayload(instance)) is { } placement
+            place = instance is not null && Specialized(instance) is not null && (Placement(instance) ?? ForPayload(instance)) is { } placement
                 ? (IMistType?)placement.Construction ?? placement.Owner
                 : (IMistType?)instance?.Enclosing ?? (Definition(place) as MistType)?.DeclaringType;
         }
@@ -110,7 +110,12 @@ internal sealed partial class NestedUnionDependencies
 
     private Accessibility EmittedAccess(IMistType type)
     {
-        return GrantsAssemblyAccess(type) ? Accessibility.Internal
-            : EmittedSite(type)?.Access ?? CarrierVisibility.Restrict(Declarations.ModifiersOf(Definition(type))?.Accessibility ?? Accessibility.Public, Specialized(type));
+        return GrantsAssemblyAccess(type) ? Accessibility.Internal : UngrantedAccess(type);
+    }
+
+    private Accessibility UngrantedAccess(IMistType type)
+    {
+        return EmittedSite(type)?.Access
+            ?? CarrierVisibility.RestrictInPlace(Declarations.ModifiersOf(Definition(type))?.Accessibility ?? Accessibility.Public, Specialized(type));
     }
 }

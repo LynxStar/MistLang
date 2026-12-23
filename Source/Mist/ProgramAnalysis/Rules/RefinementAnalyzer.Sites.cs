@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -21,12 +20,10 @@ internal sealed partial class RefinementAnalyzer
         {
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step switch
             {
-                { Kind: FlowStepKind.Evaluate, Node: Expression getter }
-                    when sites.TargetOf(getter) is { IsPropertyGetter: true } returned && Refined(returned.Type) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
                     when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) && !EntersPlain(met, owed) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
-                { Node: ForEachStatement loop } => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.OfLoop(loop.Collection.Type), loop.Variable.Type),
+                { Node: ForEachStatement loop } => Iterated(loop) is { } read && OwesElement(read),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(OwesElement),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
@@ -79,8 +76,24 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
+        private static IndexExpression AsWritten(IndexExpression index)
+        {
+            return (index.Receiver, index.Index) is (SpreadSourceExpression, _) or (_, SpreadSourceExpression)
+                ? new IndexExpression(
+                    index.Node, (index.Receiver as SpreadSourceExpression)?.Operand ?? index.Receiver,
+                    (index.Index as SpreadSourceExpression)?.Operand ?? index.Index, index.Type)
+                { ParameterType = index.ParameterType }
+                : index;
+        }
+
         private void NeedIndex(FactState state, IndexExpression index)
         {
+            if(index.IsRepeated)
+            {
+                return;
+            }
+
+            index = AsWritten(index);
             if(FactFlow.Refused(state, index.Receiver, lifted, factReading))
             {
                 return;

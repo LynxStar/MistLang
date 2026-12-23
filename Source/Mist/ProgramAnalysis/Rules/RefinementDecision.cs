@@ -11,14 +11,16 @@ internal static class RefinementDecision
 {
     public static MistDiagnostic? Judge(
         Expression value, IMistType target, Admitted known, LiteralValue? literal = null, RealSet? real = null,
-        bool onConstraint = false)
+        bool onConstraint = false, TimeSpan? matchLimit = null)
     {
-        return Judge(value, target, known, literal, real, onConstraint, LiteralPredicates.MatchLimit);
+        return Judge(value, target, known, literal, real, onConstraint, matchLimit ?? LiteralPredicates.MatchLimit, PlainEntry.Factory, out _);
     }
 
-    internal static MistDiagnostic? Judge(
-        Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, bool onConstraint, TimeSpan matchLimit)
+    public static MistDiagnostic? Judge(
+        Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, bool onConstraint, TimeSpan matchLimit,
+        PlainEntry plain, out IMistType? spelled)
     {
+        spelled = null;
         if(value.Type is ErrorType)
         {
             return null;
@@ -30,6 +32,11 @@ internal static class RefinementDecision
                 is ConversionKind.Identity or ConversionKind.Implicit || ConstantConversion.Fits(value, constituent))).ToList();
 
         if(considered.Count == 0 || considered.Any(constituent => Satisfied(value, constituent, known, literal, real, matchLimit)))
+        {
+            return null;
+        }
+
+        if(PlainConstituent.Admits(target, value, plain, out spelled))
         {
             return null;
         }

@@ -66,6 +66,11 @@ internal static class BodyWalker
         return Returns(node).Where(returned => returned is { IsRef: true, Value: not null });
     }
 
+    public static IEnumerable<Expression> Returned(object node, bool byReference)
+    {
+        return Returns(node).Where(returned => returned.Value is not null && returned.IsRef == byReference).Select(returned => returned.Value!);
+    }
+
     public static IEnumerable<ReturnStatement> Returns(object node)
     {
         return node switch

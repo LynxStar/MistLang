@@ -113,7 +113,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression { Type: not ErrorType } met }
                 && sites.TargetOf(met) is { OwesRefinement: true } owed && !EntersPlain(met, owed) && !refused.Contains(met))
             {
-                NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None);
+                NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None, owed.Plain);
             }
         }
 
@@ -121,14 +121,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
-                if(closing.IsPropertyGetter)
-                {
-                    Need(state, met, closing.Type, met, meeting: closing.Meeting);
-                }
-                else
-                {
-                    NeedClosing(state, met, closing.Type, closing.Meeting);
-                }
+                NeedClosing(state, met, closing.Type, closing.Meeting);
             }
 
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })
@@ -162,9 +155,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.OfLoop(loop.Collection.Type) is { } element:
-                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
-                        SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when Iterated(loop) is { } read:
+                    NeedElement(state, read);
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
@@ -191,7 +183,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     var result = CompoundValue(ref state, compound);
                     if(NeedOperands(state, (BinaryExpression)result))
                     {
-                        Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target));
+                        Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target), plain: PlainEntry.None);
                     }
 
                     if(compound.Target is IndexExpression incremented)
@@ -307,7 +299,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void Need(
             FactState state, Expression value, IMistType target, Expression at, string? onConstraint = null,
-            Expression? measured = null, Reading? reading = null, SlotMeeting? meeting = null)
+            Expression? measured = null, Reading? reading = null, SlotMeeting? meeting = null, PlainEntry plain = PlainEntry.Factory)
         {
             reading ??= Reading.None;
 
@@ -322,11 +314,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 return;
             }
 
-            NeedRefinement(state, value, target, at, onConstraint, measured, reading);
+            NeedRefinement(state, value, target, at, onConstraint, measured, reading, plain);
         }
 
         private void NeedRefinement(
-            FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading)
+            FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading,
+            PlainEntry plain, LocalVariable? variable = null)
         {
             var considered = Considered(target, value.Type, value);
 
@@ -364,10 +357,17 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             var decided = considered.All(constituent => Requirement.OfType(constituent) is not { Bounds.Length: > 0 });
 
+            IMistType? spelled = null;
             if(decided
-                ? RefinementDecision.Judge(value, target, known.Values, literal, known.Real, onConstraint is not null, matchLimit) is null
-                : AnySatisfied(known, considered, value.Type, reading, measured, Length(state, measured), literal, value))
+                ? RefinementDecision.Judge(value, target, known.Values, literal, known.Real, onConstraint is not null, matchLimit, plain, out spelled) is null
+                : AnySatisfied(known, considered, value.Type, reading, measured, Length(state, measured), literal, value)
+                    || PlainConstituent.Admits(target, value, plain, out spelled))
             {
+                if(spelled is not null)
+                {
+                    context.Refinements.Enter((object?)variable ?? value, spelled, target);
+                }
+
                 return;
             }
 

@@ -285,14 +285,12 @@ internal static partial class BodyEmitter
 
     private static string ResolveAccessorIndex(IndexExpression index, string argument, DiagnosticBag diagnostics)
     {
-        if(index.FromEnd is not { } counted)
+        if(index.FromEnd is not { } counted || UnitHoisting.HoldsPosition(index))
         {
             return argument;
         }
 
-        var count = Based(index) is not null && BaseMembers.CountRead(index, index.Receiver) is { } read
-            ? RenderAt(read, PostfixPrecedence, diagnostics)
-            : $"{RenderAt(index.Receiver, PostfixPrecedence, diagnostics)}.{IdentifierSpelling.Of(counted.Count.Name)}";
+        var count = RenderCount(index, counted.Count, diagnostics);
         if(CountedIndexDistance(index) is not null)
         {
             var distance = TemporaryName();
@@ -304,8 +302,12 @@ internal static partial class BodyEmitter
 
     private static Expression? CountedIndexDistance(IndexExpression index)
     {
-        return index.FromEnd is not null && index.Index is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } fromEnd
-            ? fromEnd.Operand : null;
+        return index.FromEnd is not null && !UnitHoisting.HoldsPosition(index) ? WrittenDistance(index) : null;
+    }
+
+    private static Expression? WrittenDistance(IndexExpression index)
+    {
+        return index.Index is UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd } fromEnd ? fromEnd.Operand : null;
     }
 
     private static bool TryEmitConstructedPropertyAssignment(

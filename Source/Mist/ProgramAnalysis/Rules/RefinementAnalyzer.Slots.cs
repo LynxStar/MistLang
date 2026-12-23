@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -115,7 +116,7 @@ internal sealed partial class RefinementAnalyzer
             {
                 NeedRefinement(
                     state, read.Value, read.Variable.Type, read.Source,
-                    onConstraint: null, measured: null, Reading.None);
+                    onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion, read.Variable);
             }
         }
 
@@ -206,6 +207,11 @@ internal sealed partial class RefinementAnalyzer
 
             var (site, taker) = holding.Returned ? NestedHolding.Site(context, value) : (HeldAt.Elsewhere, null);
             return holding.Explain(call, written.Spelling, site, taker);
+        }
+
+        private static ElementRead? Iterated(ForEachStatement loop)
+        {
+            return EnumerableElement.OfLoop(loop.Collection.Type) is { } element ? new ElementRead(loop.Collection, element, loop.ElementConversion, loop.Variable) : null;
         }
 
         private static IEnumerable<ElementRead> Deconstructed(TupleDeconstructionStatement deconstruction)

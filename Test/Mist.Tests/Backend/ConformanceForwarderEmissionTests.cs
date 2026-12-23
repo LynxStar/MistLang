@@ -55,9 +55,9 @@ public sealed class ConformanceForwarderEmissionTests
         {
             Assembly = new MistAssembly("Clr", MistAssemblyKind.Ambient),
         };
-        var slot = Held("Held", contract);
+        var slot = held("Held", contract);
         var conformer = new ClassType("Thing", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
-        var source = Held(answer == "qualified" ? "Held" : "Kept", conformer, answer == "qualified" ? contract : null);
+        var source = held(answer == "qualified" ? "Held" : "Kept", conformer, answer == "qualified" ? contract : null);
         var writer = new CSharpWriter();
 
         if(answer == "qualified")
@@ -74,7 +74,7 @@ public sealed class ConformanceForwarderEmissionTests
 
         Assert.Equal(expected, writer.ToString().Split('\n').Select(line => line.Trim()).Last(line => line.Length > 0));
 
-        Property Held(string name, MemberType owner, AbstractType? closing = null)
+        Property held(string name, MemberType owner, AbstractType? closing = null)
         {
             var property = new Property(name, integer, DeclarationFragments.Public)
             {

@@ -58,6 +58,93 @@ public sealed class SlotAnchorEmissionTests
             writer.ToString().Trim());
     }
 
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, " && (bool)(((dynamic)__e1).__M == 3)")]
+    public void ATestHoldingAnUnknownArgumentAsksTheObjectWhateverItsAnchorIs(bool literal, string compared)
+    {
+        var grid = Grid(out var slot, "T");
+        var asked = slots.Closed(grid, UnknownType.Instance, literal ? slots.Literal(3) : UnknownType.Instance);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal(
+            $"(x is object __e1 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Grid<object, MistǀUnknownClosing.AnyIntegral>)){compared})",
+            Asked(asked));
+    }
+
+    [Fact]
+    public void ATestHoldingAnUnknownArgumentBesideASlotTheObjectCannotStateNamesTheView()
+    {
+        var grid = Grid(out var slot, "T");
+        var sized = Grid(out var sizedSlot, "T", "U");
+        using var routes = SlotRoutes.Enter([slot, sizedSlot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.StartsWith(
+            "(x is Probe.Gridǀ<dynamic> __e2 && ",
+            Asked(slots.Closed(grid, slots.Closed(grid, UnknownType.Instance, slots.Literal(3)), UnknownType.Instance)));
+        Assert.StartsWith(
+            "(x is Probe.Gridǀ<object, int[]> __e2 && ",
+            Asked(slots.Closed(sized, UnknownType.Instance, slots.ArrayOf(slots.Literal(4)), UnknownType.Instance)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATestHoldingAnUnknownArgumentBindsACopyOfTheStructsOwnType(bool conjoined)
+    {
+        var grid = Grid(out var slot, "T");
+        var asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        var bound = new LocalVariable("c", asked);
+        Pattern pattern = conjoined
+            ? new ConjunctionPattern(HandBuiltModel.Node(), asked,
+                [new TypeTestPattern(HandBuiltModel.Node(), asked, null), new CatchAllPattern(HandBuiltModel.Node(), asked, bound)])
+            : new TypeTestPattern(HandBuiltModel.Node(), asked, bound);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        var emitted = Asked(pattern);
+
+        Assert.Matches(@"^\(x is Probe\.Gridǀ<object> (__e\d+) && \(\1\.ǀAs<Anchor_Integral_Min_Max>\(\) is var ", emitted);
+        Assert.DoesNotContain("(dynamic)", emitted);
+    }
+
+    [Fact]
+    public void AnAsHoldingAnUnknownArgumentAsksTheObjectAndAnswersACopyOfIt()
+    {
+        var grid = Grid(out var slot, "T");
+        var asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        var emitted = PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), asked, AsConversionKind.Narrowing, null, asked));
+
+        Assert.StartsWith("(x is object __as0 && MistǀUnknownClosing.Is(__as0, ", emitted);
+        Assert.Contains(" ? (dynamic)System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(__as0) : ", emitted);
+    }
+
+    private string Asked(IMistType asked)
+    {
+        return Asked(new TypeTestPattern(HandBuiltModel.Node(), asked, null));
+    }
+
+    private string Asked(Pattern pattern)
+    {
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
+            pattern, slots.Refinements.Bool));
+    }
+
+    private StructType Grid(out TypeParameter slot, params string[] names)
+    {
+        var grid = HandBuiltModel.Struct($"Grid<{new string(',', names.Length)}>");
+        grid.TypeParametersList.AddRange(names.Select((name, ordinal) => new TypeParameter(name, ordinal, grid.Scope, grid)));
+        slot = new TypeParameter("M", names.Length, grid.Scope, grid) { IsDependent = true, Domain = (MistType)slots.Int };
+        grid.TypeParametersList.Add(slot);
+        return grid;
+    }
+
     [Fact]
     public void ACarrierTheProgramAlreadyDeclaresIsNotDeclaredAgain()
     {

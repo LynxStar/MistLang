@@ -29,7 +29,8 @@ public sealed class ReplacementLifetimeEmissionTests
             Declare(local, null), f.If(HandBuiltModel.Block(Run(Assign(local, Made(type))))), Run(Assign(local, Made(type)))));
 
         var held = Assert.Single(Regex.Matches(emitted, @"Derived slot = default!;\s*var (?<held>__e\d+) = false;")).Groups["held"].Value;
-        _ = Assert.Single(Regex.Matches(emitted, @"\.Drop\(\);"));
+        Assert.Equal(2, Regex.Matches(emitted, @"\.Drop\(\);").Count);
+        Assert.Matches($@"finally\s*\{{\s*if \({held}\)\s*\{{\s*slot\.Drop\(\);", emitted);
         Assert.Matches($@"MistExchange\.Assign<Derived>\(ref slot, new Derived\(\), .*\.Drop\(\); \}}, ref {held}\)", emitted);
     }
 

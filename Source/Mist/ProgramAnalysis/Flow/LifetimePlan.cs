@@ -125,26 +125,33 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public LifetimeRelease ReleaseOf(object owner)
     {
-        return Covers(owner) && automatic.Contains(owner) ? Owing(owner) : LifetimeRelease.None;
+        if(!Covers(owner) || !automatic.Contains(owner) || !owed.Contains(owner))
+        {
+            return LifetimeRelease.None;
+        }
+
+        return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
     /// <summary>
-    /// What is left of a release a whole-body approximation decided: a value a followed owner handed on, which the
-    /// replacement of another may since have ended, is not released again.
+    /// What is left of a release a whole-body approximation decided: a path that handed a followed parameter on does
+    /// not release it.
     /// </summary>
     public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
     {
-        return approximated is LifetimeRelease.AtExit && followed.Contains(owner) ? Owing(owner) : approximated;
+        return approximated is not LifetimeRelease.AtExit || !Follows(owner) ? approximated
+            : !owed.Contains(owner) ? LifetimeRelease.None
+            : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
-    public bool FlagsOnlyReplacement(object owner)
+    public bool Follows(object owner)
     {
-        return followed.Contains(owner) && replacementFlags.Contains(owner);
+        return followed.Contains(owner);
     }
 
-    private LifetimeRelease Owing(object owner)
+    internal void Follow(object owner)
     {
-        return !owed.Contains(owner) ? LifetimeRelease.None : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+        _ = followed.Add(owner);
     }
 
     public bool HoldsOperand(Expression operand)
@@ -215,11 +222,6 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         {
             _ = automatic.Add(owner);
         }
-    }
-
-    internal void Follow(object owner)
-    {
-        _ = followed.Add(owner);
     }
 
     public Holding EntryOf(object owner)

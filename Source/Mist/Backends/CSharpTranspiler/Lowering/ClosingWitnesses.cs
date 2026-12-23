@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,26 +25,36 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// test and the stamp; two witnesses of one C# type are the same closing exactly when their values are equal. A
 /// witnessed type has no constructor a C# constructor constraint could call, so a parameter some closing fills with
 /// one, or with a parameter so filled, declares none in C# and builds only through its constructor witness, whose
-/// factory supplies the witness.
+/// factory supplies the witness. So does a parameter whose constraint names a type no public interface can
+/// (<see cref="ConstructorConstraintInterfaces.IsConfined(TypeParameter)"/>).
 /// A parameter of a type with static storage that <see cref="LengthClosings"/> finds filled at two lengths of one C#
 /// type takes a witness too, and so does each parameter that passes it a length. Its witness holds the lengths apart
 /// from the values, because static storage is one per closing and a test does not ask an array's length. A type witnessed
 /// only on account of lengths keeps the constructors C# would have without them, <see cref="UnwitnessedConstructor"/>.
 /// A struct CLR code zeroed has no witness, and reads the shared one where its argument is an ordinary type. A type
 /// whose closing needs a witness of its own carries the <see cref="Mark"/> attribute, by which the runtime tells it
-/// apart: a zeroed struct closed with it has lost the values, and no answer would be right.
+/// apart: a zeroed struct closed with it has lost the values, and no answer would be right. A carried union that holds
+/// no value has lost nothing, so its carrier answers with the witness (<see cref="Describe"/>), unless two unions that
+/// ask different questions share the carrier.
 /// </summary>
-internal sealed class ClosingWitnesses : IDisposable
+internal sealed partial class ClosingWitnesses : IDisposable
 {
     public const string Runtime = "MistClosing";
 
     private const string Marker = "MistDescribed";
+
+    private const string Describer = "MistDescribes";
+
+    private const string Holder = "MistWitness";
 
     [ThreadStatic]
     private static ClosingWitnesses? current;
 
     [ThreadStatic]
     private static bool used;
+
+    [ThreadStatic]
+    private static bool describes;
 
     private readonly HashSet<TypeParameter> witnessed;
 
@@ -55,15 +66,28 @@ internal sealed class ClosingWitnesses : IDisposable
 
     private readonly HashSet<TypeParameter> plainlyFactored;
 
+    private readonly bool readsZeroed;
+
+    private readonly Lazy<ILookup<string, UnionType>> filling;
+
     private ClosingWitnesses(
         HashSet<TypeParameter> witnessed, HashSet<TypeParameter> factored, HashSet<TypeParameter> sized, HashSet<TypeParameter> plain,
-        HashSet<TypeParameter> plainlyFactored)
+        HashSet<TypeParameter> plainlyFactored, Func<IEnumerable<IMistType>> arguments)
     {
         this.witnessed = witnessed;
         this.factored = factored;
         this.sized = sized;
         this.plain = plain;
         this.plainlyFactored = plainlyFactored;
+        readsZeroed = witnessed.Any(parameter => !plain.Contains(parameter) && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && HoldsStruct(owner));
+        filling = new Lazy<ILookup<string, UnionType>>(() => arguments().Select(UnknownUnions.Carrier).OfType<UnionType>()
+            .Distinct<UnionType>(ReferenceEqualityComparer.Instance).Where(union => TypeParameterReach.Collect(union).Count == 0)
+            .ToLookup(UnionCarrierNames.CarrierName, StringComparer.Ordinal));
+    }
+
+    private static bool HoldsStruct(MemberType type)
+    {
+        return type is StructType || type.NestedTypes.OfType<MemberType>().Any(HoldsStruct);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -74,7 +98,8 @@ internal sealed class ClosingWitnesses : IDisposable
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var valued = Decide(sensitivity, closings, answers);
-        var built = Factored(closings, answers, valued);
+        var confined = Declared(model).Where(ConstructorConstraintInterfaces.IsConfined).ToList();
+        var built = Factored(closings, answers, valued, confined);
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
@@ -82,25 +107,31 @@ internal sealed class ClosingWitnesses : IDisposable
 
         if(sized.Count == 0)
         {
-            return Enter(valued, built);
+            return Enter(valued, built, arguments: arguments);
+        }
+
+        IEnumerable<IMistType> arguments()
+        {
+            return SlotSensitivity.Closings(model, roots).SelectMany(fill => fill.Definition.TypeParametersList.Zip(fill.Arguments))
+                .Where(fill => IsWitnessed(fill.First)).Select(fill => fill.Second);
         }
 
         var witnessed = Decide(sensitivity, closings, answers, sized);
-        var factored = Factored(closings, answers, witnessed);
-        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)));
+        var factored = Factored(closings, answers, witnessed, confined);
+        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments);
     }
 
     public static IDisposable Enter(
         IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? factoredParameters = null,
         IEnumerable<TypeParameter>? sizedParameters = null, IEnumerable<TypeParameter>? plainParameters = null,
-        IEnumerable<TypeParameter>? plainlyFactoredParameters = null)
+        IEnumerable<TypeParameter>? plainlyFactoredParameters = null, Func<IEnumerable<IMistType>>? arguments = null)
     {
         current = new ClosingWitnesses(
             new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(factoredParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(sizedParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(plainParameters ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance));
+            new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []));
         return current;
     }
 
@@ -112,6 +143,7 @@ internal sealed class ClosingWitnesses : IDisposable
     public static void Reset()
     {
         used = false;
+        describes = false;
     }
 
     public static bool Used()
@@ -219,9 +251,10 @@ internal sealed class ClosingWitnesses : IDisposable
     public static HashSet<TypeParameter> Factored(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
-        IReadOnlySet<TypeParameter> witnessedParameters)
+        IReadOnlySet<TypeParameter> witnessedParameters,
+        IEnumerable<TypeParameter>? confined = null)
     {
-        var found = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var found = new HashSet<TypeParameter>(confined ?? [], ReferenceEqualityComparer.Instance);
         var fills = closings.Where(fill => !SlotSensitivity.IsClrGeneric(fill.Definition)).ToList();
         var linked = answers.ToList();
         var changed = true;
@@ -260,6 +293,13 @@ internal sealed class ClosingWitnesses : IDisposable
         }
 
         return found;
+    }
+
+    private static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
+    {
+        var hosts = SourceTypes.Of(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
+        return hosts.Concat(hosts.OfType<IMethodHost>().SelectMany(host => host.MethodsList))
+            .SelectMany(generic => generic.TypeParametersList);
     }
 
     private static bool StoresWitness(MemberType declaration, IReadOnlySet<TypeParameter> witnessedParameters)
@@ -360,7 +400,7 @@ internal sealed class ClosingWitnesses : IDisposable
         return current?.plain.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
     }
 
-    private static bool ReadsZeroed => SlotRoutes.RoutesAny && current?.witnessed.Any(parameter => !current.plain.Contains(parameter)) == true;
+    private static bool ReadsZeroed => current?.readsZeroed == true;
 
     public static string? Unwitnessed(TypeParameter parameter, MemberType type)
     {
@@ -389,9 +429,25 @@ internal sealed class ClosingWitnesses : IDisposable
         return $"[{TypeNames.Attribute(Marker)}({(nested ? "true" : "false")})]";
     }
 
+    public static (string Contract, string Member)? Describe(string carrier)
+    {
+        if(!ReadsZeroed || current!.filling.Value[carrier].Select(BodyEmitter.ValuelessWitness).Distinct(StringComparer.Ordinal).ToList() is not [{ } witness])
+        {
+            return null;
+        }
+
+        describes = true;
+        return (TypeNames.Of(Describer), $"object {TypeNames.Of(Describer)}.Describe() => {witness};");
+    }
+
     public static string Field(TypeParameter parameter)
     {
         return $"{Name(parameter)}{SlotAnchors.Stored}";
+    }
+
+    public static string Held(TypeParameter parameter)
+    {
+        return $"{TypeNames.Of(Holder)}<{DependentCarrierNames.Parameter(parameter)}>";
     }
 
     public static string Name(TypeParameter parameter)
@@ -408,227 +464,5 @@ internal sealed class ClosingWitnesses : IDisposable
     {
         used = true;
         return $"{TypeNames.Of(Runtime)}<{type}>";
-    }
-
-    public static void Emit(CSharpWriter writer)
-    {
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"public sealed class {Runtime}<T> : {TypeNames.Of("System.IEquatable")}<{Runtime}<T>>");
-
-        using(writer.Block())
-        {
-            writer.WriteLine($"public static readonly {Runtime}<T> Plain = new {Runtime}<T>({TypeNames.Of("System.Array")}.Empty<object>(), static (value, values) => value is T, null);");
-            writer.WriteBlankLine();
-
-            if(ReadsZeroed)
-            {
-                writer.WriteLine($"public static readonly {Runtime}<T> Zeroed = {Marker}Attribute.On(typeof(T), false) ? null : Plain;");
-                writer.WriteBlankLine();
-            }
-
-            writer.WriteLine("public readonly object[] Values;");
-            writer.WriteBlankLine();
-
-            if(HoldsLengths)
-            {
-                writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
-                writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths }};");
-                writer.WriteBlankLine();
-            }
-
-            writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object, object[], bool> test;");
-            writer.WriteBlankLine();
-            writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
-            writer.WriteBlankLine();
-            var enters = HeldUnions.Reenters;
-            var enter = $"{TypeNames.Of("System.Func")}<object, object[], object> enter";
-            if(enters)
-            {
-                writer.WriteLine($"private readonly {enter};");
-                writer.WriteBlankLine();
-            }
-
-            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp{(enters ? $", {enter} = null" : "")})");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("Values = values;");
-                writer.WriteLine("this.test = test;");
-                writer.WriteLine("this.stamp = stamp;");
-                if(enters)
-                {
-                    writer.WriteLine("this.enter = enter;");
-                }
-            }
-
-            if(enters)
-            {
-                writer.WriteBlankLine();
-                writer.WriteLine("public object Enter(object value)");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("return enter == null ? value : enter(value, Values);");
-                }
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public bool Is(object value)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("return test(value, Values);");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public T Stamp()");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("return stamp == null ? default(T) : stamp(Values);");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public bool Same(object[] values)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("if (values.Length != Values.Length)");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("return false;");
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine("for (var i = 0; i < Values.Length; i++)");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("if (!object.Equals(Values[i], values[i]))");
-
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("return false;");
-                    }
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine("return true;");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine($"public bool Equals({Runtime}<T> other)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine($"return other != null && Same(other.Values){(HoldsLengths ? $" && {TypeNames.Of("System.Linq.Enumerable")}.SequenceEqual(Lengths, other.Lengths)" : "")};");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public override bool Equals(object other)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine($"return Equals(other as {Runtime}<T>);");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine("public override int GetHashCode()");
-
-            using(writer.Block())
-            {
-                writer.WriteLine($"var hash = new {TypeNames.Of("System.HashCode")}();");
-                writer.WriteBlankLine();
-                writer.WriteLine("foreach (var value in Values)");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("hash.Add(value);");
-                }
-
-                if(HoldsLengths)
-                {
-                    writer.WriteBlankLine();
-                    writer.WriteLine("foreach (var length in Lengths)");
-
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("hash.Add(length);");
-                    }
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine("return hash.ToHashCode();");
-            }
-        }
-
-        if(ReadsZeroed)
-        {
-            EmitMarker(writer);
-        }
-    }
-
-    private static void EmitMarker(CSharpWriter writer)
-    {
-        var type = TypeNames.Of("System.Type");
-        writer.WriteBlankLine();
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"internal sealed class {Marker}Attribute : {TypeNames.Of("System.Attribute")}");
-
-        using(writer.Block())
-        {
-            writer.WriteLine("private readonly bool nested;");
-            writer.WriteBlankLine();
-            writer.WriteLine($"public {Marker}Attribute(bool nested)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("this.nested = nested;");
-            }
-
-            writer.WriteBlankLine();
-            writer.WriteLine($"public static bool On({type} type, bool inside)");
-
-            using(writer.Block())
-            {
-                writer.WriteLine("if (type.HasElementType)");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("return On(type.GetElementType(), true);");
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine($"foreach (var mark in type.GetCustomAttributes(typeof({Marker}Attribute), false))");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine($"if (!inside || (({Marker}Attribute)mark).nested)");
-
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("return true;");
-                    }
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine("foreach (var argument in type.GetGenericArguments())");
-
-                using(writer.Block())
-                {
-                    writer.WriteLine("if (On(argument, true))");
-
-                    using(writer.Block())
-                    {
-                        writer.WriteLine("return true;");
-                    }
-                }
-
-                writer.WriteBlankLine();
-                writer.WriteLine("return false;");
-            }
-        }
     }
 }

@@ -29,8 +29,8 @@ internal static class CarriedOperator
 
     public static bool Applies(Operator? op)
     {
-        return op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || OperatorMethods.Applies(op) || BorrowsAtLocation(op));
+        return OperatorMethods.Applies(op) || (op is { Modifiers.IsIntrinsic: false }
+            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op)));
     }
 
     public static bool BorrowsAtLocation(Operator op)
@@ -101,8 +101,8 @@ internal static class CarriedOperator
             CarriedOperatorUses.Record(op, arguments);
         }
 
-        var factories = OperatorMethods.FactoryArguments(op, OperatorMethods.Owner(op, converted: null, closing));
-        operands = string.Join(", ", factories.Append(operands));
+        var hidden = OperatorMethods.HiddenArguments(op, OperatorMethods.Owner(op, converted: null, closing));
+        operands = string.Join(", ", hidden.Append(operands));
         var owner = declaring is ConcreteType { IsIntrinsic: true }
             ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";

@@ -122,6 +122,12 @@ internal static partial class TypeNameEmitter
         };
     }
 
+    // A type parameter's test holds for a present value alone in the C# generic, and a copy that closes it with an optional keeps that.
+    internal static IMistType? PresentOnly(IMistType type)
+    {
+        return OptionalUnion.IsOptional(Unaliased(type)) ? null : OptionalUnion.InnerType(Unaliased(Closed(type)));
+    }
+
     internal static bool IsValueKind(IMistType type)
     {
         return type switch

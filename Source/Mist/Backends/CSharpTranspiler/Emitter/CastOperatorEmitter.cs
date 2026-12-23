@@ -37,7 +37,7 @@ internal static class CastOperatorEmitter
 
         var method = OperatorMethods.Applies(castOperator);
         using var reach = method ? null : SlotReach.OfOperator(castOperator);
-        var modifiers = MemberModifierEmitter.Emit(castOperator.Modifiers, emitReadonly: false);
+        var modifiers = MemberModifierEmitter.Emit(OperatorMethods.Modifiers(castOperator), emitReadonly: false);
         var kind = castOperator.IsImplicit ? "implicit" : "explicit";
         var nullableCopy = castOperator.CopiesClone && TypeNameEmitter.IsReferenceKind(castOperator.TargetType);
         var targetType = nullableCopy ? TypeNameEmitter.EmitOptional(castOperator.TargetType) : TypeNameEmitter.Emit(castOperator.TargetType);
@@ -48,10 +48,7 @@ internal static class CastOperatorEmitter
             : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics,
                 acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
         var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
-        if(OperatorMethods.TakesFactories(castOperator))
-        {
-            hidden.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.StaticParameters(castOperator)));
-        }
+        hidden.AddRange(OperatorMethods.HiddenParameters(castOperator));
 
         AttributeEmitter.EmitLines(castOperator.DeclaredAttributesList, writer, diagnostics);
         if(nullableCopy)

@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// unless that type is emitted per instantiation (<see cref="UnionSpecialization"/>), when the construction
 /// is a closed C# type and is named directly.
 /// </summary>
-internal sealed class UnsafeAccessors(MemberType? home, string prefix, DiagnosticBag diagnostics)
+internal sealed class UnsafeAccessors(MemberType? home, string prefix, DiagnosticBag diagnostics, bool spellsOpen = false)
 {
     private static string Attribute => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}";
 
@@ -205,6 +205,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             }
 
             names[member] = known;
+            using var open = spellsOpen ? TypeNameEmitter.Unsubstituted() : null;
             members.Add((known, declare("public", known)));
         }
 

@@ -91,6 +91,7 @@ internal static class StructInitEmitter
 
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
+            using var reached = UnsafeReach.Within(ancestor.Definition, [constructor.Body, .. constructor.ChainArgumentsList]);
             using var borrowedCarriers = BodyEmitter.EnterBorrowedCarriers(constructor);
             var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
             var construction = ConstructionLowering.TracksConstructor(constructor) ? ConstructionLowering.CallParameter : null;

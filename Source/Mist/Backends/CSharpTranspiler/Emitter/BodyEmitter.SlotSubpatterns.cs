@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
 
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
     {
-        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
+        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
     }
 
     private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
@@ -227,7 +227,7 @@ internal static partial class BodyEmitter
         for(; property is not null && next < property.Subpatterns.Count; next++)
         {
             var subpattern = property.Subpatterns[next];
-            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
+            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
             if(keyed && !PatternCalls.TestsOrBinds(subpattern.Pattern))
             {
                 continue;
@@ -353,7 +353,7 @@ internal static partial class BodyEmitter
 
     private static string? UnsharedRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
     {
-        if(InstanceSlotReads.Through(property, subpattern) is null)
+        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern))
         {
             return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }

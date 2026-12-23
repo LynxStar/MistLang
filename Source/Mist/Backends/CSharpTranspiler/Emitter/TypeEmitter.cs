@@ -106,6 +106,7 @@ internal static partial class TypeEmitter
         using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
+        using var absorbing = UnsafeReach.Absorbing(type, diagnostics);
         using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
@@ -227,6 +228,7 @@ internal static partial class TypeEmitter
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
                 SeparateMember(writer, ref anyEmitted);
                 if(ClosingProperties.IsKeyed(property))
                 {
@@ -245,6 +247,7 @@ internal static partial class TypeEmitter
             foreach(var (indexer, path) in flattened is null ? [] : AbsorbedIndexers.Of((StructType)type, flattened))
             {
                 using var inherited = Substituting(path);
+                using var reached = UnsafeReach.Within(indexer.DeclaringType, UnsafeReach.Bodies(indexer.Getter, indexer.Setter));
                 SeparateMember(writer, ref anyEmitted);
                 IndexerEmitter.Emit(
                     indexer, readonlyMembers.OnIndexer(indexer), readonlyMembers.OnGetterOf(indexer),
@@ -269,6 +272,7 @@ internal static partial class TypeEmitter
             foreach(var method in methods)
             {
                 using var inherited = Substituting(flattened?.MethodPaths.GetValueOrDefault(method));
+                using var reached = UnsafeReach.Within(method.DeclaringType, method.Body);
                 if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
                     && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
                 {
@@ -451,6 +455,7 @@ internal static partial class TypeEmitter
 
             EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             relocatedReach?.Emit(writer);
+            UnsafeReach.EmitAbsorbed(writer);
             AccessorHolder.WritePending(type, writer);
         }
 

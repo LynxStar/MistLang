@@ -364,9 +364,8 @@ internal static class LentValues
 
     public static Expression? HeldScrutinee(object node)
     {
-        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
-            && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee)
-                ? test.Scrutinee : null;
+        return node is not IsPatternExpression test || !PatternBindings.Temporary(test.Scrutinee) || PatternBindings.HasOwner(test.Pattern, test.Scrutinee) ? null
+            : Operands.Unwrapped(test.Scrutinee) is ResultPropagationExpression propagated ? ResultCarrierOf(propagated) : test.Scrutinee;
     }
 
     private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf)

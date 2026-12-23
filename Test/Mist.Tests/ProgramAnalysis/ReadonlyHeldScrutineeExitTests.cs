@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -76,6 +77,23 @@ public sealed class ReadonlyHeldScrutineeExitTests
     {
         Assert.Equal([Refused], Reported(Test("call", pattern), isReadonly: true));
         Assert.Empty(Reported(Test("call", pattern), isReadonly: false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnIsTestOfAPropagatedPayloadEndsTheTemporaryResultThatHoldsIt(bool isTemporary)
+    {
+        var shapes = new ResultModel();
+        var carrying = shapes.Result(f.Token, shapes.Text);
+        Expression result = isTemporary
+            ? f.Call(new Method("Made", carrying, [], new MemberModifiers { IsStatic = true, IsReadonly = true }) { DeclaringType = f.Sink })
+            : Ref(new LocalVariable("r", carrying));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), shapes.Propagate(result, shapes.Result(shapes.Integer, shapes.Text)), Written("type-test"), f.Boolean);
+
+        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(Return(test)), member: null);
+
+        Assert.Equal(isTemporary ? ["matched temporary"] : [], exits.Select(exit => exit.Name));
     }
 
     private List<string> Reported(string arm, bool isReadonly)

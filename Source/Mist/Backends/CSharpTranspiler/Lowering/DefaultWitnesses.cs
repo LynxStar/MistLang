@@ -115,11 +115,17 @@ internal static partial class DefaultWitnesses
 
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed));
+            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed)));
         }
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
         return arguments;
+    }
+
+    private static TypeSubstitution Enclosing(Method method, IMistType? owner)
+    {
+        var closing = owner as ConstructedType ?? (method.DeclaringType is { } declaring ? BodyEmitter.InheritedOwner(declaring) : null);
+        return method.BlockClosing.Extend(TypeSubstitution.ForReceiver(closing));
     }
 
     private static IMistType? MethodOwner(Method method, IMistType? receiverType)

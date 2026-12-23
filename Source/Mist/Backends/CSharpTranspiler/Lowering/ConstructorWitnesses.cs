@@ -126,9 +126,11 @@ internal static partial class ConstructorWitnesses
         return witnesses.Select(Parameter).ToList();
     }
 
-    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
+    public static List<string> Arguments(
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false, TypeSubstitution? enclosing = null)
     {
-        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
+        var substitution = (enclosing ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForParameters(parameters, typeArguments));
+        return Arguments(Of(parameters), substitution, new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
     }
 
     public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null, bool typed = false)
@@ -459,7 +461,7 @@ internal static partial class ConstructorWitnesses
     private static bool Same(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
     {
         return left.Count == right.Count && left.Zip(right)
-            .All(pair => ConversionRelation.IsIdentity(TypeNameEmitter.Closed(pair.First), TypeNameEmitter.Closed(pair.Second)));
+            .All(pair => ConstructorConstraintSelection.IsSameInput(TypeNameEmitter.Closed(pair.First), TypeNameEmitter.Closed(pair.Second)));
     }
 }
 

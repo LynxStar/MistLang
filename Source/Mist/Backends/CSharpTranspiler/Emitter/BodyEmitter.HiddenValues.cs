@@ -172,19 +172,21 @@ internal static partial class BodyEmitter
 
     internal static IMistType? BareOwner(Method? method)
     {
-        if(method is { Modifiers.IsStatic: true, DeclaringType: { } declaring })
+        return method is { Modifiers.IsStatic: true, DeclaringType: { } declaring } && InheritedOwner(declaring) is { } inherited ? inherited : method?.DeclaringType;
+    }
+
+    internal static ConstructedType? InheritedOwner(MemberType declaring)
+    {
+        var caller = EnclosingType ?? FieldReceiver.Emitting;
+        for(var type = (caller as ConstructedType)?.Definition ?? caller; type is MemberType member && !ReferenceEquals(member, declaring); type = member.DeclaringType)
         {
-            var caller = EnclosingType ?? FieldReceiver.Emitting;
-            for(var type = (caller as ConstructedType)?.Definition ?? caller; type is MemberType member && !ReferenceEquals(member, declaring); type = member.DeclaringType)
+            if(SlotRoutes.ClosingFrom(member, declaring) is { } inherited)
             {
-                if(SlotRoutes.ClosingFrom(member, declaring) is { } inherited)
-                {
-                    return inherited;
-                }
+                return inherited;
             }
         }
 
-        return method?.DeclaringType;
+        return null;
     }
 
     internal static bool NamesAbsorbedStatic(FunctionReferenceExpression reference)

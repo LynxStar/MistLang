@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -135,7 +136,41 @@ internal static partial class BodyEmitter
     private static IEnumerable<ConstructorInput> NestedInputs(object body)
     {
         return BodyWalker.DescendantsAndSelf(body)
-            .SelectMany(node => HiddenInputs(node).Where(input => input.Nested || node is FunctionReferenceExpression));
+            .SelectMany(node => HiddenInputs(node).Where(input => input.Nested || node is FunctionReferenceExpression).Concat(WitnessStampInputs(node)));
+    }
+
+    private static IEnumerable<ConstructorInput> WitnessStampInputs(object node)
+    {
+        return WitnessArguments(node).Where(StructStamp.HoldsByValue)
+            .SelectMany(StructStamp.FactoryInputs);
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(object node)
+    {
+        return node switch
+        {
+            InvocationExpression call when CallTypeArguments(call) is var (arguments, parameters, _)
+                => WitnessArguments(parameters, arguments).Concat(WitnessArguments(call.Type)),
+            FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, _)
+                => WitnessArguments(parameters, arguments),
+            ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => WitnessArguments(getter),
+            TypeReferenceExpression reference => WitnessArguments(reference.ReferencedType),
+            TypeTestPattern test => WitnessArguments(test.NarrowedType),
+            PropertyPattern pattern => WitnessArguments(pattern.NarrowedType),
+            Expression expression => WitnessArguments(expression.Type),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type).SelectMany(closing => closing.Definition is IHasTypeParameters generic
+            ? WitnessArguments(generic.TypeParametersList, closing.TypeArguments) : []);
+    }
+
+    private static IEnumerable<IMistType> WitnessArguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
+    {
+        return parameters.Zip(arguments).Where(pair => ClosingWitnesses.IsWitnessed(pair.First)).Select(pair => pair.Second);
     }
 
     internal static bool NeedsClosedConstruction(Method method, TypeSubstitution substitution)

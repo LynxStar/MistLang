@@ -184,7 +184,7 @@ internal static partial class AbstractDispatch
         }
 
         var onSelf = QualifiedCall.OnSelf(receiver);
-        if(onSelf && QualifiedCall.Through(held, member, receiver) is not null)
+        if(onSelf && (QualifiedCall.KeepsDefault(member) || QualifiedCall.Through(held, member, receiver) is not null))
         {
             return null;
         }

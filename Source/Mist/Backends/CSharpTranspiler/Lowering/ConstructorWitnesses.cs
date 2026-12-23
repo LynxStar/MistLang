@@ -381,7 +381,7 @@ internal static partial class ConstructorWitnesses
         foreach(var witness in witnesses)
         {
             var (product, signature, forwarded) = Bind(witness, substitution);
-            var factory = forwarded is null ? RestatedSource(product, signature) ?? Factory(product, signature, visiting, depth, witnessReceiver)
+            var factory = forwarded is null ? RestatedSource(product, signature) ?? HeldFactory(product, signature, visiting, depth, witnessReceiver)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {
@@ -398,6 +398,17 @@ internal static partial class ConstructorWitnesses
         }
 
         return arguments;
+    }
+
+    private static string HeldFactory(IMistType product, IReadOnlyList<IMistType> signature, HashSet<string> visiting, int depth, string? witnessReceiver)
+    {
+        string build()
+        {
+            return Factory(product, signature, visiting, depth, witnessReceiver);
+        }
+
+        return Defaultability.DeclarationOf(product) is { } declaration && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || RequiredBy(product).Count > 0)
+            ? SlotReach.Held(product, FieldReceiver.Emitting, build)! : build();
     }
 
     private static string Factory(IMistType product, IReadOnlyList<IMistType> signature, HashSet<string> visiting, int depth,

@@ -416,7 +416,8 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return RestatedSource(type) ?? (DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
+        return RestatedSource(type)
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

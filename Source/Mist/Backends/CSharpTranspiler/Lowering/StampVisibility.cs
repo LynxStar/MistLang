@@ -28,6 +28,11 @@ internal static class StampVisibility
         return Hidden(type).Count == 0;
     }
 
+    public static bool Registrable(IMistType type)
+    {
+        return Hidden(type, stamped: true).Count == 0;
+    }
+
     public static bool Readable(SlotCapture capture)
     {
         return BodyWalker.DescendantsAndSelf(capture.Initializer).All(node => node switch
@@ -47,10 +52,10 @@ internal static class StampVisibility
         return modifiers.Accessibility is not (Accessibility.Private or Accessibility.Protected) && (declaring is null || Nameable(declaring));
     }
 
-    public static IReadOnlyList<ConcreteType> Hidden(IMistType type)
+    public static IReadOnlyList<ConcreteType> Hidden(IMistType type, bool stamped = false)
     {
         var found = new List<ConcreteType>();
-        Collect(type, found, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        Collect(type, found, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), stamped);
         return found;
     }
 
@@ -61,7 +66,7 @@ internal static class StampVisibility
 
         foreach(var expression in BodyWalker.DescendantsAndSelf(body).OfType<Expression>())
         {
-            Collect(expression.Type, found, seen);
+            Collect(expression.Type, found, seen, stamped: true);
 
             var arguments = expression switch
             {
@@ -72,7 +77,7 @@ internal static class StampVisibility
 
             foreach(var argument in arguments)
             {
-                Collect(argument, found, seen);
+                Collect(argument, found, seen, stamped: true);
             }
         }
 
@@ -82,7 +87,7 @@ internal static class StampVisibility
     public static bool Registers(object body, HashSet<ConcreteType> mentioned, IMistType? enclosing, IMistType type)
     {
         var place = enclosing ?? FieldReceiver.Emitting;
-        return Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part)) && Spells(place, body, type)
+        return Hidden(type, stamped: true) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part) && ReadsSlots(place, part)) && Spells(place, body, type)
             && (place is null || Owner(place) is not { } owner || UnionSpecialization.CanName(type, owner));
     }
 
@@ -91,6 +96,11 @@ internal static class StampVisibility
         return TypeParameterReach.Spelled(type).All(parameter => parameter.DeclaringMethod is { } method
             ? ReferenceEquals(method.Body, body)
             : ReceiverSpelling.Extension?.TypeParametersList.Contains(parameter) == true || Declares(Owner(enclosing), parameter));
+    }
+
+    private static bool ReadsSlots(IMistType? place, ConcreteType part)
+    {
+        return place is null || !Nameable(part) || SlotRoutes.ValueRouted(part).All(slot => Declares(Owner(place), slot));
     }
 
     private static bool Declares(MistType? owner, TypeParameter parameter)
@@ -137,7 +147,7 @@ internal static class StampVisibility
         return type is ConcreteType { Modifiers.Accessibility: Accessibility.Private or Accessibility.Protected };
     }
 
-    private static void Collect(IMistType type, List<ConcreteType> found, HashSet<IMistType> seen)
+    private static void Collect(IMistType type, List<ConcreteType> found, HashSet<IMistType> seen, bool stamped)
     {
         if(!seen.Add(type))
         {
@@ -149,35 +159,36 @@ internal static class StampVisibility
             case ConstructedType constructed:
                 if(constructed.Definition is ConcreteType definition)
                 {
-                    CollectDeclaration(definition, constructed.Enclosing, found);
+                    CollectDeclaration(definition, constructed.Enclosing, found, stamped);
                 }
 
-                constructed.TypeArguments.ToList().ForEach(argument => Collect(argument, found, seen));
+                constructed.TypeArguments.ToList().ForEach(argument => Collect(argument, found, seen, stamped));
 
                 if(constructed.Enclosing is { } enclosing)
                 {
-                    Collect(enclosing, found, seen);
+                    Collect(enclosing, found, seen, stamped);
                 }
 
                 break;
 
             case ITupleType tuple:
-                tuple.ElementTypes.ToList().ForEach(element => Collect(element, found, seen));
+                tuple.ElementTypes.ToList().ForEach(element => Collect(element, found, seen, stamped));
                 break;
 
             case TypeAlias { AliasedType: { } aliased }:
-                Collect(aliased, found, seen);
+                Collect(aliased, found, seen, stamped);
                 break;
 
             case ConcreteType declaration:
-                CollectDeclaration(declaration, enclosing: null, found);
+                CollectDeclaration(declaration, enclosing: null, found, stamped);
                 break;
         }
     }
 
-    private static void CollectDeclaration(ConcreteType declaration, IMistType? enclosing, List<ConcreteType> found)
+    private static void CollectDeclaration(ConcreteType declaration, IMistType? enclosing, List<ConcreteType> found, bool stamped)
     {
-        var isHidden = (enclosing is null ? TypeParameterReach.Spelled(declaration) : TypeParameterReach.Carried(enclosing)).Count > 0;
+        var isHidden = (enclosing is null ? TypeParameterReach.Spelled(declaration) : TypeParameterReach.Carried(enclosing)).Count > 0
+            || (stamped && enclosing is null && ClosingWitnesses.IsPassedToCopy(declaration));
 
         for(MistType? link = declaration; link is not null && !isHidden; link = link.DeclaringType)
         {

@@ -653,11 +653,13 @@ public sealed class PatternRefusalTests
     [Trait("Tier", "1")]
     [InlineData("IHold", false, "MIST0193")]
     [InlineData("IHold", true, null)]
-    [InlineData("IDisposable", false, null)]
+    [InlineData("IDisposable", false, "MIST0193")]
     [InlineData("IEnumerable<char>", false, null)]
     [InlineData("IEnumerable<T>", false, null)]
     [InlineData("IEnumerable<int>", false, "MIST0193")]
-    public void TextIsNeverAnAbstractTypeDeclaredInMistThatNETDoesNotGiveIt(string tested, bool asksOnly, string? expected)
+    [InlineData("IShape<T>", false, "MIST0193")]
+    [InlineData("IShape<T>", true, null)]
+    public void TextIsNeverAnAbstractTypeThatNETDoesNotGiveIt(string tested, bool asksOnly, string? expected)
     {
         var model = new HandBuiltModel();
         var sequence = new AbstractType("IEnumerable<>", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
@@ -667,6 +669,7 @@ public sealed class PatternRefusalTests
             "IDisposable" => new AbstractType("IDisposable", "System", new Scope(null), null, null),
             "IEnumerable<char>" => new ConstructedType(sequence, [model.Type("Char")]),
             "IEnumerable<int>" => new ConstructedType(sequence, [model.Type("Int32")]),
+            "IShape<T>" => new ConstructedType(new AbstractType("IShape<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), [new TypeParameter("T", 0, new Scope(null), null)]),
             _ => new ConstructedType(sequence, [new TypeParameter("T", 0, new Scope(null), null)]),
         };
         var test = new TypeTestPattern(HandBuiltModel.Node(), type, null);
@@ -704,6 +707,128 @@ public sealed class PatternRefusalTests
         };
 
         Assert.Equal(expected, PatternAnalyzer.TypeFinding(new TypeTestPattern(HandBuiltModel.Node(), tested, null), input, model.Interner)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("String", "System.IDisposable", null, "MIST0193")]
+    [InlineData("String", "Probe.IShape", null, "MIST0193")]
+    [InlineData("String", "System.IComparable<>", "Int32", "MIST0193")]
+    [InlineData("String", "System.Collections.Generic.IReadOnlyList<>", "Char", "MIST0193")]
+    [InlineData("String", "Standard.IClonable<>", "String", "MIST0193")]
+    [InlineData("Int32", "Standard.IClonable<>", "Int32", "MIST0193")]
+    [InlineData("String", "System.IComparable", null, null)]
+    [InlineData("String", "System.IConvertible", null, null)]
+    [InlineData("String", "System.ICloneable", null, null)]
+    [InlineData("String", "System.Collections.IEnumerable", null, null)]
+    [InlineData("String", "System.IComparable<>", "String", null)]
+    [InlineData("String", "System.IEquatable<>", "String", null)]
+    [InlineData("String", "System.Collections.Generic.IEnumerable<>", "Char", null)]
+    [InlineData("String", "System.IComparable<>", "String?", null)]
+    [InlineData("String", "System.IEquatable<>", "String?", null)]
+    [InlineData("String", "System.IComparable<>", "Int32?", "MIST0193")]
+    [InlineData("String", "System.Collections.Generic.IEnumerable<>", "Char?", "MIST0193")]
+    [InlineData("String", "System.IComparable<>", "T", null)]
+    [InlineData("String", "Standard.IClonable<>", "T", null)]
+    [InlineData("Dog", "Standard.IClonable<>", "Dog", null)]
+    public void APrimitiveIsOnlyTheInterfacesItsNetTypeHas(string held, string contract, string? closedWith, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var split = contract.LastIndexOf('.');
+        var definition = new AbstractType(contract[(split + 1)..], contract[..split], new Scope(null), null, null);
+        var input = held == "Dog" ? HandBuiltModel.Class("Dog") : model.Type(held);
+        IMistType tested = definition;
+
+        if(closedWith is not null)
+        {
+            _ = DeclarationFragments.Parameter(definition, definition.Scope, "TItem");
+            tested = new ConstructedType(definition, [closedWith switch
+            {
+                "T" => new TypeParameter("T", 0, new Scope(null), null),
+                "Dog" => input,
+                _ when closedWith.EndsWith('?') => new UnionType([model.Type(closedWith[..^1]), model.Type("Void")]),
+                _ => model.Type(closedWith),
+            }]);
+        }
+
+        if(contract == "Standard.IClonable<>" && closedWith != "T")
+        {
+            input.BaseAbstractTypes.Add((MistType)tested);
+        }
+
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        var optional = new UnionType([input, model.Type("Void")]);
+
+        Assert.All(new IMistType[] { input, optional }, type => Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, type, model.Interner)?.Number.Value));
+        Assert.Null(PatternAnalyzer.TypeFinding(test, input, model.Interner, asksOnly: true));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("int-then-long", "MIST0197")]
+    [InlineData("int-then-text", "MIST0197")]
+    [InlineData("int-then-not-long", "MIST0197")]
+    [InlineData("int-then-either", "MIST0197")]
+    [InlineData("int-then-above-long", "MIST0197")]
+    [InlineData("text-then-above", "MIST0196")]
+    [InlineData("int-member-then-long", "MIST0197")]
+    [InlineData("long-then-int", null)]
+    [InlineData("unsigned-then-long", null)]
+    [InlineData("comparable-then-int", null)]
+    [InlineData("int-then-read-bound", null)]
+    [InlineData("long-before-int", null)]
+    [InlineData("union-then-text", null)]
+    [InlineData("holder-with-a-long-member", null)]
+    public void AConstantAfterATypeTestOverATypeParameter_IsComparedAtTheTestedType(string shape, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var wide = h.Built.Type("Int64");
+        var holder = HandBuiltModel.Class("Holder");
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Int), "MinValue", h.Int);
+
+        TypeTestPattern test(IMistType type)
+        {
+            return new TypeTestPattern(HandBuiltModel.Node(), type, null);
+        }
+
+        ComparisonPattern compare(object value, ComparisonKind kind = ComparisonKind.Equal)
+        {
+            return h.Compare(open, kind, value is long number ? h.Literal(number, wide) : value);
+        }
+
+        PropertyPattern member(IMistType type, Pattern pattern)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), type, [new PropertySubpattern(HandBuiltModel.Node(), "Raw", pattern, open, new NotFoundResult())]);
+        }
+
+        ConjunctionPattern both(params Pattern[] operands)
+        {
+            return new ConjunctionPattern(HandBuiltModel.Node(), open, operands);
+        }
+
+        var (input, pattern) = shape switch
+        {
+            "int-then-long" => ((IMistType)open, (Pattern)both(test(h.Int), compare(1L))),
+            "int-then-text" => (open, both(test(h.Int), compare("a"))),
+            "int-then-not-long" => (open, both(test(h.Int), new NegatedPattern(HandBuiltModel.Node(), open, compare(1L)))),
+            "int-then-either" => (open, both(test(h.Int), new DisjunctionPattern(HandBuiltModel.Node(), open, [compare(1L), compare(2)]))),
+            "int-then-above-long" => (open, both(test(h.Int), compare(1L, ComparisonKind.GreaterThan))),
+            "text-then-above" => (open, both(test(h.String), compare(3, ComparisonKind.GreaterThan))),
+            "int-member-then-long" => (holder, member(holder, both(test(h.Int), compare(1L)))),
+            "long-then-int" => (open, both(test(wide), compare(1))),
+            "unsigned-then-long" => (open, both(test(h.Built.Type("UInt64")), compare(1L))),
+            "comparable-then-int" => (open, both(test(h.Built.Type("IComparable")), compare(1))),
+            "int-then-read-bound" => (open, both(test(h.Int), h.Compare(open, ComparisonKind.GreaterThan, limit))),
+            "long-before-int" => (open, both(compare(1L), test(h.Int))),
+            "union-then-text" => (open, both(test(new UnionType([h.Int, wide])), compare("a"))),
+            "holder-with-a-long-member" => (open, both(test(holder), member(holder, compare(1L)))),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var findings = h.Built.Analyze(new PatternAnalyzer(), new IsPatternExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(input), pattern, h.Bool));
+
+        Assert.Equal(expected, findings.Select(finding => finding.Number.Value).SingleOrDefault());
     }
 
     private static (IMistType Input, Pattern[] Earlier, Pattern Later, TypeInterner Interner) RelationalArms(string shape)

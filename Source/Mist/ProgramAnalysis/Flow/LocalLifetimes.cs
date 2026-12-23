@@ -296,6 +296,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
+        foreach(var parameter in owners.Aliasable)
+        {
+            plan.Follow(parameter);
+        }
+
         foreach(var held in owners.HeldOperands)
         {
             plan.HoldOperand(held);
@@ -400,7 +405,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             foreach(var (owner, holding) in after)
             {
-                if(holding.HasFlag(Holding.Owned))
+                if(holding.HasFlag(Holding.Owned) && !owners.IsAliasable(owner))
                 {
                     plan.Owe(owner);
                 }
@@ -467,6 +472,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection) && Chosen(leaf, state) is { } chosen)
         {
             yield return new(chosen, false, leaf, Deferred: selection.Deferred);
+        }
+
+        foreach(var change in step.Kind == FlowStepKind.Evaluate ? AliasableChanges(step.Node, state) : [])
+        {
+            yield return change;
         }
 
         switch(step)
@@ -576,6 +586,29 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 }
 
                 break;
+        }
+    }
+
+    private IEnumerable<Change> AliasableChanges(object node, Holdings state)
+    {
+        foreach(var (operands, index) in RelevantHandoffs.Of(node))
+        {
+            if(owners.AliasableAt(operands[index]) is { } handed && state.ContainsKey(handed))
+            {
+                var settled = Settled(operands, index);
+                yield return new(handed, false, operands[settled], AtArgument: settled != index);
+            }
+        }
+
+        var written = node switch
+        {
+            AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
+            CompoundAssignmentExpression compound => compound.Target,
+            _ => null,
+        };
+        if(written is not null && owners.AliasableAt(written) is { } renewed && state.ContainsKey(renewed))
+        {
+            yield return new(renewed, true, (Expression)node);
         }
     }
 

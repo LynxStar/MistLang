@@ -223,6 +223,14 @@ internal sealed partial class LifetimeFragments
         return derived;
     }
 
+    public StructType RelevantStruct(string name)
+    {
+        var structure = HandBuiltModel.Struct(name);
+        structure.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        structure.MethodsList.Add(new Method("Drop", Void, [], default) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        return structure;
+    }
+
     public static NewExpression Made(MemberType type)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], []);

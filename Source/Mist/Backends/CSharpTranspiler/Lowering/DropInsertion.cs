@@ -516,8 +516,8 @@ internal static partial class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true
-                    ? LifetimeRelease.AtExit
+                    && (lifetimes.Follows(parameter) || body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true)
+                    ? lifetimes.Narrowed(parameter, LifetimeRelease.AtExit)
                     : LifetimeRelease.None;
 
             if(release is not LifetimeRelease.None)
@@ -527,6 +527,19 @@ internal static partial class DropInsertion
         }
 
         return released;
+    }
+
+    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedAheadOf(Constructor constructor, LifetimePlan lifetimes)
+    {
+        var released = ReleasedParameters(constructor, constructor.Body, lifetimes);
+        if(constructor.Body is not { } body || !constructor.ParametersList.Exists(parameter => RelevantHandoffs.Follows(parameter, body)))
+        {
+            return released;
+        }
+
+        var kept = ReleasedParameters(constructor, body, LocalLifetimes.Plan(body, constructor))
+            .Where(owed => RelevantHandoffs.Follows(owed.Parameter, body)).Select(owed => (owed.Parameter, LifetimeRelease.AtExit));
+        return [.. released.Concat(kept).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter))];
     }
 
     private static Func<Expression, bool> Same(LocalVariable local)

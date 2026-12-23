@@ -498,7 +498,7 @@ internal static partial class BodyEmitter
     {
         return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
             ? $"{opening}{read}{closing}"
-            : UnionEntry.Decomposed(from, slot, read);
+            : UnionEntry.Element(from, slot, read);
     }
 
     private static bool EmitNumberComparison(BinaryExpression binary, CSharpWriter writer, DiagnosticBag diagnostics)

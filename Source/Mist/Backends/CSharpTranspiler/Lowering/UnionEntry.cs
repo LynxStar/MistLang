@@ -87,7 +87,7 @@ internal static class UnionEntry
             : null;
     }
 
-    private static string? Element(IMistType from, IMistType slot, string read)
+    public static string? Element(IMistType from, IMistType slot, string read)
     {
         if(Decomposed(from, slot, read) is { } nested)
         {

@@ -336,7 +336,7 @@ internal sealed class RefLocalScopes
         return Math.Max(ValueDepth(index.Index), index.ParameterType switch
         {
             { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
-            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => Math.Max(getterRead, GetterDepth(index.Index)),
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => RefStructs.Is(index.Index.Type) ? getterRead : Math.Max(getterRead, GetterDepth(index.Index)),
             _ => evaluations.GetValueOrDefault(index.Index),
         });
     }

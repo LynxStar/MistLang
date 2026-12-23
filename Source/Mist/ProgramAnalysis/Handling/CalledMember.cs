@@ -127,6 +127,23 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         return Of(node, enclosing, static _ => AccessDirection.Read);
     }
 
+    public static CalledMember? Implied(object site, object? member, IMistType? receiver)
+    {
+        var called = member switch
+        {
+            Method method => Declared(method, method.BlockClosing.Extend(FormattingCallbacks.Inherited(receiver, method.DeclaringType)), []),
+            Property { Getter: { } getter } property => new CalledMember(getter, property.Name, FormattingCallbacks.Inherited(receiver, property.DeclaringType), []) { DeclaringType = property.DeclaringType, IsForeign = ForeignMembers.Is(property) },
+            Indexer { Getter: { } getter } indexer => new CalledMember(getter, "this[]", FormattingCallbacks.Inherited(receiver, indexer.DeclaringType), []) { DeclaringType = indexer.DeclaringType, IsForeign = ForeignMembers.Is(indexer) },
+            _ => null,
+        };
+
+        return called is null ? null : called with
+        {
+            RunsOnInstance = true,
+            Closing = site is FunctionReferenceExpression group ? called.Closing.Extend(TypeSubstitution.ForParameters(((Method)called.Member!).TypeParametersList, group.TypeArguments)) : called.Closing,
+        };
+    }
+
     public static CalledMember? Setting(Expression target, Expression value, MistType? enclosing)
     {
         if(StorageLocations.ReturnedReference(target) is not null)
@@ -172,7 +189,20 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     public static CalledMember? Chaining(Constructor constructor)
     {
-        return constructor is { ChainedConstructor: { } chained, ChainArgumentsList: { Count: > 0 } arguments }
+        var arguments = constructor.ChainArgumentsList;
+        object? next = constructor.ChainedConstructor;
+
+        if(next is null && arguments.Count == 0)
+        {
+            next = PurityJudge.ChainedOf(constructor);
+
+            while(next is ConcreteType defaulted)
+            {
+                next = PurityJudge.ChainedOf(defaulted);
+            }
+        }
+
+        return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),
                 [.. arguments.Select((value, index) => Handed(chained, arguments.Count, index, value))])
             : null;

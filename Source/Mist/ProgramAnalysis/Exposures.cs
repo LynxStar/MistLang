@@ -9,7 +9,7 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// An extension block has no accessibility of its own, so its members answer for theirs alone; its receiver is left
-/// out because no requirement judges it.
+/// out because no requirement judges it. A newtype exposes its source only through a conversion the backend writes.
 /// </summary>
 internal static class Exposures
 {
@@ -59,6 +59,11 @@ internal static class Exposures
             yield return new Exposure(site, "base type", baseType);
         }
 
+        if(type is ConcreteType { NewtypeDeclaration: { } declaration, CloneSourceType: { } source } clone && clone.CastOperatorsList.Exists(ConvertsWithSource))
+        {
+            yield return new Exposure(site with { At = declaration, Kind = "newtype", Reach = ExposureDomains.IsConfinedByStruct(clone) ? Accessibility.Private : site.Reach }, "source type", source);
+        }
+
         if(type is AbstractType abstractType)
         {
             var extending = site with { Kind = "abstract type" };
@@ -88,6 +93,11 @@ internal static class Exposures
         {
             yield return new Exposure(site.Member(field.DeclarationNode, field.Modifiers, "field", field.Name), "field type", field.Type);
         }
+    }
+
+    private static bool ConvertsWithSource(CastOperator conversion)
+    {
+        return conversion.IsWritten && (conversion.CopiesClone || conversion.ClonesThrough is not null);
     }
 
     private static IEnumerable<Exposure> OfMethod(Method method, ExposureSite declaring)

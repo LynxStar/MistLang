@@ -65,10 +65,10 @@ internal static partial class BodyEmitter
             : [];
     }
 
-    private static bool EndsApart(Expression condition, bool awaits, object? otherwise = null)
+    private static bool EndsApart(Expression condition, bool awaits)
     {
         var bindings = Bindings(condition);
-        return bindings.Count == 0 || (awaits && bindings.TrueForAll(binding => Outlives(binding, otherwise)));
+        return bindings.Count == 0 || (awaits && bindings.TrueForAll(binding => Outlives(binding, otherwise: null)));
     }
 
     internal static IEnumerable<Expression> StackOnlyOperands(Expression root)
@@ -88,9 +88,8 @@ internal static partial class BodyEmitter
     {
         for(var branch = chain; branch is not null; branch = branch.ElseBranch as IfStatement)
         {
-            if((LifetimeLowering.Active.Bound(branch).Count == 0 && (!branch.ConditionBinds || EndsApart(branch.Condition, awaits: true, branch.ElseBranch)))
-                || (!ContainsAwait(branch.Condition) && Bindings(branch.Condition).TrueForAll(binding => IsDeclaredAhead(binding, branch)
-                    || Outlives(binding, branch.ElseBranch, NamesTemporary(binding, branch.Condition)))))
+            if(Bindings(branch.Condition).TrueForAll(binding => IsDeclaredAhead(binding, branch)
+                || Outlives(binding, branch.ElseBranch, NamesTemporary(binding, branch.Condition))))
             {
                 yield return branch.Condition;
             }

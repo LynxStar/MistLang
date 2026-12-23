@@ -152,16 +152,21 @@ public sealed class ReceiverReleaseEmissionTests
     }
 
     [Theory]
-    [InlineData("var")]
-    [InlineData("typed")]
-    public void ASuspendingIfThatNamesAStackOnlyReceiversOwnedResultEndsTheReceiverBeforeItsBody(string pattern)
+    [InlineData("var", false)]
+    [InlineData("typed", false)]
+    [InlineData("var", true)]
+    [InlineData("typed", true)]
+    public void ASuspendingIfThatNamesAStackOnlyReceiversOwnedResultEndsTheReceiverBeforeItsBody(string pattern, bool conditionAwaits)
     {
         var token = new Method("Token", f.Token, [], default) { DeclaringType = f.Lease };
         var binding = f.Local("t");
         Pattern named = pattern == "var"
             ? new CatchAllPattern(HandBuiltModel.Node(), f.Token, binding)
             : new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding);
-        var condition = new IsPatternExpression(HandBuiltModel.Node(), OnLease(token), named, f.Boolean);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), OnLease(token), named, f.Boolean);
+        Expression condition = conditionAwaits
+            ? new BinaryExpression(HandBuiltModel.Node(), Drop(f.Local("ready", f.ValueTaskOf(f.Boolean))), BinaryOperatorKind.LogicalAnd, test, f.Boolean)
+            : test;
         var then = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Peek, Ref(binding))));
 
         var emitted = EmitSuspending(new IfStatement(condition, then, null, conditionBinds: true));

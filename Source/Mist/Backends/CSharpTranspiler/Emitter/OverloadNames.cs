@@ -3,6 +3,7 @@ using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -197,6 +198,20 @@ internal sealed class OverloadNames : IDisposable
         {
             yield return concrete.CastOperatorsList;
         }
+
+        if(type is StructType { BaseType: not null } derived)
+        {
+            yield return Absorbed(derived);
+        }
+    }
+
+    private static IEnumerable<Method> Absorbed(StructType derived)
+    {
+        return ConformanceAnalyzer.ReceiverChain(derived)
+            .SelectMany(link => link.Type.MethodsList.Where(method => method.ImplementedClosing is null))
+            .GroupBy(method => $"{method.Name}\n{Key(method)}", StringComparer.Ordinal)
+            .Where(alike => alike.DistinctBy(method => method.DeclaringType).Skip(1).Any() && alike.GroupBy(Named, StringComparer.Ordinal).All(same => same.Count() == 1))
+            .SelectMany(alike => alike);
     }
 
     public static string Spelled(Method method)

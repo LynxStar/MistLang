@@ -102,9 +102,10 @@ internal static partial class BodyEmitter
     private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var method = call.Method!;
+        var callee = QualifiedCall.Callee(call)!;
         var receiver = Operands.ReceiverOf(call);
         var type = receiver is null or ThisExpression
-            ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(method.DeclaringType!)
+            ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(callee.DeclaringType!)
             : receiver.Type;
         var typeArguments = call.Receiver switch
         {
@@ -112,7 +113,7 @@ internal static partial class BodyEmitter
             MethodReferenceExpression reference => reference.TypeArguments,
             _ => [],
         };
-        var name = QualifiedCall.Name(type, method, target: receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+        var name = QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? BodyWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)
         {
@@ -120,7 +121,7 @@ internal static partial class BodyEmitter
             LifetimeLowering.Active.Restate(call.Receiver, receiver);
         }
 
-        if(EmitAsyncReceiverCell(receiver, type, AsyncPromotion.Declaration(method), writer, diagnostics) is { } reason)
+        if(EmitAsyncReceiverCell(receiver, type, AsyncPromotion.Declaration(callee), writer, diagnostics) is { } reason)
         {
             if(!RefStructs.Is(type))
             {

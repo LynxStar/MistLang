@@ -195,6 +195,11 @@ internal static class LifetimeLowering
         return lent is not null && (LentValues.Once(statement, Active.Tiers).Count > 0 || LentValues.HeldBy(statement).Any(Active.HoldsOperand));
     }
 
+    public static bool Lends(Expression root)
+    {
+        return LentValues.Within(root).Count > 0 || LentValues.HeldWithin([root]).Any(Active.HoldsOperand);
+    }
+
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null)
@@ -204,7 +209,7 @@ internal static class LifetimeLowering
 
         var suspends = BodyEmitter.MaySuspendHolding(root, awaitFollows);
         var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
-        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(value))
+        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(Operands.Unwrapped(value)))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
     }
@@ -277,7 +282,7 @@ internal static class LifetimeLowering
     {
         var local = declaration.Local;
 
-        if((release is not LifetimeRelease.Guarded && !Active.FlagsOnlyReplacement(local)) || flags is null)
+        if(release is not LifetimeRelease.Guarded || flags is null)
         {
             BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
             return null;
@@ -294,28 +299,12 @@ internal static class LifetimeLowering
             BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
         }
 
-        var flag = Flag(local, declaration.Initializer is not null, writer);
-        return release is LifetimeRelease.Guarded ? flag : null;
+        return Flag(local, declaration.Initializer is not null, writer);
     }
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)
     {
         return Flag(owner, owned ? "true" : "false", writer);
-    }
-
-    public static void FlagReplaced(Statement statement, CSharpWriter writer)
-    {
-        IEnumerable<LocalVariable> declared = statement switch
-        {
-            ForStatement { Initializer: LocalDeclarationStatement initializer } => [initializer.Local],
-            TupleDeconstructionStatement deconstruction => deconstruction.Targets,
-            _ => [],
-        };
-
-        foreach(var local in declared.Where(Active.FlagsOnlyReplacement))
-        {
-            _ = Flag(local, owned: true, writer);
-        }
     }
 
     public static string? EnterFlag(Parameter parameter, CSharpWriter writer)

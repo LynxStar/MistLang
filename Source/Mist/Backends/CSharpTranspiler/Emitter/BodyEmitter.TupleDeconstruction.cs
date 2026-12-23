@@ -1,8 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -19,8 +17,7 @@ internal static partial class BodyEmitter
         using var apart = EvaluateApart(deconstruction.Initializer, writer, diagnostics);
         using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
 
-        var contextualSlots = (deconstruction.Initializer as TupleLiteralExpression)?.ContextualSlots;
-        var tupleType = contextualSlots is null ? deconstruction.Initializer.Type : new TupleType(contextualSlots);
+        var tupleType = EvaluatedType(deconstruction.Initializer);
         var elements = TypeNameEmitter.TupleSlots(tupleType);
         var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
         var entered = deconstruction.Targets

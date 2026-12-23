@@ -23,6 +23,7 @@ internal static class AsyncReceiverLoans
     public static IReadOnlySet<object> Of(Model model)
     {
         var roots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        var owners = new Dictionary<object, MemberType?>(ReferenceEqualityComparer.Instance);
         var wanted = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var source in SourceBodies.Of(model))
         {
@@ -36,23 +37,24 @@ internal static class AsyncReceiverLoans
             if(member is not null)
             {
                 _ = roots.TryAdd(member, source.Root);
+                _ = owners.TryAdd(member, (source.Member as Method)?.DeclaringType);
             }
 
-            wanted.UnionWith(Uses(source.Root).Where(use => use.Receiver is { } receiver && NamesInnerStorage(receiver)).Select(use => use.Member));
+            wanted.UnionWith(Uses(source.Root, owner: null).Where(use => use.Receiver is { } receiver && NamesInnerStorage(receiver)).Select(use => use.Member));
         }
 
         _ = wanted.RemoveWhere(member => !roots.ContainsKey(member));
         var pending = new Queue<object>(wanted);
         while(pending.TryDequeue(out var member))
         {
-            foreach(var callee in PassedTo(roots[member]).Where(callee => roots.ContainsKey(callee) && wanted.Add(callee)))
+            foreach(var callee in PassedTo(roots[member], owners[member]).Where(callee => roots.ContainsKey(callee) && wanted.Add(callee)))
             {
                 pending.Enqueue(callee);
             }
         }
 
         _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member]));
-        while(wanted.RemoveWhere(member => PassedTo(roots[member]).Any(callee => !wanted.Contains(callee))) > 0)
+        while(wanted.RemoveWhere(member => PassedTo(roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
         {
         }
 
@@ -114,31 +116,31 @@ internal static class AsyncReceiverLoans
         }
 
         return Operands.ReceiverOf(call) is { } receiver
-            ? IsValue(receiver) && OnReceiver(receiver) && !(receiver is ThisExpression && AsyncStructReceiver.AcceptsStorage(method))
+            ? IsValue(receiver) && OnReceiver(receiver) && !(receiver is ThisExpression && AsyncStructReceiver.AcceptsStorage(QualifiedCall.Callee(call)))
             : method.DeclaringType is StructType && !AsyncStructReceiver.AcceptsStorage(method);
     }
 
-    private static IEnumerable<object> PassedTo(object body)
+    private static IEnumerable<object> PassedTo(object body, MemberType? owner)
     {
-        return Uses(body).Where(use => use.Receiver is null or ThisExpression).Select(use => use.Member)
-            .Concat(BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>().Where(LendsBeforeArguments).Select(call => AsyncPromotion.Declaration(call.Method!)));
+        return Uses(body, owner).Where(use => use.Receiver is null or ThisExpression).Select(use => use.Member)
+            .Concat(BodyWalker.DescendantsAndSelf(body).OfType<InvocationExpression>().Where(LendsBeforeArguments).Select(call => AsyncPromotion.Declaration(QualifiedCall.Callee(call)!)));
     }
 
     private static bool LendsBeforeArguments(InvocationExpression call)
     {
-        return AsyncStructReceiver.AcceptsStorage(call.Method) && Operands.ReceiverOf(call) is { } receiver && NamesInnerStorage(receiver) && OnReceiver(receiver)
+        return AsyncStructReceiver.AcceptsStorage(QualifiedCall.Callee(call)) && Operands.ReceiverOf(call) is { } receiver && NamesInnerStorage(receiver) && OnReceiver(receiver)
             && call.Arguments.Any(Suspends)
             && !call.Arguments.SelectMany(PurityJudge.ScopeNodes).OfType<InvocationExpression>().Any(argument => OptionalUnion.IsVoid(argument.Type));
     }
 
-    private static IEnumerable<(object Member, Expression? Receiver)> Uses(object body)
+    private static IEnumerable<(object Member, Expression? Receiver)> Uses(object body, MemberType? owner)
     {
         foreach(var expression in BodyWalker.DescendantsAndSelf(body).OfType<Expression>())
         {
             if(expression is InvocationExpression { Receiver: not MemberAccessExpression { IsConditional: true } } call
-                && AsyncStructReceiver.AcceptsStorage(call.Method))
+                && QualifiedCall.Callee(call.Method, Operands.ReceiverOf(call), call.DefaultClosing, owner) is { } callee && AsyncStructReceiver.AcceptsStorage(callee))
             {
-                yield return (AsyncPromotion.Declaration(call.Method!), Operands.ReceiverOf(call));
+                yield return (AsyncPromotion.Declaration(callee), Operands.ReceiverOf(call));
             }
             else if(AsyncAccessors.IsUse(expression))
             {

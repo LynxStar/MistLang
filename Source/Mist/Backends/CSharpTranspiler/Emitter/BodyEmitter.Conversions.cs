@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -169,7 +170,10 @@ internal static partial class BodyEmitter
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
         if(UnknownClosings.Of(asExpression.TargetType) is not null)
         {
-            answer = $"({TypeNameEmitter.Dynamic}){bound}";
+            var declined = Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: true) is not null
+                && Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: false) is null;
+            var held = declined ? $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue({bound})" : bound;
+            answer = $"({TypeNameEmitter.Dynamic}){held}";
         }
 
         if(reencodes)

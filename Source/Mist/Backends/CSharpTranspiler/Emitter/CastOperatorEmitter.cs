@@ -48,10 +48,7 @@ internal static class CastOperatorEmitter
             : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics,
                 acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
         var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
-        if(OperatorMethods.TakesFactories(castOperator))
-        {
-            hidden.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.StaticParameters(castOperator)));
-        }
+        hidden.AddRange(OperatorMethods.HiddenParameters(castOperator));
 
         AttributeEmitter.EmitLines(castOperator.DeclaredAttributesList, writer, diagnostics);
         if(nullableCopy)

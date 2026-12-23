@@ -417,7 +417,7 @@ internal sealed class ClosingSites
             Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody)
                 => (property.Type, property.DeclarationNode),
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => (indexer.Type, indexer.DeclarationNode),
-            null when root.Initializes is { } field => (field.Type, field.DeclarationNode),
+            null when root.Initializes is { } field => (root.StoredType, field.DeclarationNode),
             _ => default,
         };
     }

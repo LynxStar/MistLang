@@ -136,6 +136,42 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal(expected, Emit(argument, awaitSecond: awaitSecond));
     }
 
+    [Theory]
+    [InlineData("linear struct", false, false, @"ref (__e\d+)\.Value\.StoredTicket, 0$")]
+    [InlineData("linear struct", false, true, @"ref (__e\d+)\.Value\.StoredTicket\.Inner, 0$")]
+    [InlineData("linear struct", true, false, @"int (__e\d+) = await pending;\nref (__e\d+)\.Value\.StoredTicket, \1$")]
+    [InlineData("linear struct", true, true, @"int (__e\d+) = await pending;\nref (__e\d+)\.Value\.StoredTicket\.Inner, \1$")]
+    [InlineData("linear class", false, false, @"ref \(new Seal\[\] \{ __e\d+\.Value\.AsSeal \}\)\[0\], 0$")]
+    public void APropagatedPayloadIsLentFromTheBoxItsResultKeeps(string shape, bool awaitSecond, bool ofField, string expected)
+    {
+        var shapes = new ResultModel(projected: true);
+        var type = LendingConventionTests.Type(shape);
+        var result = shapes.Result(type, shapes.Text);
+        Expression argument = shapes.Propagate(Ref(f.Local("r", result)), result);
+
+        Assert.Matches(expected, Emit(ofField ? InnerOf(argument) : argument, awaitSecond: awaitSecond));
+    }
+
+    [Theory]
+    [InlineData(false, @"^ref \(.*\? ref MistOwnership\.Lent\(ref left, new Ticket\(\), ref leftOwed\) : .*ref MistOwnership\.Lent\(ref right, new Ticket\(\), ref rightOwed\).*\)\.Inner, 0$")]
+    [InlineData(true, @"(?s)Taken\(left = new Ticket\(\), ref leftOwed\);.*Taken\(right = new Ticket\(\), ref rightOwed\);.*int (__e\d+) = await pending;\nref \(.*ref left.*ref right.*\)\.Inner, \1$")]
+    public void AFieldOfASelectedTemporaryIsLentFromTheStorageThatHoldsTheSelection(bool awaitSecond, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var type = LendingConventionTests.Type("linear struct");
+        var (left, right) = (Fresh(type), Fresh(type));
+        var choice = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, left),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, right),
+        ], type);
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        LifetimeLowering.AdoptLent(left, "left", "leftOwed");
+        LifetimeLowering.AdoptLent(right, "right", "rightOwed");
+
+        Assert.Matches(expected, Emit(InnerOf(choice), awaitSecond: awaitSecond));
+    }
+
     [Fact]
     public void AnAssignmentSavesItsResultBeforeTheAwaitWithoutReopeningTheElement()
     {
@@ -460,6 +496,12 @@ public sealed class SuspendedLocationEmissionTests
         var findings = diagnostics.ToImmutableArray();
         Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
         Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
+    private static MemberAccessExpression InnerOf(Expression owner)
+    {
+        var field = new Field("Inner", owner.Type, OwnershipKind.Owned, default) { DeclaringType = (MemberType)owner.Type };
+        return new MemberAccessExpression(HandBuiltModel.Node(), owner, field.Name, owner.Type, member: new FieldResult(field, owner.Type, []));
     }
 
     private InvocationExpression Check(Expression argument)

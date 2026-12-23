@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -71,14 +72,42 @@ public sealed class UnknownAccessorRelayTests
         Assert.Empty(Emit());
     }
 
-    private Indexer Declare(IMistType key, bool writes = true)
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnAccessorThatAwaitsIsReachedThroughARelayThatAnswersItsTask(bool writes, bool onlyReadingAwaits)
+    {
+        var f = new LifetimeFragments();
+        var unit = new CompilationUnit { SourcePath = "box.mist" };
+        unit.Types.Add(box);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        f.Model.Model.TaskDrops.RecordDrop(f.Risky);
+        var setter = new PropertyAccessor { Body = HandBuiltModel.Block(onlyReadingAwaits ? [] : [LifetimeFragments.Run(f.Call(f.Risky))]) };
+        var target = Read(Declare(element, getter: new PropertyAccessor { Body = HandBuiltModel.Block(LifetimeFragments.Return(f.Call(f.Risky))) }, setter: setter), Held());
+        Expression use = writes ? new AssignmentExpression(target.Node, target, HandBuiltModel.Literal(shape.Integer, 5), shape.Integer) : target;
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var relays = UnknownAccessorRelays.Enter([target, use]);
+
+        var (used, written) = (Render(use), Emit());
+        var name = IdentifierSpelling.Generated("__accessor_lent", "0");
+
+        Assert.Equal(onlyReadingAwaits ? $"view.{name}(held).Value = 5" : $"await view.{name}(held{(writes ? ", 5" : "")})", used);
+        _ = Assert.Single(written.Split('\n'), line => line.StartsWith("internal ", StringComparison.Ordinal));
+        Assert.Contains(
+            onlyReadingAwaits ? "(null!, value => this[entered] = value);"
+                : $"Task<{TypeNameEmitter.Emit(shape.Integer)}> {name}(object index{(writes ? $", {TypeNameEmitter.Emit(shape.Integer)} value" : "")}) => this.__{(writes ? "Set" : "Get")}_Item_0(({element.Name})index{(writes ? ", value" : "")});",
+            written, StringComparison.Ordinal);
+    }
+
+    private Indexer Declare(IMistType key, bool writes = true, PropertyAccessor? getter = null, PropertyAccessor? setter = null)
     {
         var accessor = new PropertyAccessor { Body = HandBuiltModel.Block() };
         var indexer = new Indexer(shape.Integer, [new Parameter("key", key)], DeclarationFragments.Public)
         {
             DeclaringType = box,
-            Getter = accessor,
-            Setter = writes ? accessor : null,
+            Getter = getter ?? accessor,
+            Setter = writes ? setter ?? accessor : null,
         };
         box.IndexersList.Add(indexer);
         return indexer;

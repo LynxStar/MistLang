@@ -32,7 +32,13 @@ public sealed class ProjectedReceiverConstraintTests
     [InlineData("type", "built-in", true)]
     [InlineData("type", "marked built-in", false)]
     [InlineData("type", "built-in of unknown bases", false)]
-    public void AClrExtensionsReceiverMustSatisfyItsBlocksConstraints(string constraint, string given, bool refused)
+    [InlineData("struct", "open", true)]
+    [InlineData("class", "open", false)]
+    [InlineData("class", "open struct", true)]
+    [InlineData("new", "open", false)]
+    [InlineData("type", "open", false)]
+    [InlineData("type", "open struct", false)]
+    public void AClrExtensionsReceiverMustSatisfyItsBlocksConstraintsAtSomeClosing(string constraint, string given, bool refused)
     {
         var receiver = Given(given);
         var method = Extension(constraint, receiver);
@@ -96,6 +102,11 @@ public sealed class ProjectedReceiverConstraintTests
                 var keyed = HandBuiltModel.Class("Keyed");
                 keyed.ConstructorsList.Add(new Constructor("Keyed", keyed, [new Parameter("key", built.Type("Int32"))], new MemberModifiers()) { DeclaringType = keyed });
                 return keyed;
+
+            case "open" or "open struct":
+                var open = new TypeParameter("U", 0, new Scope(null), null);
+                open.ConstraintsList.AddRange(given == "open" ? [] : [new KeywordConstraint(TypeParameterConstraintKind.Struct)]);
+                return open;
 
             case "struct" or "marked struct":
                 var cell = HandBuiltModel.Struct("Cell");

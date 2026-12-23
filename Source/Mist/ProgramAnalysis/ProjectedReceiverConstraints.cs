@@ -1,9 +1,11 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -14,7 +16,8 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The constraints a .NET extension places on the type parameters its receiver closes. The C# compiler drops an
 /// extension whose constraints fail and calls another of the name that applies, so a failure is refused only where no
-/// other could take the call.
+/// other could take the call. A body over an open type parameter can be emitted once per closing, so an open argument is
+/// refused only what no closing of it satisfies.
 /// </summary>
 internal static class ProjectedReceiverConstraints
 {
@@ -55,7 +58,20 @@ internal static class ProjectedReceiverConstraints
         return ConstraintAnalyzer.Closed(constraint, closing.Closing, model.TypeInterner) switch
         {
             TypeConstraint required => !Ancestry(closing.Argument, model).MayBe(required.ConstraintType),
-            ConstructorConstraint => RefinementClosings.NoCreationValue(closing.Argument) is null,
+            ConstructorConstraint => RefinementClosings.NoCreationValue(closing.Argument) is null && IsSettled(closing.Argument, isKind: false, model),
+            { Kind: TypeParameterConstraintKind.Class } => IsSettled(closing.Argument, isKind: true, model),
+            _ => true,
+        };
+    }
+
+    private static bool IsSettled(IMistType argument, bool isKind, AnalysisModel model)
+    {
+        var stored = EmittedType.Stored(argument, model.TypeInterner);
+
+        return (OptionalUnion.InnerType(stored) ?? stored) switch
+        {
+            TypeParameter parameter => isKind && EmittedType.IsValue(parameter),
+            UnionType union => !ContextKeys.IsOpen(union),
             _ => true,
         };
     }

@@ -3,14 +3,14 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// The bases and interfaces the C# compiler finds on a type, which are more than Mist converts it to: an <c>int</c> is an
-/// <c>IComparable</c> only there. Where some of them are not known, <see cref="MayBe"/> answers true.
+/// <c>IComparable</c> only there. Where some of them are not known, as those of an open type parameter are not, since
+/// its closing may have more, <see cref="MayBe"/> answers true.
 /// </summary>
 internal sealed class ClrAncestry
 {
@@ -52,7 +52,7 @@ internal sealed class ClrAncestry
     public bool MayBe(IMistType required)
     {
         required = EmittedType.Stored(required, interner);
-        return !isComplete || EmittedType.IsRoot(required) || reached.Exists(type => EmittedType.IsSame(type, required, interner)
+        return !isComplete || required is TypeParameter || EmittedType.IsRoot(required) || reached.Exists(type => EmittedType.IsSame(type, required, interner)
             || (SharesDefinition(type, required) && ArgumentsMayAgree(type, required)));
     }
 
@@ -68,7 +68,7 @@ internal sealed class ClrAncestry
 
     private static bool ArgumentsMayAgree(IMistType type, IMistType required)
     {
-        return type is not ConstructedType || required is not ConstructedType { Definition: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } definition }
+        return ContextKeys.IsOpen(type) || ContextKeys.IsOpen(required) || type is not ConstructedType || required is not ConstructedType { Definition: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } definition }
             || definition.TypeParametersList.Exists(parameter => parameter.ClrDeclaresOut || parameter.ClrDeclaresIn);
     }
 
@@ -92,9 +92,6 @@ internal sealed class ClrAncestry
 
             case IFunctionType:
                 return Declared("System.MulticastDelegate");
-
-            case TypeParameter { HasInvalidConstraints: false } parameter and not (AssociatedType or PackElementType):
-                return Known(parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType));
 
             case MemberType or ConstructedType { Definition: MemberType }:
                 return AboveMember(type, (MemberType)EmittedType.Definition(type)!);

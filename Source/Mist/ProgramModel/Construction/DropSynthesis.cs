@@ -78,12 +78,12 @@ internal static class DropSynthesis
         }
     }
 
-    public static bool DispatchesToSubclass(ConcreteType type)
+    public static bool SynthesizesInChain(ConcreteType type)
     {
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
         for(var current = type; current is not null && visited.Add(current); current = Definition(current.BaseType) as ConcreteType)
         {
-            if(current.DropsInSubclass)
+            if(Synthesizes(current))
             {
                 return true;
             }

@@ -251,6 +251,54 @@ public sealed class InheritedDropLifetimeTests
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("optional", true)]
+    [InlineData("optional affine", true)]
+    [InlineData("optional in a base", true)]
+    [InlineData("optional in a field", true)]
+    [InlineData("optional in a cycle", true)]
+    [InlineData("cycle alone", false)]
+    [InlineData("optional without a drop", false)]
+    [InlineData("affine holder", false)]
+    public void ALinearHolderOfAnOptionalDroppableFieldIsFollowed(string shape, bool followed)
+    {
+        var holder = shape == "affine holder" ? HandBuiltModel.Struct("Holder") : Linear("Holder");
+        var type = shape switch
+        {
+            "optional affine" => With(holder, f.Optional(f.Once)),
+            "optional in a base" => Linear("Below", With(holder, f.Optional(f.Token))),
+            "optional in a field" => Holding(Linear("Outer"), With(holder, f.Optional(f.Token))),
+            "optional in a cycle" => With(With(holder, f.Optional(holder)), f.Optional(f.Token)),
+            "cycle alone" => With(holder, f.Optional(holder)),
+            "optional without a drop" => With(holder, f.Optional(f.Int32)),
+            _ => With(holder, f.Optional(f.Token)),
+        };
+
+        Assert.Equal(followed, LocalLifetimes.IsTracked(type));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(OwnershipKind.Borrowed, "AtExit")]
+    [InlineData(OwnershipKind.Owned, "None")]
+    public void AHolderOfAnOptionalFieldKeepsItsReleaseWhereItIsLent(OwnershipKind tier, string release)
+    {
+        var type = With(Linear("Holder"), f.Optional(f.Token));
+        var local = f.Local("box", type);
+        var fill = new Method("Fill", f.Void, [Owned("box", type, tier)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, Made(type)), Run(f.Call(fill, Ref(local)))));
+
+        Assert.Equal(release, plan.ReleaseOf(local).ToString());
+    }
+
+    private static StructType With(StructType holder, IMistType held)
+    {
+        holder.FieldsList.Add(new Field($"held{holder.FieldsList.Count}", held, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+        return holder;
+    }
+
     private (ClassType Parent, ClassType Middle) Hierarchy(SubstructuralDiscipline discipline, bool drops)
     {
         var parent = HandBuiltModel.Class("A");

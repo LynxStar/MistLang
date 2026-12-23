@@ -302,6 +302,8 @@ public sealed class UnionSpecializationTests
     [Trait("Tier", "2")]
     [InlineData(true, "with a public type", true)]
     [InlineData(false, "with a public type", true)]
+    [InlineData(true, "with an internal type", true)]
+    [InlineData(false, "with an internal type", true)]
     [InlineData(true, "with a compiled type", false)]
     [InlineData(false, "with a compiled type", false)]
     [InlineData(true, "with a growing argument", false)]
@@ -316,6 +318,7 @@ public sealed class UnionSpecializationTests
         declarations.Call(declarations.Slot, declarations.Integer);
         declarations.Call(second, called switch
         {
+            "with an internal type" => declarations.Hidden,
             "with a compiled type" => declarations.Compiled,
             _ => declarations.Integer,
         });

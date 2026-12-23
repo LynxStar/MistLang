@@ -112,7 +112,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     /// nothing may hide, so the inherited declaration is
     /// the one that stands and the nearer one, which DeclarationShapeAnalyzer refuses where it is written,
     /// answers nothing. A derived <c>Clone</c> is the exception: every deriving class has its own, returning that class
-    /// and copying the actual class, so the nearer one stands. Same name and a different signature is another overload
+    /// and copying the actual class, so the nearer one stands, as does the one a struct declares over the one its base derives.
+    /// Same name and a different signature is another overload
     /// and both are kept, as is a signature naming a type that did not resolve, which has no identity to coincide with -- dropping
     /// one would answer a call with "no such member" on top of the unresolved type already reported.
     /// </summary>
@@ -149,7 +150,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         var fills = FilledSignatures(receiver, methods);
-        var defaults = DefaultOverloadClosings(receiver, methods, fills);
+        var defaults = DefaultOverloadClosings(receiver, methods, fills, keepsRivals: nativeSlotInterner is null);
+        var competes = nativeSlotInterner is null && (receiver is null ? null : DefaultSlots.ConcreteReceiver(receiver)) is TypeParameter or AbstractType or ConstructedType { Definition: AbstractType };
 
         foreach(var candidate in methods)
         {
@@ -182,12 +184,23 @@ internal sealed class CandidateSet(bool closesSignatures = false)
                 }
 
                 var closedSignature = OverloadSignature.Of(method, TypeSubstitution.ForPath(null, path, null), null);
-                if(!reached.Add(closedSignature))
+                if(reached.Add(closedSignature))
+                {
+                    key.Alternate = reached.Count == 1 ? null : closedSignature ?? $"#{unresolved++}";
+                }
+                else if(competes && IsConditioned(method))
+                {
+                    key.Alternate = $"#{unresolved++}";
+                }
+                else
                 {
                     continue;
                 }
+            }
 
-                key.Alternate = reached.Count == 1 ? null : closedSignature ?? $"#{unresolved++}";
+            if(competes && standing.ContainsKey(key) && order.Where(other => other.Signature == key.Signature).All(other => Competes(standing[other].Method, method)))
+            {
+                key.Alternate = $"#{unresolved++}";
             }
 
             if(!standing.TryGetValue(key, out var kept))
@@ -198,7 +211,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             }
 
             if(depth > kept.Depth && method.DeclaringType is not AbstractType && kept.Method.DeclaringType is not AbstractType
-                && !(method.IsDerivedClone && kept.Method.IsDerivedClone))
+                && !(method.IsDerivedClone && (kept.Method.IsDerivedClone || kept.Method.DeclaringType is StructType)))
             {
                 standing[key] = (method, depth, path);
             }
@@ -239,7 +252,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     private static Dictionary<MethodCandidate, (IMistType Closing, int? Index)>? DefaultOverloadClosings(
-        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
+        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills, bool keepsRivals)
     {
         if(receiver is null || !methods.Exists(candidate => IsAbstractInstance(candidate.Method) && candidate.Method.Body is not null)
             || DefaultSlots.ConcreteReceiver(receiver) is not { } concrete || concrete is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
@@ -275,7 +288,18 @@ internal sealed class CandidateSet(bool closesSignatures = false)
 
         if(closings.Count != 1)
         {
-            return signatures.Count > 1 ? result : null;
+            if(signatures.Count != 1 || !keepsRivals || !result.Keys.Any(candidate => IsConditioned(candidate.Method)))
+            {
+                return signatures.Count > 1 ? result : null;
+            }
+
+            var first = methods.Find(result.ContainsKey);
+            if(DefaultSlots.Answering(concrete, first.Method).Count < 2)
+            {
+                _ = result.Remove(first);
+            }
+
+            return result;
         }
 
         var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])).ToList();
@@ -323,6 +347,18 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         return fills;
+    }
+
+    private static bool Competes(Method standing, Method candidate)
+    {
+        return IsAbstractInstance(standing) && IsAbstractInstance(candidate) && (IsConditioned(standing) || IsConditioned(candidate))
+            && !ReferenceEquals(standing.DeclaringType, candidate.DeclaringType)
+            && !OverloadResolution.Related(standing.DeclaringType, candidate.DeclaringType);
+    }
+
+    private static bool IsConditioned(Method method)
+    {
+        return OverloadSignature.Conditions(method).Any();
     }
 
     private static bool IsAbstractInstance(Method method)

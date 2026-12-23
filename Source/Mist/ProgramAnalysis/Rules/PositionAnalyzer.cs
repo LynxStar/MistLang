@@ -65,6 +65,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
+            if(node is Expression called && UnknownViewReferences.LostWrite(called) is { } lost)
+            {
+                context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, called.Node, [called], new NameValue(lost.Copy), new EnumValue($"the receiver of '{lost.Member}', which writes to it"));
+            }
+
             switch(node)
             {
                 case AssignmentExpression assignment when ReadonlyLocalReceivers.WriteOf(assignment) is { } localWrite:
@@ -328,7 +333,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             ListPatternElement element => element.Subpattern?.Node,
             _ => null,
         };
-        storage(source, use: access)?.Report(context, "lent by location", at);
+
+        // C# lends an element of a ReadOnlySpan<T> as a copy, which the callee may change.
+        if(storage(source, use: access) is { } hit && !PositionDecision.IsReadonlySpanElement(hit.At))
+        {
+            hit.Report(context, "lent by location", at);
+        }
     }
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage, Func<bool>? writes = null)

@@ -30,14 +30,20 @@ internal static partial class BodyEmitter
         return node switch
         {
             PropertyPattern property => property.Subpatterns.Any(subpattern => ReadsClosing(property, subpattern)),
-            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType),
+            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || HasNoListShape(list) || UnsafeReach.Refuses(list),
             _ => false,
         };
     }
 
+    // C# matches a list pattern against a type whose count and indexer it finds by name, which neither `dynamic` nor a nominal base offers.
+    private static bool HasNoListShape(ListPattern list)
+    {
+        return DynamicOperands.Spells(list.NarrowedType) || BaseMembers.PatternReads(list).Any();
+    }
+
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
     {
-        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
+        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
     }
 
     private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
@@ -50,7 +56,7 @@ internal static partial class BodyEmitter
         var clauses = StructClauses(pattern, scrutinee);
         return RunsGetterBesideInstanceSlot(clauses)
             || clauses.Exists(clause => clause.Subpatterns.Any(subpattern => sharedReads?.Of(subpattern) is not null))
-            || (ClosingProperties.Any && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
+            || (SplitsPatterns && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
     }
 
     private static List<PropertyPattern> StructClauses(Pattern pattern, IMistType scrutinee)
@@ -231,7 +237,7 @@ internal static partial class BodyEmitter
         for(; property is not null && next < property.Subpatterns.Count; next++)
         {
             var subpattern = property.Subpatterns[next];
-            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
+            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
             if(keyed && !PatternCalls.TestsOrBinds(subpattern.Pattern))
             {
                 continue;
@@ -253,7 +259,7 @@ internal static partial class BodyEmitter
                 EmitPattern(subpattern.Pattern, 0, hoisted, tested, diagnostics);
             }
 
-            clause.Add($"{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}: {tested}");
+            clause.Add($"{BaseMembers.PatternName(property, subpattern)}: {tested}");
         }
 
         return next;
@@ -308,7 +314,7 @@ internal static partial class BodyEmitter
 
     private static void EmitListByClosing(ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(PatternCalls.CountOf(list) is null && sharedReads?.Shares(list) != true)
+        if(PatternCalls.CountOf(list) is null && sharedReads?.Shares(list) != true && (!DynamicOperands.Spells(list.NarrowedType) || AlwaysHolds(list, list.NarrowedType)))
         {
             writer.Append("{ }");
             return;
@@ -357,7 +363,7 @@ internal static partial class BodyEmitter
 
     private static string? UnsharedRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
     {
-        if(InstanceSlotReads.Through(property, subpattern) is null)
+        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern))
         {
             return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }

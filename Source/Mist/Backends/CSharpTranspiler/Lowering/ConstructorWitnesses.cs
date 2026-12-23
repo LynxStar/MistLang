@@ -14,22 +14,22 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static partial class ConstructorWitnesses
 {
     [ThreadStatic]
-    private static bool native;
-
-    [ThreadStatic]
     private static IReadOnlyList<ConstructorFactoryWitness>? suppliedAbstractFactories;
+
+    [field: ThreadStatic]
+    public static bool InNativeScope { get; private set; }
 
     public static IDisposable NativeScope()
     {
-        var enclosing = native;
-        native = true;
+        var enclosing = InNativeScope;
+        InNativeScope = true;
         return new Scope(enclosing);
     }
 
     internal static IDisposable DeclaredScope()
     {
-        var enclosing = new DeclarationScope(native, suppliedAbstractFactories);
-        native = false;
+        var enclosing = new DeclarationScope(InNativeScope, suppliedAbstractFactories);
+        InNativeScope = false;
         suppliedAbstractFactories = null;
         return enclosing;
     }
@@ -126,15 +126,15 @@ internal static partial class ConstructorWitnesses
         return witnesses.Select(Parameter).ToList();
     }
 
-    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments)
+    public static List<string> Arguments(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, bool typed = false)
     {
-        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0);
+        return Arguments(Of(parameters), TypeSubstitution.ForParameters(parameters, typeArguments), new HashSet<string>(StringComparer.Ordinal), 0, typed: typed);
     }
 
-    public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null)
+    public static List<string> Arguments(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver, string? witnessReceiver = null, bool typed = false)
     {
         return Arguments(witnesses, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(receiver) as ConstructedType),
-            new HashSet<string>(StringComparer.Ordinal), 0, witnessReceiver);
+            new HashSet<string>(StringComparer.Ordinal), 0, witnessReceiver, typed: typed);
     }
 
     public static IReadOnlyList<ConstructorFactoryWitness> RequiredBy(IMistType product)
@@ -211,7 +211,7 @@ internal static partial class ConstructorWitnesses
 
     public static string? InStaticStorage(ConstructorFactoryWitness witness)
     {
-        return native && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
+        return InNativeScope && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
             ? FromConstraint(witness) : null;
     }
 
@@ -233,8 +233,10 @@ internal static partial class ConstructorWitnesses
 
             if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
+                var refusal = Refusal(product, signature);
+                var (factory, captures) = BodyEmitter.OutsideBody(() => Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0));
                 yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, signature),
-                    Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0), Refusal(product, signature));
+                    captures.All(StampVisibility.Readable) ? factory : refusal, refusal);
             }
         }
     }
@@ -278,7 +280,7 @@ internal static partial class ConstructorWitnesses
 
     private static bool UsesNativeConstraint(TypeParameter parameter)
     {
-        return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter) && !ZeroedFactories.SuppliesStatic(parameter));
+        return IsNativeAbstractParameter(parameter) || (InNativeScope && !ClosingWitnesses.IsFactored(parameter) && !ZeroedFactories.SuppliesStatic(parameter));
     }
 
     private static bool IsNativeAbstractParameter(TypeParameter parameter)
@@ -289,7 +291,7 @@ internal static partial class ConstructorWitnesses
 
     private static List<string> Arguments(
         IReadOnlyList<ConstructorFactoryWitness> witnesses, TypeSubstitution substitution, HashSet<string> visiting, int depth,
-        string? witnessReceiver = null, List<(string Value, string Name)>? captured = null)
+        string? witnessReceiver = null, List<(string Value, string Name)>? captured = null, bool typed = false)
     {
         var arguments = new List<string>();
 
@@ -303,6 +305,10 @@ internal static partial class ConstructorWitnesses
                 var name = $"__factory{depth}_{arguments.Count}";
                 captured.Add(($"({DelegateType(product, signature)})({factory})", name));
                 factory = name;
+            }
+            else if(typed && forwarded is null)
+            {
+                factory = $"({DelegateType(product, signature)})({factory})";
             }
 
             arguments.Add(factory);
@@ -429,7 +435,7 @@ internal static partial class ConstructorWitnesses
     {
         public void Dispose()
         {
-            native = enclosing;
+            InNativeScope = enclosing;
         }
     }
 
@@ -437,7 +443,7 @@ internal static partial class ConstructorWitnesses
     {
         public void Dispose()
         {
-            native = enclosing;
+            InNativeScope = enclosing;
             suppliedAbstractFactories = supplied;
         }
     }

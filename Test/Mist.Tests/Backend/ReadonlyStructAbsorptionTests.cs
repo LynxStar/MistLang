@@ -115,6 +115,44 @@ public sealed class ReadonlyStructAbsorptionTests
         Assert.Equal(["this.Id = 7", "Side = 9"], writer.ToString().Split('\n').Select(line => line.TrimEnd()));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAncestorsConstructorBody_WritesAReadonlyPropertysOwnSetterByReference()
+    {
+        var root = Struct("Root", isReadonly: false);
+        var side = Property(root, "Side", new PropertyAccessor { IsAuto = true }, isReadonly: true);
+        var leaf = Struct("Leaf", isReadonly: true, root);
+        var writer = new CSharpWriter();
+
+        using var setters = ReadonlySetters.Enter([root, leaf], model.Interner);
+        using(Absorbing(leaf))
+        {
+            BodyEmitter.EmitExpression(Assign(Target(root, side, throughThis: false), 9L), writer, new DiagnosticBag());
+        }
+
+        Assert.Equal($"ǀAbsorbedSide(ref {AsRef}(in this)) = 9", writer.ToString().TrimEnd());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "__Side_field")]
+    [InlineData(true, AsRef + "(in this.__Side_field)")]
+    public void ASetterBodyOfAnAncestor_WritesItsStorageByReferenceOnlyInAReadonlyStruct(bool isReadonly, string storage)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var setter = new PropertyAccessor();
+        var side = Property(root, "Side", setter, isReadonly: true);
+        setter.ExpressionBody = Assign(new BackingFieldReferenceExpression(HandBuiltModel.Node(), side), 9L);
+        side.UsesBackingField = true;
+        var leaf = Struct("Leaf", isReadonly, root);
+        var writer = new CSharpWriter();
+
+        using var setters = ReadonlySetters.Enter([root, leaf], model.Interner);
+        TypeEmitter.EmitTypeBody(leaf, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+
+        Assert.Contains($" {storage} = 9", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(false, false, "public int Side { get; internal set; }")]
@@ -142,6 +180,53 @@ public sealed class ReadonlyStructAbsorptionTests
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains(setter, text, StringComparison.Ordinal);
         Assert.Contains(isReadonly && !bodied ? $"ǀAbsorbedSide(ref {AsRef}(in this)) = 3;" : "{ Side = 3; }", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "public int Side { get; init; }", "(in this)) = 3;")]
+    [InlineData(false, "public int Side { get; set; }", "{ Side = 3; }")]
+    public void AnInheritedWritableAutoProperty_IsInitOnlyWhereAReadonlyStructAbsorbsIt(bool isReadonly, string declaration, string write)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var side = Property(root, "Side", new PropertyAccessor { IsAuto = true });
+        root.ConstructorsList.Add(new Constructor("Root", root, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ExpressionStatement(Assign(Target(root, side, throughThis: false), 3L))),
+        });
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        TypeEmitter.EmitTypeBody(Struct("Leaf", isReadonly, root), new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+
+        var text = string.Join(' ', writer.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(declaration, text, StringComparison.Ordinal);
+        Assert.Contains(write, text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("auto", true)]
+    [InlineData("static", false)]
+    [InlineData("bodied", false)]
+    [InlineData("init", false)]
+    [InlineData("own", false)]
+    [InlineData("writable", false)]
+    public void OnlyAPlainSetterAReadonlyStructAbsorbsBecomesInitOnly(string shape, bool absorbed)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var setter = new PropertyAccessor { IsAuto = shape != "bodied", IsInit = shape == "init", Body = shape == "bodied" ? HandBuiltModel.Block() : null };
+        var side = new Property("Side", model.Type("Int32"), DeclarationFragments.Public with { IsStatic = shape == "static" })
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = setter,
+        };
+        var leaf = Struct("Leaf", isReadonly: shape != "writable", root);
+
+        Assert.Equal(absorbed, ReadonlySetters.AbsorbedReadonly(side, shape == "own" ? root : leaf));
     }
 
     private static AbsorbedStorage Absorbing(StructType leaf)
@@ -187,9 +272,9 @@ public sealed class ReadonlyStructAbsorptionTests
         return field;
     }
 
-    private Property Property(StructType owner, string name, PropertyAccessor? setter = null)
+    private Property Property(StructType owner, string name, PropertyAccessor? setter = null, bool isReadonly = false)
     {
-        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public with { IsReadonly = isReadonly })
         {
             DeclaringType = owner,
             Getter = new PropertyAccessor { IsAuto = true },

@@ -81,7 +81,7 @@ internal sealed class AsyncLentLocations
         }
 
         var declaration = AsyncPromotion.Declaration(method);
-        return (PassesLocation(declaration, parameter) || ArgumentKeywords.BorrowsGenericUnion(parameter)
+        return (PassesLocation(declaration, parameter) || LendingConvention.BorrowsGenericUnion(parameter)
             || PreservesBorrowedStorage(declaration, parameter))
             && (declaration.Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
     }
@@ -196,6 +196,9 @@ internal sealed class AsyncLentLocations
                         locations.RegisterReceiver(AsyncAccessorReceiver.ExplicitReceiver(target));
                     }
 
+                    break;
+                case IndexExpression index when BodyEmitter.ReplaysSelectedField(index):
+                    locations.RegisterLenders(index.Receiver);
                     break;
                 case LocalDeclarationStatement declaration when AsyncStructReceiver.NeedsCell(DropInsertion.StructDrop(declaration.Local.Type)):
                     _ = locations.lenders.Add(declaration.Local);
@@ -480,7 +483,7 @@ internal sealed class AsyncLentLocations
             return;
         }
 
-        if(LendingConvention.AllowsPrivateCopy(declared, argument.Type) || ArgumentKeywords.BorrowsGenericUnion(declared))
+        if(LendingConvention.AllowsPrivateCopy(declared, argument.Type) || LendingConvention.BorrowsGenericUnion(declared))
         {
             if(BodyEmitter.LendsAsyncField(argument))
             {

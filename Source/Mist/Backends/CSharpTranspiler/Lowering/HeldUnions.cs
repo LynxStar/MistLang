@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>MistUnion.Held</c>, which answers that object and leaves any other value as it is. A test of the subject's own
 /// type holds for the value as it stands, and a bare constant is not a type test, so neither is redirected. Closings
 /// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
-/// the C# it would without this, except where one copy's optional closing makes a test C# refuses. An <c>unknown</c>
+/// the C# it would without this, except where one copy's closing makes a test C# refuses. An <c>unknown</c>
 /// so holds the object and never the carrier, so a test that binds it as the parameter, or heads a property pattern
 /// with it, asks the closing's witness to enter the union again.
 /// </summary>
@@ -38,30 +38,35 @@ internal sealed class HeldUnions : IDisposable
     [ThreadStatic]
     private static HashSet<TypeParameter>? filled;
 
-    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled) previous;
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? voidable;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed)
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable) previous;
+
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent)
     {
-        previous = (opened, bound, filled);
-        (opened, bound, filled) = (parameters, rebound, closed);
+        previous = (opened, bound, filled, voidable);
+        (opened, bound, filled, voidable) = (parameters, rebound, closed, absent);
     }
 
     public static bool Used => opened is { Count: > 0 } || Enters;
 
     public static bool Reenters => bound is { Count: > 0 };
 
-    public static bool Enters => UnknownLocationRelays.Lent.Any(IsFilled);
+    public static bool Enters => UnknownLocationRelays.Lent.Concat(UnknownAccessorRelays.Lent).Any(IsFilled);
 
     public static string Contract => TypeNames.Of($"{Runtime}.ICarrier");
 
     public static IDisposable Enter(ProgramModelClass model)
     {
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
-        var filled = Filled(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
+        var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
+        var filled = Reached(fills, HoldsCarrier);
+        var absent = Reached(fills, AdmitsVoid);
 
         if(filled.Count == 0)
         {
-            return Enter([]);
+            return new HeldUnions([], [], [], absent);
         }
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
@@ -75,13 +80,18 @@ internal sealed class HeldUnions : IDisposable
         var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
             .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
 
-        return new HeldUnions(Set(boxed), Set(rebuilt), filled);
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent);
     }
 
     public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null)
     {
         var closed = Set(parameters);
-        return new HeldUnions(closed, Set(rebound ?? []), closed);
+        return new HeldUnions(closed, Set(rebound ?? []), closed, closed);
+    }
+
+    public static bool AdmitsVoid(TypeParameter parameter)
+    {
+        return voidable?.Contains(parameter) == true;
     }
 
     public static bool IsFilled(IMistType type)
@@ -92,9 +102,25 @@ internal sealed class HeldUnions : IDisposable
     public static HashSet<TypeParameter> Filled(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
     {
-        var fills = closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
-            .Concat(answers.SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList.Cast<IMistType>())))
-            .ToList();
+        return Reached(Fills(closings, answers), HoldsCarrier);
+    }
+
+    public static HashSet<TypeParameter> Voidable(
+        IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
+    {
+        return Reached(Fills(closings, answers), AdmitsVoid);
+    }
+
+    private static List<(TypeParameter Parameter, IMistType Argument)> Fills(
+        IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
+    {
+        return [.. closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments)),
+            .. answers.SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList.Cast<IMistType>()))];
+    }
+
+    private static HashSet<TypeParameter> Reached(
+        List<(TypeParameter Parameter, IMistType Argument)> fills, Func<IMistType, HashSet<TypeParameter>, bool> holds)
+    {
         var filled = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var before = -1;
 
@@ -104,7 +130,7 @@ internal sealed class HeldUnions : IDisposable
 
             foreach(var (parameter, argument) in fills)
             {
-                if(HoldsCarrier(argument, filled))
+                if(holds(argument, filled))
                 {
                     _ = filled.Add(parameter);
                 }
@@ -126,7 +152,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static IEnumerable<TypeParameter> Boxed(IMistType from, IMistType to)
     {
-        if(BodyEmitter.Unaliased(to) is UnknownType)
+        if(UnknownUnions.HoldsUnknown(to))
         {
             return Stored(BodyEmitter.Unaliased(from)) is { } parameter ? [parameter] : [];
         }
@@ -138,7 +164,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static TypeParameter? Entered(Pattern test, IMistType? subject)
     {
-        return subject is not null && BodyEmitter.Unaliased(subject) is UnknownType && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
+        return subject is not null && UnknownUnions.HoldsUnknown(subject) && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
             ? parameter
             : null;
     }
@@ -204,12 +230,17 @@ internal sealed class HeldUnions : IDisposable
 
     public void Dispose()
     {
-        (opened, bound, filled) = previous;
+        (opened, bound, filled, voidable) = previous;
     }
 
     private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)
     {
         return new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
+    }
+
+    private static bool AdmitsVoid(IMistType argument, HashSet<TypeParameter> voidable)
+    {
+        return OptionalUnion.IsVoid(BodyEmitter.Unaliased(argument)) || HoldsCarrier(argument, voidable);
     }
 
     private static bool HoldsCarrier(IMistType argument, HashSet<TypeParameter> filled)
@@ -280,21 +311,27 @@ internal sealed class HeldUnions : IDisposable
         };
     }
 
-    // C# refuses to test an optional for a type it can never hold, so the copy a closing gives one asks its boxed value.
+    // C# refuses to test a value for a type it can never hold, so the copy that closes a parameter with one asks its boxed value.
     private static bool IsForeign(IMistType asked, IMistType subject)
     {
-        if(OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject))) is not { } inner)
-        {
-            return false;
-        }
-
-        var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(inner)));
+        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject));
+        var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(held) ?? held)));
         var tested = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)));
-        return IsConcrete(present) && (IsConcrete(tested) || tested is AbstractType { DeclarationNode: not null })
+        return IsConcrete(present) && (IsConcrete(tested) || IsDeclaredAbstract(tested))
             && !(present is ITupleType && tested is ITupleType)
             && tested.FullyQualifiedName is not ("System.ValueType" or "System.Enum")
-            && !PatternAnalyzer.HeldValueMightMatch(present, tested)
+            && (IsSealedText(present, tested) || !PatternAnalyzer.HeldValueMightMatch(present, tested))
             && TypeNameEmitter.EmitAsPatternType(present) != TypeNameEmitter.EmitAsPatternType(tested);
+    }
+
+    private static bool IsSealedText(IMistType present, IMistType tested)
+    {
+        return present.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && IsDeclaredAbstract(tested) && !ConversionRelation.Inherits(present, tested);
+    }
+
+    private static bool IsDeclaredAbstract(IMistType type)
+    {
+        return type is AbstractType { DeclarationNode: not null } or ConstructedType { Definition: AbstractType { DeclarationNode: not null } };
     }
 
     private static bool IsConcrete(IMistType type)
@@ -315,7 +352,7 @@ internal sealed class HeldUnions : IDisposable
         };
     }
 
-    private static IMistType? Asked(Pattern pattern)
+    public static IMistType? Asked(Pattern pattern)
     {
         return pattern switch
         {

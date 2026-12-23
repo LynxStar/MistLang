@@ -27,7 +27,7 @@ internal static class StaticHolderEmitter
     {
         foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
         {
-            FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics, deferInitializer: deferInstanceInitializers);
+            FieldEmitter.Emit(field, type, inReadonlyType, writer, diagnostics, deferInitializer: deferInstanceInitializers);
             anyEmitted = true;
         }
 
@@ -41,13 +41,14 @@ internal static class StaticHolderEmitter
             if(member is Field field)
             {
                 using var copy = BodyEmitter.CopyingStatics(type, field.DeclaringType);
-                FieldEmitter.Emit(fields[field], inReadonlyType, writer, diagnostics, deferInitializer: initializeInConstructor);
+                FieldEmitter.Emit(fields[field], type, inReadonlyType, writer, diagnostics, deferInitializer: initializeInConstructor);
                 anyEmitted = true;
             }
             else if(member is Property property)
             {
                 using var inherited = TypeEmitter.Substituting(StaticHolders.InheritedPath(flattened, property));
                 using var copy = BodyEmitter.CopyingStatics(type, property.DeclaringType);
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 PropertyEmitter.Emit(property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, deferInitializer: initializeInConstructor);
@@ -193,6 +194,7 @@ internal static class StaticHolderEmitter
                     {
                         var fieldPath = StaticHolders.InheritedPath(flattened, field);
                         using var copy = BodyEmitter.CopyingStatics(type, field.DeclaringType);
+                        using var reached = UnsafeReach.Within(field.DeclaringType, field.Initializer);
                         string? flag;
                         using(TypeEmitter.Substituting(fieldPath))
                         {
@@ -209,6 +211,7 @@ internal static class StaticHolderEmitter
                         var target = BackingStorage.DeclaredField(property) ?? IdentifierSpelling.Of(property.Name);
                         using var copy = BodyEmitter.CopyingStatics(type, property.DeclaringType);
                         using var substitution = TypeEmitter.Substituting(propertyPath);
+                        using var reached = UnsafeReach.Within(property.DeclaringType, property.Initializer);
                         var state = ConstructionLowering.TracksPropertyStorage(property) ? receiver + ConstructionLowering.PropertyState(property) : null;
                         Initialize(receiver + target, property.Name, property.Initializer, property.Type, propertyPath, property.DeclaringType, hosted, writer, diagnostics, state);
                         break;
@@ -218,6 +221,7 @@ internal static class StaticHolderEmitter
                         var ancestor = flattened?.Ancestors.FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, constructor.DeclaringType));
                         using var inherited = TypeEmitter.Substituting(ancestor?.Path);
                         using var copied = BodyEmitter.CopyingStatics(type, constructor.DeclaringType);
+                        using var reached = UnsafeReach.Within(constructor.DeclaringType, body);
                         if(ancestor is null && constructorIndex == 0)
                         {
                             BodyEmitter.EmitMethodBody(constructor, body, writer, diagnostics, owner: type);

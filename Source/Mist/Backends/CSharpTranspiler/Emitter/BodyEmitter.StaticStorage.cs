@@ -160,7 +160,7 @@ internal static partial class BodyEmitter
         values = factories.Count == 0 ? values
             : values.Concat(closing is null ? factories.Select(ReadFactory) : ConstructorWitnesses.Arguments(factories, closing));
 
-        return StaticHolders.Through(TypeNameEmitter.Emit(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
+        return StaticHolders.Through(TypeNameEmitter.EmitNamed(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
     }
 
     internal static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)

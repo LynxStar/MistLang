@@ -45,6 +45,32 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             CheckConformances(context, inference, signatures, slotViews, concrete, fillers);
+
+            if(concrete is StructType { IsReadonly: true, BaseType: not null } derived)
+            {
+                CheckInheritedSets(context, derived, node, fillers);
+            }
+        }
+    }
+
+    private static void CheckInheritedSets(AnalysisContext context, StructType derived, SyntaxNode at, List<Filler> fillers)
+    {
+        var interner = context.Model.TypeInterner;
+        foreach(var (inherited, mappings) in InheritedAbstracts.HeldBy(derived))
+        {
+            foreach(var (closing, abstractType, substitution) in ReachedTypes([inherited], interner, derived))
+            {
+                foreach(var slot in abstractType.PropertiesList.Where(slot => IsPropertySlot(slot) && slot.Setter is { IsInit: false }))
+                {
+                    if(ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, derived, closing)?.Member is { } answer && ReadonlyStorage.IsAutomatic(answer)
+                        && (answer.ImplementedClosing is not null || !ConformanceAnswers.SetsElsewhere(derived, closing, slot, answer, mappings)))
+                    {
+                        context.Report(
+                            ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
+                            DiagnosticSnapshot.Type(derived), new NameValue(answer.Name), new EnumValue("set"), DiagnosticSnapshot.Type(abstractType));
+                    }
+                }
+            }
         }
     }
 
@@ -181,13 +207,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
             var forwarded = answer.ImplementedClosing is not null || ConformsNatively(answer.DeclaringType, abstractType);
             var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
-            var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
-                && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
+            var holder = mapped is not null && mappings?.Mappings.Contains(mapped) == true ? mapped.Source.DeclaringType : null;
+            var inherited = holder is not null && !ReferenceEquals(holder, concrete);
             foreach(var accessor in MissingAccessors(
-                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings)))
+                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings),
+                setsOnlyInConstruction: concrete is StructType { IsReadonly: true } && ReadonlyStorage.IsAutomatic(answer)))
             {
                 ReportUnimplemented(
-                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, answer.DeclarationNode ?? at, mappings,
+                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,
                     DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -203,10 +230,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
             }
 
-            // A derived struct holds its own copy of an inherited property, so only a class keeps a private accessor from the forwarder.
             bool reaches(Accessibility accessibility)
             {
-                return forwarded || (mapped is not null && !(inherited && accessibility == Accessibility.Private));
+                return forwarded || (mapped is not null && (holder is null || AccessDomains.Admits(concrete, concrete.Assembly, accessibility, holder)));
             }
         }
 
@@ -229,7 +255,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType),
-                () => ConformsNatively(answer.DeclaringType, abstractType)))
+                () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot)))
             {
                 ReportUnimplemented(
                     context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, mappings,
@@ -492,14 +518,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
     internal static IEnumerable<string> MissingAccessors(
         PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, Func<Accessibility, bool> forwards,
-        Func<bool> setsElsewhere)
+        Func<bool> setsElsewhere, bool setsOnlyInConstruction = false)
     {
         if(slotGetter is not null && !answers(getter))
         {
             yield return "get";
         }
 
-        if(slotSetter is not null && (!answers(setter) || (setter is { IsInit: true } && !slotSetter.IsInit && !setsElsewhere())))
+        if(slotSetter is not null && (!answers(setter) || ((setter is { IsInit: true } || setsOnlyInConstruction) && !slotSetter.IsInit && !setsElsewhere())))
         {
             yield return "set";
         }

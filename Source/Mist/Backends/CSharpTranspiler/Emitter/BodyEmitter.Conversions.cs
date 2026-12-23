@@ -1,6 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -51,7 +51,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(asExpression.Kind is AsConversionKind.Widening && HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType))
+        if(asExpression.Kind is AsConversionKind.Widening
+            && (HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType) || EntersSpelled(asExpression.Operand, asExpression.TargetType)))
         {
             writer.Append(RenderExplicitUnionEntry(asExpression.Operand, asExpression.TargetType, diagnostics));
             return;
@@ -170,10 +171,8 @@ internal static partial class BodyEmitter
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
         if(UnknownClosings.Of(asExpression.TargetType) is not null)
         {
-            var declined = Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: true) is not null
-                && Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: false) is null;
-            var held = declined ? $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue({bound})" : bound;
-            answer = $"({TypeNameEmitter.Dynamic}){held}";
+            var shared = ViewedStructs.Is(asExpression.TargetType) && Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: false) is null;
+            answer = shared ? ViewedStructs.Copy(bound) : $"({TypeNameEmitter.Dynamic}){bound}";
         }
 
         if(reencodes)
@@ -202,7 +201,7 @@ internal static partial class BodyEmitter
     private static string? Accessor(AsExpression asExpression)
     {
         return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
+            ? $".{TestedEntry(constituent, carrier)}"
             : null
             ;
     }
@@ -211,6 +210,13 @@ internal static partial class BodyEmitter
     {
         return Unaliased(TypeNameEmitter.Closed(target)) is UnionType union && !OptionalUnion.IsOptional(union)
             && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
+    }
+
+    private static bool EntersSpelled(Expression value, IMistType target)
+    {
+        return PlainConstituent.Present(value, Unaliased(TypeNameEmitter.Closed(target))) is var (optional, payload)
+            ? SlotPredicates.EnteringPresent(optional, payload, "") is not null
+            : SlotPredicates.EnteringTuple(value, target) is not null;
     }
 
     private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
@@ -224,7 +230,7 @@ internal static partial class BodyEmitter
 
     private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] })
+        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] } && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;
@@ -281,7 +287,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitEntering(expression, entered ?? target, writer, diagnostics);
+        EmitEntering(expression, entered ?? target, writer, diagnostics, keepsDelegate: entered is IFunctionType);
     }
 
     private static void EmitPinnedArgument(
@@ -317,6 +323,9 @@ internal static partial class BodyEmitter
 
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
+
+    [ThreadStatic]
+    private static Expression? inferredElement;
 
     [ThreadStatic]
     private static IReadOnlySet<TypeParameter>? released;
@@ -368,11 +377,20 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitEntering(
-        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, bool keepsDelegate = false)
     {
+        using var viewed = ThroughAncestor(value, slot);
+        using var copied = CopyingView(value);
+
         if(value is TupleLiteralExpression { UnionEntry: not null } || SlotPredicates.Entering(value, value.Type) is not null)
         {
             EmitExpression(value, writer, diagnostics);
+            return;
+        }
+
+        if(!keepsDelegate && DelegateLowering.CrossesEntering(value, slot))
+        {
+            writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
             return;
         }
 
@@ -397,9 +415,14 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnknownUnions.Entering(value, slot, "") is not null)
+        if(EmitNullableCarrierEntry(value, slot, writer, diagnostics))
         {
-            writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
+            return;
+        }
+
+        if(UnknownUnions.Reading(value, slot) is { } payload)
+        {
+            writer.Append($"{payload.Opening}{Render(value, diagnostics)}{payload.Closing}");
             return;
         }
 
@@ -408,11 +431,19 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
+        if(SlotPredicates.EnteringTuple(value, slot) is var (constituent, before, after))
         {
-            writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
+            writer.Append(before);
+            EmitEntering(value, constituent, writer, diagnostics);
+            writer.Append(after);
+            return;
+        }
+
+        if(EnteringChain(value.Type, slot) is var (stepped, ended))
+        {
+            writer.Append(stepped);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            writer.Append(ended);
             return;
         }
 
@@ -473,7 +504,7 @@ internal static partial class BodyEmitter
 
     private static bool IsDecomposed(Expression value, IMistType? slot)
     {
-        return value is not TupleLiteralExpression { UnionEntry: not null } && UnionEntry.Decomposed(value.Type, slot, "") is not null;
+        return value is not TupleLiteralExpression { UnionEntry: not null } && UnionEntry.Decomposed(value.Type, slot, "", value is TupleLiteralExpression) is not null;
     }
 
     private static string RenderDecomposed(Expression value, IMistType? slot, DiagnosticBag diagnostics)
@@ -491,9 +522,9 @@ internal static partial class BodyEmitter
 
     private static string? EnteringRead(object position, IMistType from, IMistType slot, string read)
     {
-        return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
+        return (SlotPredicates.Entering(position, from) ?? EnteringChain(from, slot) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
             ? $"{opening}{read}{closing}"
-            : UnionEntry.Decomposed(from, slot, read);
+            : UnionEntry.Element(from, slot, read);
     }
 
     private static bool EmitNumberComparison(BinaryExpression binary, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -545,7 +576,7 @@ internal static partial class BodyEmitter
         if(target is null || UnknownUnions.Carrier(target) is not { } carrier
             || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
             || OptionalUnion.InnerType(TypeNameEmitter.Closed(operand.Type)) is not { } payload
-            || UnionEntry.Arm(payload, carrier) is null)
+            || (SlotPredicates.EnteringPresent(operand, payload, "") ?? UnionEntry.Entering(payload, carrier, "")) is null)
         {
             return false;
         }
@@ -560,8 +591,28 @@ internal static partial class BodyEmitter
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
-        writer.Append($" is {{ }} {present} ? {UnionEntry.Entering(payload, carrier, present)} : ");
+        writer.Append($" is {{ }} {present} ? {SlotPredicates.EnteringPresent(operand, payload, present) ?? UnionEntry.Entering(payload, carrier, present)} : ");
         EmitEntering(absence, carrier, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static bool EmitNullableCarrierEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var read = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;
+        if(target is null || UnknownUnions.Carrier(target) is not { } carrier
+            || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
+            || NullableCarriers.Of(read) is not { } selected)
+        {
+            return false;
+        }
+
+        var present = TemporaryName();
+        var entered = EnteringBase(selected, carrier) is var (opening, closing) ? $"{opening}{present}{closing}" : present;
+        writer.Append("(");
+        EmitSubExpression(read, RelationalPrecedence, writer, diagnostics);
+        writer.Append($" is {{ }} {present} ? ({TypeNameEmitter.Emit(carrier)}){entered} : ");
+        EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
         writer.Append(")");
         return true;
     }
@@ -571,6 +622,33 @@ internal static partial class BodyEmitter
         public void Dispose()
         {
             released = outer;
+        }
+    }
+
+    private static SpelledScope SpellingSlots(Expression element)
+    {
+        var outer = inferredElement;
+        inferredElement = element;
+        return new SpelledScope(outer);
+    }
+
+    /// <summary>
+    /// The cast that gives a tuple's part the type of its slot where C# infers the tuple's type from its parts: a part
+    /// of another type would otherwise give an array literal over an anonymous type an element type of its own.
+    /// </summary>
+    private static string? SlotCast(Expression part, IMistType? slot)
+    {
+        var written = part is ImplicitConversionExpression conversion ? conversion.Operand.Type : part.Type;
+        return slot is null || AnonymousReach.Mentions(slot) || written.FullyQualifiedName == slot.FullyQualifiedName
+            ? null
+            : $"({TypeNameEmitter.Emit(slot)})";
+    }
+
+    private sealed class SpelledScope(Expression? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            inferredElement = outer;
         }
     }
 
@@ -587,6 +665,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append("(");
+        var inferred = ReferenceEquals(inferredElement, tupleLiteral);
 
         for(var i = 0; i < tupleLiteral.Elements.Count; i++)
         {
@@ -601,7 +680,11 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
+            using var spelled = inferred ? SpellingSlots(element) : null;
+            var cast = inferred ? SlotCast(element, slot) : null;
+            writer.Append(cast is null ? "" : $"({cast}(");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
+            writer.Append(cast is null ? "" : "))");
         }
 
         writer.Append(")");

@@ -220,7 +220,9 @@ internal static partial class BodyEmitter
             }
             else
             {
-                writer.WriteLine(construction is null ? $"{declared};" : $"{declared} = default;");
+                var absent = LifetimeLowering.Active.TaskOf(local) is not null
+                    && (LifetimeLowering.Active.ReleaseOf(local) is not LifetimeRelease.None || replacedTasks?.ContainsKey(local) == true);
+                writer.WriteLine(absent ? $"{declared} = default!;" : construction is null ? $"{declared};" : $"{declared} = default;");
             }
         }
         else if(receivers.Count > 0 || LifetimeLowering.Active.Bound(declaration).Count > 0)
@@ -527,10 +529,14 @@ internal static partial class BodyEmitter
             LocalDeclarationStatement declaration when TaskResult.Awaits(declaration.Local.Type)
                 && statements.Skip(index + 1).OfType<Statement>().ToList() is var later
                 && LifetimeLowering.ReleaseOf(declaration, later) is var release
-                && (release is not LifetimeRelease.None || (awaitsCleanup && ReplacedTasks.Owed(declaration, later, release).Count > 0))
+                && (release is not LifetimeRelease.None || (awaitsCleanup && (ReplacedTasks.Owed(declaration, later, release).Count > 0 || ReplacedTasks.OwesLast(declaration.Local, declaration.Local.Type, later, release))))
                 => (true, declaration.Initializer),
             TupleDeconstructionStatement tuple when tuple.Targets.Any(target => TaskResult.Awaits(target.Type)
-                && LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None) => (true, tuple.Initializer),
+                && (LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None
+                    || (awaitsCleanup && statements.Skip(index + 1).OfType<Statement>().ToList() is var rest
+                        && (ReplacedTasks.Owed(target, [tuple, .. rest], LifetimeRelease.None, HeldTask.Unread).Count > 0
+                            || ReplacedTasks.OwesLast(target, target.Type, rest, LifetimeRelease.None)))))
+                => (true, tuple.Initializer),
             _ => (false, null),
         };
         return awaits;

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -91,6 +92,30 @@ public sealed class SlotLiftInheritanceTests
         var named = Abstract("INamedProducer", null, producer);
 
         Assert.Equal(["where Output : IShow"], ConstraintEmitter.Lines(TypeEmitter.Parameters(named), liftSlots: false));
+    }
+
+    [Theory]
+    [InlineData(false, "where Output : class, Probe.IEq<int>, new()")]
+    [InlineData(true, "where Output : class, Probe.IEq<string>, Probe.IEq<int>, new()")]
+    public void AnInheritedSlotsBound_IsClosedAsTheDerivedInterfaceInheritsItsAbstract(bool twice, string expected)
+    {
+        var equal = Abstract("IEq<>");
+        equal.TypeParametersList.Add(new TypeParameter("K", 0, equal.Scope, equal));
+        var maker = Abstract("IMake<>", "Output");
+        maker.TypeParametersList.Add(new TypeParameter("K", 0, maker.Scope, maker));
+        maker.TypeSlotsList[0].ConstraintsList.AddRange(
+            [new KeywordConstraint(TypeParameterConstraintKind.Class), new TypeConstraint(new ConstructedType(equal, [maker.TypeParametersList[0]])), new ConstructorConstraint([])]);
+        var middle = Abstract("IMiddle<>");
+        middle.TypeParametersList.Add(new TypeParameter("Q", 0, middle.Scope, middle));
+        middle.BaseAbstractTypes.Add(new ConstructedType(maker, [middle.TypeParametersList[0]]));
+        var more = Abstract("IMore", null, new ConstructedType(middle, [built.Type("Int32")]));
+        if(twice)
+        {
+            more.BaseAbstractTypes.Add(new ConstructedType(maker, [built.Type("String")]));
+        }
+
+        Assert.Equal([expected], ConstraintEmitter.Lines(TypeEmitter.Parameters(more), liftSlots: false, inheriting: more));
+        Assert.Equal(["where Output : class, Probe.IEq<K>, new()"], ConstraintEmitter.Lines(TypeEmitter.Parameters(maker), liftSlots: false, inheriting: maker));
     }
 
     [Fact]

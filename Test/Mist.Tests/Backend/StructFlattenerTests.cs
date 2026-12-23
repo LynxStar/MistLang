@@ -155,6 +155,7 @@ public sealed class StructFlattenerTests
         Assert.Equal((getOnly.Name, getOnly.Type, getOnly.Modifiers), (absorbed.Name, absorbed.Type, absorbed.Modifiers));
         Assert.Same(getOnly.Getter, absorbed.Getter);
         Assert.Same(getOnly.Initializer, absorbed.Initializer);
+        Assert.Same(getOnly.DeclarationNode, absorbed.DeclarationNode);
         Assert.NotNull(absorbed.Setter);
         Assert.Equal((true, false, Accessibility.Private), (absorbed.Setter.IsAuto, absorbed.Setter.IsInit, absorbed.Setter.Accessibility));
 
@@ -380,6 +381,7 @@ public sealed class StructFlattenerTests
         var property = new Property(name, type, DeclarationFragments.Public)
         {
             DeclaringType = owner,
+            DeclarationNode = HandBuiltModel.Node(),
             Getter = getter ?? new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
             Setter = setter,
             ImplementedClosing = closing,

@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
             writer.Append("new bool?(true).GetValueOrDefault() && ");
         }
 
-        EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+        EmitCondition(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
     }
 
     private static bool IsCSharpConstant(Expression expression)
@@ -76,6 +76,8 @@ internal static partial class BodyEmitter
         Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
         bool readReceiver = false, bool copyOptional = false, bool retainOptional = false)
     {
+        using var copied = CopyingView(scrutinee);
+
         if(retainOptional)
         {
             var original = TemporaryName();

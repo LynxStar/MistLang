@@ -21,9 +21,10 @@ internal static partial class BodyEmitter
     internal static bool NeedsConditionalBranch(InvocationExpression call)
     {
         return call.Receiver is MemberAccessExpression { IsConditional: true, Receiver: var receiver }
-            && (TaggedOptional.VoidArm(receiver.Type) is not null || CompletesPromoted(call) || BindsCallOperands(call)
+            && (TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
                 || LendsConditionalReceiver(call)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
+                || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
                 || Unconsumed(call).Any(Evaluates));
     }
 

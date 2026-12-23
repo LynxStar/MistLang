@@ -22,6 +22,16 @@ public sealed class ClosedSwitchArmTests
     private readonly TypeParameter open = new("T", 0, new Scope(null), null);
     private readonly Field held = new("Held", UnknownType.Instance, default, new MemberModifiers());
     private readonly Field kind = new("Kind", UnknownType.Instance, default, new MemberModifiers());
+    private readonly ClassType owner = HandBuiltModel.Class("Owner");
+    private readonly IMistType sequence = new HandBuiltSlots().Refinements.Sequence();
+    private readonly Field raw;
+    private readonly Field maybe;
+
+    public ClosedSwitchArmTests()
+    {
+        raw = new Field("Raw", open, default, new MemberModifiers());
+        maybe = new Field("Maybe", Optional(open), default, new MemberModifiers());
+    }
 
     [Theory]
     [InlineData("String", 1)]
@@ -30,11 +40,11 @@ public sealed class ClosedSwitchArmTests
     {
         var arms = new[] { Arm(built.Type("String")), Arm(open) };
 
-        Assert.Equal(2, PackTuplePatterns.Reached(arms).Count());
+        Assert.Equal(2, PackTuplePatterns.Reached(arms, UnknownType.Instance).Count());
 
         using var closed = Closing(built.Type(closing));
 
-        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Fact]
@@ -45,7 +55,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(animal);
 
-        Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Fact]
@@ -56,7 +66,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(built.Type("String"));
 
-        Assert.Equal(arms, PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Fact]
@@ -66,7 +76,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(built.Type("String"));
 
-        Assert.Equal(arms, PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Theory]
@@ -80,8 +90,8 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(Optional(tested));
 
-        Assert.Equal(before.Take(1), PackTuplePatterns.Reached(before));
-        Assert.Equal(after.Take(1), PackTuplePatterns.Reached(after));
+        Assert.Equal(before.Take(1), PackTuplePatterns.Reached(before, UnknownType.Instance));
+        Assert.Equal(after.Take(1), PackTuplePatterns.Reached(after, UnknownType.Instance));
     }
 
     [Theory]
@@ -95,11 +105,11 @@ public sealed class ClosedSwitchArmTests
     {
         var arms = new[] { Nested(shape, built.Type("String")), Nested(shape, open) };
 
-        Assert.Equal(2, PackTuplePatterns.Reached(arms).Count());
+        Assert.Equal(2, PackTuplePatterns.Reached(arms, UnknownType.Instance).Count());
 
         using var closed = Closing(built.Type(closing));
 
-        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Theory]
@@ -111,7 +121,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(built.Type("String"));
 
-        Assert.Equal(arms[..2], PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms[..2], PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Fact]
@@ -121,7 +131,7 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(built.Type("String"));
 
-        Assert.Equal(arms, PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, UnknownType.Instance));
     }
 
     [Fact]
@@ -131,7 +141,156 @@ public sealed class ClosedSwitchArmTests
 
         using var closed = Closing(Optional(built.Type("String")));
 
-        Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms));
+        Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms, UnknownType.Instance));
+    }
+
+    [Theory]
+    [InlineData("test", "Int32", 1)]
+    [InlineData("test", "String", 2)]
+    [InlineData("empty-property", "Int32", 1)]
+    public void ACatchAllAfterATestOfEveryClosedValue_IsLeftOut(string first, string closing, int reached)
+    {
+        var node = HandBuiltModel.Node();
+        Pattern whole = first == "test" ? new TypeTestPattern(node, open, null) : new PropertyPattern(node, open, []);
+        var arms = new[] { Arm(whole), Arm(new CatchAllPattern(node, open, null)) };
+
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, open));
+
+        using var closed = Closing(closing == "Int32" ? Number() : built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, open));
+    }
+
+    [Fact]
+    public void ACatchAllAfterAGuardedTestOrAnOptional_IsKept()
+    {
+        var node = HandBuiltModel.Node();
+        var guard = HandBuiltModel.Literal(built.Type("Boolean"), true);
+        var rest = Arm(new CatchAllPattern(node, open, null));
+        var guarded = new[] { Arm(open, guard, throughUnion: false), rest };
+        var tested = new[] { Arm(open, throughUnion: false), rest };
+
+        using(Closing(Number()))
+        {
+            Assert.Equal(guarded, PackTuplePatterns.Reached(guarded, open));
+        }
+
+        using var closed = Closing(Optional(built.Type("Int32")));
+
+        Assert.Equal(tested, PackTuplePatterns.Reached(tested, open));
+    }
+
+    [Fact]
+    public void AnArmAskingAPresentValueAfterATestOfEveryOne_IsLeftOut()
+    {
+        var animal = HandBuiltModel.Class("Animal");
+        var arms = new[] { Arm(animal, throughUnion: false), Arm(HandBuiltModel.Class("Other"), throughUnion: false), Arm(new CatchAllPattern(HandBuiltModel.Node(), open, null)) };
+
+        using var closed = Closing(HandBuiltModel.Class("Dog", animal));
+
+        Assert.Equal([arms[0], arms[2]], PackTuplePatterns.Reached(arms, open));
+    }
+
+    [Theory]
+    [InlineData("String", 1)]
+    [InlineData("Int32", 2)]
+    public void AFixedWidthListAfterAnOpenOneTheClosingWidens_IsLeftOut(string closing, int reached)
+    {
+        var node = HandBuiltModel.Node();
+        ListPatternElement element(IMistType tested)
+        {
+            return new ListPatternElement(new TypeTestPattern(node, tested, null), IsSlice: false, open);
+        }
+
+        var arms = new[]
+        {
+            Arm(new ListPattern(node, [element(built.Type("String")), new ListPatternElement(null, IsSlice: true, null)], sequence)),
+            Arm(new ListPattern(node, [element(open), element(open)], sequence)),
+        };
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, sequence));
+    }
+
+    [Theory]
+    [InlineData("property", "Int64")]
+    [InlineData("property", "Int32")]
+    [InlineData("tuple", "Int64")]
+    [InlineData("list", "Int64")]
+    [InlineData("either", "Int64")]
+    [InlineData("optional", "Int64")]
+    [InlineData("negated", "Int64")]
+    [InlineData("narrowed", "Int64")]
+    public void AConstantAfterOneOfItsValueAndAnotherType_IsKeptOverAnOpenType(string shape, string closing)
+    {
+        var (first, second) = closing == "Int64" ? ("Int32", "Int64") : ("Char", "Int32");
+        var arms = shape == "narrowed"
+            ? new[] { Constants("property", Constant(first)), Constants("property", new ConjunctionPattern(HandBuiltModel.Node(), open, [new TypeTestPattern(HandBuiltModel.Node(), built.Type(second), null), Constant(first)])) }
+            : shape == "negated"
+                ? [Constants("property", Not(Constant(second))), Constants("property", Not(Constant(first)))]
+                : [Constants(shape, Constant(first, shape == "optional")), Constants(shape, Constant(second, shape == "optional"))];
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, Input(shape)));
+    }
+
+    [Theory]
+    [InlineData("property", "Int64", "Int32")]
+    [InlineData("tuple", "Int64", "Int32")]
+    [InlineData("list", "Int64", "Int32")]
+    [InlineData("property", "Int32", "Int32")]
+    public void AConstantTheClosedTypeNeverHoldsOrRepeats_IsLeftOutAfterItsValue(string shape, string first, string second)
+    {
+        var arms = new[] { Constants(shape, Constant(first)), Constants(shape, Constant(second)) };
+
+        using var closed = Closing(built.Type(first));
+
+        Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms, Input(shape)));
+    }
+
+    [Fact]
+    public void AnArmNoClosingTouches_IsLeftToStage5()
+    {
+        var node = HandBuiltModel.Node();
+        var integer = built.Type("Int32");
+        var arms = new[] { Arm(integer, throughUnion: false), Arm(new CatchAllPattern(node, integer, null)) };
+
+        using var closed = Closing(integer);
+
+        Assert.Equal(arms, PackTuplePatterns.Reached(arms, integer));
+    }
+
+    private static StructType Number()
+    {
+        return new StructType("Int32", "Standard", new Scope(null), null, null);
+    }
+
+    private SwitchArm Arm(Pattern pattern)
+    {
+        return new SwitchArm(pattern.Node, pattern, null, HandBuiltModel.Literal(built.Type("Int32"), 1));
+    }
+
+    [Theory]
+    [InlineData("String", 2)]
+    [InlineData("Int32", 3)]
+    public void ACatchAllAfterBothHalvesOfAnOptionalTheClosingMade_IsLeftOut(string closing, int reached)
+    {
+        var node = HandBuiltModel.Node();
+        var absence = built.Type("Void");
+        var union = new UnionType([open, built.Type("String"), absence]);
+        var result = HandBuiltModel.Literal(built.Type("Int32"), 1);
+        var arms = new[]
+        {
+            new SwitchArm(node, new TypeTestPattern(node, absence, null, absence) { UnionInput = union }, null, result),
+            Arm(built.Type("String")),
+            new SwitchArm(node, new CatchAllPattern(node, union, null), null, result),
+        };
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, union));
     }
 
     private SwitchArm Nested(string shape, IMistType tested, int beside = 1, Field? member = null)
@@ -140,7 +299,6 @@ public sealed class ClosedSwitchArmTests
         var integer = built.Type("Int32");
         var test = new TypeTestPattern(node, tested, null, tested);
         var constant = new ComparisonPattern(node, integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, beside));
-        var owner = HandBuiltModel.Class("Holder");
         Pattern pattern = shape switch
         {
             "property" => new PropertyPattern(node, owner, [Read(member ?? held, test), Read(kind, constant)]),
@@ -149,6 +307,44 @@ public sealed class ClosedSwitchArmTests
         };
 
         return new SwitchArm(node, pattern, null, HandBuiltModel.Literal(integer, 1));
+    }
+
+    private ComparisonPattern Constant(string type, bool optional = false)
+    {
+        return new ComparisonPattern(HandBuiltModel.Node(), optional ? Optional(open) : open, ComparisonKind.Equal, HandBuiltModel.Literal(built.Type(type), type switch
+        {
+            "Int32" => 97,
+            "Int64" => 97L,
+            _ => 'a',
+        }));
+    }
+
+    private NegatedPattern Not(Pattern operand)
+    {
+        return new NegatedPattern(HandBuiltModel.Node(), open, operand);
+    }
+
+    private IMistType Input(string shape)
+    {
+        return shape switch
+        {
+            "tuple" => new TupleType([open, built.Type("Int32")]),
+            "list" => sequence,
+            _ => owner,
+        };
+    }
+
+    private SwitchArm Constants(string shape, Pattern constant)
+    {
+        var node = HandBuiltModel.Node();
+        return Arm(shape switch
+        {
+            "tuple" => new TuplePattern(node, [constant, new CatchAllPattern(node, built.Type("Int32"), null)], Input(shape), testedType: null, binding: null),
+            "list" => new ListPattern(node, [new ListPatternElement(constant, IsSlice: false, open), new ListPatternElement(null, IsSlice: true, null)], sequence),
+            "either" => new PropertyPattern(node, owner, [Read(raw, new DisjunctionPattern(node, open, [constant, constant]))]),
+            "optional" => new PropertyPattern(node, owner, [Read(maybe, constant)]),
+            _ => new PropertyPattern(node, owner, [Read(raw, constant)]),
+        });
     }
 
     private static PropertySubpattern Read(Field field, Pattern pattern)

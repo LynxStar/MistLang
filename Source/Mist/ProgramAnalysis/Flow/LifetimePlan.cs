@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -35,6 +36,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
@@ -171,6 +173,20 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         _ = followed.Add(owner);
     }
 
+    public HeldTask? TaskOf(object owner)
+    {
+        return tasks.TryGetValue(owner, out var held) ? held : null;
+    }
+
+    internal void HoldTask(object owner, HeldTask held)
+    {
+        tasks[owner] = held;
+        if(owner is Parameter)
+        {
+            Enter(owner, Holding.Unowned);
+        }
+    }
+
     public bool HoldsOperand(Expression operand)
     {
         return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
@@ -228,7 +244,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public SyntaxNode? AcquiredAt(LocalDeclarationStatement declaration)
     {
-        return declaration.Initializer?.Node ?? acquisitions.GetValueOrDefault(declaration.Local);
+        return declaration.Initializer?.Node ?? acquisitions.GetValueOrDefault(declaration.Local) ?? (TaskOf(declaration.Local) is null ? null : declaration.Local.DeclarationNode);
     }
 
     internal void Cover(object owner, bool automaticallyDrops = true)

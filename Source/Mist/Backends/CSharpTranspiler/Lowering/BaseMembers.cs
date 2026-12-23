@@ -101,9 +101,12 @@ internal static class BaseMembers
         return new Reach(member, closing, relative < 0 ? path : path.Skip(relative + 1).ToList(), InPattern: true);
     }
 
-    public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
+    public static string PatternName(PropertyPattern pattern, PropertySubpattern subpattern)
     {
-        return PatternForwarder(SlotBases.Matched(pattern), subpattern.Member);
+        var matched = SlotBases.Matched(pattern);
+        return PatternForwarder(matched, subpattern.Member)
+            ?? (subpattern.Member is PropertyResult { Property: var property } ? QualifiedCall.Name(matched, property) : null)
+            ?? IdentifierSpelling.Of(subpattern.MemberName);
     }
 
     public static string? PatternForwarder(IMistType matched, LookupResult member)
@@ -112,6 +115,49 @@ internal static class BaseMembers
             && SlotBases.Has((MemberType)reach.Closing.Definition)
                 ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
                 : null;
+    }
+
+    public static IEnumerable<(Reach Reach, IMistType? Type, bool MethodGroup)> PatternReads(ListPattern list)
+    {
+        return PatternReads(list, SlotBases.Matched(list));
+    }
+
+    /// <summary>
+    /// What a list pattern reads through a nominal base: the count, the indexer of its elements, and the range indexer or
+    /// the method of its slice. Empty where the matched type is not answered by one, or the target supplies the reads.
+    /// </summary>
+    public static IEnumerable<(Reach Reach, IMistType? Type, bool MethodGroup)> PatternReads(ListPattern list, IMistType matched)
+    {
+        if(list is not { Indexer: { } indexer, CountMember: { } count } || PatternRead(matched, count) is not { } counted)
+        {
+            yield break;
+        }
+
+        yield return (counted, count.Property.Type, false);
+        yield return (Declared(counted.Closing, Canonical(indexer)), indexer.Type, false);
+
+        if(list.Slice?.Indexer is { } range)
+        {
+            yield return (Declared(counted.Closing, Canonical(range)), range.Type, false);
+        }
+
+        if(list.Slice?.Method is { } method)
+        {
+            yield return (Declared(counted.Closing, Canonical(method)), method.ReturnType, false);
+        }
+    }
+
+    public static string? PatternForwarder(ListPattern list, Method method)
+    {
+        return PatternReads(list).Select(read => read.Reach).FirstOrDefault(reach => ReferenceEquals(reach.Member, Canonical(method))) is { } reach
+            && SlotBases.Has((MemberType)reach.Closing.Definition)
+                ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
+                : null;
+    }
+
+    private static Reach Declared(ConstructedType closing, object member)
+    {
+        return PatternReach(closing, member, DeclaringType(member) is { } owner && closing.Definition is MemberType definition ? Ancestry.PathTo(definition, owner) ?? [] : []);
     }
 
     private static Reach? Reached(object member, IMistType? receiver, IReadOnlyList<ConstructedType> path)

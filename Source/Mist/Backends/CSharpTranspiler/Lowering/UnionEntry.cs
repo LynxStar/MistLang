@@ -52,7 +52,7 @@ internal static class UnionEntry
         return underlying;
     }
 
-    public static string? Decomposed(IMistType from, IMistType? slot, string bound)
+    public static string? Decomposed(IMistType from, IMistType? slot, string bound, bool isLiteral = false)
     {
         var present = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from)));
 
@@ -68,7 +68,12 @@ internal static class UnionEntry
 
         if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot))) is { } wanted)
         {
-            return Decomposed(from, wanted, bound);
+            return Decomposed(from, wanted, bound, isLiteral);
+        }
+
+        if(!isLiteral && Unproven(from, slot) is not null)
+        {
+            return Entering(from, slot, bound);
         }
 
         if(Arm(from, slot) is var (constituent, entry))
@@ -87,21 +92,27 @@ internal static class UnionEntry
             : null;
     }
 
-    private static string? Element(IMistType from, IMistType slot, string read)
+    public static string? Element(IMistType from, IMistType slot, string read)
     {
         if(Decomposed(from, slot, read) is { } nested)
         {
             return nested;
         }
 
-        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present && Lifted(present, slot, read) is { } lifted)
+        if(Present(from, slot, read) is { } lifted)
         {
             return lifted;
         }
 
-        return Factory(from, slot) is { } factory ? $"{factory}({read})"
+        return Unproven(from, slot) is not null ? Entering(from, slot, read)
+            : Factory(from, slot) is { } factory ? $"{factory}({read})"
             : (BodyEmitter.EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing) ? $"{opening}{read}{closing}"
             : null;
+    }
+
+    public static string? Present(IMistType from, IMistType slot, string read)
+    {
+        return OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present ? Lifted(present, slot, read) : null;
     }
 
     private static string? Lifted(IMistType present, IMistType slot, string read)
@@ -125,7 +136,27 @@ internal static class UnionEntry
 
     public static string? Entering(IMistType from, IMistType? slot, string value)
     {
+        if(slot is not null && Carrier(slot) is { } union && Unproven(from, slot) is { } held)
+        {
+            return $"{Entry(held, union, slot)}(({TypeNameEmitter.EmitUnannotated(held)}){Decomposed(from, held, value) ?? value})";
+        }
+
         return Arm(from, slot) is var (constituent, entry) ? $"{entry}({Decomposed(from, constituent, value) ?? value})" : null;
+    }
+
+    /// <summary>The constituent holding a value read from storage, by its type, where C# would select a refined one it does not prove.</summary>
+    public static IMistType? Unproven(IMistType from, IMistType slot)
+    {
+        var read = new ElementReadExpression(null!, from);
+        if(TupleEntry.Of(read, slot, (_, _) => false) is { } tuple)
+        {
+            return tuple.Constituent;
+        }
+
+        return ConversionClassifier.Normalized(slot, interner: null) is UnionType union
+            && PlainConstituent.Converted(read, union) is { } selected && Requirement.Refined(selected) is not null
+            && !union.Constituents.Any(constituent => Requirement.Refined(constituent) is not null && RefinementDecision.Satisfies(read, constituent))
+            && PlainConstituent.Admits(slot, read, PlainEntry.Conversion, out var plain) ? plain : null;
     }
 
     public static (IMistType Tuple, string Entry) Literal(IMistType from, IMistType slot)
@@ -185,13 +216,6 @@ internal static class UnionEntry
             : [.. admitting.OrderByDescending(constituent => ReferenceEquals(constituent, placed))
                 .ThenBy(constituent => Distance(plain, Requirement.Unrefined(constituent), admitting))
                 .Select(constituent => (constituent, Entry(constituent, union, slot)))];
-    }
-
-    public static bool Satisfies(Expression value, IMistType refinement)
-    {
-        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
-
-        return RefinementDecision.Judge(value, refinement, known, LiteralValue.Of(value)) is null;
     }
 
     private static IMistType? Placed(Expression value, IMistType from, UnionType union)

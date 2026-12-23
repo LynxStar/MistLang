@@ -41,6 +41,8 @@ internal static partial class BodyEmitter
         public string? Copy { get; init; }
 
         public string Tested => Copy ?? Location;
+
+        public string? TestedLoan => Copy is null ? Loan ?? AsyncOptionalLoan : null;
     }
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
@@ -49,6 +51,11 @@ internal static partial class BodyEmitter
         if(source is LocalReferenceExpression local && BorrowedCarrierName(local.Local) is { } loan)
         {
             return new PatternStorage($"{loan}.Value", Carrier: local.Local.Type, Loan: loan);
+        }
+
+        if(UnitHoisting.BorrowOf(scrutinee) is { } borrow)
+        {
+            return new PatternStorage($"{borrow}.Value", Loan: borrow);
         }
 
         if(source is LocalReferenceExpression reference && AsyncOptionalLoanName(reference.Local) is { } optional)
@@ -375,9 +382,11 @@ internal static partial class BodyEmitter
         {
             var reads = SharedReads.Plan([arm.Pattern], inPlace: true);
             using var planned = reads?.Enter();
+            using var copies = new NarrowedCopyScope(WritesPatternReceiver(arm.Pattern)
+                && RepeatsNarrowedWrite(PackTuplePatterns.Reached(choice).Select(reached => reached.Pattern), choice.Scrutinee.Type));
             var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
                 ? sharedReads.RenderForwarded(arm, storage.Tested, choice.Scrutinee.Type, diagnostics)
-                : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics);
+                : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics, storage.TestedLoan);
             writer.Append($"var _{guardLead}{(reads is null ? "" : $"{reads.Cells(storage.Tested)} && ")}{condition}");
             if(includeGuard && emitGuard is not null && (arm.Guard is not null || forceGuard))
             {
@@ -385,7 +394,7 @@ internal static partial class BodyEmitter
             }
             else if(includeGuard && arm.Guard is { } guard)
             {
-                writer.Append($" && {RenderAt(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
+                writer.Append($" && {RenderCondition(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
             }
 
             return;

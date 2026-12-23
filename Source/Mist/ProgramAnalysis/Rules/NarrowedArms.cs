@@ -11,8 +11,10 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Judges an arm against the values of the type its own head tests, where the switch input is wider than that type
 /// (a base class, <c>unknown</c>, a union constituent) and <see cref="MatchedSpaces"/> cannot state the arm over it.
+/// A tuple arm is judged with each of its positions narrowed so.
 /// An earlier arm counts only where it tests the same constituent, and only for the part that can be read exactly.
-/// An open type parameter is not judged: closing it with a union moves its tests into guards, which C# accepts.
+/// An open type parameter is not judged, and in a tuple only a catch-all counts for its position: closing it with a
+/// union moves its tests into guards, which C# accepts.
 /// </summary>
 internal static class NarrowedArms
 {
@@ -28,13 +30,47 @@ internal static class NarrowedArms
             return every.Operands.All(operand => Covered(earlier, operand, input, interner));
         }
 
-        if(Target(later, input) is not var (target, constituent) || ReferenceEquals(target, input) || target is UnionType or UnknownType or ErrorType)
+        if(Narrowed(later, input, interner) is not { } within)
         {
             return false;
         }
 
-        var within = new Within(target, interner);
-        return MatchedValues.Covered(earlier.SelectMany(Alternatives).Select(pattern => within.Read(pattern, constituent)).OfType<Pattern>(), later, target);
+        return MatchedValues.Covered(earlier.SelectMany(Alternatives).Select(within.Read).OfType<Pattern>(), later, within.Target);
+    }
+
+    private static Within? Narrowed(Pattern later, IMistType input, TypeInterner interner)
+    {
+        if(later is TuplePattern { TestedType: null, Constituent: null, OpenPack: null, CorrelatedInput: null } tuple)
+        {
+            return Elements(input) is { } types && types.Count == tuple.Elements.Count ? Narrowed(tuple, types, interner) : null;
+        }
+
+        return input is not TypeParameter && Target(later, input) is var (target, constituent) && !ReferenceEquals(target, input)
+            && target is not (UnionType or UnknownType or ErrorType)
+                ? new Within(target, constituent, interner)
+                : null;
+    }
+
+    private static Within? Narrowed(TuplePattern tuple, IReadOnlyList<IMistType> types, TypeInterner interner)
+    {
+        var positions = tuple.Elements.Zip(types, (element, type) => (Within: Narrowed(element, type, interner), Type: type)).ToList();
+
+        return positions.TrueForAll(position => position.Within is null)
+            ? null
+            : new Within(new TupleType([.. positions.Select(position => position.Within?.Target ?? position.Type)]), null, interner)
+            {
+                Positions = [.. positions.Select(position => position.Within ?? new Within(position.Type, null, interner) { IsWhole = true })],
+            };
+    }
+
+    private static IReadOnlyList<IMistType>? Elements(IMistType input)
+    {
+        return Requirement.Unrefined(input) switch
+        {
+            INamedTupleType named => named.Underlying.ElementTypes,
+            ITupleType tuple => tuple.ElementTypes,
+            _ => null,
+        };
     }
 
     private static (IMistType Type, IMistType? Constituent)? Target(Pattern later, IMistType input)
@@ -66,9 +102,37 @@ internal static class NarrowedArms
         return pattern is DisjunctionPattern any ? any.Operands.SelectMany(Alternatives) : [pattern];
     }
 
-    private sealed class Within(IMistType target, TypeInterner interner)
+    private sealed class Within(IMistType target, IMistType? tested, TypeInterner interner)
     {
-        public Pattern? Read(Pattern pattern, IMistType? constituent)
+        public IMistType Target => target;
+
+        public IReadOnlyList<Within>? Positions { get; init; }
+
+        public bool IsWhole { get; init; }
+
+        public Pattern? Read(Pattern pattern)
+        {
+            return IsWhole ? target is TypeParameter && pattern is not CatchAllPattern ? null : pattern
+                : Positions is { } positions ? Read(pattern, positions)
+                : Read(pattern, tested);
+        }
+
+        private Pattern? ReadPosition(Pattern pattern)
+        {
+            return IsWhole || pattern is not DisjunctionPattern ? Read(pattern)
+                : Alternatives(pattern).Select(Read).OfType<Pattern>().ToList() is { Count: > 0 } read ? new DisjunctionPattern(pattern.Node, target, read)
+                : null;
+        }
+
+        private TuplePattern? Read(Pattern pattern, IReadOnlyList<Within> positions)
+        {
+            return pattern is TuplePattern { OpenPack: null, CorrelatedInput: null, IsFailed: false } tuple && tuple.Elements.Count == positions.Count
+                && All(tuple.Elements.Zip(positions, (element, position) => position.ReadPosition(element))) is { } elements
+                    ? new TuplePattern(tuple.Node, elements, target, null, null)
+                    : null;
+        }
+
+        private Pattern? Read(Pattern pattern, IMistType? constituent)
         {
             return pattern switch
             {

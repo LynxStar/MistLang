@@ -10,13 +10,15 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 // Generated carriers cannot expose a payload more widely than its declaration permits.
 internal static class CarrierVisibility
 {
-    public static string Spell(Accessibility access, bool assemblyAccess, IMistType? holder, IMistType type)
+    public static string Spell(Accessibility access, bool assemblyAccess, IMistType? holder, IMistType type, bool isAssemblyOnly = false)
     {
         access = StructAccessibility.Of(access, holder, type);
 
         // Relocated code and derived types must both reach the same generated declaration.
         return (access, assemblyAccess) switch
         {
+            (Accessibility.Protected, false) when isAssemblyOnly => "private protected ",
+            (Accessibility.Protected, true) when isAssemblyOnly => MemberModifierEmitter.Spell(Accessibility.Internal),
             (Accessibility.Protected, true) => "protected internal ",
             (Accessibility.Private, true) => MemberModifierEmitter.Spell(Accessibility.Internal),
             _ => MemberModifierEmitter.Spell(access),
@@ -78,7 +80,10 @@ internal static class CarrierVisibility
 
         if(emitted && construction is not null && NestedUnionPlacement.For(construction) is { } placement)
         {
-            var site = new Site(placement.Owner, placement.Construction, placement.Access, UnionSpecialization.GrantsAssemblyAccess(construction));
+            var site = new Site(placement.Owner, placement.Construction, placement.Access, UnionSpecialization.GrantsAssemblyAccess(construction))
+            {
+                IsAssemblyOnly = UnionSpecialization.IsAssemblyOnly(construction),
+            };
             foreach(var restriction in Restrictions((IMistType?)placement.Construction ?? placement.Owner, emitted).Prepend(site))
             {
                 yield return restriction;
@@ -123,6 +128,8 @@ internal static class CarrierVisibility
 
     internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access, bool AssemblyAccess = false)
     {
+        public bool IsAssemblyOnly { get; init; }
+
         public string Specialization => UnionSpecialization.SpecializationPath(Construction);
 
         public bool IsOwnedBy(MemberType? definition, ConstructedType? construction)

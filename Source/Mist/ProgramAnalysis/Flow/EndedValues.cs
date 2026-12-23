@@ -160,9 +160,25 @@ internal static class EndedValues
 
     public static bool IsUnread(LocalDeclarationStatement declaration, IEnumerable<object> remainder)
     {
-        return declaration is { Local: { IsRef: false } local, Initializer: { } started } && TaskResult.IsTask(local.Type)
-            && Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(started)
-            && !remainder.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => node is LocalReferenceExpression read && ReferenceEquals(read.Local, local));
+        return IsUnread(declaration.Local, declaration.Initializer, remainder);
+    }
+
+    public static bool IsUnread(LocalVariable local, Expression? initial, IEnumerable<object> remainder)
+    {
+        if(local.IsRef || !TaskResult.IsTask(local.Type) || (initial is not null && !startsOwing(initial)))
+        {
+            return false;
+        }
+
+        var nodes = remainder.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
+        var stored = initial is null
+            ? nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing && TaskHolders.Names(assignment.Target, local)).ToList() : [];
+        return stored.TrueForAll(assignment => startsOwing(assignment.Value)) && nodes.Count(node => TaskHolders.Names(node, local)) == stored.Count;
+
+        static bool startsOwing(Expression started)
+        {
+            return Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(started);
+        }
     }
 
     private static bool AwaitsSelection(Expression expression)
@@ -208,7 +224,6 @@ internal static class EndedValues
         return UnionMembers.Of(type) is { } members ? members.Any(EndsAtScopeExit)
             : (type is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint =>
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Relevant }))
-            || (PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-                && PurityJudge.Drops(type, awaitable: false).Any());
+            || LocalLifetimes.EndsRelevant(type);
     }
 }

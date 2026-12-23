@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -86,6 +87,83 @@ public sealed class ValueRouteSpecializationTests
         Assert.Contains($"public class {UnionSpecialization.NameOf(first)}", lines);
         Assert.Contains("public readonly int __N;", lines);
         Assert.Contains($"public {UnionSpecialization.NameOf(first)}(int __N)", lines);
+    }
+
+    [Fact]
+    public void ACreationOverAMethodsParameterRoutesTheSlotACopyClosesWithUnknownAndNoOther()
+    {
+        var model = slots.Refinements.Built.Model;
+        var (holder, _) = Holder();
+        var (same, tested) = Same();
+        var root = new SourceRoot(
+            new NewExpression(HandBuiltModel.Node(), slots.Closed(holder, tested), [], null, [], []), same.DeclaringType, MistAssembly.Synthetic, same);
+
+        IReadOnlyList<TypeParameter> unspelled(IMistType argument, params TypeParameter[] routed)
+        {
+            model.GenericCalls.Record(same, [argument]);
+            using var routes = SlotRoutes.Enter(routed);
+            using var specialization = UnionSpecialization.Enter(model, new DiagnosticBag());
+            return UnionSpecialization.UnspelledInCopies([root]);
+        }
+
+        Assert.Empty(unspelled(slots.Closed(ring, slots.Literal(5))));
+        Assert.Equal([capacity], unspelled(slots.Closed(ring, new UnknownValueType(slots.Int))));
+        Assert.Empty(unspelled(slots.Closed(ring, new UnknownValueType(slots.Int)), capacity));
+    }
+
+    [Theory]
+    [InlineData(true, true, "new Probe.Holder__Probe_Box_unknown_()")]
+    [InlineData(true, false, "new Probe.Holder<dynamic>()")]
+    [InlineData(false, true, "new Probe.Holder__Probe_Box_Int32_()")]
+    [InlineData(false, false, "new Probe.Holder<Probe.Box<int>>()")]
+    public void ACreationNamesTheClassOfAClosingThatIsSpelledDynamicElsewhere(bool unknown, bool copied, string expected)
+    {
+        var (holder, item) = Holder();
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var created = slots.Closed(holder, slots.Closed(box, unknown ? UnknownType.Instance : slots.Int));
+        _ = copied ? Union(item, text) : null;
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(new NewExpression(HandBuiltModel.Node(), created, [], null, [], []), writer, diagnostics);
+
+        Assert.Equal(expected, writer.ToString());
+        Assert.Equal(unknown, TypeNameEmitter.Emit(created) == TypeNameEmitter.Dynamic);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(true, "Probe.Holder__Probe_Box_unknown_.__CreateDefault()", "Probe.Holder__Probe_Box_unknown_.Made")]
+    [InlineData(false, "Probe.Holder<dynamic>.__CreateDefault()", "Probe.Holder<dynamic>.Made")]
+    public void ADefaultAndAStaticMemberNameThatClassToo(bool copied, string zero, string read)
+    {
+        var (holder, item) = Holder();
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var reached = slots.Closed(holder, slots.Closed(box, UnknownType.Instance));
+        _ = copied ? Union(item, text) : null;
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), reached), "Made", slots.Int), writer, new DiagnosticBag());
+
+        Assert.Equal(read, writer.ToString());
+        Assert.Equal(zero, DefaultSynthesis.Expression(reached));
+    }
+
+    [Fact]
+    public void ACopyChecksTheDefaultOfItsArgumentAndNotOfTheParameterItReplaces()
+    {
+        var (holder, item) = Holder();
+        _ = slots.Closed(holder, slots.Int);
+        _ = Union(item, text);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        using var specializing = TypeEmitter.Specializing(Assert.Single(UnionSpecialization.InstancesOf(holder)));
+
+        Assert.StartsWith("() => default(int)", DefaultWitnesses.CompatibilityArgument(item), StringComparison.Ordinal);
     }
 
     [Fact]

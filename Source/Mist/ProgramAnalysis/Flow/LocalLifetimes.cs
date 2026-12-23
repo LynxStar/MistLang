@@ -98,12 +98,37 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     internal static bool IsRelevant(IMistType type)
     {
+        return IsRelevant(type, EndsRelevant);
+    }
+
+    internal static bool RunsKnownRelevantDrop(IMistType type)
+    {
+        return IsRelevant(type, RunsKnownDrop);
+    }
+
+    /// <summary>
+    /// A class held as a base releases through the empty <c>Drop</c> its base has for a subclass, and one whose fields
+    /// hold only optional values through its synthesized one. <see cref="PurityJudge.Drops(IMistType, bool)"/> names
+    /// neither, because no body it could judge is known there.
+    /// </summary>
+    internal static bool EndsRelevant(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant } concrete
+            && (RunsKnownDrop(type) || (concrete is ClassType && FlowGraphs.Shared.SynthesizesDrop(concrete)));
+    }
+
+    private static bool RunsKnownDrop(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
+            && PurityJudge.Drops(type, awaitable: false).Any();
+    }
+
+    private static bool IsRelevant(IMistType type, Func<IMistType, bool> ends)
+    {
         return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
-            ? payloads.Any(IsRelevant)
-            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? IsRelevant(element)
-            : (type is TypeParameter parameter && ClassType.IsSharedRelevant(parameter))
-                || (PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-                    && PurityJudge.Drops(type, awaitable: false).Any()));
+            ? payloads.Any(payload => IsRelevant(payload, ends))
+            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? IsRelevant(element, ends)
+            : (type is TypeParameter parameter && ClassType.IsSharedRelevant(parameter)) || ends(type));
     }
 
     public static bool IsScoped(IMistType type)
@@ -188,9 +213,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             var lifetimes = new LocalLifetimes(owners, root, plan);
             var entry = Nothing;
+            foreach(var (stored, task) in owners.Tasks)
+            {
+                plan.HoldTask(stored, task);
+            }
+
             foreach(var owner in owners.Entered)
             {
-                plan.Enter(owner, entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
+                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? Holding.Unowned : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
                 entry = entry.SetItem(owner, plan.EntryOf(owner));
             }
 
@@ -255,11 +285,12 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         switch(step)
         {
             case { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } when owners.Owns(declaration.Local):
-                state = state.SetItem(declaration.Local, declaration.Initializer is null ? Holding.Unowned : Holding.Owned);
+                state = state.SetItem(declaration.Local, declaration.Initializer is null && !(owners.IsAliasable(declaration.Local) && TaskHolders.HoldsFromDeclaration(declaration.Local))
+                    ? Holding.Unowned : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
-                state = state.SetItem(introduced, Holding.Owned);
+                state = state.SetItem(introduced, introduced is Parameter && owners.Tasks.ContainsKey(introduced) ? Holding.Unowned : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Leave or FlowStepKind.End, Node: var scope }:
@@ -295,9 +326,9 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
-        foreach(var parameter in owners.Aliasable)
+        foreach(var followed in owners.Aliasable)
         {
-            plan.Follow(parameter);
+            plan.Follow(followed);
         }
 
         foreach(var held in owners.HeldOperands)
@@ -603,9 +634,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             AssignmentExpression { IsCoalescing: false } assignment => assignment.Target,
             CompoundAssignmentExpression compound => compound.Target,
+            ReplaceExpression replace when owners.AliasableAt(replace.Slot) is LocalVariable => replace.Slot,
             _ => null,
         };
-        if(written is not null && owners.AliasableAt(written) is { } renewed && state.ContainsKey(renewed))
+        if(written is not null && owners.AliasableAt(written) is { } renewed && state.TryGetValue(renewed, out var before)
+            && !(before is Holding.Owned && owners.Tasks.ContainsKey(renewed)))
         {
             yield return new(renewed, true, (Expression)node);
         }

@@ -37,7 +37,7 @@ internal static partial class BodyEmitter
             ? []
             : owned.Where(capture => !ReferenceEquals(capture.Initializer, size) && !IsPlainRead(capture.Initializer) && StampConsumes(element, capture));
 
-        return ahead.Concat(NestedCaptures(element)).Concat(StructStamp.Stamps(element) ? ReadTwice(element) : []);
+        return ahead.Concat(NestedCaptures(element)).Concat(HeldCaptures(element)).Concat(StructStamp.Stamps(element) ? ReadTwice(element) : []);
     }
 
     private static bool StampConsumes(IMistType element, SlotCapture capture)

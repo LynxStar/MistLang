@@ -3077,7 +3077,7 @@ internal static partial class BodyEmitter
             : constructionFactory is not null
             ? $"{restated?.Source ?? ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
-            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
+            ? $"{ConstructorWitnesses.FromInterface(newExpression, product)}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.EmitNamed(newExpression.Type)}("

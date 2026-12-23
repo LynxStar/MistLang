@@ -71,6 +71,25 @@ public sealed class StructProtectedMemberGrantTests
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(note));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Public, false, true)]
+    [InlineData(Accessibility.Protected, false, false)]
+    [InlineData(Accessibility.Private, false, false)]
+    [InlineData(Accessibility.Public, true, false)]
+    public void ATypeHeldInPrivateStateIsGrantedWhereTheAncestorFactoryReachesFurther(Accessibility account, bool isStatic, bool granted)
+    {
+        var holder = Account(account);
+        holder.FieldsList.Add(new Field("held", note, OwnershipKind.Unrestricted, Modifiers(Accessibility.Private) with { IsStatic = isStatic })
+        {
+            DeclaringType = holder,
+        });
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(note));
+    }
+
     [Fact]
     [Trait("Tier", "1")]
     public void AClassesProtectedMemberGrantsNothing()

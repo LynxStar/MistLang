@@ -116,6 +116,12 @@ internal static class StructAncestorFactory
         return types.ToImmutable();
     }
 
+    public static IEnumerable<IMistType> OwnState(ConcreteType type)
+    {
+        return type.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
+            .Concat(type.PropertiesList.Where(HoldsState).Select(property => property.Type));
+    }
+
     /// <summary>
     /// Whether a property has storage of its own for the factory to write: an instance auto-property, or
     /// one whose accessors read or write <c>field</c>. A computed one derives its value from members

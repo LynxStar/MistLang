@@ -175,6 +175,12 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.CopyAccessibility(method, place, declared) ?? declared;
     }
 
+    public static bool Admits(IMistType signature, Accessibility access, MemberType owner)
+    {
+        var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance : (IMistType)owner;
+        return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
+    }
+
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
     {
         if(active is not { } plan)

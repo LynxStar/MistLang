@@ -368,6 +368,7 @@ internal static partial class UnitHoisting
         {
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
+            InvocationExpression call when AwaitsPastHeldReceiver(call) => [new Operand(call, Reading: Reading.Receiver)],
             _ => [],
         };
     }

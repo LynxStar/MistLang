@@ -174,6 +174,32 @@ public sealed class SuspendedReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData("assigned", "return box.Slot(held.Add(__e1)) = 7;")]
+    [InlineData("compounded", "return box.Slot(held.Add(__e1)) += 7;")]
+    [InlineData("assigned after a hoisted value", "ref int __e2 = ref box.Slot(held.Add(__e1));\nSink.Unit();\nreturn __e2 = Sink.Pick(default);")]
+    [InlineData("assigned inside a call", "return Sink.Two(box.Slot(held.Add(__e1)) = 7);")]
+    public void AnAwaitedArgumentOfAWrittenReferenceIsTakenAheadOfTheCallThatReturnsIt(string form, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var slot = new Method("Slot", f.Int32, [new Parameter("i", f.Int32)], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        var run = new Method("Unit", Void(), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var two = new Method("Two", f.Int32, [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression value = form == "assigned after a hoisted value" ? f.Call(Pick(), f.Call(run)) : HandBuiltModel.Literal(f.Int32, 7L);
+
+        var emitted = EmitHeld(receiver =>
+        {
+            var target = new InvocationExpression(node, new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, f.Int32),
+                [Add(receiver, awaits: true)], f.Int32, slot, [f.Int32]);
+            Expression write = form == "compounded"
+                ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None)
+                : new AssignmentExpression(node, target, value, f.Int32);
+            return form == "assigned inside a call" ? f.Call(two, write) : write;
+        });
+
+        Assert.Equal("_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e1 = await pending;\n" + expected, emitted);
+    }
+
+    [Theory]
     [InlineData("assigned", true)]
     [InlineData("compounded", true)]
     [InlineData("coalesced", true)]

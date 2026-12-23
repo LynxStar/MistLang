@@ -19,6 +19,30 @@ internal static partial class UnitHoisting
             : null;
     }
 
+    private static bool AwaitsPastHeldReceiver(Expression expression)
+    {
+        if(Substitution(expression) is not null || !BodyEmitter.ContainsAwait(expression))
+        {
+            return false;
+        }
+
+        var target = WrittenTarget(expression);
+        var operands = Operands(expression);
+        return (target is not null && operands.Exists(operand => ReferenceEquals(operand.Expression, target)))
+            || (expression is InvocationExpression && operands is [{ HoldsReceiver: true }, .. var arguments] && arguments.Exists(argument => AwaitsInPlace(argument.Expression)))
+            || operands.Exists(operand => AwaitsPastHeldReceiver(operand.Expression));
+    }
+
+    private static Expression? WrittenTarget(Expression expression)
+    {
+        return expression switch
+        {
+            AssignmentExpression assignment => assignment.Target,
+            CompoundAssignmentExpression compound => compound.Target,
+            _ => null,
+        };
+    }
+
     internal sealed record LateLocation(Expression Location, bool IsWritten)
     {
         public string Name => Location is InvocationExpression call
@@ -45,14 +69,9 @@ internal static partial class UnitHoisting
                 return IsRefused(leaf) ? null : new LateLocation(leaf, IsWritten: false);
             }
 
-            var target = expression switch
-            {
-                AssignmentExpression assignment => assignment.Target,
-                CompoundAssignmentExpression compound => compound.Target,
-                _ => null,
-            };
+            var target = WrittenTarget(expression);
             var location = target is InvocationExpression && BodyEmitter.ReturnsLocation(target) ? target : null;
-            var before = -1;
+            var before = location is null ? -1 : operands.FindIndex(operand => ReferenceEquals(operand.Expression, location));
             if(location is null)
             {
                 before = operands.FindIndex(operand => ReturnedLocation(operand) is not null);

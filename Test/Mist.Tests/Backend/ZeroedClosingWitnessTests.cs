@@ -45,7 +45,7 @@ public sealed class ZeroedClosingWitnessTests
 
         Assert.Contains("private readonly MistClosing<T> __closing_Tǀ;", lines);
         Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Zeroed;", lines);
-        Assert.Contains("this.__closing_Tǀ = __closing_T == MistClosing<T>.Zeroed ? null! : __closing_T;", lines);
+        Assert.Contains("this.__closing_Tǀ = __closing_T;", lines);
         Assert.Contains("return (x is var __e1 && __closing_T.Is(__e1));", lines);
         Assert.DoesNotContain(Kept, lines);
         Assert.Contains(Shared, Runtime());

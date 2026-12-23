@@ -18,8 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// fixed when it is created. A witness taken only on account of array lengths is private behind an internal getter, so
 /// that no serializer finds it. The getter answers the shared witness for a null field, which CLR code leaves when it skips the
 /// constructor and a constructor stores for a closing without lengths, so that C# finds the two structs equal. A struct
-/// keeps every witness that way in a program that routes a slot by value, and its getter answers a null field only where
-/// <see cref="ClosingWitnesses"/> lets a zeroed struct be asked. Two overloads coincide when the parameter lists C# sees are the same, spelled
+/// keeps every witness behind such a getter in a program that routes a slot by value, and the getter answers a null field
+/// only where <see cref="ClosingWitnesses"/> lets a zeroed struct be asked. Its constructor stores the witness as it came,
+/// because one equal to the shared witness may still carry a stamp the shared one lacks. Two overloads coincide when the parameter lists C# sees are the same, spelled
 /// here in the order <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them: the
 /// receiver an extension method takes, the hidden slot parameters, the witnesses and the declared parameters,
 /// each as its type alone, under the count of type parameters the method keeps.
@@ -234,7 +235,7 @@ internal static class ValueRouteEmitter
                 : ClosingWitnesses.Unwitnessed(slot, type) switch
                 {
                     "Plain" => $"this.{ClosingWitnesses.Field(slot)} = {SlotRoutes.Keyword(slot)}.Plain.Equals({hidden}) ? null : {hidden};",
-                    { } shared => $"this.{ClosingWitnesses.Field(slot)} = {hidden} == {SlotRoutes.Keyword(slot)}.{shared} ? null! : {hidden};",
+                    { } => $"this.{ClosingWitnesses.Field(slot)} = {hidden};",
                     null => $"this.{hidden} = {hidden};",
                 });
         }

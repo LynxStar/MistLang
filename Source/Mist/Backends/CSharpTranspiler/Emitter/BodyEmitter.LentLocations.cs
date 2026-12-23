@@ -129,8 +129,8 @@ internal static partial class BodyEmitter
 
     internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
     {
-        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait)
-            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null);
+        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
+            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(receiver));
     }
 
     internal static bool LendsHeldElementReceiver(Expression receiver)

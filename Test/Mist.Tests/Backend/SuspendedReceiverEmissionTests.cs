@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -42,6 +43,26 @@ public sealed class SuspendedReceiverEmissionTests
             [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Count", Add(receiver, awaits: true), f.Int32)], []));
 
         Assert.Matches(@"(?s)^Box (\w+) = new Box\(\);.*held = new Ticket\(\).*await pending;.*\1\.Count = held\.Add\(\w+\);.*return \1;$", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectionBetweenLocalsIsMadeBeforeTheAwaitAndReachedAfterIt(bool coalesced)
+    {
+        var node = HandBuiltModel.Node();
+        var second = Ref(f.Local("b", ticket));
+        Expression selection = coalesced
+            ? new CoalesceExpression(node, Ref(f.Local("a", f.Optional(ticket))), second, ticket)
+            : new SwitchExpression(node, f.Condition(),
+            [
+                new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, Ref(f.Local("a", ticket))),
+                new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, second),
+            ], ticket);
+
+        var emitted = Emit(Add(selection, awaits: true));
+
+        Assert.Matches(@"(?s)^int (\w+) = 0;.*\1 = 1;.*int (\w+) = await pending;\s*return \(\(\1 == 0 \? ref .*\ba\b.* : ref b\)\)\.Add\(\2\);$", emitted);
     }
 
     private InvocationExpression Add(Expression receiver, bool awaits)

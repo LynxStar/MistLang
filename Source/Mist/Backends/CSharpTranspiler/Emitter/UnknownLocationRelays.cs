@@ -15,7 +15,7 @@ internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMis
 /// A value or a location passed to a parameter typed by the closing of a receiver closed with <c>unknown</c> is spelled
 /// <c>object</c>, and the runtime binder matches an argument that is not <c>dynamic</c> by that static type. The call names
 /// a relay that takes <c>object</c> inside the class, where the closing has a name, and casts there. An argument the binder
-/// already reads as <c>dynamic</c> is left to it. Only a closing that is
+/// already reads as <c>dynamic</c> is left to it. An async member's location is the cell that stores it. Only a closing that is
 /// <c>object</c> itself is lent the caller's own location; for any other the relay lends a typed copy, because a closure
 /// may store another type in the location during the call. The copy is stored back only if its bits changed, so a write
 /// made to the location meanwhile is lost only to a member that also wrote; until the call ends, a member lent a copy
@@ -107,7 +107,9 @@ internal static class UnknownLocationRelays
 
     private static bool LendsLocation(Parameter parameter, Method method)
     {
-        return ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method);
+        return AsyncLentLocations.TakesCell(method, parameter)
+            ? BodyEmitter.AsyncLoanProjection.Of(AsyncPromotion.Declaration(method), parameter) is null
+            : ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method);
     }
 
     private static bool IsHeldAsObject(Expression argument)

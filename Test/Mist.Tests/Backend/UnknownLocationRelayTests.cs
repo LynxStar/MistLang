@@ -197,6 +197,30 @@ public sealed class UnknownLocationRelayTests
         Assert.EndsWith($"(object item) => (({TypeNameEmitter.Emit(closing)})this).Pick(({element.Name})item);", Emit(two), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "return await ")]
+    [InlineData(true, "await ")]
+    public void AnAsyncMemberIsLentACellTypedByTheClosing(bool yieldsNothing, string completing)
+    {
+        var tasks = new LifetimeFragments();
+        var box = Box(out var element, out _);
+        var bump = DeclarationFragments.Method(box, "BumpLater", tasks.TaskOf(yieldsNothing ? tasks.Void : shape.Integer));
+        bump.Modifiers = bump.Modifiers with { IsAsync = true };
+        bump.Body = HandBuiltModel.Block();
+        bump.ParametersList.Add(Lent("item", element));
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
+        var (held, cell) = (IdentifierSpelling.Generated("__held", "item"), $"System.Runtime.CompilerServices.StrongBox<{element.Name}>");
+
+        var written = Emit(box);
+
+        Assert.StartsWith("public async ", written, StringComparison.Ordinal);
+        Assert.Contains("(System.Runtime.CompilerServices.StrongBox<object> item)", written, StringComparison.Ordinal);
+        Assert.Contains($"var {held} = typeof({element.Name}) == typeof(object) ? ({cell})(object)item : new {cell}(({element.Name})item.Value);", written, StringComparison.Ordinal);
+        Assert.Contains($" {completing}this.BumpLater({held});", written, StringComparison.Ordinal);
+        Assert.Contains($"if (!ReferenceEquals({held}, item) && ", written, StringComparison.Ordinal);
+        Assert.Contains($"{{ item.Value = {held}.Value; }}", written, StringComparison.Ordinal);
+    }
+
     private string Carrier()
     {
         var writer = new CSharpWriter();

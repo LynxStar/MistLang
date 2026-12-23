@@ -28,7 +28,7 @@ internal sealed partial class UnionSpecialization
 
     private static bool HandsView(Constructor constructor, TypeSubstitution closing)
     {
-        if(constructor is not { ChainedConstructor: { ParametersList: var parameters }, ChainParameterTypes: { } targets })
+        if(constructor is not { ChainedConstructor.ParametersList: { } parameters, ChainParameterTypes: { } targets })
         {
             return false;
         }

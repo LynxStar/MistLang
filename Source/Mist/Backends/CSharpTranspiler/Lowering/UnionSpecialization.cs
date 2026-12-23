@@ -478,7 +478,7 @@ internal sealed partial class UnionSpecialization
         {
             foreach(var method in block.MethodsList.Where(method => method.TypeParametersList.Count > 0))
             {
-                if(NeedsAssociatedStorageSpecialization(method))
+                if(NeedsAssociatedStorageSpecialization(method) || ProducesAbsenceOfItsParameter(method))
                 {
                     _ = requiredMethods.Add(method);
                 }

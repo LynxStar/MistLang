@@ -24,8 +24,8 @@ internal static class SlotBridgeBody
         HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked)
     {
         var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, TypeEmitter.AtWidths(source, OverloadNames.Spelled(slot)))}";
-        var called = source.ImplementedClosing is null
-            ? TypeEmitter.AtWidths(slot, OverloadNames.Spelled(source)) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source));
+        var called = TypeEmitter.AtWidths(slot, source.ImplementedClosing is null
+            ? OverloadNames.Spelled(source) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source)));
         var target = called + MethodEmitter.ForwardingTypeArguments(slot, source);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution, unpacked);
         if(bridged.Add(signature))

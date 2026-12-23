@@ -72,11 +72,13 @@ public sealed class DispatchedPackMethodEmissionTests
         }
 
         var hidden = QualifiedCall.HiddenName(answer);
-        AssertWrites(Emit(answering), isAsynchronous
-            ? [$"int Probe.IP.Add_1<T2>(System.ValueTuple<T2> args) => this.{hidden}<T2>(args).GetAwaiter().GetResult();",
-                $"int Probe.IP.Add_2<T3, T4>((T3, T4) args) => this.{hidden}<T3, T4>(args).GetAwaiter().GetResult();"]
-            : [$"int Probe.IP.Add_1<T1>(System.ValueTuple<T1> args) => this.{hidden}<T1>(args);",
-                $"int Probe.IP.Add_2<T1, T2>((T1, T2) args) => this.{hidden}<T1, T2>(args);"]);
+        var emitted = Emit(answering);
+        Assert.Contains($" {hidden}_1<T1>(System.ValueTuple<T1> args)\n", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        AssertWrites(emitted, isAsynchronous
+            ? [$"int Probe.IP.Add_1<T2>(System.ValueTuple<T2> args) => this.{hidden}_1<T2>(args).GetAwaiter().GetResult();",
+                $"int Probe.IP.Add_2<T3, T4>((T3, T4) args) => this.{hidden}_2<T3, T4>(args).GetAwaiter().GetResult();"]
+            : [$"int Probe.IP.Add_1<T1>(System.ValueTuple<T1> args) => this.{hidden}_1<T1>(args);",
+                $"int Probe.IP.Add_2<T1, T2>((T1, T2) args) => this.{hidden}_2<T1, T2>(args);"]);
     }
 
     private static void AssertWrites(string emitted, params string[] expected)

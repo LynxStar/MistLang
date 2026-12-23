@@ -41,7 +41,7 @@ internal static class MethodEmitter
         var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
         var closing = method.ImplementedClosing;
         var copy = UnionSpecialization.CopyOf(method);
-        var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
+        var hidden = closing is null ? null : TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy));
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
             && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
@@ -189,7 +189,7 @@ internal static class MethodEmitter
         CSharpWriter writer, DiagnosticBag diagnostics)
     {
         _ = EmitSignature(method, diagnostics, out var callName, hidden);
-        var signature = EmitSignature(method, diagnostics, out _, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy), completes: slot);
+        var signature = EmitSignature(method, diagnostics, out _, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy)), completes: slot);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(slot, parameter, method, index)));
         writer.WriteBlankLine();

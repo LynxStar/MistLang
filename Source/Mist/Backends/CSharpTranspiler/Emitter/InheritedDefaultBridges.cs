@@ -127,7 +127,7 @@ internal static class InheritedDefaultBridges
                                 using var copy = TypeEmitter.Copying(method, answer, arguments);
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                                 var name = $"{interfaceName}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(method.Name, arguments))}";
-                                EmitMethod(type, method, answer, name, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments), writer, diagnostics);
+                                EmitMethod(type, method, answer, name, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments)), writer, diagnostics);
                             }
                         }
                     }

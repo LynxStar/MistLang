@@ -6,10 +6,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// A body run with a value of another type as its receiver (newtypes spec Requirement 10.1) answers each
-// instance member from that receiver: through the receiver's construction when it is one, so a member typed
-// by the definition's parameter reads as the receiver's argument, and as declared when it is not. A static
-// member, and any request that admits no instance member, answers from the declaration around the body.
 [Trait("Tier", "1")]
 public sealed class ReceiverScopeConstructedMemberTests
 {
@@ -80,10 +76,7 @@ public sealed class ReceiverScopeConstructedMemberTests
         Assert.Equal(Request("value", visibility), Assert.Single(around.Asked));
     }
 
-    /// <summary>
-    /// <c>class Box&lt;T&gt; { T value; T Size { get; } T Get(); static int count; }</c>, every member typed by
-    /// the definition's own parameter except the static one.
-    /// </summary>
+    // class Box<T> { T value; T Size { get; } T Get(); static int count; }
     private static (ClassType Box, Field Value, Property Size, Method Get) Box()
     {
         var box = HandBuiltModel.Class("Box<>");
@@ -104,7 +97,7 @@ public sealed class ReceiverScopeConstructedMemberTests
         return new LookupRequest(name, visibility, null);
     }
 
-    /// <summary>The declaration around the body: records each request that reaches it and answers them all alike.</summary>
+    /// <summary>The declaration around the body.</summary>
     private sealed class Answering(LookupResult answer) : Scope(null)
     {
         public LookupResult Answer { get; } = answer;

@@ -4,11 +4,10 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramModel.Model.Types;
 
 /// <summary>
-/// Not registered in a namespace; constructed during type resolution. A NESTED type reached through an
-/// instantiation of its enclosing generic is a construction too, of the nested definition with no
-/// arguments of its own and the instantiation as <see cref="Enclosing"/>, so it is a different type per
-/// instantiation and its members are substituted through that instantiation. That is the only
-/// construction with no arguments.
+/// Not registered in a namespace. A NESTED type reached through an instantiation of its enclosing generic
+/// is a construction too, of the nested definition with no arguments of its own and the instantiation as
+/// <see cref="Enclosing"/>, so it is a different type per instantiation and its members are substituted
+/// through that instantiation. That is the only construction with no arguments.
 /// </summary>
 internal sealed class ConstructedType : MistType, IConstructedType
 {

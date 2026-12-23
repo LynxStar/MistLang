@@ -14,10 +14,9 @@ namespace Mist.Tests.Semantics;
 
 /// <summary>
 /// The decisions <see cref="CompoundAssignmentBinder"/> makes that <see cref="CompoundAssignmentBindingTests"/> does
-/// not reach: the read/slot split over a `??=`-narrowed local, the one an increment adds, the type-parameter
-/// increment, the proof-sensitive division and remainder helpers, and the target's write access. Each is held to
-/// flow-sensitive-refinement-inference Requirement 8 (`x op= e` is `x = x op e`, `x++` is `x = x + one` with
-/// `one` of `x`'s type), exceptions' division `Result` contract, or unknown-type's Write_To_T.
+/// not reach. Each is held to flow-sensitive-refinement-inference Requirement 8 (`x op= e` is `x = x op e`,
+/// `x++` is `x = x + one` with `one` of `x`'s type), exceptions' division `Result` contract, or unknown-type's
+/// Write_To_T.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class CompoundAssignmentBinderDecisionTests

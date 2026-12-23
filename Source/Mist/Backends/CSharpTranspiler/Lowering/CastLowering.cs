@@ -46,7 +46,7 @@ internal static class CastLowering
         var writer = new CSharpWriter();
         writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(");
 
-        foreach(var value in routed ? BodyEmitter.SlotValues(declaring, diagnostics) : [])
+        foreach(var value in (routed ? BodyEmitter.SlotValues(declaring, diagnostics) : []).Concat(OperatorMethods.FactoryArguments(operation, declaring)))
         {
             writer.Append($"{value}, ");
         }

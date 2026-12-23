@@ -116,21 +116,23 @@ internal static partial class BodyEmitter
                     && (LocalNames.HasCell(local.Local) || LocalNames.StablePatternLocation(local.Local) is not null));
         }
 
-        var selected = TemporaryName();
+        var carried = UnitHoisting.CarriedRoot(source);
+        var selected = carried ?? TemporaryName();
         using var substitutions = new UnitHoisting.Hoisting([], []);
-        string selection;
+        string root;
         if(storage.Element is { } item)
         {
-            selection = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)}) is var {selected}";
+            root = $"({Render(item.Receiver, diagnostics)}, {Render(item.Index, diagnostics)})";
             substitutions.Bind(item, $"{selected}.Item1[{selected}.Item2]", isLocation: true);
         }
         else
         {
-            selection = $"{RenderAt(storage.Receiver!, RelationalPrecedence, diagnostics)} is var {selected}";
+            root = RenderAt(storage.Receiver!, RelationalPrecedence, diagnostics);
             substitutions.Bind(storage.Receiver!, selected, isLocation: true);
         }
 
-        return new PatternStorage(RenderDirectLocation(source, diagnostics), selection);
+        return new PatternStorage(RenderDirectLocation(source, diagnostics),
+            carried is null ? $"{root} is var {selected}" : $"({selected} = {root}) is var _");
     }
 
     private static void BindPatternLocations(Pattern pattern, Expression source, object test, PatternStorage? storage, bool held = false)

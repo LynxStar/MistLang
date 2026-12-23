@@ -8,10 +8,9 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 1: ParamsCollection over directly built types. A collection class is written by what it declares:
-// `bag` conforms to IEnumerable<Int32> and by default has what C# asks of one, an implicit constructor
-// and an Add of its element, each option after it taking one of those away or changing it; `List` is a
-// generic one closed at the element written.
+// A collection class is written by what it declares: `bag` conforms to IEnumerable<Int32> and by default has
+// what C# asks of one, an implicit constructor and an Add of its element, each option after it taking one of
+// those away or changing it; `List` is a generic one closed at the element written.
 [Trait("Tier", "1")]
 public sealed class ParamsCollectionTests
 {

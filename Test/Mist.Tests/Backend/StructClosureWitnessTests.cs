@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -44,9 +45,32 @@ public sealed class StructClosureWitnessTests
         Assert.DoesNotContain(Copy, lines);
     }
 
+    [Fact]
+    public void ADefaultRestatedIntoAStructTestsItsParameterAgainstACopyOfTheStructsWitness()
+    {
+        var checker = new AbstractType("IChecker<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var u = Checked(checker, "U", "lambda");
+        var tester = HandBuiltModel.Struct("Tester<>");
+        var t = new TypeParameter("T", 0, tester.Scope, tester);
+        tester.TypeParametersList.Add(t);
+        tester.BaseAbstractTypes.Add(slots.Closed(checker, t));
+
+        var lines = Written(tester, t, u);
+
+        var copy = lines.FindIndex(line => line.StartsWith("var __closing_T", StringComparison.Ordinal) && line.EndsWith("captured = this.__closing_T;", StringComparison.Ordinal));
+        var test = lines.FindIndex(line => line.Contains("captured.Is(", StringComparison.Ordinal));
+        Assert.InRange(copy, 0, test - 1);
+        Assert.DoesNotContain(lines, line => line.Contains("__closing_T.Is(", StringComparison.Ordinal) || line.Contains("__closing_U.Is(", StringComparison.Ordinal));
+    }
+
     private List<string> Emitted(ConcreteType type, string shape)
     {
-        var t = new TypeParameter("T", 0, type.Scope, type);
+        return Written(type, Checked(type, "T", shape));
+    }
+
+    private TypeParameter Checked(MemberType type, string name, string shape)
+    {
+        var t = new TypeParameter(name, 0, type.Scope, type);
         type.TypeParametersList.Add(t);
         type.MethodsList.Add(new Method("Run", slots.Int, [new Parameter("x", UnknownType.Instance)], new MemberModifiers { Accessibility = Accessibility.Public })
         {
@@ -54,9 +78,14 @@ public sealed class StructClosureWitnessTests
             Scope = type.Scope,
             Body = HandBuiltModel.Block(Tests(shape, t)),
         });
+        return t;
+    }
+
+    private List<string> Written(ConcreteType type, params TypeParameter[] witnessed)
+    {
         _ = Ring(slots, out var capacity);
         using var routes = SlotRoutes.Enter([capacity]);
-        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var witnesses = ClosingWitnesses.Enter(witnessed);
 
         var diagnostics = new DiagnosticBag();
         var model = slots.Refinements.Built.Model;

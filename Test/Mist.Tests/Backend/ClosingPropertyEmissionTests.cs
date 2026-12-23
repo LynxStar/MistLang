@@ -70,6 +70,22 @@ public sealed class ClosingPropertyEmissionTests
         Assert.Contains("get { if(__at.Admits(1)) { return this.Count; } return this.B; }", Answers(both));
     }
 
+    [Theory]
+    [InlineData(false, "A")]
+    [InlineData(true, "Count")]
+    public void AClosingNamedAgainKeepsTheInheritedMappingUntilAMemberBelowItFillsTheProperty(bool fills, string answer)
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        var parent = Mapped(HandBuiltModel.Class("Parent"), (1, "A"), (2, "B"));
+        var middle = HandBuiltModel.Class("Middle", parent);
+        _ = Declare(fills ? middle : parent, "Count");
+        var again = HandBuiltModel.Class("Again", middle);
+        again.BaseAbstractTypes.Add(At(1));
+        using var properties = ClosingProperties.Enter([parent, again]);
+
+        Assert.Contains($"get {{ if(__at.Admits(1)) {{ return this.{answer}; }} return this.B; }}", Answers(again));
+    }
+
     [Fact]
     public void AnInheritedMappingAnswersItsClosingUntilAClassNamesTheClosingAgain()
     {

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -47,6 +48,24 @@ public sealed class UnknownClosingCarrierTests
         UnknownClosings.Emit(runtime);
         Assert.Contains("public readonly struct AnyIntegral : IConstIntegral", runtime.ToString(), StringComparison.Ordinal);
         Assert.Contains("asked.DeclaringType == typeof(MistǀUnknownClosing)", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnknownSlotOfAVariadicType_WhichHasNoNominalBase_IsAskedOfTheObject()
+    {
+        var tup = UnknownViewDecisionTests.Generic("Tup<,>", null);
+        tup.TypeParametersList.Add(new TypeParameter("N", 0, tup.Scope, tup) { IsDependent = true, Domain = model.Type("Int32") });
+        tup.TypeParametersList.Add(new TypeParameter("TArgs", 1, tup.Scope, tup) { PackKind = TypePackKind.Unbracketed });
+        var pack = new LiftedType(UnknownType.Instance, new TypePackValue([model.Type("String"), model.Type("Int32")]));
+        var closed = new ConstructedType(tup, [UnknownType.Instance, pack]);
+        var union = new UnionType([closed, model.Type("Int32")]);
+
+        var carrier = Carrier(union);
+
+        Assert.NotNull(UnknownClosings.Of(closed));
+        Assert.True(UnionCarrierEmitter.IsDeclarable(union));
+        Assert.Contains($"public static {UnionCarrierNames.CarrierName(union)} {UnionCarrierNames.EntryFactory(closed, union)}(dynamic value)", carrier, StringComparison.Ordinal);
+        Assert.Contains("MistǀUnknownClosing.Is(_value, typeof(Probe.Tup_2<MistǀUnknownClosing.AnyIntegral, string, int>))", carrier, StringComparison.Ordinal);
     }
 
     [Fact]

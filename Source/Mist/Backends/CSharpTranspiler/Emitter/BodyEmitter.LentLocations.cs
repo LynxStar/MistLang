@@ -488,6 +488,12 @@ internal static partial class BodyEmitter
                 EmitReturnedLoan(call, writer, diagnostics);
                 writer.Append(".ReadonlyNative");
                 break;
+            case LocationKind.Direct when HandedMarks(Operands.Unwrapped(argument)) is { Count: > 0 } marks:
+                var (handed, passing) = readOnly ? ("HandedIn", "in") : ("HandedRef", "ref");
+                writer.Append(string.Concat(marks.Select(_ => $"{TypeNames.Of("MistOwnership")}.{handed}({passing} ")));
+                EmitUnmarked(Operands.Unwrapped(argument), writer, diagnostics);
+                LifetimeLowering.Close(marks, writer);
+                break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));
                 break;
@@ -498,6 +504,12 @@ internal static partial class BodyEmitter
                 EmitTemporaryLocation(argument, writer, diagnostics);
                 break;
         }
+    }
+
+    private static IReadOnlyList<(string Flag, bool Owned, string? Receiver)> HandedMarks(Expression location)
+    {
+        var marks = LifetimeLowering.MarksAfter(location);
+        return marks.All(mark => mark is { Owned: false, Receiver: null }) ? marks : [];
     }
 
     internal static IEnumerable<Expression> PrivateLocations(Expression argument, bool acrossAwait)

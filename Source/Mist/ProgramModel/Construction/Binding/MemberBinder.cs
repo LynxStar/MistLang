@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -130,10 +131,10 @@ internal static class MemberBinder
     /// </summary>
     private static void BindDefaultBlock(ConcreteType concreteType, BuilderContext context)
     {
-        foreach(var (entry, field) in DefaultValues(concreteType))
+        foreach(var (entry, field, type) in DefaultValues(concreteType, context.ProgramModel.TypeInterner))
         {
             entry.Value = AtSlot(
-                OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, concreteType.DefaultInitializers, context, field.TypeIsFailed), context)!;
+                OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, type, concreteType.DefaultInitializers, context, field.TypeIsFailed), context)!;
             context.StorageWrites.MarkComplete(entry);
         }
     }
@@ -142,22 +143,26 @@ internal static class MemberBinder
     /// The field is looked up on the type that DECLARES it -- the bound type for a nested override --
     /// while the scope stays the enclosing type's, which is where the expression was written.
     /// </summary>
-    internal static IEnumerable<(DefaultValueEntry Entry, Field Field)> DefaultValues(ConcreteType concreteType)
+    internal static IEnumerable<(DefaultValueEntry Entry, Field Field, IMistType Type)> DefaultValues(ConcreteType concreteType, TypeInterner interner)
     {
         foreach(var entry in concreteType.DefaultBlock?.Entries ?? [])
         {
-            var (declaring, values) = entry switch
+            var (declaring, closed, values) = entry switch
             {
-                DefaultValueEntry value => (concreteType, [value]),
-                DefaultBindingEntry { BoundType: ConcreteType bound } binding => (bound, binding.NestedEntries.OfType<DefaultValueEntry>()),
-                _ => (concreteType, Enumerable.Empty<DefaultValueEntry>()),
+                DefaultValueEntry value => (concreteType, null, [value]),
+                DefaultBindingEntry { BoundType: ConcreteType bound } binding => (bound, null, binding.NestedEntries.OfType<DefaultValueEntry>()),
+                DefaultBindingEntry { BoundType: ConstructedType { Definition: ConcreteType bound } constructed } binding
+                    => (bound, constructed, binding.NestedEntries.OfType<DefaultValueEntry>()),
+                _ => (concreteType, null, Enumerable.Empty<DefaultValueEntry>()),
             };
+
+            var closing = TypeSubstitution.ForReceiver(closed);
 
             foreach(var value in values)
             {
                 if(declaring.FieldsList.Find(field => field.Name == value.FieldName) is { } field)
                 {
-                    yield return (value, field);
+                    yield return (value, field, closing.Apply(field.Type, interner));
                 }
             }
         }

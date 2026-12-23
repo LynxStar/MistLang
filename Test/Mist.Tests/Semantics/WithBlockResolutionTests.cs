@@ -352,6 +352,50 @@ public sealed class WithBlockResolutionTests
         Assert.All(mappings, mapping => Assert.Same(text, mapping.Target.ReturnType));
     }
 
+    [Theory]
+    [InlineData("own", null)]
+    [InlineData("Int32", "MIST0402")]
+    [InlineData("unfilled", "MIST0402")]
+    public void ASlotTypedByAParameterizedAssociatedTypeIsMappedOnlyToAMemberTypedByItsFiller(string argument, string? refusal)
+    {
+        var contract = new AbstractType("IHold", "Probe", fragment.Types, null, null);
+        var slot = new TypeSlot("Held<>", 0, contract.Scope, contract);
+        slot.TypeParametersList.Add(new TypeParameter("V", 0, contract.Scope, slot));
+        contract.TypeSlotsList.Add(slot);
+        var wrap = Generic(contract, "Wrap", parameter => new ConstructedType(slot, [parameter]));
+        contract.PropertiesList.Add(new Property("Current", wrap.ReturnType, DeclarationFragments.Public) { DeclaringType = contract });
+        fragment.Register(contract);
+        var crate = new ClassType("Crate<>", "Probe", fragment.Types, null, null);
+        crate.TypeParametersList.Add(new TypeParameter("V", 0, crate.Scope, crate));
+        var conformer = HandBuiltModel.Class("Store");
+        var pack = Generic(conformer, "Pack", parameter => new ConstructedType(crate, [argument == "Int32" ? fragment.Built.Type("Int32") : parameter]));
+        if(argument != "unfilled")
+        {
+            var alias = new TypeAlias("Held<>", "Probe", conformer.Scope, conformer, null!);
+            alias.TypeParametersList.Add(new TypeParameter("W", 0, conformer.Scope, conformer));
+            alias.AliasedType = new ConstructedType(crate, [alias.TypeParametersList[0]]);
+            conformer.NestedTypes.Add(alias);
+        }
+
+        fragment.Register(conformer);
+
+        Build(Block("Store", "IHold", "Pack", "Wrap"));
+
+        Assert.Equal(refusal, fragment.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        var mappings = Assert.Single(conformer.ConformancesList).Mappings.Cast<MethodMapping>().ToList();
+        Assert.Equal(refusal is null ? [pack] : [], mappings.Select(mapping => mapping.Source));
+        Assert.All(mappings, mapping => Assert.Same(slot, Assert.IsType<ConstructedType>(mapping.Target.ReturnType).Definition));
+    }
+
+    private static Method Generic(MemberType owner, string name, Func<TypeParameter, IMistType> returns)
+    {
+        var parameter = new TypeParameter("V", 0, owner.Scope, declaringType: null);
+        var method = new Method(name, returns(parameter), [new Parameter("v", parameter)], DeclarationFragments.Public) { DeclaringType = owner };
+        method.TypeParametersList.Add(parameter);
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     private ClassType ProjectedComparerWithOverride(bool includeOverload = false)
     {
         var integer = fragment.Built.Type("Int32");

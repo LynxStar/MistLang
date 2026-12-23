@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -44,10 +45,11 @@ internal static partial class BodyEmitter
         if(typeTest.Refinement is { } refinement)
         {
             using var subject = Subject(closing);
-            AddDynamicTest(refinement, held, hoisted, diagnostics);
+            AddDynamicTest(refinement, closing, held, hoisted, diagnostics);
         }
 
-        hoisted.AddRange(bindings.Select(binding => new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is var {LocalNames.Designation(binding)}", Binds: true)));
+        var bound = ViewedStructs.Is(closing) ? ViewedStructs.Copy(held) : $"({TypeNameEmitter.Dynamic}){held}";
+        hoisted.AddRange(bindings.Select(binding => new HoistedTest($"{bound} is var {LocalNames.Designation(binding)}", Binds: true)));
         if(property is not null)
         {
             AddDynamicMemberTests(property, held, hoisted, diagnostics);
@@ -87,20 +89,22 @@ internal static partial class BodyEmitter
         var held = TemporaryName();
         writer.Append($" and var {held}");
 
-        using var subject = Subject(PatternTypeTest(operands[at])!.NarrowedType);
+        var tested = PatternTypeTest(operands[at])!.NarrowedType;
+        using var subject = Subject(tested);
 
         foreach(var operand in operands.Skip(at + 1))
         {
-            AddDynamicTest(operand, held, hoisted!, diagnostics);
+            AddDynamicTest(operand, tested, held, hoisted!, diagnostics);
         }
 
         return true;
     }
 
-    private static void AddDynamicTest(Pattern pattern, string held, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
+    private static void AddDynamicTest(Pattern pattern, IMistType tested, string held, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
         var (text, nested) = RenderPattern(pattern, diagnostics);
-        hoisted.Add(new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is {text}"));
+        var read = ViewedStructs.Is(tested) && WholeBindings(pattern).Any() ? ViewedStructs.Copy(held) : $"({TypeNameEmitter.Dynamic}){held}";
+        hoisted.Add(new HoistedTest($"{read} is {text}"));
         hoisted.AddRange(nested);
     }
 }

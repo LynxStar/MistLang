@@ -133,14 +133,24 @@ internal sealed class ClosingProperties : IDisposable
             return null;
         }
 
-        return $"[{Named(property, hosted ?? TypeNameEmitter.Emit(closing), closing, diagnostics)}]";
+        return $"[{Named(property, hosted ?? Spelled(closing, held), closing, diagnostics)}]";
     }
 
     public static string? Through(PropertyResult? member, IMistType? held, string bound, DiagnosticBag diagnostics)
     {
         return IsKeyed(member?.Property) && AbstractDispatch.Closing((AbstractType)member!.Property.DeclaringType!, held) is { } closing
-            ? $"{bound}[{Named(member.Property, TypeNameEmitter.Emit(closing), closing, diagnostics)}]"
+            ? $"{bound}[{Named(member.Property, Spelled(closing, held), closing, diagnostics)}]"
             : null;
+    }
+
+    private static string Spelled(ConstructedType closing, IMistType? held)
+    {
+        return TypeNameEmitter.Emit(held switch
+        {
+            TypeParameter receiver => SlotLift.Constraint(closing, receiver),
+            null => closing,
+            _ => SlotLift.Definition(held) is MemberType member ? SlotLift.Base(closing, member) ?? closing : closing,
+        });
     }
 
     private static string Named(Property property, string spelled, ConstructedType closing, DiagnosticBag diagnostics)

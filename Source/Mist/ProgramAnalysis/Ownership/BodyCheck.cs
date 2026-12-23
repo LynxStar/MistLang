@@ -32,6 +32,8 @@ internal sealed record CheckedBody(object Member, ImmutableArray<object> Roots, 
 
     public object? Initializes { get; init; }
 
+    public IMistType? StoredType { get; init; }
+
     public Nesting Nesting { get; init; }
 }
 
@@ -85,6 +87,7 @@ internal static class BodyCheck
             ReturnedLoan = body.Member is Method { ReturnedLoanParameter: { } source } ? body.Parameters[source] : null,
             Returns = body.Returns,
             Initializes = body.Initializes,
+            StoredType = body.StoredType,
         };
 
         var entry = OwnershipState.Empty;

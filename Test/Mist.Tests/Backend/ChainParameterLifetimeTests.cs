@@ -140,6 +140,24 @@ public sealed class ChainParameterLifetimeTests
     }
 
     [Fact]
+    public void ABodyOwesAParameterWhoseDropIsInheritedOnlyWhereItsChainClauseKeptIt()
+    {
+        var type = f.Inheriting(isStruct: true);
+        var parameter = LifetimeFragments.Owned("t", type);
+        var eat = new Method("Eat", f.Int32, [LifetimeFragments.Owned("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(parameter), LifetimeFragments.Made(type), type);
+        var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), [parameter], [new Parameter("n", f.Int32)],
+            [f.Selected("switch", f.Call(eat, LifetimeFragments.Ref(parameter)), HandBuiltModel.Literal(f.Int32, 3))], LifetimeFragments.Run(assignment));
+
+        var plan = LocalLifetimes.Plan(source.Body!, source);
+
+        Assert.Equal(Holding.Owned | Holding.Unowned, plan.EntryOf(parameter));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(parameter));
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(parameter, owner);
+    }
+
+    [Fact]
     public void AChainLoweredToACallEndsWhatItHoldsWhereTheCallNeverRan()
     {
         var parent = HandBuiltModel.Struct("Parent");

@@ -203,4 +203,48 @@ public sealed class RestatedDefaultEntryEmissionTests
         Assert.False(ContextLowering.Used());
         Assert.Empty(diagnostics.ToImmutableArray());
     }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("ToString", "String", true)]
+    [InlineData("GetHashCode", "Int32", true)]
+    [InlineData("GetHashCode", "String", false)]
+    [InlineData("Label", "String", false)]
+    public void AClassReachingTwoDefaultsOfAnObjectMember_AnswersEachClosingWithItsOwn(string name, string returned, bool answered)
+    {
+        var result = new ClassType(returned, "Standard", null, null, null);
+        var abstracts = new[] { "ISay", "ITag" }.Select(each => new AbstractType(each, "Probe", null, null, null)).ToList();
+        foreach(var source in abstracts)
+        {
+            source.MethodsList.Add(new Method(name, result, [], default) { Body = new Block(null!), DeclaringType = source });
+        }
+
+        var conformer = new ClassType("Both", "Probe", null, null, null);
+        conformer.BaseAbstractTypes.AddRange(abstracts);
+
+        var type = Emitted(conformer);
+
+        foreach(var source in abstracts)
+        {
+            Assert.Equal(answered, type.Contains($"return ((Probe.{source.Name})this).{name}\u01C0Default();", StringComparison.Ordinal)
+                || type.Contains($"return (({source.Name})this).{name}\u01C0Default();", StringComparison.Ordinal));
+            Assert.Equal(answered, Emitted(source).Contains($"sealed {TypeNameEmitter.Emit(result)} {name}\u01C0Default()", StringComparison.Ordinal));
+        }
+
+        conformer.MethodsList.Add(new Method(name, result, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            Body = new Block(null!),
+            DeclaringType = conformer,
+        });
+        Assert.DoesNotContain("\u01C0Default", Emitted(conformer), StringComparison.Ordinal);
+    }
+
+    private static string Emitted(MemberType type)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
 }

@@ -115,11 +115,11 @@ internal static partial class AbstractDispatch
         return method?.SourceDeclaration ?? method;
     }
 
-    private static string ForwardAnswer(Method member, Method answer, ConstructedType closing, List<TypeParameter> kept)
+    private static string ForwardAnswer(ConcreteType owner, Method member, Method answer, ConstructedType closing, List<TypeParameter> kept)
     {
         var arguments = MethodEmitter.ForwardingArguments(member, answer,
             spell: kept.Count == 0 ? null : parameter => ForwardClosedArgument(member, answer, parameter, closing, kept));
-        var call = $"this.{AnsweringName(answer)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
+        var call = $"{AnsweringReceiver(owner, answer)}.{AnsweringName(answer)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
             + (AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "");
         if(kept.Count == 0)
         {

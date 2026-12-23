@@ -17,7 +17,7 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false, bool init = false)
+        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false, bool? init = null)
     {
         var header = Header(accessor, isSetter, isReadonly, access, init);
 
@@ -140,12 +140,12 @@ internal static class AccessorEmitter
         return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
-    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access, bool init = false)
+    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access, bool? init = null)
     {
         return $"{Header(accessor, isSetter, isReadonly: false, access, init)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access, bool init = false)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access, bool? init = null)
     {
         writer.WriteLine($"{Header(accessor, isSetter, isReadonly, access, init)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
@@ -155,10 +155,10 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access, bool init = false)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access, bool? init = null)
     {
         var keyword = isSetter
-            ? init || accessor.IsInit ? "init" : "set"
+            ? init ?? accessor.IsInit ? "init" : "set"
             : "get";
 
         return $"{access}{(isReadonly ? "readonly " : "")}{keyword}";

@@ -175,7 +175,7 @@ internal sealed class AsyncLentLocations
             switch(node)
             {
                 case InvocationExpression call:
-                    locations.RegisterCall(call.Method, call.Arguments,
+                    locations.RegisterCall(QualifiedCall.Callee(call), call.Arguments,
                         call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call), call.ParameterTypes);
                     break;
                 case NewExpression creation:

@@ -1,8 +1,10 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -25,20 +27,57 @@ public sealed class YieldedReadsTests
 
     [Theory]
     [InlineData("makes", true)]
-    [InlineData("calls", true)]
-    [InlineData("makes-or-stores", true)]
+    [InlineData("calls-maker", true)]
+    [InlineData("calls-itself", false)]
+    [InlineData("calls-storage", false)]
+    [InlineData("calls-bodiless", false)]
+    [InlineData("makes-or-nothing", true)]
+    [InlineData("makes-or-stores", false)]
+    [InlineData("makes-around-held", false)]
+    [InlineData("makes-self-keeping", false)]
+    [InlineData("aliases-storage", false)]
+    [InlineData("local-already-ended", false)]
+    [InlineData("throws", false)]
     [InlineData("stored", false)]
     [InlineData("filled", false)]
     [InlineData("auto", false)]
     [InlineData("forwards-auto", false)]
+    [InlineData("forwards-maker", true)]
     [InlineData("forwards-itself", false)]
     [InlineData("no-getter", false)]
-    public void AGetterYieldsUnlessItsHolderKeepsWhatItReturns(string body, bool yields)
+    public void AGetterYieldsOnlyWhenItMakesEveryValueItReturns(string body, bool yields)
     {
         var property = Declared(Getter(body));
 
         Assert.Equal(yields, YieldedReads.Yields(Read(property)));
         Assert.Equal(yields, YieldedReads.Yields(new PropertyReferenceExpression(HandBuiltModel.Node(), property)));
+    }
+
+    [Theory]
+    [InlineData("spawns", true)]
+    [InlineData("block", true)]
+    [InlineData("spawned-local", true)]
+    [InlineData("stored-local", false)]
+    [InlineData("handed-over", false)]
+    [InlineData("constructed", false)]
+    public void ATaskGetterYieldsOnlyWhatItSpawns(string body, bool yields)
+    {
+        Assert.Equal(yields, YieldedReads.Yields(ReadTask(f.Task, TaskGetter(body))));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void ASpawnedTasksResultIsSharedWhenItsMethodReturnsStorage(bool stores, bool shares)
+    {
+        var task = f.TaskOf(f.Shared);
+        Expression result = stores ? Ref(held) : Fresh(f.Shared);
+        var fetch = new Method("Fetch", task, [], new MemberModifiers { IsStatic = true, IsAsync = true }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(Return(result)) };
+        var read = ReadTask(task, new PropertyAccessor { ExpressionBody = new AsyncExpression(HandBuiltModel.Node(), f.Call(fetch), task, isLift: false) });
+
+        Assert.True(YieldedReads.Yields(read));
+        Assert.Equal(shares, YieldedReads.SharesResult(read));
+        Assert.Equal(!shares, EndedValues.OwesResult(read));
     }
 
     [Fact]
@@ -62,22 +101,30 @@ public sealed class YieldedReadsTests
         Assert.False(YieldedReads.Yields(Read(Declared(Getter("makes"), modifiers))));
     }
 
-    [Fact]
-    public void AnAbstractGetterYieldsBecauseItsAnswerIsUnknown()
+    [Theory]
+    [InlineData("auto")]
+    [InlineData("makes")]
+    public void AnAbstractGetterYieldsNothingBecauseItsAnswerIsUnknown(string body)
     {
         var declaring = new AbstractType("I", "P", new Scope(null), null, null);
-        var property = new Property("R", f.Shared, default) { DeclaringType = declaring, Getter = Getter("auto") };
+        var property = new Property("R", f.Shared, default) { DeclaringType = declaring, Getter = Getter(body) };
 
-        Assert.True(YieldedReads.Yields(Read(property)));
+        Assert.False(YieldedReads.Yields(Read(property)));
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AnOperatorYieldsUnlessItIsIntrinsic(bool intrinsic, bool yields)
+    [InlineData("makes", false, true)]
+    [InlineData("makes", true, false)]
+    [InlineData("returns-operand", false, false)]
+    public void AnOperatorYieldsOnlyWhenItMakesItsResult(string body, bool intrinsic, bool yields)
     {
-        var plus = new Operator(OperatorKind.Plus, f.Shared, [new Parameter("a", owner), new Parameter("b", owner)], new MemberModifiers { IsStatic = true, IsIntrinsic = intrinsic });
-        var operand = Ref(f.Local("v", owner));
+        var left = new Parameter("a", f.Shared);
+        Expression result = body == "makes" ? Fresh(f.Shared) : Ref(left);
+        var plus = new Operator(OperatorKind.Plus, f.Shared, [left, new Parameter("b", f.Shared)], new MemberModifiers { IsStatic = true, IsIntrinsic = intrinsic })
+        {
+            Body = HandBuiltModel.Block(Return(result)),
+        };
+        var operand = Ref(f.Local("v", f.Shared));
 
         Assert.Equal(yields, YieldedReads.Yields(new BinaryExpression(HandBuiltModel.Node(), operand, BinaryOperatorKind.Add, operand, f.Shared) { Operator = plus }));
     }
@@ -98,8 +145,7 @@ public sealed class YieldedReadsTests
     [Fact]
     public void ADiscardedTaskReadIsAwaitedAtItsScopesEndUnderAnyCast()
     {
-        var made = new PropertyAccessor { ExpressionBody = Fresh(f.Task) };
-        var read = Read(new Property("W", f.Task, default) { DeclaringType = owner, Getter = made });
+        var read = ReadTask(f.Task, TaskGetter("spawns"));
         var hidden = new CastExpression(HandBuiltModel.Node(), read, f.Model.Type("Object"), [], f.Model.Type("Object"));
 
         Assert.Equal([read], EndedValues.AwaitedAtExit(read));
@@ -117,9 +163,54 @@ public sealed class YieldedReadsTests
         return new MemberAccessExpression(HandBuiltModel.Node(), Ref(f.Local("c", owner)), property.Name, property.Type, member: new PropertyResult(property, owner, []));
     }
 
+    private MemberAccessExpression ReadTask(IMistType task, PropertyAccessor getter)
+    {
+        return Read(new Property("W", task, default) { DeclaringType = owner, Getter = getter });
+    }
+
+    private PropertyAccessor TaskGetter(string body)
+    {
+        var pending = new Field("pending", f.Task, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        var started = f.Local("t", f.Task);
+        var spawn = new AsyncExpression(HandBuiltModel.Node(), f.Call(Static("Slow", f.Task, isAsync: true, Return(HandBuiltModel.Literal(f.Int32, 1L)))), f.Task, isLift: false);
+        return body switch
+        {
+            "spawns" => new PropertyAccessor { ExpressionBody = spawn },
+            "block" => new PropertyAccessor { ExpressionBody = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), f.Task, false) },
+            "spawned-local" => new PropertyAccessor { Body = HandBuiltModel.Block(Declare(started, spawn), Return(Ref(started))) },
+            "stored-local" => new PropertyAccessor { Body = HandBuiltModel.Block(Declare(started, spawn), Run(Store(pending, Ref(started))), Return(Ref(started))) },
+            "handed-over" => new PropertyAccessor
+            {
+                ExpressionBody = new AsyncExpression(HandBuiltModel.Node(), f.Call(Static("Wait", f.Task, isAsync: false, Return(Ref(pending)))), f.Task, isLift: false),
+            },
+            _ => new PropertyAccessor { ExpressionBody = Fresh(f.Task) },
+        };
+    }
+
+    private Method Static(string name, IMistType returns, bool isAsync, params Statement[] body)
+    {
+        return new Method(name, returns, [], new MemberModifiers { IsStatic = true, IsAsync = isAsync }) { DeclaringType = f.Sink, Body = HandBuiltModel.Block(body) };
+    }
+
+    private PropertyAccessor Calling(Method called)
+    {
+        return new PropertyAccessor { ExpressionBody = f.Call(called) };
+    }
+
+    private NewExpression Around(Expression part, bool keepsItself)
+    {
+        var view = HandBuiltModel.Class("View");
+        view.Modifiers = f.Shared.Modifiers;
+        var last = new Field("last", view, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = view };
+        var body = keepsItself ? HandBuiltModel.Block(Run(Store(last, new ThisExpression(HandBuiltModel.Node(), view)))) : HandBuiltModel.Block();
+        var constructor = new Constructor("View", view, [new Parameter("r", part.Type)], default) { DeclaringType = view, Body = body };
+        return new NewExpression(HandBuiltModel.Node(), view, [part], constructor, [], [part.Type]);
+    }
+
     private PropertyAccessor? Getter(string body)
     {
         var forwarding = new PropertyAccessor();
+        var alias = f.Local("x", f.Shared);
         switch(body)
         {
             case "no-getter":
@@ -130,12 +221,34 @@ public sealed class YieldedReadsTests
                 return new PropertyAccessor { ExpressionBody = Ref(held) };
             case "filled":
                 return new PropertyAccessor { ExpressionBody = Store(held, Fresh(f.Shared)) };
-            case "calls":
-                return new PropertyAccessor { ExpressionBody = f.Call(new Method("Mk", f.Shared, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }) };
+            case "calls-maker":
+                return Calling(Static("Mk", f.Shared, isAsync: false, Return(Fresh(f.Shared))));
+            case "calls-storage":
+                return Calling(Static("Get", f.Shared, isAsync: false, Return(Ref(held))));
+            case "calls-bodiless":
+                return Calling(new Method("Mk", f.Shared, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+            case "calls-itself":
+                var recursive = Static("Again", f.Shared, isAsync: false);
+                recursive.Body!.Statements = [Return(f.Call(recursive))];
+                return Calling(recursive);
+            case "makes-or-nothing":
+                return new PropertyAccessor { Body = HandBuiltModel.Block(f.If(HandBuiltModel.Block(Return(new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, f.Void)))), Return(Fresh(f.Shared))) };
             case "makes-or-stores":
                 return new PropertyAccessor { Body = HandBuiltModel.Block(f.If(HandBuiltModel.Block(Return(Fresh(f.Shared)))), Return(Ref(held))) };
+            case "makes-around-held":
+                return new PropertyAccessor { ExpressionBody = Around(Ref(held), keepsItself: false) };
+            case "makes-self-keeping":
+                return new PropertyAccessor { ExpressionBody = Around(HandBuiltModel.Literal(f.Int32, 1L), keepsItself: true) };
+            case "aliases-storage":
+                return new PropertyAccessor { Body = HandBuiltModel.Block(Declare(alias, Ref(held)), Return(Ref(alias))) };
+            case "local-already-ended":
+                return new PropertyAccessor { Body = HandBuiltModel.Block(Declare(alias, Fresh(f.Shared)), Return(Ref(alias))) };
+            case "throws":
+                return new PropertyAccessor { Body = HandBuiltModel.Block() };
             case "forwards-auto":
                 return new PropertyAccessor { ExpressionBody = Read(Declared(Getter("auto"))) };
+            case "forwards-maker":
+                return new PropertyAccessor { ExpressionBody = Read(Declared(Getter("makes"))) };
             case "forwards-itself":
                 forwarding.ExpressionBody = Read(Declared(forwarding));
                 return forwarding;

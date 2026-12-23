@@ -153,7 +153,7 @@ internal static class EndedValues
     /// </summary>
     public static bool OwesResult(Expression discarded)
     {
-        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression
+        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression || YieldedReads.SharesResult(leaf)
             || (leaf is InvocationExpression { Method.DeclaringType: { } declaring }
                 && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName)));
     }
@@ -180,7 +180,7 @@ internal static class EndedValues
         return IsTemporary(leaf) || YieldedReads.Yields(leaf);
     }
 
-    private static bool Owes(IMistType type)
+    internal static bool Owes(IMistType type)
     {
         return TaskResult.Awaits(type) || EndsAtScopeExit(type);
     }

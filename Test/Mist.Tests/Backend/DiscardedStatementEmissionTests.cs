@@ -1,5 +1,7 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -88,6 +90,20 @@ public sealed class DiscardedStatementEmissionTests
         Assert.Matches(@"(?s)var (\w+) = c\.P;.*try.*Sink\.Risky\(\);.*finally.*\1", emitted);
     }
 
+    [Theory]
+    [InlineData("relevant", false, true)]
+    [InlineData("relevant", true, false)]
+    [InlineData("task", false, true)]
+    [InlineData("task", true, false)]
+    public void AVoidLambdaOverARead_EndsTheValueOnlyWhenItsGetterMadeIt(string kind, bool held, bool ends)
+    {
+        var read = ReadOf(kind == "task" ? f.Task : f.Shared, hidden: false, held);
+        var emitted = Emitted(new LambdaExpression(HandBuiltModel.Node(), [], read, null, false, new FunctionType([], f.Void)));
+
+        Assert.Contains("c.P", emitted, StringComparison.Ordinal);
+        Assert.Equal(ends, emitted.Contains("MistOwnership.Ended(c.P", StringComparison.Ordinal));
+    }
+
     private Expression Written(string form)
     {
         var read = LifetimeFragments.Ref(n);
@@ -106,10 +122,12 @@ public sealed class DiscardedStatementEmissionTests
         };
     }
 
-    private Expression ReadOf(IMistType type, bool hidden)
+    private Expression ReadOf(IMistType type, bool hidden, bool held = false)
     {
         var owner = HandBuiltModel.Class("C");
-        var getter = new PropertyAccessor { ExpressionBody = LifetimeFragments.Fresh(type) };
+        Expression made = TaskResult.IsTask(type) ? new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), type, false) : LifetimeFragments.Fresh(type);
+        var storage = new Field("held", type, OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        var getter = new PropertyAccessor { ExpressionBody = held ? LifetimeFragments.Ref(storage) : made };
         var property = new Property("P", type, new MemberModifiers()) { DeclaringType = owner, Getter = getter };
         var read = new MemberAccessExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(f.Local("c", owner)), "P", type, member: new PropertyResult(property, owner, []));
         return hidden ? new CastExpression(HandBuiltModel.Node(), read, f.Model.Type("Object"), [], f.Model.Type("Object")) : read;

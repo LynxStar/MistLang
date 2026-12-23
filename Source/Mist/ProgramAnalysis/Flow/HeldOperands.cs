@@ -24,12 +24,12 @@ internal static class HeldOperands
     /// </summary>
     public static IEnumerable<Expression> Exposed(object node, ProvenOffsets offsets)
     {
-        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
+        var exposed = Taken(node).Where(taken => taken.ExitFollows || taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
             .Select(taken => taken.Operands[taken.Index]);
 
         return node is NewExpression { Initializer: { Count: > 0 } entries }
             && entries.ToList().FindLastIndex(StatementExits.Propagates) is >= 0 and var last
-            ? exposed.Concat(Taken(node).Select(taken => taken.Operands[taken.Index])).Concat(entries.Take(last).Select(entry => entry.Value))
+            ? exposed.Concat(entries.Take(last).Select(entry => entry.Value))
             : exposed;
     }
 

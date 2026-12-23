@@ -97,8 +97,9 @@ internal sealed partial class UnionSpecialization
     }
 
     /// <summary>
-    /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal.
-    /// The conversion takes an object that is nominally of the base's own closing, so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
+    /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal
+    /// or from a lambda. The conversion takes an object that is nominally of the base's own closing,
+    /// so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
     /// </summary>
     private sealed class ConvertedViews(ProgramModelClass model)
     {

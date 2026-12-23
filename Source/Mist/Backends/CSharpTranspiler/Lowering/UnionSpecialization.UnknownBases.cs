@@ -15,7 +15,8 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// A base closed with <c>unknown</c> whose constructor is handed a view of another closing. One C# generic takes the
     /// nominal closing there, which no such object is, while a copy for that closing takes <c>dynamic</c>. C# converts a
-    /// <c>dynamic</c> element of a tuple literal at run time, so such an element asks only through <paramref name="views"/>.
+    /// <c>dynamic</c> element of a tuple literal and the <c>dynamic</c> result of a lambda at run time, so such a value asks
+    /// only through <paramref name="views"/>.
     /// </summary>
     private static MemberType? BaseTakingView(IMistType derived, TypeSubstitution closing, ConvertedViews? views = null)
     {
@@ -58,9 +59,15 @@ internal sealed partial class UnionSpecialization
             TupleLiteralExpression literal when taken is ITupleType tuple && literal.Elements.Count == tuple.ElementTypes.Count
                 => literal.Elements.Zip(tuple.ElementTypes).Any(element => (views is not null || !DynamicOperands.Is(element.First))
                     && HandsView(element.First, element.Second, closing, views)),
+            LambdaExpression lambda when views is not null && taken is IFunctionType function => Results(lambda).Any(result => HandsView(result, function.ReturnType, closing, views)),
             ArrayLiteralExpression => DynamicOperands.Respells(taken),
             _ => IsView(closing.Apply(value.Type, interner: null), taken, views),
         });
+    }
+
+    private static IEnumerable<Expression> Results(LambdaExpression lambda)
+    {
+        return lambda.Result is { } result ? [result] : lambda.Body is { } body ? BodyWalker.Returned(body, byReference: false) : [];
     }
 
     private static bool IsView(IMistType held, IMistType target, ConvertedViews? views)

@@ -31,11 +31,15 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ABaseConstructorHandedAConvertedViewIsCopiedWhereTheProgramHoldsAnotherClosing(bool another)
+    [InlineData("tuple", true)]
+    [InlineData("tuple", false)]
+    [InlineData("lambda", true)]
+    [InlineData("lambda", false)]
+    [InlineData("block lambda", true)]
+    [InlineData("lambda of a tuple", true)]
+    public void ABaseConstructorHandedAConvertedViewIsCopiedWhereTheProgramHoldsAnotherClosing(string handed, bool another)
     {
-        Chain(parent);
+        Chain(parent, handed);
         HoldAnother(another);
 
         Assert.Equal(another, Copied(parent));
@@ -51,7 +55,7 @@ public sealed class ConvertedViewCopyTests
     [InlineData("an overload taking another type", true)]
     public void ABaseStaysGenericWhereACopyCannotStandInForIt(string holding, bool copied)
     {
-        var derived = Chain(parent);
+        var derived = Chain(parent, "tuple");
         HoldAnother(true);
         Hold(holding, derived);
 
@@ -62,8 +66,8 @@ public sealed class ConvertedViewCopyTests
     public void ABaseThatCannotBeCopiedLeavesAnotherItsCopy()
     {
         var other = Generic("Other<>");
-        Hold("an abstract over its parameter", Chain(parent));
-        _ = Chain(other);
+        Hold("an abstract over its parameter", Chain(parent, "tuple"));
+        _ = Chain(other, "tuple");
         HoldAnother(true);
 
         Assert.False(Copied(parent));
@@ -124,13 +128,20 @@ public sealed class ConvertedViewCopyTests
         return UnionSpecialization.Specializes(type);
     }
 
-    private ClassType Chain(ClassType owner)
+    private ClassType Chain(ClassType owner, string handed)
     {
         var element = owner.TypeParametersList[0];
         var pair = new TupleType([view, slots.Int]);
         var held = HandBuiltRefinements.Local(view, "k");
         var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [held, HandBuiltModel.Literal(slots.Int, 3L)], [null, null], pair);
-        var constructor = new Constructor(owner.Name, owner, [new Parameter("k", new TupleType([element, slots.Int]))], default) { DeclaringType = owner };
+        (IMistType Taken, IMistType Target, Expression Value) chained = handed switch
+        {
+            "tuple" => (new TupleType([element, slots.Int]), pair, tuple),
+            "lambda of a tuple" => (new FunctionType([], new TupleType([element, slots.Int])), new FunctionType([], pair), Lambda(tuple, null)),
+            "lambda" => (new FunctionType([], element), new FunctionType([], view), Lambda(held, null)),
+            _ => (new FunctionType([], element), new FunctionType([], view), Lambda(null, held)),
+        };
+        var constructor = new Constructor(owner.Name, owner, [new Parameter("k", chained.Taken)], default) { DeclaringType = owner };
         owner.ConstructorsList.Add(constructor);
         var derived = Derived(owner);
         var chaining = new Constructor(derived.Name, derived, [], default)
@@ -138,11 +149,17 @@ public sealed class ConvertedViewCopyTests
             DeclaringType = derived,
             ChainKind = ConstructorChainKind.Base,
             ChainedConstructor = constructor,
-            ChainParameterTypes = [pair],
+            ChainParameterTypes = [chained.Target],
         };
-        chaining.ChainArgumentsList.Add(tuple);
+        chaining.ChainArgumentsList.Add(chained.Value);
         derived.ConstructorsList.Add(chaining);
         return derived;
+    }
+
+    private static LambdaExpression Lambda(Expression? result, Expression? returned)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], result, returned is null ? null : HandBuiltModel.Block(LifetimeFragments.Return(returned)), false,
+            new FunctionType([], (result ?? returned)!.Type));
     }
 
     private Method Method(ClassType owner, string name, IMistType taken)

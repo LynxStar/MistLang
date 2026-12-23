@@ -138,7 +138,18 @@ internal static partial class BodyEmitter
 
     private static (string Opening, string Closing)? EnteringTarget(CompoundAssignmentExpression compound)
     {
-        return SlotPredicates.Entering(CompoundAssignments.LongForm(compound).Value, compound.Target.Type);
+        if(SlotPredicates.Entering(CompoundAssignments.LongForm(compound).Value, compound.Target.Type) is { } spelled)
+        {
+            return spelled;
+        }
+
+        if(compound is not { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var parameter, ..] } || TypeNameEmitter.TupleSlots(compound.Target.Type) is null)
+        {
+            return null;
+        }
+
+        var bound = TemporaryName();
+        return UnionEntry.Decomposed(compound.Target.Type, parameter, bound) is { } entering ? ("(", $" is var {bound} ? {entering} : default)") : null;
     }
 
     private static string Carried(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)

@@ -40,12 +40,14 @@ internal sealed record TupleRefinementSites(
             .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner));
 
         var values = targets.Select(target => (target.Value, target.To)).Concat(conversions).ToList();
+        var replayed = context.Nodes.SelectMany(node => Replayed(node, interner)).ToList();
         var entries = values.SelectMany(site => Entering(site.Value, site.To, interner))
-            .Concat(context.Nodes.SelectMany(node => Replayed(node, interner)).SelectMany(site => Entering(site.Value, site.To, interner)
+            .Concat(replayed.SelectMany(site => Entering(site.Value, site.To, interner)
                 .Where(entry => !ReferenceEquals(entry.Value, site.Value)))).ToList();
 
         return new TupleRefinementSites(
-            ByElement(values.SelectMany(site => Of(site.Value, site.To, interner)).Concat(deconstructed)),
+            ByElement(values.SelectMany(site => Of(site.Value, site.To, interner))
+                .Concat(replayed.SelectMany(site => Of(site.Value, site.To, interner))).Concat(deconstructed)),
             ByElement(entries.SelectMany(entry => TupleEntry.Unproven(entry.Value, entry.Target))), entries);
     }
 

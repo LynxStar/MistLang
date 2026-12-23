@@ -632,14 +632,24 @@ internal static partial class BodyEmitter
     private static void EmitOperand(
         Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
-            && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand, closed?[position] ?? declared.ParametersList[position].Type)
-                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+        if(declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count)
         {
-            writer.Append($"(({pinned})");
-            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            EmitSubExpression(operand, precedence, writer, diagnostics);
+            return;
+        }
+
+        var parameter = closed?[position] ?? declared.ParametersList[position].Type;
+        if((OverloadPinning.CastFor(operand, declared.ParametersList[position], parameter, declared)
+            ?? InheritedStructOperands.Conversion(operand, parameter)
+            ?? ClrEnumNumber.Cast(operand.Type, parameter)) is { } pinned)
+        {
+            EmitPinnedArgument(operand, parameter, pinned, writer, diagnostics);
+            return;
+        }
+
+        if(EntersParameter(operand, parameter))
+        {
+            EmitEntering(operand, parameter, writer, diagnostics);
             return;
         }
 

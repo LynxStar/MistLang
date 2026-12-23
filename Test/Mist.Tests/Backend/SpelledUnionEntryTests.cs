@@ -157,6 +157,33 @@ public sealed class SpelledUnionEntryTests
     }
 
     [Fact]
+    public void AnOperandOfADeclaredOperatorEntersItsParameterAsAnArgumentDoes()
+    {
+        var parameter = Tuple(h.String, Union(small, h.Built.Type("Int64")));
+        var (left, right) = (HandBuiltRefinements.Local(h.String, "l"), HandBuiltRefinements.Local(Tuple(h.String, h.Int), "t"));
+        var added = new Operator(OperatorKind.Plus, h.String, [new Parameter("l", h.String), new Parameter("r", parameter)], new MemberModifiers { IsStatic = true });
+        var binary = new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, right, h.String) { Operator = added, ParameterTypes = [h.String, parameter] };
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, right, h.String, added, IncrementForm.None)
+        { ParameterTypes = [h.String, parameter] };
+
+        Assert.Matches(@"^l \+ \(t is var (\w+) \? \(\1\.Item1, \(Union_Int32_Int64\)\(\(long\)\1\.Item2\)\) : default\)$", Entering(binary, null));
+        Assert.Matches(@"^l \+= \(t is var (\w+) \? \(\1\.Item1, \(Union_Int32_Int64\)\(\(long\)\1\.Item2\)\) : default\)$", Entering(compound, null));
+    }
+
+    [Fact]
+    public void ACompoundAssignmentsTupleTargetEntersItsParameterAndIsWrittenAsItself()
+    {
+        var parameter = Tuple(h.String, Union(small, h.Built.Type("Int64")));
+        var stored = Tuple(h.String, h.Int);
+        var added = new Operator(OperatorKind.Plus, stored, [new Parameter("l", parameter), new Parameter("r", h.String)], new MemberModifiers { IsStatic = true });
+        var compound = new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(stored, "x"), BinaryOperatorKind.Add, HandBuiltRefinements.Local(h.String, "r"), stored, added, IncrementForm.None)
+        { ParameterTypes = [parameter, h.String] };
+
+        Assert.Matches(@"^x = \(x is var (\w+) \? \(\1\.Item1, \(Union_Int32_Int64\)\(\(long\)\1\.Item2\)\) : default\) \+ \(r\)$", Entering(compound, null));
+    }
+
+    [Fact]
     public void AConversionsOperandEntersItsParameterAsAnArgumentDoes()
     {
         var missing = h.Built.Type("Void");

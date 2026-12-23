@@ -175,6 +175,22 @@ public sealed class RecordedUnionEntryTests
     }
 
     [Theory]
+    [InlineData("Small, Int64", null, "Int64")]
+    [InlineData("Small, Single, Decimal", "MIST0272", null)]
+    public void AnElementOfAnOperandsLiteralIsProvenForItsSlot(string slot, string? refused, string? expected)
+    {
+        var element = HandBuiltRefinements.Local(h.Int, "n");
+        var operation = Added(
+            HandBuiltRefinements.Local(h.String, "l"), Written(h.Literal("a"), element), Tuple(h.String, Union([.. slot.Split(", ").Select(Named)])));
+        var compound = new CompoundAssignmentExpression(
+            HandBuiltModel.Node(), operation.Left, BinaryOperatorKind.Add, operation.Right, h.String, operation.Operator, IncrementForm.None)
+        { ParameterTypes = operation.ParameterTypes };
+
+        Assert.Equal((refused, expected), Judged(element, Evaluated(operation)));
+        Assert.Equal((refused, expected), Judged(element, Evaluated(compound)));
+    }
+
+    [Theory]
     [InlineData("declared")]
     [InlineData("literal")]
     [InlineData("optional")]

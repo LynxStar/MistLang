@@ -221,6 +221,27 @@ public sealed class ReceiverReleaseEmissionTests
     }
 
     [Theory]
+    [InlineData(OwnershipKind.Frozen)]
+    [InlineData(OwnershipKind.Borrowed)]
+    public void AStackOnlyArgumentIsMadeAndEndedAfterTheAwaitOfItsDeclaration(OwnershipKind lent)
+    {
+        var peek = new Method("PeekLease", f.Int32, [new Parameter("t", f.Lease, new ParameterModifier(IsReadonly: false, IsRef: false, lent))],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var both = new Method("Both", f.Int32, [new Parameter("a", f.Int32), new Parameter("b", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var kept = f.Local("kept", f.Int32);
+
+        var emitted = EmitSuspending(
+            Declare(kept, f.Call(both, Drop(f.Local("pending", f.Task)), f.Call(peek, MakeLease()))),
+            Run(Drop(f.Local("later", f.Task))));
+
+        AssertInOrder(emitted, "int kept;", "await pending", "= Sink.MakeLease();", "try", "kept = Sink.Both(", "finally", ".Drop();", "await later");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
     [InlineData("expression")]
     [InlineData("return")]
     [InlineData("lambda")]
@@ -398,9 +419,13 @@ public sealed class ReceiverReleaseEmissionTests
 
     private InvocationExpression OnLease(Method method)
     {
-        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), f.Call(make), method.Name, method.ReturnType);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), MakeLease(), method.Name, method.ReturnType);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], method.ReturnType, method, []);
+    }
+
+    private InvocationExpression MakeLease()
+    {
+        return f.Call(new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
     }
 
     private Block Branch(string name)

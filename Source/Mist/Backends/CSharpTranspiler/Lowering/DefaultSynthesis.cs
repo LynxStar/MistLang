@@ -84,7 +84,7 @@ internal static class DefaultSynthesis
     private static string Factory(IMistType type, List<string> witnesses, string? construction = null)
     {
         var arguments = BodyEmitter.SlotValues(type, diagnostics: null).Concat(witnesses);
-        return $"{TypeNameEmitter.Emit(type)}.{FactoryName}({string.Join(", ", construction is null ? arguments : arguments.Prepend(construction))})";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{FactoryName}({string.Join(", ", construction is null ? arguments : arguments.Prepend(construction))})";
     }
 
     public static string? StorageZero(IMistType type)

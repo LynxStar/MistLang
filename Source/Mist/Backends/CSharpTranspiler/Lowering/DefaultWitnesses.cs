@@ -97,25 +97,25 @@ internal static partial class DefaultWitnesses
     }
 
     public static List<string?> MethodArguments(
-        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null)
+        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null, bool typed = false)
     {
         var closed = MethodOwner(method, receiverType);
-        var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
+        var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
             .Select(argument => (string?)argument).ToList();
         var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
         var declared = method.TypeParametersList.Zip(typeArguments)
             .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
         var parameters = declared.ConvertAll(pair => pair.First);
         var fillings = declared.ConvertAll(pair => pair.Second);
-        arguments.AddRange(DefaultConstraintWitness.Arguments(parameters, fillings));
+        arguments.AddRange(DefaultConstraintWitness.Arguments(parameters, fillings, typed));
         if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
+            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed, typed: typed));
         }
 
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings));
+            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed));
         }
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
@@ -150,17 +150,17 @@ internal static partial class DefaultWitnesses
             : null;
     }
 
-    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type)
+    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type, bool typed = false)
     {
-        return ConstructionDefaults(declaration, type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
+        return ConstructionDefaults(declaration, type, typed: typed) is { } defaults
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type, typed: typed)).ToList()
             : null;
     }
 
-    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null)
+    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null, bool typed = false)
     {
         return Arguments(ConstructionOf(declaration), type, witnessReceiver,
-            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration));
+            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration), typed);
     }
 
     public static List<string> CompatibilityArguments(ConcreteType declaration, bool factory)
@@ -173,6 +173,7 @@ internal static partial class DefaultWitnesses
 
     public static string CompatibilityArgument(IMistType type)
     {
+        type = TypeNameEmitter.Closed(type);
         var name = type is TypeParameter parameter ? DependentCarrierNames.Parameter(parameter) : TypeNameEmitter.Emit(type);
         var value = $"default({name})";
         return TypeNameEmitter.IsValueKind(type)
@@ -268,7 +269,7 @@ internal static partial class DefaultWitnesses
     }
 
     public static List<string>? Arguments(
-        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false)
+        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false, bool typed = false)
     {
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
@@ -289,7 +290,7 @@ internal static partial class DefaultWitnesses
                 argument = CompatibilityArgument(TypeNameEmitter.Closed(product));
             }
 
-            arguments.Add(argument);
+            arguments.Add(typed ? $"({DefaultConstraintWitness.DelegateType(TypeNameEmitter.Closed(product))})({argument})" : argument);
         }
 
         return arguments;

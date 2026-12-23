@@ -1,55 +1,97 @@
+using System.Text.RegularExpressions;
+using Mist.Common.Source;
+using Mist.Generated;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// Whether each call met by the binding now running is answered by the most specific extension blocks. Such a call
-/// is tried before it is bound, and every call inside it is met by both, so the binding takes the trial's answers:
-/// without that a call nested n deep is tried 2^n times. A call answered both ways, by a lambda tried under
-/// several parameter types, has no answer to take and is tried again.
+/// Whether each call of a body is answered by the most specific extension blocks. A call is met again by every
+/// trial and binding around it, and a call nested n deep would be tried 2^n times if each meeting asked again. The
+/// answer is kept under everything around the call that a trial can change, since a lambda tried under several
+/// parameter types can have the calls inside it answered differently under each, but only for the locals whose names
+/// the call's text holds: one it cannot mention would only have the same question asked again.
 /// </summary>
 internal sealed class ExtensionReadings
 {
-    private Dictionary<SyntaxNode, bool?> made = new(ReferenceEqualityComparer.Instance);
-    private Dictionary<SyntaxNode, bool?>? known;
+    private readonly Dictionary<Meeting, bool> answers = [];
+    private readonly Dictionary<SyntaxNode, IReadOnlySet<string>?> named = new(ReferenceEqualityComparer.Instance);
 
-    public bool? Known(SyntaxNode call)
+    public Meeting At(SyntaxNode call, MethodGroupExpression group, BindingContext ctx)
     {
-        return known?.GetValueOrDefault(call);
+        if(!named.TryGetValue(call, out var names))
+        {
+            names = call.Parent is PostfixNode { Origin: ParsedOrigin { Source: var source } } whole
+                ? Regex.Matches(source.Contents.Substring(whole.Span.Start, whole.Span.Length), @"\w+").Select(word => word.Value).ToHashSet(StringComparer.Ordinal)
+                : null;
+            named.Add(call, names);
+        }
+
+        return new Meeting(call, group, names, ctx);
     }
 
-    public void Made(SyntaxNode call, bool answered)
+    public bool? Known(Meeting call)
     {
-        made[call] = made.TryGetValue(call, out var earlier) && earlier != answered ? null : answered;
+        return answers.TryGetValue(call, out var answered) ? answered : null;
     }
 
-    public (T Result, Dictionary<SyntaxNode, bool?> Made) Trying<T>(Func<T> trial)
+    public void Made(Meeting call, bool answered)
     {
-        var outer = (made, known);
-        (made, known) = (new(ReferenceEqualityComparer.Instance), null);
-
-        try
-        {
-            return (trial(), made);
-        }
-        finally
-        {
-            (made, known) = outer;
-        }
+        answers[call] = answered;
     }
 
-    public T AsTried<T>(Dictionary<SyntaxNode, bool?> tried, Func<T> binding)
+    internal readonly struct Meeting : IEquatable<Meeting>
     {
-        var outer = known;
-        known = tried;
+        private readonly object?[] around;
+        private readonly int hash;
 
-        try
+        public Meeting(SyntaxNode call, MethodGroupExpression group, IReadOnlySet<string>? names, BindingContext ctx)
         {
-            return binding();
+            List<object?> met =
+            [
+                call, group.MemberName, ctx.TargetType, ctx.TargetTypeIsFailed, ctx.ReturnType, ctx.ReturnTypeIsFailed,
+                ctx.IsOperand, ctx.IsAsyncContext, ctx.InLambda, ctx.SettledMethodGroup, ctx.Flags.IsWithheld, ctx.Flags.IsSecondChoice,
+            ];
+
+            for(Scope? scope = ctx.Scope; scope is not null; scope = scope.Parent)
+            {
+                if(scope is BodyScope body)
+                {
+                    foreach(var local in body.Locals.Values.Where(local => names?.Contains(local.Name) != false))
+                    {
+                        met.Add(local.Name);
+                        met.Add(local.Type);
+                        met.Add(BodyScope.NarrowedIn(ctx.Scope, local));
+                    }
+                }
+            }
+
+            around = [.. met];
+            var combined = new HashCode();
+
+            foreach(var part in around)
+            {
+                combined.Add(part);
+            }
+
+            hash = combined.ToHashCode();
         }
-        finally
+
+        public bool Equals(Meeting other)
         {
-            known = outer;
+            return hash == other.hash && around.AsSpan().SequenceEqual(other.around);
+        }
+
+        public override bool Equals(object? obj)
+        {
+            return obj is Meeting other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            return hash;
         }
     }
 }

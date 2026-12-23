@@ -27,6 +27,8 @@ public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
 
             public string Map(func<int, int> f) { return "animal"; }
 
+            public string Twice(func<int, int> f) { return "animal"; }
+
             public string Wide(long n) { return "animal"; }
 
             public string Lend(ref int n) { return "animal"; }
@@ -39,6 +41,8 @@ public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
             public string Same(int n) { return "dog"; }
 
             public string Map(func<int, string> f) { return "dog"; }
+
+            public string Twice(func<string, string> f) { return "dog"; }
 
             public string Wide(double n) { return "dog"; }
 
@@ -86,6 +90,9 @@ public sealed class ExtensionLessSpecificOverloadTests : ProgramModelProbe
     [InlineData("dog.Wide(3)", "Dog")]
     [InlineData("dog.Map(x => x)", "Animal")]
     [InlineData("dog.Map(x => \"s\")", "Dog")]
+    [InlineData("dog.Twice(x => 2 * x)", "Animal")]
+    [InlineData("dog.Twice(x => { return 2 * x; })", "Animal")]
+    [InlineData("dog.Twice(x => x)", "Dog")]
     [InlineData("dog.Lend(ref n)", "Animal")]
     [InlineData("dog.Lend(n)", "Dog")]
     public void ALessSpecificBlockAnswersOnlyWhatNoMoreSpecificOneTakes(string call, string receiver)

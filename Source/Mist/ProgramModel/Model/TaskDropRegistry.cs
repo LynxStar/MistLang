@@ -49,6 +49,19 @@ internal sealed class TaskDropRegistry
         _ = set.Add(callee);
     }
 
+    public void Absorb(TaskDropRegistry attempted)
+    {
+        dropping.UnionWith(attempted.dropping);
+
+        foreach(var (enclosing, called) in attempted.callees)
+        {
+            foreach(var callee in called)
+            {
+                RecordCall(enclosing, callee);
+            }
+        }
+    }
+
     public IReadOnlySet<Method> CalleesOf(Method method)
     {
         return callees.TryGetValue(method, out var set) ? set : new HashSet<Method>();

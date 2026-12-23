@@ -30,6 +30,8 @@ internal sealed class BodyScope(Scope parent) : Scope(parent)
 
     public IReadOnlyDictionary<string, LocalVariable> Locals => locals;
 
+    public bool HoldsNothing => locals.Count == 0 && functions.Count == 0 && narrowed.Count == 0 && aliases.Count == 0;
+
     /// <summary>
     /// Keyed by node rather than by name so a declaration whose name is refused as a duplicate still
     /// binds its own body rather than the first declaration's.

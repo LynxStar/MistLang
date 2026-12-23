@@ -29,6 +29,14 @@ internal sealed class GenericCallRegistry
         recorded.Add(typeArguments);
     }
 
+    public void Absorb(GenericCallRegistry attempted)
+    {
+        foreach(var (method, typeArguments) in attempted.All())
+        {
+            Record(method, typeArguments);
+        }
+    }
+
     public IEnumerable<(Method Method, IReadOnlyList<IMistType> TypeArguments)> All()
     {
         foreach(var (method, recorded) in calls)

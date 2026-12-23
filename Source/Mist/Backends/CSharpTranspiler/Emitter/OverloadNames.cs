@@ -87,7 +87,7 @@ internal sealed class OverloadNames : IDisposable
                 markers[member] = marker;
             }
 
-            foreach(var method in type is StructType { BaseType: not null } derived ? CoincidingAsClosed(derived) : [])
+            foreach(var method in type is StructType { BaseType: not null } derived ? CoincidingAsClosed(derived).Concat(AbsorbedOverloads.Rechosen(derived)) : [])
             {
                 _ = names.TryAdd(method, Named(method));
             }

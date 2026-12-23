@@ -238,9 +238,9 @@ public sealed class UnionSpecializationTests
 
         var lines = Lines(declarations.Emit(conformer)).ToList();
 
-        Assert.Single(lines, line => line.StartsWith($"int Probe.IKeyed<int>.{copy}(", StringComparison.Ordinal)
+        _ = Assert.Single(lines, line => line.StartsWith($"int Probe.IKeyed<int>.{copy}(", StringComparison.Ordinal)
             && line.Contains($"this.{copy}(", StringComparison.Ordinal));
-        Assert.Single(lines, line => line.Contains("int __conformance", StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.Contains("int __conformance", StringComparison.Ordinal));
         Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
     }
 

@@ -29,7 +29,7 @@ internal static class FrameScopes
                 => Held(access.Receiver, locals),
             ExtensionPropertyAccessExpression extension => Held(extension.Receiver, locals),
             InvocationExpression call when RefStructs.Is(call.Type)
-                => Narrowest([LentReceiver(call, locals), Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             NewExpression creation when RefStructs.Is(creation.Type)
                 => Narrowest([.. Lent(creation.Arguments, creation.Constructor?.ParametersList, locals),
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
@@ -65,7 +65,7 @@ internal static class FrameScopes
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
             InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => Narrowest([LentReceiver(call, locals), Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), HeldReceiver(call, locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } access => Held(access.Receiver, locals),
             ImplicitConversionExpression { Operator: null } conversion => Referent(conversion.Operand, locals),
             _ => null,
@@ -106,17 +106,26 @@ internal static class FrameScopes
             : null;
     }
 
+    private static string? HeldReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
+    {
+        return call.Signature is { ClrReceiver: { IsRef: false, IsScoped: true } } ? null : Held(Operands.ReceiverOf(call), locals);
+    }
+
     private static IEnumerable<string?> Lent(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(parameters is not null && i < parameters.Count && parameters[i].Modifier.IsRef)
+            var modifier = parameters is not null && i < parameters.Count ? parameters[i].Modifier : default;
+            if(modifier is { IsRef: true, IsScoped: false })
             {
                 yield return Referent(arguments[i], locals);
             }
 
-            yield return Held(arguments[i], locals);
+            if(modifier is { IsRef: true } or { IsScoped: false })
+            {
+                yield return Held(arguments[i], locals);
+            }
         }
     }
 

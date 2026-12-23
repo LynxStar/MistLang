@@ -69,15 +69,14 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                if(AsyncPromotion.IsPromoted(source))
+                if(AsyncPromotion.IsPromoted(source) || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null)
                 {
                     continue;
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
-                        || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null))
-                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
+                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
+                    || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null);
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
                 if(same && !renamed && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))

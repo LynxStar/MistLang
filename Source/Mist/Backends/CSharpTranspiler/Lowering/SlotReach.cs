@@ -129,7 +129,7 @@ internal sealed class SlotReach : IDisposable
             .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
-        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
+        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node) || FindsHeldStorage(node, owner)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
@@ -157,6 +157,16 @@ internal sealed class SlotReach : IDisposable
         };
 
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
+    }
+
+    private static bool FindsHeldStorage(object node, StructType owner)
+    {
+        return node switch
+        {
+            FieldReferenceExpression { Field: var field } => StaticHolders.IsHeld(field, owner),
+            PropertyReferenceExpression { Property: var property } => StaticHolders.IsHeld(property, owner),
+            _ => false,
+        };
     }
 
     private static IMistType? OwnClosing(object node, StructType owner)

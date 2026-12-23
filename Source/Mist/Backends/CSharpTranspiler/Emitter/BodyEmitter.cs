@@ -952,6 +952,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        using var viewed = ThroughAncestor(expression);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
@@ -1681,8 +1682,8 @@ internal static partial class BodyEmitter
                 writer.Append(LocalRead(localRef));
                 break;
 
-            case ThisExpression:
-                writer.Append(ReceiverSpelling.This);
+            case ThisExpression self:
+                writer.Append(ReferenceEquals(self, ancestral) ? $"(({TypeNameEmitter.Emit(self.Type)}){ReceiverSpelling.This})" : ReceiverSpelling.This);
                 break;
 
             case FieldReferenceExpression fieldRef:

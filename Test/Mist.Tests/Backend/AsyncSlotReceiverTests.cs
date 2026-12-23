@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -142,6 +143,74 @@ public sealed class AsyncSlotReceiverTests
         Assert.Contains($"Probe.IBump.{name}<ǀReceiver>", emitted);
         Assert.Contains("=> Gauge.Bump(((MistAsyncLoan<Gauge>)(object)ǀcell));", emitted);
         Assert.Contains(callerHasCell ? $"return T.{name}<T>(value);" : "return value.Bump();", emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACompetingDefaultThatWritesItsReceiver_ReturnsTheWriteToTheConstrainedCallersCell(bool writes)
+    {
+        var f = new LifetimeFragments();
+        var task = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var gauge = HandBuiltModel.Struct("Gauge");
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, modifiers) { DeclaringType = gauge };
+        gauge.FieldsList.Add(count);
+        gauge.MethodsList.Add(new Method("Next", f.Int32, [], modifiers)
+        {
+            DeclaringType = gauge,
+            Body = HandBuiltModel.Block(Return(writes ? Store(count, HandBuiltModel.Literal(f.Int32, 310L)) : Ref(count))),
+        });
+        var slot = declare("IBump");
+        _ = declare("IRival");
+
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.Add(new TypeConstraint((AbstractType)slot.DeclaringType!));
+        var value = new Parameter("value", type);
+        var call = callOn(Ref(value), slot, task);
+        var body = HandBuiltModel.Block(Run(call), Return(call));
+        var caller = new Method("Later", task, [value], modifiers with { IsAsync = true, IsStatic = true }) { Body = body, TypeParametersList = { type } };
+        var unit = new CompilationUnit { SourcePath = "gauge.mist" };
+        unit.Types.Add(gauge);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        AsyncSlotReceiver.EmitAnswers(gauge, writer, diagnostics, ref anyEmitted);
+        BodyEmitter.EmitMethodBody(caller, body, writer, diagnostics);
+
+        var name = AsyncSlotReceiver.Name(slot);
+        var emitted = string.Join("\n", writer.ToString().Split('\n').Select(line => line.Trim()));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(writes, emitted.Contains($"static async System.Threading.Tasks.Task<int> Probe.IBump.{name}<ǀReceiver>(MistAsyncLoan<ǀReceiver> ǀcell)\n{{\n"
+            + "var ǀloan = (MistAsyncLoan<Gauge>)(object)ǀcell;\nProbe.IBump ǀheld = ǀloan.Value;\ntry\n{\nreturn await ǀheld.Bump();\n}\n"
+            + "finally\n{\nǀloan.Value = (Gauge)ǀheld;\n}\n}", StringComparison.Ordinal));
+        var cells = Regex.Matches(emitted, $@"T\.{name}<T>\((\w+)\)").Select(call => call.Groups[1].Value).ToArray();
+        Assert.Equal(writes ? 2 : 0, cells.Length);
+        Assert.Equal(writes ? 1 : 0, cells.Distinct().Count(cell => emitted.Contains($"var {cell} = new System.Runtime.CompilerServices.StrongBox<T>(value);", StringComparison.Ordinal)));
+
+        Method declare(string contractName)
+        {
+            var contract = Contract(MistAssemblyKind.Self, contractName);
+            var next = new Method("Next", f.Int32, [], modifiers) { DeclaringType = contract };
+            var bump = new Method("Bump", task, [], modifiers with { IsAsync = true })
+            {
+                DeclaringType = contract,
+                Body = HandBuiltModel.Block(Return(callOn(new ThisExpression(HandBuiltModel.Node(), contract), next, f.Int32))),
+            };
+            contract.MethodsList.AddRange([next, bump]);
+            gauge.BaseAbstractTypes.Add(contract);
+            return bump;
+        }
+
+        static InvocationExpression callOn(Expression receiver, Method method, IMistType result)
+        {
+            return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, result),
+                [], result, method, []);
+        }
     }
 
     [Theory]

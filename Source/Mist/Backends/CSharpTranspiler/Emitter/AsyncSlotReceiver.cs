@@ -1,7 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -11,6 +14,8 @@ internal static class AsyncSlotReceiver
 {
     private const string Receiver = "ǀReceiver";
     private const string Cell = "ǀcell";
+    private const string Loan = "ǀloan";
+    private const string Held = "ǀheld";
 
     public static Method? Slot(Method? method)
     {
@@ -21,6 +26,13 @@ internal static class AsyncSlotReceiver
             && !owner.TypeParametersList.Exists(parameter => parameter.IsPack)
             && !slot.TypeParametersList.Exists(parameter => parameter.IsPack)
             ? slot : null;
+    }
+
+    public static bool RunsWritingDefault(InvocationExpression call)
+    {
+        return call is { DefaultClosing: null, Receiver: MemberAccessExpression { IsConditional: false } access }
+            && Requirement.Unrefined(TypeNameEmitter.Closed(access.Receiver.Type)) is TypeParameter
+            && Slot(call.Method) is { } slot && AsyncReceiverSignatures.IsWritingDefault(slot);
     }
 
     public static string Name(Method slot)
@@ -61,9 +73,14 @@ internal static class AsyncSlotReceiver
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
             foreach(var slot in definition.MethodsList)
             {
-                if(Slot(slot) is null
-                    || ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner) is not { } answer
-                    || !AsyncStructReceiver.AcceptsStorage(answer.Member))
+                if(Slot(slot) is null)
+                {
+                    continue;
+                }
+
+                var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
+                var runsDefault = answer is null or { Member.DeclaringType: AbstractType } && AsyncStructReceiver.RequiresLocation(slot, owner);
+                if(!runsDefault && !AsyncStructReceiver.AcceptsStorage(answer?.Member))
                 {
                     continue;
                 }
@@ -76,7 +93,14 @@ internal static class AsyncSlotReceiver
                     continue;
                 }
 
-                var source = answer.Member;
+                if(runsDefault)
+                {
+                    TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                    EmitDefaultAnswer(slot, signature, interfaceName, receiver, writer);
+                    continue;
+                }
+
+                var source = answer!.Member;
                 var name = source.ImplementedClosing is null ? OverloadNames.Spelled(source) : QualifiedCall.HiddenName(source);
                 var types = MethodEmitter.ForwardingTypeArguments(slot, source);
                 var arguments = MethodEmitter.ForwardingArguments(slot, source, answer.Target);
@@ -89,6 +113,32 @@ internal static class AsyncSlotReceiver
                 var loan = $"(({loanType})(object){Cell})";
                 var storage = BodyEmitter.UsesAsyncReceiverLoan(owner) || AsyncReceiverSignatures.TakesLoan(AsyncPromotion.Declaration(source)) ? loan : $"{loan}.NativeCell";
                 writer.WriteLine($"    => {(awaits ? "await " : "")}{receiver}.{name}{types}({storage}{tail});");
+            }
+        }
+    }
+
+    /// <summary>
+    /// A default's body stays on the interface, so through a type parameter C# runs it on a box. The box outlives the
+    /// body's awaits and then hands the caller's cell what the body left in it, however the body ends.
+    /// </summary>
+    private static void EmitDefaultAnswer(Method slot, string signature, string interfaceName, string receiver, CSharpWriter writer)
+    {
+        var call = $"await {Held}.{OverloadNames.Spelled(slot)}{MethodEmitter.ForwardingTypeArguments(slot)}({MethodEmitter.ForwardingArguments(slot)});";
+        TypeEmitter.WriteHeader($"static async {signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
+        using(writer.Block())
+        {
+            writer.WriteLine($"var {Loan} = ({AsyncLoanRuntime.PlainType(receiver)})(object){Cell};");
+            writer.WriteLine($"{interfaceName} {Held} = {Loan}.Value;");
+            writer.WriteLine("try");
+            using(writer.Block())
+            {
+                writer.WriteLine(OptionalUnion.IsVoid(TaskResult.Of(slot.ReturnType) ?? slot.ReturnType) ? call : $"return {call}");
+            }
+
+            writer.WriteLine("finally");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{Loan}.Value = ({receiver}){Held};");
             }
         }
     }

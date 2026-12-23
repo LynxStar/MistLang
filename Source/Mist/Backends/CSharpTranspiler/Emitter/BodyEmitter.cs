@@ -2467,6 +2467,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(typeTest, hoisted, writer, (tests, entered) => EmitBoundTypeTest(typeTest, tests, entered, diagnostics)))
+        {
+            EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitBoundTypeTest(
+        TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         EmitBoxedPatternState(typeTest.Binding, hoisted, writer);
         writer.Append(SlotBases.Answered(typeTest.NarrowedType) is null ? "" : "object and ");
         writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
@@ -2700,6 +2709,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(property, hoisted, writer, (tests, entered) => EmitHeadedProperty(property, tests, entered, diagnostics)))
+        {
+            EmitHeadedProperty(property, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitHeadedProperty(
+        PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var bound = DeferPatternCopy(property.Binding, hoisted)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)

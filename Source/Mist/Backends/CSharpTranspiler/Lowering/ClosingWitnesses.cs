@@ -395,7 +395,7 @@ internal sealed class ClosingWitnesses : IDisposable
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp) {{ Lengths = lengths }};");
+                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths }};");
                 writer.WriteBlankLine();
             }
 
@@ -403,13 +403,36 @@ internal sealed class ClosingWitnesses : IDisposable
             writer.WriteBlankLine();
             writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
             writer.WriteBlankLine();
-            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp)");
+            var enters = HeldUnions.Reenters;
+            var enter = $"{TypeNames.Of("System.Func")}<object, object[], object> enter";
+            if(enters)
+            {
+                writer.WriteLine($"private readonly {enter};");
+                writer.WriteBlankLine();
+            }
+
+            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp{(enters ? $", {enter} = null" : "")})");
 
             using(writer.Block())
             {
                 writer.WriteLine("Values = values;");
                 writer.WriteLine("this.test = test;");
                 writer.WriteLine("this.stamp = stamp;");
+                if(enters)
+                {
+                    writer.WriteLine("this.enter = enter;");
+                }
+            }
+
+            if(enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public object Enter(object value)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("return enter == null ? value : enter(value, Values);");
+                }
             }
 
             writer.WriteBlankLine();

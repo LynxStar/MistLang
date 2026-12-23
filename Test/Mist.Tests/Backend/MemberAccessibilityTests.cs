@@ -1,0 +1,143 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// <c>Outer.Item</c> names a <c>Box</c> closed over itself. The box holds a union over its parameter, so it is emitted
+/// as an internal copy at the top level (full-accessibility-model Requirement 8.6).
+/// </summary>
+public sealed class MemberAccessibilityTests
+{
+    private readonly HandBuiltModel built = new();
+    private readonly MistAssembly self;
+    private readonly CompilationUnit unit = new() { SourcePath = "outer.mist" };
+    private readonly ClassType box;
+    private readonly ClassType outer;
+
+    public MemberAccessibilityTests()
+    {
+        self = built.Model.AddSelfAssembly("probe");
+        self.CompilationUnits.Add(unit);
+        box = Register(new ClassType("Box<>", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var parameter = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(parameter);
+        box.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]), OwnershipKind.Unrestricted, With(Accessibility.Public))
+        {
+            DeclaringType = box,
+        });
+        outer = Register(new ClassType("Outer", "Probe", new Scope(null), null, null), Accessibility.Public);
+        unit.Types.AddRange([box, outer]);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Protected, Accessibility.Public, Accessibility.Internal)]
+    [InlineData(Accessibility.Protected, Accessibility.Protected, Accessibility.Internal)]
+    [InlineData(Accessibility.Protected, Accessibility.Private, Accessibility.Private)]
+    [InlineData(Accessibility.Private, Accessibility.Public, Accessibility.Public)]
+    [InlineData(Accessibility.Internal, Accessibility.Public, Accessibility.Public)]
+    [InlineData(Accessibility.Public, Accessibility.Public, Accessibility.Public)]
+    public void AMemberIsNoWiderThanTheCopyItNames(Accessibility access, Accessibility declared, Accessibility written)
+    {
+        var item = Item(access);
+        var closed = built.Interner.GetOrCreateConstructedType(box, [item]);
+        var integer = built.Type("Int32");
+        object[] naming =
+        [
+            new Field("held", closed, OwnershipKind.Unrestricted, With(declared)) { DeclaringType = item },
+            new Property("Held", closed, With(declared)) { DeclaringType = item },
+            new Indexer(integer, [new Parameter("box", closed)], With(declared)) { DeclaringType = item },
+            new Method("Make", closed, [], With(declared)) { DeclaringType = item },
+            new Method("Take", integer, [new Parameter("box", closed)], With(declared)) { DeclaringType = item },
+            new Constructor("Item", item, [new Parameter("box", closed)], With(declared)) { DeclaringType = item },
+        ];
+        var plain = new Method("Count", integer, [new Parameter("item", item)], With(declared)) { DeclaringType = item };
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.All(naming, member => Assert.Equal(written, MemberAccessibility.Of(declared, item, member)));
+        Assert.Equal(declared, MemberAccessibility.Of(declared, item, plain));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Protected, true)]
+    [InlineData(Accessibility.Public, false)]
+    public void AConfinedAnswerImplementsItsSlotExplicitly(Accessibility access, bool confined)
+    {
+        var item = Item(access);
+        var closed = built.Interner.GetOrCreateConstructedType(box, [item]);
+        var contract = Register(new AbstractType("Source<>", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var element = new TypeParameter("E", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        contract.MethodsList.Add(new Method("Make", element, [], With(Accessibility.Public)) { DeclaringType = contract });
+        contract.PropertiesList.Add(new Property("Held", element, With(Accessibility.Public)) { DeclaringType = contract, Getter = new PropertyAccessor { IsAuto = true } });
+        unit.Types.Add(contract);
+        item.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(contract, [closed]));
+        item.MethodsList.Add(new Method("Make", closed, [], With(Accessibility.Public))
+        {
+            DeclaringType = item,
+            Body = DeclarationFragments.Returning(new DefaultExpression(HandBuiltModel.Node(), closed)),
+        });
+        item.PropertiesList.Add(new Property("Held", closed, With(Accessibility.Public)) { DeclaringType = item, Getter = new PropertyAccessor { IsAuto = true } });
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.EmitTypeBody(outer, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        var code = writer.ToString();
+        var written = confined ? "internal" : "public";
+        Assert.Contains($"{written} Probe.Box__Probe_Outer_Item Make()", code, StringComparison.Ordinal);
+        Assert.Contains($"{written} Probe.Box__Probe_Outer_Item Held", code, StringComparison.Ordinal);
+        Assert.Equal(confined, code.Contains(".Make() => this.Make();", StringComparison.Ordinal));
+        Assert.Equal(confined, code.Contains(".Held { get => this.Held; }", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Protected, "internal ")]
+    [InlineData(Accessibility.Public, "")]
+    public void ASlotOfAnAbstractIsNoWiderThanTheCopyItNames(Accessibility access, string written)
+    {
+        var shape = Register(new AbstractType("Shape", "Probe", new Scope(outer.Scope), outer, null), access);
+        outer.NestedTypes.Add(shape);
+        var make = new Method("Make", built.Interner.GetOrCreateConstructedType(box, [shape]), [], With(Accessibility.Public)) { DeclaringType = shape };
+        shape.MethodsList.Add(make);
+        var writer = new CSharpWriter();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        TypeEmitter.EmitInterfaceMethod(make, writer, new DiagnosticBag());
+
+        Assert.StartsWith($"{written}Probe.Box__Probe_Outer_Shape Make();", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private ClassType Item(Accessibility access)
+    {
+        var item = Register(new ClassType("Item", "Probe", new Scope(outer.Scope), outer, null), access);
+        outer.NestedTypes.Add(item);
+        return item;
+    }
+
+    private T Register<T>(T type, Accessibility access) where T : MemberType
+    {
+        type.Assembly = self;
+        type.Modifiers = With(access);
+        _ = built.Model.RegisterType(type);
+        return type;
+    }
+
+    private static MemberModifiers With(Accessibility access)
+    {
+        return new MemberModifiers { Accessibility = access };
+    }
+}

@@ -16,7 +16,7 @@ internal static class ParameterEmitter
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false,
-        IReadOnlyCollection<Parameter>? erased = null, bool collects = true)
+        IReadOnlyDictionary<Parameter, string>? erased = null, bool collects = true)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -27,7 +27,7 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
-            var type = erased?.Contains(parameter) == true ? "object" : SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
+            var type = erased?.GetValueOrDefault(parameter) ?? SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(AsyncLentLocations.TakesCell(method, parameter))
             {
@@ -56,7 +56,7 @@ internal static class ParameterEmitter
                 }
             }
 
-            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + (erased?.Contains(parameter) == true ? "" : Collects(parameter, collects))
+            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + (erased?.ContainsKey(parameter) == true ? "" : Collects(parameter, collects))
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
             {

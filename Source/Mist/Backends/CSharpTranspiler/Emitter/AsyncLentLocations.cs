@@ -197,6 +197,9 @@ internal sealed class AsyncLentLocations
                     }
 
                     break;
+                case IndexExpression index when BodyEmitter.ReplaysSelectedField(index):
+                    locations.RegisterLenders(index.Receiver);
+                    break;
                 case LocalDeclarationStatement declaration when AsyncStructReceiver.NeedsCell(DropInsertion.StructDrop(declaration.Local.Type)):
                     _ = locations.lenders.Add(declaration.Local);
                     break;

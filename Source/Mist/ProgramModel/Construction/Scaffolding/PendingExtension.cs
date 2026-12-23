@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Construction.Scaffolding;
@@ -18,5 +19,7 @@ internal sealed record PendingExtension(ExtensionBlockDeclarationNode Ast, Scope
     /// <c>CompilationUnit.Types</c>, and without this there is no route from a file to its blocks.
     /// </para>
     /// </summary>
-    public Model.CompilationUnit? Unit { get; set; }
+    public CompilationUnit? Unit { get; set; }
+
+    public MistAssembly? Assembly { get; set; }
 }

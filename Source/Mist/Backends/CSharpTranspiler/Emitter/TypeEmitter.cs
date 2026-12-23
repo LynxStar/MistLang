@@ -100,7 +100,7 @@ internal static partial class TypeEmitter
         var reimplemented = type is ClassType implementingClass ? InheritedDefaultConformances.ReimplementedBy(implementingClass).ToList() : [];
         writer.WriteLine(
             $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}");
-        ConstraintEmitter.Emit(Parameters(type), writer);
+        ConstraintEmitter.Emit(Parameters(type), writer, inheriting: type as AbstractType);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
             : null;
@@ -139,7 +139,7 @@ internal static partial class TypeEmitter
                     foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
                     {
                         using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
-                        FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics,
+                        FieldEmitter.Emit(field, (StructType)type, type.IsReadonly, writer, diagnostics,
                             deferInitializer: deferInstanceInitializers && !field.Field.Modifiers.IsStatic);
                         anyEmitted = true;
                     }
@@ -439,6 +439,8 @@ internal static partial class TypeEmitter
                             EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
                                 explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
                         }
+
+                        ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     }
                 }
             }
@@ -571,10 +573,9 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
-        if(generatedName is not null)
+        if(generatedName is not null && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access)
         {
-            var access = MethodEmitter.ClosedSignatureAccessibility(method);
-            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
+            accessibility = MemberModifierEmitter.Spell(access);
         }
 
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(

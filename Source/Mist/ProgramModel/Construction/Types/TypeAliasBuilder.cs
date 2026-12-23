@@ -119,7 +119,7 @@ internal sealed class TypeAliasBuilder
 
         if(node.Refinement is not null)
         {
-            return TypeInterner.CreateRefinedType(baseType, node.Refinement, alias.Name);
+            return TypeInterner.CreateRefinedType(baseType, node.Refinement, alias.Name, PredicateParameters.Of(node.Refinement, alias));
         }
 
         return baseType;

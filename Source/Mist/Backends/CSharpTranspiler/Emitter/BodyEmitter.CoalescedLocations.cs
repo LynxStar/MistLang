@@ -30,6 +30,17 @@ internal static partial class BodyEmitter
             return $"{holder}.{IdentifierSpelling.Of(reached.MemberName)}";
         }
 
+        if(SelectedOptionalPayload(coalesce.Left) is { } payload)
+        {
+            var loan = new CSharpWriter();
+            if(EmitSelectedOptional(coalesce.Left, payload, readOnly, loan, diagnostics))
+            {
+                var lent = TemporaryName();
+                writer.Append($"({loan}) is var {lent} && {lent}.Value is not null");
+                return $"{lent}.Member";
+            }
+        }
+
         var left = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Left.Type));
         var result = Requirement.Unrefined(TypeNameEmitter.Closed(coalesce.Type));
         var unwrap = !OptionalUnion.IsOptional(result)

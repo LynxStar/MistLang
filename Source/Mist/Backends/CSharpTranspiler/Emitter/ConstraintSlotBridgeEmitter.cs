@@ -46,7 +46,7 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution)
+                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type))
                     && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);

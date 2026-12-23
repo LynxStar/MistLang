@@ -50,7 +50,7 @@ internal static partial class BodyEmitter
     private static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         ReportUnreachedSlice(element.Slice, element.Receiver.Type, element.Node, diagnostics);
-        if(!EmitHeldElementReceiver(element.Receiver, writer, diagnostics))
+        if(!EmitLentElementReceiver(element, writer, diagnostics))
         {
             using var inPlace = LocatingValue(element.Receiver);
             EmitSubExpression(element.Receiver, PostfixPrecedence, writer, diagnostics);

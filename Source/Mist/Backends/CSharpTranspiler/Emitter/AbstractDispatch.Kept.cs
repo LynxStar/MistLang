@@ -243,7 +243,8 @@ internal static partial class AbstractDispatch
 
     public static string RouteTypeArguments(string? name, string written)
     {
-        return written.Length > 0 && routing is { } routes && Routed(name) is { } member && routes.Kept[member] is { Count: > 0 } kept
+        return ConfinedDefaultRelays.IsOpen(name) ? ConfinedDefaultRelays.Close(written)
+            : written.Length > 0 && routing is { } routes && Routed(name) is { } member && routes.Kept[member] is { Count: > 0 } kept
             ? KeptTypeArguments(kept.ConvertAll(TypeNameEmitter.Emit), written)
             : written;
     }

@@ -60,6 +60,18 @@ public sealed class SelfCallRouteTests
         Assert.Equal(["o.__M"], AbstractDispatch.Values(size, HandBuiltRefinements.Local(held, "o"), enclosing: null, diagnostics: null));
     }
 
+    [Fact]
+    public void ACallOnAReceiverViewedAtAnUnknownSlotReadsTheSlotTheTypeStores()
+    {
+        var flex = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Flex<>"), "M", slots.Int);
+        var m = flex.TypeParametersList[0];
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        Assert.Equal(["g.__M"], AbstractDispatch.Values(
+            size, HandBuiltRefinements.Local(slots.Closed(flex, new UnknownValueType(slots.Int)), "g"), enclosing: null, diagnostics: null));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

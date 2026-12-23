@@ -17,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed record UnknownClosingRelay(Method Method, IMistType Closing, string Name);
 
-internal sealed record SignatureErasure(IReadOnlyCollection<Parameter> Parameters, bool Returned);
+internal sealed record SignatureErasure(IReadOnlyDictionary<Parameter, string> Parameters, string? Returned);
 
 /// <summary>
 /// A call that selects one of several closings of a default casts the receiver to that closing. A closing that
@@ -147,7 +147,8 @@ internal static class UnknownClosingRelays
         var restricted = method.ParametersList.FindAll(parameter =>
             !lent.ContainsKey(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
         var reference = returned == UnknownReturn.Declared ? GenericReadonlyLoan.RefPrefix(method) : "";
-        var erasure = new SignatureErasure([.. restricted, .. entering.Select(each => each.Parameter)], Returned: returned != UnknownReturn.Declared || (reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)));
+        var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, _ => "object"),
+            Returned: returned != UnknownReturn.Declared || (reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null);
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>

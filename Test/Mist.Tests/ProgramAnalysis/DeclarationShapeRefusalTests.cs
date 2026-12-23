@@ -16,6 +16,7 @@ public sealed class DeclarationShapeRefusalTests
 {
     [Theory]
     [InlineData("default-entry-not-a-field", "MIST0168", 1)]
+    [InlineData("default-override-not-a-field-of-the-closed-binding", "MIST0168", 1)]
     [InlineData("default-of-non-defaultable", "MIST0180", 1)]
     [InlineData("duplicate-abstract-method-signature", "MIST0176", 1)]
     [InlineData("duplicate-constructor-signature", "MIST0176", 1)]
@@ -114,6 +115,16 @@ public sealed class DeclarationShapeRefusalTests
                 owner.FieldsList.Add(new Field("a", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
                 owner.DefaultBlock = new DefaultBlock([new DefaultValueEntry("b", HandBuiltModel.Literal(integer, 1L, 30))],
                     DeclarationFragments.At<DefaultBlockDeclarationNode>());
+                break;
+            case "default-override-not-a-field-of-the-closed-binding":
+                var square = fragment.Class("Square<>");
+                _ = DeclarationFragments.Parameter(square, square.Scope, "T");
+                square.FieldsList.Add(new Field("a", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+                owner.FieldsList.Add(new Field("kept", square, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+                var binding = new DefaultBindingEntry("kept", new ConstructedType(square, [integer]),
+                    [new DefaultValueEntry("a", HandBuiltModel.Literal(integer, 1L, 30)), new DefaultValueEntry("b", HandBuiltModel.Literal(integer, 1L, 30))],
+                    DeclarationFragments.At<DefaultTypeBindingDefaultFieldInitializerNode>());
+                owner.DefaultBlock = new DefaultBlock([binding], DeclarationFragments.At<DefaultBlockDeclarationNode>());
                 break;
             case "default-of-non-defaultable":
                 owner.ConstructorsList.Add(new Constructor("Holder", owner, [new Parameter("x", integer)], DeclarationFragments.Public));

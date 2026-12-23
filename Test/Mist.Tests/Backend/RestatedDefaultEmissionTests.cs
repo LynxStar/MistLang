@@ -303,15 +303,34 @@ public sealed class RestatedDefaultEntryEmissionTests
     [InlineData("nested nullability", "public string Take(Probe.List<string> a)")]
     [InlineData("tuple element names", "public string Take((string x, string y) a)")]
     [InlineData("kind of ref", "public string Take(ref readonly string a)")]
+    [InlineData("unknown and Object", "public string Take(object a)")]
+    [InlineData("a closing over unknown and unknown", "public string Take(dynamic a)")]
+    [InlineData("an optional and Nullable", "public string Take(int? a)")]
+    [InlineData("a tuple and ValueTuple", "public string Take((int, string) a)")]
+    [InlineData("a nested optional and Nullable", "public string Take(Probe.List<int?> a)")]
+    [InlineData("borrowed and ref", "public string Take(scoped ref Gauge a)")]
     public void AClassRestatesOneOfTwoDefaultsThatCSharpCannotOverload(string difference, string restated)
     {
         var text = new ClassType("String", "Standard", null, null, null);
         var optional = new UnionType([text, new StructType("Void", "Standard", null, null, null)]);
         var list = new ClassType("List", "Probe", null, null, null);
         list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var integer = new StructType("Int32", "Standard", null, null, null);
+        var optionalInteger = new UnionType([integer, new StructType("Void", "Standard", null, null, null)]);
+        var nullable = new ConstructedType(HandBuiltClr("Nullable<>", 1), [integer]);
+        var gauge = new StructType("Gauge", "Probe", null, null, null)
+        {
+            Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear },
+        };
         Parameter[] parameters = difference switch
         {
             "nested nullability" => [new("a", new ConstructedType(list, [text])), new("a", new ConstructedType(list, [optional]))],
+            "unknown and Object" => [new("a", UnknownType.Instance), new("a", new ClassType("Object", "System", null, null, null))],
+            "a closing over unknown and unknown" => [new("a", new ConstructedType(list, [UnknownType.Instance])), new("a", UnknownType.Instance)],
+            "an optional and Nullable" => [new("a", optionalInteger), new("a", nullable)],
+            "a tuple and ValueTuple" => [new("a", new TupleType([integer, text])), new("a", new ConstructedType(HandBuiltClr("ValueTuple<,>", 2), [integer, text]))],
+            "a nested optional and Nullable" => [new("a", new ConstructedType(list, [optionalInteger])), new("a", new ConstructedType(list, [nullable]))],
+            "borrowed and ref" => [new("a", gauge, new ParameterModifier(false, false, OwnershipKind.Borrowed)), new("a", gauge, new ParameterModifier(false, true, default, ByRefDirection.Ref))],
             "tuple element names" => [new("a", new NamedTupleType(new TupleType([text, text]), ["x", "y"])), new("a", new NamedTupleType(new TupleType([optional, text]), ["a", "b"]))],
             _ => [new("a", text, new ParameterModifier(true, true, default, ByRefDirection.In)), new("a", text, new ParameterModifier(false, true, default, ByRefDirection.Ref))],
         };
@@ -330,6 +349,42 @@ public sealed class RestatedDefaultEntryEmissionTests
         var take = Assert.Single(Emitted(conformer).Split('\n'), line => line.Contains(" Take(", StringComparison.Ordinal));
 
         Assert.Equal(restated, take.Trim());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AClassRestatesBothDefaultsOfOneAbstractThatDifferOnlyInNullability(bool nested)
+    {
+        var text = new ClassType("String", "Standard", null, null, null);
+        var optional = new UnionType([text, new StructType("Void", "Standard", null, null, null)]);
+        var list = new ClassType("List", "Probe", null, null, null);
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        var source = new AbstractType("ITake", "Probe", null, null, null);
+        foreach(var type in new IMistType[] { text, optional })
+        {
+            source.MethodsList.Add(new Method("Take", text, [new Parameter("a", nested ? new ConstructedType(list, [type]) : type)], default)
+            {
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, "taken"), text)),
+                DeclaringType = source,
+            });
+        }
+
+        var conformer = new ClassType("Plain", "Probe", null, null, null);
+        conformer.BaseAbstractTypes.Add(source);
+        using var names = OverloadNames.Enter([source.MethodsList]);
+        var emitted = Emitted(conformer);
+
+        Assert.All(source.MethodsList, method => Assert.Contains($"public string {OverloadNames.Spelled(method)}(", emitted, StringComparison.Ordinal));
+        Assert.Equal(2, source.MethodsList.Select(OverloadNames.Spelled).Distinct(StringComparer.Ordinal).Count());
+    }
+
+    private static StructType HandBuiltClr(string name, int parameters)
+    {
+        var type = new StructType(name, "System", null, null, null);
+        type.TypeParametersList.AddRange(Enumerable.Range(0, parameters).Select(ordinal => new TypeParameter($"T{ordinal}", ordinal, type.Scope, type)));
+        return type;
     }
 
     private static string Emitted(MemberType type, VariadicUseRegistry? uses = null)

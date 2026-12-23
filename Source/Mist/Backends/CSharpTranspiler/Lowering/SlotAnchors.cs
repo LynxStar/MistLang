@@ -58,7 +58,7 @@ internal sealed class SlotAnchors : IDisposable
 
     public static bool Viewed(MemberType type)
     {
-        return type is StructType { DeclaringType: null, IsRef: false, BaseType: null } && Own(type) is { Count: > 0 } own
+        return type is StructType { IsRef: false } and ({ BaseType: null } or { DeclaringType: not null }) && Own(type) is { Count: > 0 } own
             && own.Count == SlotRoutes.ValueRouted(type).Count && type.TypeParametersList.TrueForAll(parameter => !parameter.IsPack);
     }
 

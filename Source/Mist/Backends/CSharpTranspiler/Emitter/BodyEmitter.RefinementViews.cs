@@ -47,6 +47,12 @@ internal static partial class BodyEmitter
         return held is ConstructedType { Definition: var definition } && ReferenceEquals(definition, closing.Definition);
     }
 
+    // The re-encoding of a value held as dynamic is bound by the runtime binder, so what a test binds to it is boxed too.
+    private static bool IsBoxed(ConstructedType closing)
+    {
+        return Held(patternSubject, closing) && TypeNameEmitter.Emit(OptionalUnion.InnerType(patternSubject!) ?? patternSubject!) == TypeNameEmitter.Dynamic;
+    }
+
     private static string View(ConstructedType closing, IMistType? subject)
     {
         var members = ErasedShape.Members(closing);
@@ -71,7 +77,7 @@ internal static partial class BodyEmitter
         writer.Append($"{View(closing, patternSubject)} {viewed}");
         hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})", Binds: true));
 
-        if(typeTest.Binding is { } binding)
+        if(typeTest.Binding is { } binding && !IsBoxed(closing))
         {
             ViewedStructs.Unbox(binding);
         }

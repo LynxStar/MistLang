@@ -74,7 +74,7 @@ internal readonly record struct ScopeDescription(string Text)
 /// <summary>
 /// Nested closures are separate scopes; calls use their captures as the receiver. A bare
 /// lambda initializer creates the scope's value (Requirement 7.4); its body is judged at
-/// conversion. Judge struct storage reads at the outermost hop, since fields belong to the
+/// conversion. Judge struct and tuple storage reads at the outermost hop, since fields belong to the
 /// copy; a refusal silences its receiver chain to avoid duplicate findings.
 /// Requirement 5.2 lets a local scope retain inputs only in unowned slots of its own instance:
 /// other owned storage would falsely give shared objects Own provenance on the next read.
@@ -301,13 +301,13 @@ internal static partial class PurityJudge
                     break;
 
                 case IsPatternExpression test:
-                    JudgePattern(test.Pattern, origins.Of(test.Scrutinee), test.Scrutinee, test.Scrutinee.Type);
+                    JudgePattern(test.Pattern, test.Scrutinee);
                     break;
 
                 case SwitchExpression chosen:
                     foreach(var arm in chosen.Arms)
                     {
-                        JudgePattern(arm.Pattern, origins.Of(chosen.Scrutinee), chosen.Scrutinee, chosen.Scrutinee.Type);
+                        JudgePattern(arm.Pattern, chosen.Scrutinee);
                     }
 
                     break;
@@ -615,7 +615,7 @@ internal static partial class PurityJudge
         {
             return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
                 or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && OwnedTypes.IsValue(expression.Type);
+                && OwnedTypes.IsValueHolder(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)

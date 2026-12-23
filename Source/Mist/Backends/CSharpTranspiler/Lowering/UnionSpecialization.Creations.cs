@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed partial class UnionSpecialization
 {
     /// <summary>
-    /// The slots <see cref="SlotRoutes"/> has to route before a copy can name what its body names. A body writes
-    /// <c>new Box&lt;T&gt;</c>, and only the copy made for <c>Tag&lt;unknown&gt;</c> closes it to a type the carrier
-    /// route spells <c>dynamic</c>.
+    /// The slots <see cref="SlotRoutes"/> has to route before a copy can name what its body names. A body creates a type over
+    /// its own parameter, and only the copy whose argument holds <c>unknown</c> closes it to a type the carrier route spells
+    /// <c>dynamic</c>.
     /// </summary>
     public static IReadOnlyList<TypeParameter> UnspelledInCopies(IEnumerable<SourceRoot> bodies)
     {

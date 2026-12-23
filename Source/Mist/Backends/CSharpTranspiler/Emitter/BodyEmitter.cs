@@ -2880,7 +2880,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append($"{TypeNameEmitter.EmitCreated(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2929,14 +2929,14 @@ internal static partial class BodyEmitter
         var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
             && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
         var target = creatingMethod is not null
-            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            ? $"{TypeNameEmitter.EmitCreated(newExpression.Type)}.{creatingMethod}("
             : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
-                : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
+                : $"new {TypeNameEmitter.EmitCreated(newExpression.Type)}("
             ;
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;

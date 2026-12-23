@@ -9,7 +9,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
-    private static string EmitConstructed(ConstructedType constructed)
+    /// <summary>
+    /// A creation needs a class to name where every other position takes <c>dynamic</c>. Only a copy creates a closing that
+    /// holds <c>unknown</c>, and its arguments keep the spelling a generic that is not copied is given for them.
+    /// </summary>
+    public static string EmitCreated(IMistType type)
+    {
+        var spelled = Emit(type);
+        return spelled == Dynamic && Unaliased(Closed(type)) is ConstructedType constructed ? EmitConstructed(constructed, created: true) : spelled;
+    }
+
+    private static string EmitConstructed(ConstructedType constructed, bool created = false)
     {
         using var nominal = new NominalArgumentsScope(constructed.Definition is AbstractType);
 
@@ -20,7 +30,7 @@ internal static partial class TypeNameEmitter
 
         if(constructed.Enclosing is { } enclosing)
         {
-            return EmitNested(constructed, enclosing);
+            return EmitNested(constructed, enclosing, created);
         }
 
         if(ClrProjection.Name(constructed.Definition) is { } projected)
@@ -43,7 +53,7 @@ internal static partial class TypeNameEmitter
             return SlotBases.Spelled(based);
         }
 
-        if(ContainsUnknown(constructed, includeUnknownType: !nominalArguments) || ReachesUnknownValue(constructed))
+        if((!created && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed))
         {
             return Dynamic;
         }
@@ -242,14 +252,14 @@ internal static partial class TypeNameEmitter
     /// An enclosing that spells <c>dynamic</c> has no members to name, so the nested type is
     /// <c>dynamic</c> with it.
     /// </summary>
-    private static string EmitNested(ConstructedType nested, ConstructedType enclosing)
+    private static string EmitNested(ConstructedType nested, ConstructedType enclosing, bool created)
     {
         if(ArrayEnumeration.Emit(nested, Emit) is { } enumerator)
         {
             return enumerator;
         }
 
-        var outer = Emit(enclosing);
+        var outer = created ? EmitCreated(enclosing) : Emit(enclosing);
 
         if(outer == Dynamic)
         {

@@ -111,6 +111,29 @@ public sealed class ValueRouteSpecializationTests
         Assert.Empty(unspelled(slots.Closed(ring, new UnknownValueType(slots.Int)), capacity));
     }
 
+    [Theory]
+    [InlineData(true, true, "new Probe.Holder__Probe_Box_unknown_()")]
+    [InlineData(true, false, "new Probe.Holder<dynamic>()")]
+    [InlineData(false, true, "new Probe.Holder__Probe_Box_Int32_()")]
+    [InlineData(false, false, "new Probe.Holder<Probe.Box<int>>()")]
+    public void ACreationNamesTheClassOfAClosingThatIsSpelledDynamicElsewhere(bool unknown, bool copied, string expected)
+    {
+        var (holder, item) = Holder();
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var created = slots.Closed(holder, slots.Closed(box, unknown ? UnknownType.Instance : slots.Int));
+        _ = copied ? Union(item, text) : null;
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(new NewExpression(HandBuiltModel.Node(), created, [], null, [], []), writer, diagnostics);
+
+        Assert.Equal(expected, writer.ToString());
+        Assert.Equal(unknown, TypeNameEmitter.Emit(created) == TypeNameEmitter.Dynamic);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void AMethodSpecializedForACarriedParameterIsNamedWithoutItsValueRoutedSlot()
     {

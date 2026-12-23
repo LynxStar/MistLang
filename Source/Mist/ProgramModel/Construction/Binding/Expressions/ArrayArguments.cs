@@ -10,7 +10,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// An array literal given to several overloads, which is an array of its own elements' type where one of them
-/// takes that, and otherwise takes its element type from the parameter it is chosen for.
+/// takes that, and otherwise takes its element type from the parameter it is chosen for. Only a choice that finds
+/// nothing is made again that way, so a call answered without it keeps its answer.
 /// </summary>
 internal static class ArrayArguments
 {
@@ -26,10 +27,6 @@ internal static class ArrayArguments
         return Written(expression) is { } literal ? LiteralBinder.BindArrayLiteral(literal, ctx, context, mayLackType: true) : null;
     }
 
-    /// <summary>
-    /// Only a choice that finds nothing for the literals as they are typed is made again with each one open to
-    /// the parameter's element type, so a call that is answered without that keeps its answer.
-    /// </summary>
     internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) Choose<T>(
         IReadOnlyList<Expression> arguments, ArgumentListNode? written, BindingContext ctx, BuilderContext context,
         Func<IReadOnlyList<Expression>, bool, OverloadChoice<T>> select)

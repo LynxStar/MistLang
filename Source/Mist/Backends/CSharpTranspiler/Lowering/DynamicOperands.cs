@@ -1,0 +1,84 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// Which expressions C# types <c>dynamic</c>: one whose own type is spelled so, and one computed from such a value, whatever
+/// type Mist gives it. C# binds the operation holding one at run time, and the emitter has to restore what that costs it.
+/// </summary>
+internal static class DynamicOperands
+{
+    public static bool Is(Expression expression)
+    {
+        return Spells(expression.Type) || expression switch
+        {
+            MemberAccessExpression access => Is(access.Receiver),
+            ExtensionPropertyAccessExpression access => Is(access.Receiver),
+            IndexExpression index => Is(index.Receiver) || Is(index.Index),
+            InvocationExpression call => Dispatches(call),
+            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => false,
+            BinaryExpression binary => Is(binary.Left) || Is(binary.Right),
+            UnaryExpression unary => Is(unary.Operand),
+            CoalesceExpression coalesce => Is(coalesce.Left) || Is(coalesce.Right),
+            SwitchExpression selection => selection.Arms.Any(arm => Is(arm.Result)),
+            AsyncExpression awaited => Is(awaited.Operand),
+            ImplicitConversionExpression conversion => Is(conversion.Operand),
+            ResultIdentityExpression identity => Is(identity.Operand),
+            CloneExpression clone => Is(clone.Source),
+            _ => false,
+        };
+    }
+
+    public static bool Dispatches(InvocationExpression call)
+    {
+        return Is(call.Receiver) || call.Arguments.Any(Is);
+    }
+
+    public static bool Spells(IMistType type)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
+    }
+
+    public static bool Respells(IMistType type)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return rooted(TypeNameEmitter.Emit(type)) != rooted(TypeNameEmitter.EmitNominal(type));
+
+        static string rooted(string spelled)
+        {
+            return spelled.Replace(TypeNameEmitter.Dynamic, "object", StringComparison.Ordinal);
+        }
+    }
+
+    public static string? StaticType(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
+    {
+        if(!Is(argument) || ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0)
+        {
+            return null;
+        }
+
+        return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
+    }
+
+    private static bool TakesNominalClosing(Parameter parameter, Method? callee)
+    {
+        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
+            && TypeParameterReach.Carried(parameter.Type).Count > 0;
+    }
+
+    public static string Forwarded(Parameter parameter, Constructor constructor)
+    {
+        var name = ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name);
+        return Spells(parameter.Type) && ArgumentKeywords.Prefix(parameter, constructor).Length == 0 ? $"({StaticType(parameter.Type)}){name}" : name;
+    }
+
+    private static string StaticType(IMistType type)
+    {
+        return Spells(type) ? "object" : TypeNameEmitter.Emit(type);
+    }
+}

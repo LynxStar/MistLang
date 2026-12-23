@@ -18,7 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// parameter's type pins the call. C# also converts a switch arm by arm, so its constants reach a
 /// slot the switch's own type does not. The overloads that offer such a slot can sit where the callee
 /// does not show them, on another constraint or a base abstract, so a switch is pinned without
-/// counting them, and only one that already has the slot's type is left bare.
+/// counting them, and only one that already has the slot's type is left bare. An intrinsic declares fewer
+/// overloads than the CLR member it names: <c>Math.Max</c> of a <c>byte</c> beside a constant that also fits one ties
+/// an overload Mist never saw, so the narrower argument names its slot.
 /// </summary>
 internal static class OverloadPinning
 {
@@ -43,6 +45,29 @@ internal static class OverloadPinning
         return callee is null || parameter.Modifier.IsRef
             ? null
             : CastForSwitch(argument, closedTarget, exactMayTie: callee.ParametersList.Count > 1 && (callee is Operator || Overloaded(callee)));
+    }
+
+    public static string? CastBesideConstant(IReadOnlyList<Expression> arguments, int index, Method callee)
+    {
+        var slots = callee.ParametersList;
+
+        return callee.Modifiers.IsIntrinsic && slots.Count > 1 && slots.Count == arguments.Count
+            && isIntegral(index) && !HasSlotType(arguments[index], slots[index].Type)
+            && arguments.Where((argument, i) => i != index && isIntegral(i) && HasSlotType(argument, slots[i].Type)).Any()
+                ? TypeNameEmitter.Emit(slots[index].Type)
+                : null;
+
+        bool isIntegral(int i)
+        {
+            return IntegralConstant.IsIntegral(arguments[i].Type) && IntegralConstant.IsIntegral(slots[i].Type);
+        }
+    }
+
+    private static bool HasSlotType(Expression argument, IMistType slot)
+    {
+        return IntegralSwitch(argument) is { } choice
+            ? choice.Arms.Any(arm => HasSlotType(arm.Result, slot))
+            : ConversionRelation.IsIdentity(argument.Type, slot);
     }
 
     private static string? CastForSwitch(Expression argument, IMistType target, bool exactMayTie)
@@ -123,6 +148,17 @@ internal static class OverloadPinning
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);
     }
 
+    public static string? CastForBinder(Expression argument, IMistType target)
+    {
+        var slot = argument is not TupleLiteralExpression && OptionalUnion.IsOptional(target) ? OptionalUnion.InnerType(target)! : target;
+        return LacksType(argument) ? CastForArgument(argument, slot, slot, overloaded: true) : null;
+    }
+
+    public static bool LacksType(Expression argument)
+    {
+        return argument is LambdaExpression or FunctionReferenceExpression || (argument is TupleLiteralExpression tuple && tuple.Elements.Any(LacksType));
+    }
+
     private static bool NeedsTupleTarget(TupleLiteralExpression tuple, IMistType target)
     {
         if(TypeNameEmitter.TupleSlots(target) is not { } slots || slots.Count != tuple.Elements.Count)
@@ -153,7 +189,8 @@ internal static class OverloadPinning
             ? OptionalUnion.IsOptional(TypeNameEmitter.Closed(absence.Type)) && OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } inner && !Mentions(inner)
                 ? TypeNameEmitter.Emit(target)
                 : null
-            : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer));
+            : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer))
+                ?? (LacksType(access.Index) && RuntimeBinding.MayReach([access.Receiver]) ? CastForBinder(access.Index, target) : null);
     }
 
     private static bool Overloaded(Indexer indexer)

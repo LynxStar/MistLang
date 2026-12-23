@@ -10,8 +10,14 @@ internal sealed partial class UnsafeReach
     /// </summary>
     private string Assigned(bool inPlace, string target, string key, string set, string value)
     {
+        var passed = inPlace ? "in " : "";
+        return $"{Assigned(inPlace)}({target}, {key}, {value}, ({passed}__t, __k, __v) => {set})";
+    }
+
+    private string Assigned(bool inPlace)
+    {
         var (passed, _, setter) = Accessors(inPlace);
-        var helper = accessors.Helper(inPlace ? "AssignedInPlace" : "Assigned", name =>
+        return accessors.Helper(inPlace ? "AssignedInPlace" : "Assigned", name =>
         [
             $"private static __T {name}<__TTarget, __TKey, __T>({passed}__TTarget target, __TKey key, __T value, {setter}<__TTarget, __TKey, __T> set)",
             "{",
@@ -19,8 +25,6 @@ internal sealed partial class UnsafeReach
             "    return value;",
             "}",
         ]);
-
-        return $"{helper}({target}, {key}, {value}, ({passed}__t, __k, __v) => {set})";
     }
 
     private static string Stored(AssignmentExpression assignment, Func<Expression, string> render)

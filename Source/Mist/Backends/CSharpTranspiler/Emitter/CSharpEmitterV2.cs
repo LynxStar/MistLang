@@ -128,6 +128,8 @@ internal sealed partial class CSharpEmitterV2
         InitializerWrites.Reset();
         ConstructorConstraintInterfaces.Reset();
         BorrowMarker.Used = false;
+        UnknownEntries.Used = false;
+        UnknownReturns.Used = false;
         BorrowedCarrier.UsesOptional = false;
         AsyncLoanRuntime.Used = false;
         GenericReadonlyLoan.Used = false;
@@ -161,7 +163,9 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
-        using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var viewAccess = UnknownViewAccess.Enter(model);
+        using var binding = RuntimeBinding.Enter(model);
+        using var specialization = SpecializeUnions(model);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
             return null;
@@ -169,6 +173,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var heldUnions = HeldUnions.Enter(model);
+        using var emptySlots = EmptySlotOptionals.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);

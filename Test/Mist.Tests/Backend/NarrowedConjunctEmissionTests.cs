@@ -51,6 +51,28 @@ public sealed class NarrowedConjunctEmissionTests
         Assert.Equal("(o is var __e3 && !(((__e3 > 2.5) && (__e3 > 2.5))))", Text(Not(single, Both(single, Above(), Above()))));
     }
 
+    [Fact]
+    public void AMemberOnlyTheSubjectDeclaresIsReadAfterTheSubjectIsNamedAgainBehindATestForItsAncestor()
+    {
+        Assert.Equal("o is Animal and Dog and { Age: 3 }", Text(Is(dog, Both(dog, Test(animal), Aged(dog)))));
+        Assert.Equal("o is Animal and Dog and { Age: 3 } and { Age: 3 }", Text(Is(dog, Both(dog, Test(animal), Aged(dog), Aged(dog)))));
+        Assert.Equal("o is Animal and { Age: 3 }", Text(Is(dog, Both(dog, Test(animal), Aged(animal)))));
+        Assert.Equal("o is Dog and { Age: 3 }", Text(Is(animal, Both(dog, Test(dog), Aged(dog)))));
+    }
+
+    private IsPatternExpression Is(IMistType subject, Pattern pattern)
+    {
+        return new IsPatternExpression(Node(), new LocalReferenceExpression(Node(), new LocalVariable("o", subject)), pattern, model.Type("Boolean"));
+    }
+
+    private PropertyPattern Aged(ClassType owner)
+    {
+        var integer = model.Type("Int32");
+        var age = new Field("Age", integer, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = owner };
+        var three = new ComparisonPattern(Node(), integer, ComparisonKind.Equal, Literal(integer, 3));
+        return new PropertyPattern(Node(), dog, [new PropertySubpattern(Node(), age.Name, three, integer, new FieldResult(age, owner, []))]);
+    }
+
     private IsPatternExpression Not(IMistType subject, Pattern pattern)
     {
         return new IsPatternExpression(Node(), new LocalReferenceExpression(Node(), new LocalVariable("o", subject)), new NegatedPattern(Node(), subject, pattern), model.Type("Boolean"));

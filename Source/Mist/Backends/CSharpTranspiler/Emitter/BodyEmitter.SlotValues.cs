@@ -152,7 +152,7 @@ internal static partial class BodyEmitter
                 null => EmissionDiagnostics.Fallback("slot value", slot.Name, "default"),
                 _ when receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && SlotRoutes.IsValueRouted(carried) && carried.DeclaringType is not AbstractType
                     => $"{receiver}.{SlotRoutes.Hidden(carried)}",
-                RefinementArgument when unnamed is not null => unnamed,
+                UnknownType or UnknownValueType when unnamed is not null => unnamed,
                 _ => SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(constructed)}.{slot.Name}", "default"),
             });
         }

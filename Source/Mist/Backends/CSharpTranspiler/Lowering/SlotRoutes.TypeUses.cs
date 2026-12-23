@@ -38,6 +38,19 @@ internal sealed partial class SlotRoutes
         return named is null ? [] : Holding(named);
     }
 
+    public static IEnumerable<TypeParameter> InheritedUnknown(AbstractType type)
+    {
+        return type.BaseAbstractTypes.SelectMany(WrittenUnknown);
+    }
+
+    private static IEnumerable<TypeParameter> WrittenUnknown(IMistType type)
+    {
+        return type is ConstructedType { Definition: IHasTypeParameters declared } closing
+            ? declared.TypeParametersList.Where(slot => slot is { IsDependent: true, IsPack: false } && slot.Ordinal < closing.TypeArguments.Count
+                && closing.TypeArguments[slot.Ordinal] is UnknownType).Concat(closing.TypeArguments.SelectMany(WrittenUnknown))
+            : [];
+    }
+
     /// <summary>
     /// A closing holding an unknown value stands as its <see cref="SlotBases"/> base only where it stands alone. Nested in
     /// an expression's type, as an array's element, a type argument, a tuple's element or a function's parameter or
@@ -110,7 +123,7 @@ internal sealed partial class SlotRoutes
         }
     }
 
-    private static IEnumerable<TypeParameter> Holding(IMistType type)
+    internal static IEnumerable<TypeParameter> Holding(IMistType type)
     {
         switch(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)))
         {

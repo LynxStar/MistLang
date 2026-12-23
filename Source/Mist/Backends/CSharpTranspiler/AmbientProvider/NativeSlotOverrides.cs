@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
@@ -49,7 +50,7 @@ internal static class NativeSlotOverrides
     {
         foreach(var property in clrType.GetProperties(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
         {
-            if(property.SetMethod is not { IsVirtual: true } setter)
+            if(property.SetMethod is not { IsVirtual: true } setter || IndexerProjector.IsIndexer(property) is not { } isIndexer)
             {
                 continue;
             }
@@ -58,20 +59,52 @@ internal static class NativeSlotOverrides
             {
                 if(clrType.GetInterfaces().FirstOrDefault(inherited => ClrSignatureKey.Of(inherited) == owner) is not { } inherited
                     || inherited.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                        .FirstOrDefault(restated => restated.SetMethod?.Name == accessor) is not { } declared)
+                        .FirstOrDefault(restated => restated.SetMethod?.Name == accessor && (!isIndexer || SameIndex(restated, property))) is not { } declared)
                 {
                     continue;
                 }
 
                 var closing = resolver.Resolve(inherited, derived.Scope);
 
-                if(((closing as ConstructedType)?.Definition ?? closing) is AbstractType { Assembly.HasMistSource: false } restated
-                    && restated.PropertiesList.Find(slot => slot.Name == declared.Name && !slot.Modifiers.IsStatic) is { } slot)
+                if(((closing as ConstructedType)?.Definition ?? closing) is not AbstractType { Assembly.HasMistSource: false } restated)
+                {
+                    continue;
+                }
+
+                if(isIndexer)
+                {
+                    if(Declared(restated, inherited, declared, resolver) is { } indexer)
+                    {
+                        derived.NativeIndexerSetterOverridesList.Add((closing, indexer, setter.IsAbstract));
+                    }
+                }
+                else if(restated.PropertiesList.Find(slot => slot.Name == declared.Name && !slot.Modifiers.IsStatic) is { } slot)
                 {
                     derived.NativeSetterOverridesList.Add((closing, slot, setter.IsAbstract));
                 }
             }
         }
+    }
+
+    private static bool SameIndex(PropertyInfo restated, PropertyInfo property)
+    {
+        return IndexerProjector.IsIndexer(restated) == true
+            && restated.GetIndexParameters().Select(parameter => ClrSignatureKey.Of(parameter.ParameterType))
+                .SequenceEqual(property.GetIndexParameters().Select(parameter => ClrSignatureKey.Of(parameter.ParameterType)));
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = MetadataOnlyReflection.Justification)]
+    private static Indexer? Declared(AbstractType owner, Type clrOwner, PropertyInfo closed, AmbientTypeResolver resolver)
+    {
+        var definition = clrOwner.IsGenericType ? clrOwner.GetGenericTypeDefinition() : clrOwner;
+        var open = definition.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+            .First(property => property.MetadataToken == closed.MetadataToken);
+
+        return ParameterProjector.Project(open.GetIndexParameters(), owner.Scope, resolver) is { } parameters
+            ? owner.IndexersList.Find(slot => slot.ParametersList.Select(each => (each.Type.FullyQualifiedName, each.Modifier))
+                .SequenceEqual(parameters.Select(each => (each.Type.FullyQualifiedName, each.Modifier))))
+            : null;
     }
 
     private static string Spelled(Type type)

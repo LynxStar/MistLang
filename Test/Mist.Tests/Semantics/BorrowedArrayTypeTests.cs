@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -212,6 +213,38 @@ public sealed class BorrowedArrayTypeTests
             Assert.Equal(-1, OverloadResolution.CompareConversions(holder, narrower, wider));
             Assert.Equal(1, OverloadResolution.CompareConversions(holder, wider, narrower));
         }
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed)]
+    public void ATypeParameterReachesWhatItsQualifiedConstraintReaches_AndNoOtherClosing(OwnershipKind mode, OwnershipKind otherMode)
+    {
+        var f = new OwnedSlotFragments();
+        var root = HandBuiltModel.Class("IRoot");
+        var definition = Generic("IHolder<>", "T");
+        var carrier = Generic("ICarrier<>", "T");
+        definition.BaseAbstractTypes.AddRange([root, new ConstructedType(carrier, [definition.TypeParametersList[0]])]);
+        var bound = new ConstructedType(definition, [Array(f, f.Model.Interner.GetOrCreateQualifiedType(f.Ticket, mode))]);
+        var equal = new ConstructedType(definition, [Array(f, f.Model.Interner.GetOrCreateQualifiedType(f.Ticket, mode))]);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+        var narrower = new TypeParameter("U", 1, new Scope(null), null);
+        narrower.ConstraintsList.Add(new TypeConstraint(parameter));
+        var free = new TypeParameter("V", 2, new Scope(null), null);
+
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(parameter, bound));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(parameter, equal));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(narrower, bound));
+        Assert.Equal(ConversionKind.Implicit, ConversionClassifier.Classify(parameter, new ConstructedType(carrier, bound.TypeArguments)));
+
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(bound, root));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(parameter, root));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(free, bound));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(bound, parameter));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(parameter, new ConstructedType(definition, [Array(f, f.Ticket)])));
+        Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(parameter,
+            new ConstructedType(definition, [Array(f, f.Model.Interner.GetOrCreateQualifiedType(f.Ticket, otherMode))])));
     }
 
     [Fact]

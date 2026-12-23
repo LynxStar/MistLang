@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -241,17 +242,82 @@ public sealed class StaticThroughRefinementFlowTests
         Assert.Empty(Reported(throughFour, derived));
     }
 
-    private ClassType Derived(string name, Func<TypeParameter, MistType> inherited)
+    [Fact]
+    public void AMemberInheritedByANestedClassIsJudgedOverTheEnclosingSlotItsBaseTakes()
+    {
+        var get = Method(counter, "Get", Returns(ReadsHits()));
+        var twice = Method(counter, "Twice", ReturnsFour());
+        var outer = Derived("Out<>", _ => null);
+        var inner = Nested(outer, "In", slots.Closed(counter, outer.TypeParametersList[0]));
+        var sibling = Nested(outer, "Next", Within(inner, slots.Closed(outer, outer.TypeParametersList[0])));
+        var mine = Method(inner, "Mine", Returns(Call(get)));
+
+        Assert.Equal(["it reads 'hits'"], Reported(get, outer, inner));
+        Assert.Equal(["it reads 'hits'"], Reported(get, outer, sibling));
+        Assert.Equal(["it reads 'hits' in 'Get'"], Reported(mine, outer, inner));
+        Assert.Empty(Reported(twice, outer, inner));
+    }
+
+    [Fact]
+    public void AMemberInheritedFromAClassNestedInTheClosingIsJudgedOverItsEnclosingSlot()
+    {
+        var library = Derived("Lib<>", _ => null);
+        var held = Nested(library, "Held", null);
+        var count = Static(held, "count");
+        var get = Method(held, "Get", Returns(new FieldReferenceExpression(HandBuiltModel.Node(), count)));
+        var derived = Derived("Der<>", parameter => Within(held, slots.Closed(library, parameter)));
+        var mine = Method(derived, "Mine", Returns(Call(get)));
+
+        Assert.Equal(["it reads 'count'"], Reported(get, derived));
+        Assert.Equal(["it reads 'count' in 'Get'"], Reported(mine, derived));
+    }
+
+    [Fact]
+    public void ANestedClassWhoseBaseIsClosedWithALiteralIsAdmittedWhateverItsEnclosingClassInherits()
+    {
+        var get = Method(counter, "Get", Returns(ReadsHits()));
+
+        foreach(var outer in new[] { Derived("Out<>", _ => null), Derived("Low<>", parameter => slots.Closed(counter, parameter)) })
+        {
+            var inner = Nested(outer, "In", slots.Closed(counter, slots.Literal(4)));
+
+            Assert.Empty(Reported(get, outer, inner));
+            Assert.Empty(Reported(Method(inner, "Calls", Returns(Call(get))), outer, inner));
+            Assert.Empty(Reported(Method(inner, "Reads", Returns(ReadsHits())), outer, inner));
+        }
+    }
+
+    private FieldReferenceExpression ReadsHits()
+    {
+        return new FieldReferenceExpression(HandBuiltModel.Node(), hits);
+    }
+
+    private static ClassType Nested(ClassType outer, string name, MistType? inherited)
+    {
+        return new ClassType(name, "Probe", new Scope(null), outer, null) { BaseType = inherited };
+    }
+
+    private ConstructedType Within(ClassType nested, ConstructedType enclosing)
+    {
+        return slots.Refinements.Built.Interner.GetOrCreateConstructedType(nested, [], enclosing);
+    }
+
+    private ConstructedType ThroughRange(ClassType declaration)
+    {
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
+        return slots.Closed(declaration, slots.Refinements.Built.Interner.GetOrCreateRefinement(slots.Int, range, slots.ZeroOrPositive));
+    }
+
+    private ClassType Derived(string name, Func<TypeParameter, MistType?> inherited)
     {
         var derived = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class(name), "N", slots.ZeroOrPositive);
         derived.BaseType = inherited(derived.TypeParametersList[0]);
         return derived;
     }
 
-    private IEnumerable<string> Reported(Method method, ClassType declaration)
+    private IEnumerable<string> Reported(Method method, ClassType declaration, ClassType? nested = null)
     {
-        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
-        var through = slots.Closed(declaration, slots.Refinements.Built.Interner.GetOrCreateRefinement(slots.Int, range, slots.ZeroOrPositive));
+        var through = nested is null ? ThroughRange(declaration) : Within(nested, ThroughRange(declaration));
         var call = Call(method, new TypeReferenceExpression(HandBuiltModel.Node(), through));
 
         return slots.Refinements.Built.Analyze(new StaticThroughRefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(call)))

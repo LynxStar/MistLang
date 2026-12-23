@@ -16,21 +16,21 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
-            var (member, receiver, name) = node switch
+            var (member, owner, receiver, name) = node switch
             {
-                InvocationExpression { Method: { Modifiers.IsStatic: true } method } invocation => (method, Receiver(invocation.Receiver), method.Name),
-                FunctionReferenceExpression { Method: { Modifiers.IsStatic: true } method } reference => (method, reference.Receiver, method.Name),
+                InvocationExpression { Method: { Modifiers.IsStatic: true } method } invocation => (method, method.DeclaringType, Receiver(invocation.Receiver), method.Name),
+                FunctionReferenceExpression { Method: { Modifiers.IsStatic: true } method } reference => (method, method.DeclaringType, reference.Receiver, method.Name),
                 MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: true, HasBackingStorage: false } property } } access
-                    => ((object)property, access.Receiver, property.Name),
-                _ => (null, null, null),
+                    => ((object)property, property.DeclaringType, access.Receiver, property.Name),
+                _ => (null, null, null, null),
             };
 
-            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || Unnamed(closing) is not [var first, ..] unnamed)
+            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || RefinementClosings.Slot(closing) is not (var first, _))
             {
                 continue;
             }
 
-            if(StaticThroughRefinement.Judge(member, unnamed) is { } use)
+            if(StaticThroughRefinement.Judge(member, Unnamed(closing, owner)) is { } use)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.StaticThroughRefinement, ((Expression)node).Node, [(Expression)node],
@@ -50,35 +50,45 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static List<TypeParameter> Unnamed(IMistType closing)
+    private static List<TypeParameter> Unnamed(IMistType closing, MemberType? owner)
     {
-        var unnamed = new List<TypeParameter>();
-        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var written = Ancestry.Unwrap(closing) as ConstructedType;
+        var reached = new HashSet<(MistType Declaration, TypeParameter Slot)>();
 
-        for(var current = Ancestry.Unwrap(closing) as ConstructedType; current is not null; current = current.Enclosing)
+        if(owner is not null && Ancestry.SubstitutionTo(closing, owner, interner: null) is { } substitution)
         {
-            unnamed.AddRange(Unnamed(current, seen));
+            Reach(owner, substitution, reached);
+        }
+        else if(written?.Definition is MistType definition)
+        {
+            Reach(definition, TypeSubstitution.ForReceiver(written), reached);
         }
 
-        return unnamed;
+        return [.. reached.Select(slot => slot.Slot).Distinct()];
     }
 
-    private static IEnumerable<TypeParameter> Unnamed(ConstructedType closing, HashSet<IMistType> seen)
+    private static void Reach(MistType declaration, TypeSubstitution substitution, HashSet<(MistType Declaration, TypeParameter Slot)> reached)
     {
-        if(!seen.Add(closing.Definition) || closing.Definition is not IHasTypeParameters definition)
+        var added = StaticThroughRefinement.SlotsInScope(declaration)
+            .Where(slot => substitution.Apply(slot, interner: null) is RefinementArgument && reached.Add((declaration, slot))).ToList();
+        if(added.Count == 0)
         {
-            return [];
+            return;
         }
 
-        var own = definition.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
-            && parameter.Ordinal < closing.TypeArguments.Count && closing.TypeArguments[parameter.Ordinal] is RefinementArgument).ToList();
-        if(own.Count == 0 || closing.Definition is not MistType declaration)
+        foreach(var inherited in Ancestry.BasesOf(declaration))
         {
-            return own;
+            var closed = substitution.Apply(inherited, interner: null);
+            var construction = closed as ConstructedType;
+            if((construction?.Definition ?? closed) is MistType definition)
+            {
+                Reach(definition, substitution.Extend(TypeSubstitution.ForReceiver(construction)), reached);
+            }
         }
 
-        var substitution = TypeSubstitution.ForReceiver(closing);
-        return own.Concat(Ancestry.BasesOf(declaration).Select(inherited => substitution.Apply(inherited, interner: null)).OfType<ConstructedType>()
-            .SelectMany(inherited => Unnamed(inherited, seen)));
+        if(declaration.DeclaringType is { } enclosing)
+        {
+            Reach(enclosing, substitution, reached);
+        }
     }
 }

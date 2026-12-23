@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -50,6 +51,20 @@ internal static class StaticThroughRefinement
         return walk.Member(member, through: null);
     }
 
+    public static IEnumerable<TypeParameter> SlotsInScope(MistType declaration)
+    {
+        for(var current = declaration; current is not null; current = current.DeclaringType)
+        {
+            foreach(var parameter in (current as IHasTypeParameters)?.TypeParametersList ?? [])
+            {
+                if(parameter is { IsDependent: true, IsPack: false })
+                {
+                    yield return parameter;
+                }
+            }
+        }
+    }
+
     private static RefinementUse? Implicit(object member)
     {
         var (owner, computed) = member switch
@@ -81,6 +96,8 @@ internal static class StaticThroughRefinement
 
         private readonly HashSet<object> entered = new(ReferenceEqualityComparer.Instance);
 
+        private MistType? scope;
+
         public RefinementUse? Member(object member, string? through)
         {
             if(!entered.Add(member))
@@ -95,7 +112,16 @@ internal static class StaticThroughRefinement
                 _ => [],
             };
 
-            return bodies.Select(body => Node(body, through)).FirstOrDefault(use => use is not null);
+            var caller = scope;
+            scope = member switch
+            {
+                Method method => method.DeclaringType,
+                Property property => property.DeclaringType,
+                _ => null,
+            };
+            var found = bodies.Select(body => Node(body, through)).FirstOrDefault(use => use is not null);
+            scope = caller;
+            return found;
         }
 
         private RefinementUse? Node(object node, string? through)
@@ -136,7 +162,7 @@ internal static class StaticThroughRefinement
                     when Within(property) && property.Modifiers.IsStatic && Open(access.Receiver, property.DeclaringType):
                     return Member(property, property.Name);
 
-                case PropertyReferenceExpression { Property: { HasBackingStorage: false, Modifiers.IsStatic: true } property } when Within(property):
+                case PropertyReferenceExpression { Property: { HasBackingStorage: false, Modifiers.IsStatic: true } property } when Within(property) && Open(null, property.DeclaringType):
                     return Member(property, property.Name);
             }
 
@@ -176,8 +202,8 @@ internal static class StaticThroughRefinement
         {
             return node switch
             {
-                FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } when Inside(field.DeclaringType) => field.Name,
-                PropertyReferenceExpression { Property: { Modifiers.IsStatic: true, HasBackingStorage: true } property } when Within(property) => property.Name,
+                FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } when Inside(field.DeclaringType) && Open(null, field.DeclaringType) => field.Name,
+                PropertyReferenceExpression { Property: { Modifiers.IsStatic: true, HasBackingStorage: true } property } when Within(property) && Open(null, property.DeclaringType) => property.Name,
                 MemberAccessExpression { Member: { } member } access when RefinementClosings.HoldsStorage(member) => member switch
                 {
                     FieldResult { Field: var field } when Inside(field.DeclaringType) && Open(access.Receiver, field.DeclaringType) => field.Name,
@@ -210,18 +236,29 @@ internal static class StaticThroughRefinement
         {
             return receiver switch
             {
-                null or ThisExpression => true,
+                null or ThisExpression => Holder(owner) is not { } holder || !Closes(holder, owner),
                 TypeReferenceExpression { ReferencedType: var type } => (type is not ConstructedType constructed || constructed.TypeArguments.Any(IsUnnamed))
                     && !Closes(type, owner),
                 _ => false,
             };
         }
 
+        private MistType? Holder(MemberType? owner)
+        {
+            var holder = scope;
+            while(holder is not null && owner is not null && Ancestry.PathTo(holder, owner) is null)
+            {
+                holder = holder.DeclaringType;
+            }
+
+            return holder;
+        }
+
         private bool Closes(IMistType type, MemberType? owner)
         {
             return owner is not null && ((type as ConstructedType)?.Definition ?? type) is MistType start && Ancestry.PathTo(start, owner) is { Count: > 0 }
                 && Ancestry.SubstitutionTo(type, owner, interner: null) is { } substitution
-                && !owner.TypeParametersList.Exists(parameter => IsUnnamed(substitution.Apply(parameter, interner: null)));
+                && !SlotsInScope(owner).Any(slot => IsUnnamed(substitution.Apply(slot, interner: null)));
         }
 
         private bool IsUnnamed(IMistType argument)

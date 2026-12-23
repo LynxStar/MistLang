@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -35,11 +36,34 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), method, holder);
     }
 
+    public IReadOnlyList<Diagnostic> BoundRead(string shape, bool isReadonly, bool switched = false)
+    {
+        var point = HandBuiltModel.Struct("Point");
+        var x = Field(point, "X", integer);
+        var (bound, element) = shape switch
+        {
+            "struct" or "struct-in-struct" => (new LocalVariable("v", point), x),
+            "object" => (new LocalVariable("v", box), n),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var binding = new TypeTestPattern(Node(), bound.Type, bound);
+        var (type, pattern) = shape is "struct-in-struct" ? InStruct(point, binding) : (bound.Type, binding);
+        var holder = HandBuiltModel.Class("Holder");
+        var scrutinee = new FieldReferenceExpression(Node(), Field(holder, "K", type, isStatic: true, isReadonly: isReadonly));
+        var read = Access(Ref(bound), element);
+        Expression result = switched
+            ? new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), pattern, null, read), new SwitchArm(Node(), new CatchAllPattern(Node(), type, null), null, Literal(integer, 0L))], integer)
+            : new BinaryExpression(Node(), new IsPatternExpression(Node(), scrutinee, pattern, boolean), BinaryOperatorKind.LogicalAnd,
+                new BinaryExpression(Node(), read, BinaryOperatorKind.Equal, Literal(integer, 1L), boolean), boolean);
+        return Judge(new PurityAnalyzer(), Method(holder, "F", result.Type, PureStatic, Returning(result)), holder);
+    }
+
     private (IMistType Type, Pattern Pattern) StoredPattern(string shape)
     {
         var point = HandBuiltModel.Struct("Point");
         var x = Field(point, "X", integer);
         var ofPoint = Properties(point, x, IsOne());
+        var testedPoint = new PropertyPattern(Node(), point, ofPoint.Subpatterns, typeTest: new TypeTestPattern(Node(), point, binding: null));
         var numbers = model.Interner.GetOrCreateTupleType([integer, integer]);
         var ofNumbers = Properties(numbers, numbers.PositionalFields[0], IsOne());
         var ofBox = Properties(box, n, IsOne());
@@ -70,6 +94,30 @@ internal sealed partial class PurityFragments
             case "tuple-at-a-position":
                 return AtAPosition(numbers, ofNumbers);
 
+            case "optional-struct":
+                return (Optional(point), ofPoint);
+
+            case "optional-tuple":
+                return (Optional(numbers), ofNumbers);
+
+            case "optional-struct-tested-by-type":
+                return (Optional(point), testedPoint);
+
+            case "optional-struct-in-struct":
+                return InStruct(Optional(point), ofPoint);
+
+            case "optional-struct-at-a-position":
+                return AtAPosition(Optional(point), ofPoint);
+
+            case "struct-in-union":
+                return (new UnionType([point, text]), testedPoint);
+
+            case "struct-in-optional-union":
+                return (new UnionType([point, text, unit]), testedPoint);
+
+            case "optional-object":
+                return (Optional(box), ofBox);
+
             case "object":
                 return (box, ofBox);
 
@@ -89,6 +137,11 @@ internal sealed partial class PurityFragments
             default:
                 throw new ArgumentOutOfRangeException(nameof(shape));
         }
+    }
+
+    private UnionType Optional(IMistType held)
+    {
+        return new UnionType([held, unit]);
     }
 
     private static (IMistType Type, Pattern Pattern) InStruct(IMistType held, Pattern pattern)

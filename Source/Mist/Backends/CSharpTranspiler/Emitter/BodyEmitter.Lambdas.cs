@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -74,6 +75,7 @@ internal static partial class BodyEmitter
         var track = target is IFunctionType function && TracksDelegate(function);
         var call = track ? TemporaryName() : null;
         using var construction = EnterConstructionCall(call);
+        using var lifetimes = EnterLifetimes(lambda);
         using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
         blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;
@@ -107,6 +109,22 @@ internal static partial class BodyEmitter
         {
             blockingAwaits = enclosing;
         }
+    }
+
+    /// <summary>
+    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes. One that would hold a
+    /// stack-only value across an await gets no plan, because C# refuses the hold.
+    /// </summary>
+    private static IDisposable? EnterLifetimes(LambdaExpression lambda)
+    {
+        return lambda.Result is null || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty)
+            || BodyWalker.DescendantsAndSelf(lambda).OfType<LambdaExpression>().Any(HoldsStackOnlyAcrossAwait)
+                ? null : LifetimeLowering.Enter(lambda, lambda);
+    }
+
+    private static bool HoldsStackOnlyAcrossAwait(LambdaExpression lambda)
+    {
+        return lambda is { IsAsync: true, Result: { } result } && ContainsAwait(result) && LentValues.Within(result).Any(held => RefStructs.Is(held.Type));
     }
 
     /// <summary>
@@ -156,7 +174,7 @@ internal static partial class BodyEmitter
             var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
 
             if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
-                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && !LifetimeLowering.Lends(result) && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);

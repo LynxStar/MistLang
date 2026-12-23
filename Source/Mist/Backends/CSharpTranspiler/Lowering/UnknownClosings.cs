@@ -14,7 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>dynamic</c>: C# has no pattern for "any closing of this declaration", so the object's own class is asked at run
 /// time (runtime-dependent-values Requirement 9.7). The asked closing is passed as its nominal C# type, where a type
 /// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. An <c>unknown</c> dependent slot
-/// is spelled as a stand-in nested in the runtime class, since <c>object</c> breaks the constraint to the slot's carriers.
+/// is spelled as a stand-in nested in the runtime class, since <c>object</c> breaks the constraint to the slot's carriers,
+/// and so is every anchored slot, whose C# argument is a refinement's anchor and whose value is compared beside this test.
 /// A declaration emitted once per instantiation has no C# generic its closings share, so each instance that fits is named
 /// instead; an instance holds a value-routed slot open, and the slot is compared beside this test.
 /// </summary>
@@ -71,8 +72,15 @@ internal static class UnknownClosings
         var asked = closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)
             ? UnionSpecialization.InstancesOf(definition).Where(instance => Admits(closing, instance))
             : [closing];
-        var types = asked.Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
+        var types = asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
         return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
+    }
+
+    private static ConstructedType Unanchored(ConstructedType asked)
+    {
+        var arguments = asked.TypeArguments.Select((argument, ordinal) =>
+            SlotRoutes.ValueRoutedSlot(asked.Definition, ordinal) is { } slot && SlotRoutes.IsAnchored(slot) ? UnknownType.Instance : argument);
+        return new ConstructedType(asked.Definition, [.. arguments], asked.Enclosing);
     }
 
     private static bool Admits(IMistType asked, IMistType held)

@@ -118,8 +118,43 @@ internal static partial class BodyEmitter
 
     internal static bool LendsHeldSelection(Expression receiver)
     {
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && SelectsHeldValue(receiver);
+    }
+
+    internal static bool LendsHeldElementReceiver(Expression receiver)
+    {
+        return LendingConvention.LendsStorage(receiver.Type) && !LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver))
+            && (NeedsHeldLocation(receiver) || SelectsHeldValue(receiver));
+    }
+
+    private static bool EmitHeldElementReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(boundParts?.ContainsKey(receiver) == true || !LendsHeldElementReceiver(receiver))
+        {
+            return false;
+        }
+
+        if(UnitHoisting.ReplacementOf(receiver) is null && EmitHeldLocation(receiver, writer, diagnostics))
+        {
+            return true;
+        }
+
+        writer.Append("(");
+        EmitLocation(receiver, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static string RenderElementReceiver(Expression receiver, DiagnosticBag diagnostics)
+    {
+        var held = new CSharpWriter();
+        return EmitHeldElementReceiver(receiver, held, diagnostics) ? held.ToString() : RenderAt(receiver, PostfixPrecedence, diagnostics);
+    }
+
+    private static bool SelectsHeldValue(Expression receiver)
+    {
         var source = LocationOperand(receiver);
-        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source)
+        return HasLenderSelection(source)
             && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf)).Concat(PatternBindings.LentTemporaries(source))
                 .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
@@ -178,7 +213,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && (NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
+        return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 

@@ -1,0 +1,205 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Backend.ValueRouteProbes;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// Members qualified by a closing of a value-routed abstract (explicit-closing-implementations Requirement 7.1 with
+/// runtime-dependent-values Requirement 11.2): the one C# interface member of each slot finds the closing's answer by
+/// its value, a property through the key its access passes.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class QualifiedValueRouteEmissionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly AbstractType sized;
+    private readonly TypeParameter n;
+    private readonly Property count;
+
+    public QualifiedValueRouteEmissionTests()
+    {
+        sized = new AbstractType("ISized<>", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        n = new TypeParameter("N", 0, sized.Scope, sized) { IsDependent = true, Domain = (MistType)slots.Int };
+        sized.TypeParametersList.Add(n);
+        TypeParameterDomainResolver.ProjectValues(sized);
+        sized.MethodsList.Add(new Method("Size", slots.Int, [], Public) { DeclaringType = sized, Scope = sized.Scope });
+        count = Declared(sized, closing: null);
+    }
+
+    private static MemberModifiers Public => new() { Accessibility = Accessibility.Public };
+
+    private static MemberModifiers Private => new() { Accessibility = Accessibility.Private };
+
+    [Fact]
+    public void AMethodQualifiedByEachClosingIsFoundByTheSlotsValue()
+    {
+        var both = Implementing(1, 2);
+        Qualify(both, 1);
+        Qualify(both, 2);
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = Body(both);
+
+        var at = lines.IndexOf("int Probe.ISized.Size(int __N)");
+        Assert.Equal(["{", "if(__N == 1)", "{", "return this.__Size_Both0();", "}", "return this.__Size_Both1();", "}"], lines.Skip(at + 1).Take(7));
+        Assert.DoesNotContain(lines, line => line.StartsWith("int Probe.ISized.Size()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACallOnTheTypeThatOneQualifiedMemberAnswersPassesNoSlotValue()
+    {
+        var only = Implementing(3);
+        Qualify(only, 3);
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Equal("__Size_Both0", AbstractDispatch.AnswerName(sized.MethodsList[0], only, HandBuiltRefinements.Local(only, "o")));
+        Assert.Empty(AbstractDispatch.Values(sized.MethodsList[0], HandBuiltRefinements.Local(only, "o"), enclosing: null, diagnostics: null));
+    }
+
+    [Fact]
+    public void AReceiverClosedByARunTimeValueFindsTheMemberItsTypeQualifiesByItsOwnParameter()
+    {
+        var forwarding = Ring(slots, out var capacity);
+        var closing = slots.Closed(sized, capacity);
+        forwarding.BaseAbstractTypes.Add(closing);
+        forwarding.MethodsList.Add(new Method("Size", slots.Int, [], Private) { DeclaringType = forwarding, Scope = forwarding.Scope, ImplementedClosing = closing });
+        var held = slots.Closed(forwarding, slots.Capture(new LocalVariable("k", slots.Int)).Value);
+        using var routes = SlotRoutes.Enter([n, capacity]);
+
+        Assert.Equal("__Size_Ring0", AbstractDispatch.AnswerName(sized.MethodsList[0], held, HandBuiltRefinements.Local(held, "o")));
+        Assert.Empty(AbstractDispatch.Values(sized.MethodsList[0], HandBuiltRefinements.Local(held, "o"), enclosing: null, diagnostics: null));
+    }
+
+    [Fact]
+    public void APropertyQualifiedAtOneOfTwoClosingsIsKeyedAndAPropertyOfOneClosingIsNot()
+    {
+        var both = Implementing(1, 2);
+        _ = Declared(both, At(1));
+        var only = Implementing(3);
+        _ = Declared(only, At(3));
+        using var routes = SlotRoutes.Enter([n]);
+
+        using(ClosingProperties.Enter([only]))
+        {
+            Assert.False(ClosingProperties.IsKeyed(count));
+        }
+
+        using(ClosingProperties.Enter([only, both]))
+        {
+            Assert.True(ClosingProperties.IsKeyed(count));
+        }
+    }
+
+    [Fact]
+    public void APropertyOfACarrierRoutedAbstractIsNotKeyed()
+    {
+        var both = Implementing(1, 2);
+        _ = Declared(both, At(1));
+        using var routes = SlotRoutes.Enter([]);
+        using var properties = ClosingProperties.Enter([both]);
+
+        Assert.False(ClosingProperties.IsKeyed(count));
+    }
+
+    [Fact]
+    public void AKeyedPropertyIsAnsweredForEachClosingTheKeyAdmits()
+    {
+        var both = Implementing(1, 2);
+        _ = Declared(both, At(1));
+        _ = Declared(both, closing: null);
+        using var routes = SlotRoutes.Enter([n]);
+        using var properties = ClosingProperties.Enter([both]);
+
+        var declared = Body(sized);
+        var answered = Body(both);
+
+        Assert.Contains("int this[Count\u01C0At __at] { get; set; }", declared);
+        Assert.DoesNotContain(declared, line => line.StartsWith("public int Count", StringComparison.Ordinal));
+        Assert.Contains("int Probe.ISized.this[Probe.ISized.Count\u01C0At __at]", answered);
+        Assert.Contains("get { if(__at.Admits(1)) { return this.__Count_Both0; } return this.Count; }", answered);
+        Assert.Contains("set { if(__at.Admits(1)) { this.__Count_Both0 = value; return; } this.Count = value; return; }", answered);
+        Assert.DoesNotContain(answered, line => line.StartsWith("int Probe.ISized.Count", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AnAccessPassesTheClosingItGoesThroughAndAPatternTestsItBesideThePattern()
+    {
+        var both = Implementing(1, 2);
+        _ = Declared(both, At(1));
+        var capture = slots.Capture(new LocalVariable("k", slots.Int));
+        using var routes = SlotRoutes.Enter([n]);
+        using var properties = ClosingProperties.Enter([both]);
+        using var kept = Kept((capture, 2, 9));
+        var member = new PropertyResult(count, sized, []);
+        var pattern = new PropertyPattern(HandBuiltModel.Node(), At(2),
+            [new PropertySubpattern(HandBuiltModel.Node(), "Count", new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 5L)), slots.Int, member)]);
+
+        Assert.Equal("p[new Probe.ISized.Count\u01C0At(2)]", Emit(Read(At(2), member)));
+        Assert.Equal("p[new Probe.ISized.Count\u01C0At(__vN => __vN >= 2 && __vN <= 9)]", Emit(Read(slots.Closed(sized, capture.Value), member)));
+        Assert.Equal("(p is { } __e1 && (__e1[new Probe.ISized.Count\u01C0At(2)] is 5))", Emit(Is(slots, HandBuiltRefinements.Local(At(2), "p"), pattern)));
+    }
+
+    private MemberAccessExpression Read(IMistType held, PropertyResult member)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(held, "p"), "Count", slots.Int, member: member);
+    }
+
+    private ConstructedType At(long value)
+    {
+        return slots.Closed(sized, slots.Literal(value));
+    }
+
+    private ClassType Implementing(params long[] values)
+    {
+        var type = HandBuiltModel.Class("Both");
+        type.Modifiers = Public;
+        type.BaseAbstractTypes.AddRange(values.Select(At));
+        return type;
+    }
+
+    private void Qualify(ClassType owner, long value)
+    {
+        owner.MethodsList.Add(new Method("Size", slots.Int, [], Private)
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            ImplementedClosing = At(value),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(slots.Int, value)),
+        });
+    }
+
+    private Property Declared(MemberType owner, IMistType? closing)
+    {
+        var property = new Property("Count", slots.Int, closing is null ? Public : Private)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private List<string> Body(MemberType type)
+    {
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+        TypeEmitter.EmitTypeBody(type, ConstraintClosureMap.Build(slots.Refinements.Built.Model, diagnostics), slots.Refinements.Built.Model.VariadicUses, writer, diagnostics);
+        Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
+        return [.. writer.ToString().Split('\n').Select(line => line.Trim())];
+    }
+}

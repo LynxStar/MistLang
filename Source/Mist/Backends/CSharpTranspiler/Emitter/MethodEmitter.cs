@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -40,7 +41,8 @@ internal static class MethodEmitter
         var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
-            && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
+            && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
+                ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method))))
         {
             EmitSlotReceiver(method, receiver, writer, diagnostics);
         }
@@ -135,11 +137,12 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null && UnionSpecialization.Bridges(closing, method, copy))
+        if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
+            && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{TypeNameEmitter.Emit(closing)}.{UnionSpecialization.Copied(method.Name, copy)}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(method.Name, copy)}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
@@ -212,9 +215,9 @@ internal static class MethodEmitter
         writer.WriteBlankLine();
     }
 
-    internal static string? ExplicitName(IMistType? closing, string name)
+    internal static string ClosingName(IMistType closing, MemberType? owner)
     {
-        return closing is null ? null : $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(name)}";
+        return TypeNameEmitter.Emit((owner is null ? null : SlotLift.Base(closing, owner)) ?? closing);
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)
@@ -353,7 +356,9 @@ internal static class MethodEmitter
         var ownerSlots = absorbing is not null
             ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
                 .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
-            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
+            : method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring }
+                ? SlotRoutes.Carried(declaring).Select(slot => $"{StaticHolders.SlotTypeIn(slot, declaring)} {SlotRoutes.Hidden(slot)}")
+                : [];
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
             .Concat(ownerSlots)
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))

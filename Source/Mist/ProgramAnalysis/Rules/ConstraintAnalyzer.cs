@@ -60,8 +60,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                         continue;
                     }
 
-                    var judged = closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
-                    Judge(context, judged, constraint);
+                    Judge(context, At(closing, argument), constraint);
                 }
             }
         }
@@ -256,13 +255,29 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
+    internal static bool Admits(TypeArgumentClosing closing, TypeInterner interner, CloneDerivation clones)
+    {
+        return FillsDeclaredLength(closing.Parameter, closing.Argument)
+            && CheckedConstraints(closing.Parameter).All(constraint => Arguments(closing, constraint)
+                .All(argument => DecideArgument(At(closing, argument), constraint, interner, clones) is null));
+    }
+
+    private static TypeArgumentClosing At(TypeArgumentClosing closing, IMistType argument)
+    {
+        return closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
+    }
+
+    private static MistDiagnostic? DecideArgument(
+        TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
+    {
+        return closing.Argument is TypeParameter
+            ? ConstraintEntailment.Decide(closing, declared, interner, clones)
+            : Decide(closing, declared, interner, clones);
+    }
+
     private static void Judge(AnalysisContext context, TypeArgumentClosing closing, TypeParameterConstraint declared)
     {
-        var decision = closing.Argument is TypeParameter
-            ? ConstraintEntailment.Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones)
-            : Decide(closing, declared, context.Model.TypeInterner, context.Model.Clones);
-
-        if(decision is not { } descriptor
+        if(DecideArgument(closing, declared, context.Model.TypeInterner, context.Model.Clones) is not { } descriptor
             || Closed(declared, closing.Closing, context.Model.TypeInterner) is not { } constraint)
         {
             return;
@@ -378,7 +393,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return ConversionClassifier.Classify(argument, constraint, interner) switch
         {
             ConversionKind.Identity or ConversionKind.Unclassified => true,
-            ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint),
+            ConversionKind.Implicit => ConversionClassifier.IsFree(argument, constraint, interner) && !ConversionRelation.CopiesAClone(argument, constraint)
+                && !InheritedAbstracts.Withholds(argument, constraint),
             _ => false,
         };
     }

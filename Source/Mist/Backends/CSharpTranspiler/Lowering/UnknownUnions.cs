@@ -13,12 +13,12 @@ internal static class UnknownUnions
 {
     public static string? Widening(IMistType from, IMistType? to, string value)
     {
-        return Widens(from, to) ? $"({value}).Payload" : null;
+        return !Widens(from, to) ? null : Carrier(from) is not null ? $"({value}).Payload" : HeldUnions.Held(value);
     }
 
     public static bool Widens(IMistType from, IMistType? to)
     {
-        return to is not null && Unaliased(to) is UnknownType && Carrier(from) is not null;
+        return to is not null && Unaliased(to) is UnknownType && (Carrier(from) is not null || HeldUnions.Boxes(Unaliased(from)));
     }
 
     public static string? Entering(Expression value, IMistType? slot, string text)

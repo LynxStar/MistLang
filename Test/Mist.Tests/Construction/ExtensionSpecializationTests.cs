@@ -19,7 +19,7 @@ public sealed class ExtensionSpecializationTests
     public void ClosedSignature_PreservesTheCanonicalDeclarationWithoutReattachingItsBody()
     {
         var fixture = new Fixture();
-        var parameter = new Parameter("value", fixture.T);
+        var parameter = new Parameter("value", fixture.T) { ClrHidesAttribute = true };
         var local = new LocalVariable("value", fixture.T) { Parameter = parameter };
         var body = HandBuiltModel.Block(new ReturnStatement(
             new LocalReferenceExpression(HandBuiltModel.Node(), local), fixture.T));
@@ -29,10 +29,14 @@ public sealed class ExtensionSpecializationTests
             Scope = fixture.Block.Scope,
             DeclaringBlock = fixture.Block,
             DeclarationNode = HandBuiltModel.Node(17),
+            ClrReceiver = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
+            ClrHidesAttribute = true,
         };
 
         var closed = fixture.Close(declaration, fixture.Integer);
 
+        Assert.True(closed.ClrHidesAttribute);
+        Assert.True(closed.ParametersList[0].ClrHidesAttribute);
         Assert.Same(declaration, closed.SourceDeclaration);
         Assert.Same(body, closed.SourceDeclaration!.Body);
         Assert.Null(closed.Body);
@@ -43,6 +47,7 @@ public sealed class ExtensionSpecializationTests
         Assert.Same(declaration.Scope, closed.Scope);
         Assert.Same(fixture.Block, closed.DeclaringBlock);
         Assert.Same(fixture.Block, closed.ClosedBlock);
+        Assert.Equal(declaration.ClrReceiver, closed.ClrReceiver);
         Assert.Same(fixture.Integer, closed.ReturnType);
         Assert.Same(fixture.Integer, closed.ParametersList[0].Type);
     }
@@ -141,7 +146,7 @@ public sealed class ExtensionSpecializationTests
     {
         var fixture = new Fixture();
         var attribute = new AttributeData(HandBuiltModel.Class("Marker"), [], []);
-        var written = new DeclaredAttribute(attribute.AttributeType, [], []);
+        var written = new DeclaredAttribute(HandBuiltModel.Node(), attribute.AttributeType, [], []);
         var parameter = new Parameter("values", fixture.T, new ParameterModifier(true, true, OwnershipKind.Frozen)) { IsFlattened = true };
         parameter.AttributesList.Add(attribute);
         parameter.DeclaredAttributesList.Add(written);

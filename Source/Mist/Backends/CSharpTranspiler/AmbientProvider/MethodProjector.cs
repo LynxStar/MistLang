@@ -80,7 +80,7 @@ internal static class MethodProjector
         {
             Accessibility = ClrAccessibilityMap.FromMethod(method),
             IsStatic = method.IsStatic,
-            IsReadonly = method.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
+            IsReadonly = ClrAttributes.Contain(method.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
             IsRef = method.ReturnType.IsByRef,
             ReturnsReadonlyRef = ParameterProjector.IsReadonlyRef(method.ReturnParameter),
             IsClrProjected = true,
@@ -102,6 +102,7 @@ internal static class MethodProjector
             IsClrStaticInterfaceSlot = IsStaticInterfaceSlot(method),
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method, nativeOverride is not null),
+            ClrHidesAttribute = ClrAttributes.AnyUnreadable(method.GetCustomAttributesData()),
         };
 
         projected.TypeParametersList.AddRange(typeParameters);

@@ -127,6 +127,12 @@ internal static partial class TypeNameEmitter
     public static string Emit(IMistType type)
     {
         var abstractSignature = substituting?.AbstractSignature == true;
+        if(abstractSignature && type is AssociatedType applied && AppliedSlotLifts.Erased(applied) is { } declared)
+        {
+            // The interface declares the bound however the receiver is closed.
+            return Emit(declared);
+        }
+
         using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type));
         var closed = Closed(type);
         if(abstractSignature && !nominalArguments && !ReferenceEquals(type, closed) && EmitOpenStructure(type, closed) is { } spelling)

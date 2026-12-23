@@ -55,6 +55,8 @@ internal class Method(
     /// </summary>
     public IMistType? ImplementedClosing { get; init; }
 
+    public bool ClrHidesAttribute { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];
@@ -116,6 +118,9 @@ internal class Method(
     public ExtensionBlock? ClosedBlock { get; init; }
 
     public ExtensionBlock? DeclaringBlock { get; init; }
+
+    /// <summary>How a projected CLR extension method takes its receiver. Null for every other method.</summary>
+    public ParameterModifier? ClrReceiver { get; init; }
 
     internal ExtensionBlock? ProjectedBlock { get; init; }
 

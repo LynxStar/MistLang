@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +17,7 @@ namespace Mist.Tests.Backend;
 public sealed class ChainParameterLifetimeTests
 {
     private static readonly ParameterModifier Frozen = new(IsReadonly: false, IsRef: false, OwnershipKind.Frozen);
+    private static readonly ParameterModifier Location = new(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref);
 
     private readonly LifetimeFragments f = new();
     private readonly Parameter first;
@@ -127,6 +129,17 @@ public sealed class ChainParameterLifetimeTests
     }
 
     [Fact]
+    public void AChainClauseTellsTheBodyWhatAByReferenceArgumentHandedOnOnOnePath()
+    {
+        var emitted = Native(Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), "eaten on one path inside a location"));
+
+        var flag = Assert.Single(Regex.Matches(emitted, @" : base\(ref \(MistOwnership\.Present\(true, out var (?<flag>__e\d+)\) is var _ \? ref Sink\.At\([^:]*"
+            + @"Sink\.Eat\(MistOwnership\.Handed\(a, ref \k<flag>\)\).* : ref MistOwnership\.NoMatchingLocation<\w+>\(\)\)\)")).Groups["flag"].Value;
+        var held = Assert.Single(Regex.Matches(emitted, $@"var (?<held>__e\d+) = {flag};")).Groups["held"].Value;
+        Assert.Matches($@"finally\s*\{{\s*if \({held}\)\s*\{{\s*a\.Drop\(\);", emitted);
+    }
+
+    [Fact]
     public void AChainLoweredToACallEndsWhatItHoldsWhereTheCallNeverRan()
     {
         var parent = HandBuiltModel.Struct("Parent");
@@ -177,6 +190,9 @@ public sealed class ChainParameterLifetimeTests
         var (parameters, arguments) = shape switch
         {
             "eaten inside an argument" => (new[] { number }, new Expression[] { f.Call(eat, LifetimeFragments.Ref(first)) }),
+            "eaten on one path inside a location" => ([new Parameter("n", f.Int32, Location)],
+                [f.Call(new Method("At", f.Int32, [number], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink },
+                    f.Selected("switch", f.Call(eat, LifetimeFragments.Ref(first)), HandBuiltModel.Literal(f.Int32, 3)))]),
             "lent" => ([new Parameter("t", f.Token, Frozen)], [LifetimeFragments.Ref(first)]),
             "one of two forwarded" => ([taken], [f.Selected("switch", LifetimeFragments.Ref(first), LifetimeFragments.Ref(second))]),
             "forwarded before an argument that may throw" => ([taken, number], [LifetimeFragments.Ref(first), f.Call(f.Risky)]),

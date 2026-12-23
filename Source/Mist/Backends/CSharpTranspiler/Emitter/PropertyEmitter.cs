@@ -104,10 +104,11 @@ internal static class PropertyEmitter
             TrackedPropertyEmitter.EmitStore(property, name, property.Modifiers.IsStatic, init, writer);
         }
 
-        if(closing is not null)
+        if(closing is not null && !ClosingProperties.IsKeyed(ClosingProperties.Slot(property)) && !SlotBridgeEmitter.Implements(property)
+            && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), property)))
         {
             var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
-            writer.WriteLine($"{TupleNameBridgeEmitter.QualifiedType(property, closing) ?? typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
+            writer.WriteLine($"{TupleNameBridgeEmitter.QualifiedType(property, closing) ?? typeName} {MethodEmitter.ClosingName(closing, property.DeclaringType)}.{IdentifierSpelling.Of(property.Name)} {{ {forwarded}}}");
         }
     }
 
@@ -136,6 +137,8 @@ internal static class PropertyEmitter
     {
         var instance = tracked && !property.Modifiers.IsStatic;
         var flag = tracked && property.Modifiers.IsStatic ? ConstructionLowering.PropertyState(property) : null;
+        var ending = ChainGuards.InitializerCall(property, TypeNameEmitter.Emit(property.Type));
+        writer.Append(ending ?? "");
         if(instance)
         {
             writer.Append($"{ConstructionLowering.Runtime()}.StageInitializer<{TypeNameEmitter.Emit(property.Type)}>(");
@@ -146,6 +149,8 @@ internal static class PropertyEmitter
         {
             writer.Append(")");
         }
+
+        writer.Append(ending is null ? "" : ")");
 
         return hosted;
     }

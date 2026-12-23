@@ -85,14 +85,14 @@ internal static class ChainOperands
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
         if(index < 0 || constructor.ChainedConstructor is not { } chained
-            || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false })
+            || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { } taking)
         {
             return null;
         }
 
         var plan = lifetimes?.At(index, value);
         var owed = new List<Owed>();
-        var hosts = HostedArguments.CanHost(value, constructor);
+        var hosts = !taking.Modifier.IsRef && HostedArguments.CanHost(value, constructor);
         foreach(var (parameter, release) in Released(constructor, plan, LocalLifetimes.ArgumentMayThrow(argument)))
         {
             if(!hosts && release is not LifetimeRelease.Guarded)
@@ -104,7 +104,10 @@ internal static class ChainOperands
             owed.Add(new Owed(parameter, release is LifetimeRelease.Guarded ? flags[parameter] : null, declares));
         }
 
-        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed, hosts);
+        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed, hosts)
+        {
+            Location = taking.Modifier.IsRef ? new Located(taking, index) : null,
+        };
     }
 
     public static IEnumerable<(Parameter Parameter, LifetimeRelease Release)> Released(Constructor constructor, LifetimePlan? plan, bool mayThrow)
@@ -116,12 +119,7 @@ internal static class ChainOperands
 
     public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
     {
-        var owed = constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
-                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
-            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
-            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
-            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
-            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)))
+        var owed = OwedAtCall(constructor, held, flags)
             .Where(owned => !RefStructs.Is(owned.Parameter.Type) && !ConstructionLowering.Carries(owned.Parameter.Type));
         var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed])
             .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
@@ -137,6 +135,16 @@ internal static class ChainOperands
         }
 
         return $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+    }
+
+    public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
+    {
+        return constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
+                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
+            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
+            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
+            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)));
     }
 
     public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit, bool guarded = false)
@@ -206,7 +214,12 @@ internal static class ChainOperands
 
     internal sealed record Owed(Parameter Parameter, string? Flag, bool Declares);
 
-    internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters, bool Hosts);
+    internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters, bool Hosts)
+    {
+        public Located? Location { get; init; }
+    }
+
+    internal sealed record Located(Parameter Parameter, int Index);
 
     internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null);
 }

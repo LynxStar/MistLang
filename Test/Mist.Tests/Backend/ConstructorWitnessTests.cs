@@ -186,6 +186,22 @@ public sealed class ConstructorWitnessTests
         Assert.Equal(["__construct_U_0"], ConstructorWitnesses.Arguments([destination], [source]));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ASlotOfATypeParameter_IsBuiltThroughItsNativeConstraint()
+    {
+        var contract = new AbstractType("ISource", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Item", 0, contract.Scope, contract);
+        slot.ConstraintsList.Add(new ConstructorConstraint([]));
+        contract.TypeSlotsList.Add(slot);
+        var receiver = new TypeParameter("T", 0, new Scope(null), null);
+        receiver.ConstraintsList.Add(new TypeConstraint(contract));
+        var item = new AssociatedType(receiver, slot, contract, []);
+
+        Assert.Null(ConstructorWitnesses.For(item, []));
+        Assert.Equal(["() => new __associated_0_0()"], ConstructorWitnesses.Arguments([Constrained([])], [item]));
+    }
+
     [Theory]
     [InlineData(false, "return new T();")]
     [InlineData(true, "return T.__New(7);")]

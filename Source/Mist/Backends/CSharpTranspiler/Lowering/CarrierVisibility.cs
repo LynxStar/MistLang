@@ -25,13 +25,15 @@ internal static class CarrierVisibility
 
     public static Accessibility Restrict(Accessibility declared, IMistType? instance)
     {
+        return instance is ConstructedType closing && NestedUnionPlacement.For(closing) is { } placement
+            ? Declarations.Narrowest(declared, placement.Access)
+            : RestrictInPlace(declared, instance);
+    }
+
+    public static Accessibility RestrictInPlace(Accessibility declared, IMistType? instance)
+    {
         if(instance is ConstructedType { Definition: MemberType { DeclaringType: MemberType owner } } closing)
         {
-            if(NestedUnionPlacement.For(closing) is { } placement)
-            {
-                return Declarations.Narrowest(declared, placement.Access);
-            }
-
             foreach(var restriction in Restrictions(closing))
             {
                 if(restriction is { Access: Accessibility.Private, AssemblyAccess: true })

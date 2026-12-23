@@ -36,6 +36,7 @@ internal static class ExtensionSpecialization
                 IsFailed = parameter.IsFailed,
                 HasNativeDefault = parameter.HasNativeDefault,
                 ClrLeavesNull = parameter.ClrLeavesNull,
+                ClrHidesAttribute = parameter.ClrHidesAttribute,
             };
             closedParameter.AttributesList.AddRange(parameter.AttributesList);
             closedParameter.DeclaredAttributesList.AddRange(parameter.DeclaredAttributesList);
@@ -53,6 +54,7 @@ internal static class ExtensionSpecialization
             ClosedBlock = block,
             DeclaringBlock = block,
             SequenceLengthOperation = method.SequenceLengthOperation,
+            ClrReceiver = method.ClrReceiver,
             SourceDeclaration = method,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
@@ -60,6 +62,7 @@ internal static class ExtensionSpecialization
             ReturnedLoanParameter = method.ReturnedLoanParameter,
             ConstraintOverloadName = method.ConstraintOverloadName,
             DeclaredThisTier = method.DeclaredThisTier,
+            ClrHidesAttribute = method.ClrHidesAttribute,
         };
 
         closed.EnclosingConditions.AddRange(method.EnclosingConditions);

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -8,6 +9,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.Backend;
@@ -38,6 +40,34 @@ public sealed class SpreadSourceEmissionTests
 
         Assert.Equal("Take((((Number, Flag))(Make()) is var __e1 ? __e1 : default!).Item1, __e1.Item2)", Text(call));
         Assert.Equal("Take((((Number, Flag))(Make()) is var __e2 ? __e2 : default!).Item1, __e2.Item2)", Text(call));
+    }
+
+    [Fact]
+    public void AnElementLentToBorrowedSlotsIsPassedByReferenceThroughTheKeptArrayAndIndex()
+    {
+        var part = OwnedStruct("Part");
+        var pair = new TupleType([part, part]);
+        var definition = new HandBuiltModel().Type(WellKnownTypes.Array.Name);
+        var items = new ConstructedType(definition, [pair, new LiftedType(number, 1L)]);
+        var array = new SpreadSourceExpression(Node(), Invoke("Make", items));
+        var index = new SpreadSourceExpression(Node(), Invoke("Next", number));
+        var modifier = new ParameterModifier(false, false, OwnershipKind.Borrowed);
+        var take = new Method("Take", number, [new Parameter("a", part, modifier), new Parameter("b", part, modifier)], new MemberModifiers { IsStatic = true });
+        var fields = pair.PositionalFields;
+        var first = new IndexExpression(Node(), array, index, pair);
+        var later = new IndexExpression(Node(), new SpreadSourceReadExpression(Node(), array), new SpreadSourceReadExpression(Node(), index), pair) { IsRepeated = true };
+        var call = new InvocationExpression(
+            Node(), new MethodReferenceExpression(Node(), take),
+            [new MemberAccessExpression(Node(), first, "Item1", part, member: new FieldResult(fields[0], pair, [])),
+                new MemberAccessExpression(Node(), later, "Item2", part, member: new FieldResult(fields[1], pair, []))],
+            number, take, [part, part]);
+
+        var text = Text(call);
+
+        Assert.StartsWith("Take(ref (", text, StringComparison.Ordinal);
+        Assert.EndsWith(".Item1, ref __e1[__e2].Item2)", text, StringComparison.Ordinal);
+        Assert.Equal(1, text.Split("Make()").Length - 1);
+        Assert.Equal(1, text.Split("Next()").Length - 1);
     }
 
     [Theory]

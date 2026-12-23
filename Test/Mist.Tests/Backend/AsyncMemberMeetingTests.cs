@@ -150,6 +150,18 @@ public sealed class AsyncMemberMeetingTests
     }
 
     [Fact]
+    public void AnIndexerWithASuspendingAccessor_IsNotDeclaredAgainOnTheDerivedStruct()
+    {
+        _ = MixedIndexer();
+        var child = HandBuiltModel.Struct("Child");
+        child.BaseType = meter;
+        var flattened = new StructFlattener(diagnostics).Flatten(child);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.Empty(AbsorbedIndexers.Of(child, flattened));
+    }
+
+    [Fact]
     public void IndexerOnThisInsideAFlattenedMemberIsCheckedAgainstTheHoldingStruct()
     {
         var item = MixedIndexer();

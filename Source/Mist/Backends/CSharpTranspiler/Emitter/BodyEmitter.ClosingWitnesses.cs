@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
@@ -37,13 +38,15 @@ internal static partial class BodyEmitter
 
         var spelled = TypeNameEmitter.Emit(closed);
 
-        if(!ClosingWitnesses.Carries(closed))
-        {
-            return $"{ClosingWitnesses.Of(spelled)}.Plain";
-        }
-
         var layout = new WitnessLayout();
         layout.Walk(closed);
+        var lengths = layout.Lengths.Count == 0 ? "" : $".At([{string.Join(", ", layout.Lengths.Select(part => LengthRead(part, diagnostics, read)))}])";
+
+        if(!ClosingWitnesses.Carries(closed))
+        {
+            return $"{ClosingWitnesses.Of(spelled)}.Plain{lengths}";
+        }
+
         var values = layout.Parts.Select(part => part.Slot is { } slot
             ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
             : $"..{SlotReach.Read(part.Spread!)}.Values");
@@ -51,7 +54,22 @@ internal static partial class BodyEmitter
         var stamp = WitnessStamp(closed, layout, diagnostics);
         var modifier = layout.Parts.Any(part => part.Spread is not null) || test.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
 
-        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"})";
+        var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
+            ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
+
+        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}){lengths}";
+    }
+
+    private static string LengthRead(WitnessPart part, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
+    {
+        return part switch
+        {
+            { Spread: { } spread } => $"..{SlotReach.Read(spread)}.Lengths",
+            { Argument: CapturedValue or LiftedType or TypeParameter } => $"({SlotRoutes.Keyword(part.Slot!)})({ReadValue(part.Argument, diagnostics, read)})",
+            _ => SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
+                ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
+                : TypeDisplay.Mist(part.Argument!), quote: true),
+        };
     }
 
     internal static bool WitnessAsked(IMistType tested)
@@ -92,7 +110,9 @@ internal static partial class BodyEmitter
                 break;
 
             case ConstructedType constructed when !SlotSensitivity.IsContainer(constructed):
-                comparisons.AddRange(AskedWitnesses(constructed).Select(asked => $"{bound}.{ClosingWitnesses.Name(asked.Slot)}.Equals({Witness(asked.Argument, diagnostics)})"));
+                comparisons.AddRange(AskedWitnesses(constructed).Select(asked => ClosingWitnesses.HoldsLengths
+                    ? $"{bound}.{ClosingWitnesses.Name(asked.Slot)}.Same({Witness(asked.Argument, diagnostics)}.Values)"
+                    : $"{bound}.{ClosingWitnesses.Name(asked.Slot)}.Equals({Witness(asked.Argument, diagnostics)})"));
                 break;
 
             case TupleType tuple:
@@ -302,6 +322,18 @@ internal static partial class BodyEmitter
         return $"(({value} is {carrier} {boxed} ? {boxed}.Payload : {value}) is var {payload} && ({string.Join(" || ", alternatives)}))";
     }
 
+    private static string WitnessEntry(UnionType union, string value, WitnessCursor cursor)
+    {
+        var carrier = TypeNameEmitter.Emit(union);
+        var entries = union.Constituents.Select(constituent =>
+        {
+            var test = UnionAlternativeTest(constituent, value, cursor);
+            var held = $"({TypeNameEmitter.EmitErased(constituent)}){value}";
+            return $"{test} ? (object){(UnionEntry.Factory(constituent, union) is { } factory ? $"{factory}({held})" : $"(({carrier})({held}))")} : ";
+        });
+        return $"{value} is {carrier} ? {value} : {string.Concat(entries)}{value}";
+    }
+
     private static string UnionAlternativeTest(IMistType type, string value, WitnessCursor cursor)
     {
         var closed = TypeNameEmitter.Closed(type);
@@ -453,6 +485,8 @@ internal static partial class BodyEmitter
 
         public List<WitnessPart> Parts { get; } = [];
 
+        public List<WitnessPart> Lengths { get; } = [];
+
         public void Walk(IMistType type, bool unionMember = false)
         {
             var closed = Unaliased(TypeNameEmitter.Closed(type));
@@ -461,6 +495,11 @@ internal static partial class BodyEmitter
             {
                 case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
                     Parts.Add(new WitnessPart(null, null, parameter));
+                    if(ClosingWitnesses.HoldsLengths)
+                    {
+                        Lengths.Add(Parts[^1]);
+                    }
+
                     break;
 
                 case ConstructedType constructed:
@@ -481,6 +520,10 @@ internal static partial class BodyEmitter
                     if(unionMember && LengthErasure.RuntimeLength(constructed) is { Argument: CapturedValue or TypeParameter } length)
                     {
                         Parts.Add(new WitnessPart(length.Slot, length.Argument, null));
+                    }
+                    else if(ClosingWitnesses.HoldsLengths && LengthErasure.IsLengthIndexed(constructed))
+                    {
+                        Lengths.Add(new WitnessPart(generic!.TypeParametersList[1], constructed.TypeArguments[1], null));
                     }
 
                     if(constructed.Enclosing is { } enclosing)

@@ -60,8 +60,7 @@ internal static class CommonTypeInference
         }
 
         var best = applicable.Where(candidate => !applicable.Any(other =>
-            ConversionClassifier.IsFree(other, candidate, interner)
-                && !ConversionClassifier.IsFree(candidate, other, interner))).ToList();
+            Precedes(other, candidate, interner) && !Precedes(candidate, other, interner))).ToList();
 
         return best.Count == 1 ? best[0] : null;
     }
@@ -76,6 +75,11 @@ internal static class CommonTypeInference
     private static bool Same(IMistType left, IMistType right)
     {
         return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);
+    }
+
+    private static bool Precedes(IMistType narrower, IMistType wider, TypeInterner? interner)
+    {
+        return ConversionClassifier.IsFree(narrower, wider, interner) || ConversionRelation.IsNarrower(narrower, wider);
     }
 
     private static bool Accepts(IMistType source, IMistType target, TypeInterner? interner)

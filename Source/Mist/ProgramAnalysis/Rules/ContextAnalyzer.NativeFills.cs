@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -40,12 +41,9 @@ internal sealed partial class ContextAnalyzer
         foreach(var (_, contract, substitution, _, _) in ContextCalls.Reaches(concrete, interner).Where(reach => IsDotNet(reach.Abstract)))
         {
             var slots = contract.MethodsList.Concat(contract.OperatorsList).Concat(contract.CastOperatorsList);
-            var methods = chain.SelectMany(entry => entry.Type.MethodsList.Concat(entry.Type.OperatorsList).Concat(entry.Type.CastOperatorsList)
-                .Where(method => IsPublicStatic(method.Modifiers)).Select(method => (Member: method, entry.Substitution)));
             foreach(var slot in slots.Where(method => method.IsClrStaticInterfaceSlot))
             {
-                if(methods.FirstOrDefault(candidate => MatchesStaticMethod(slot, candidate.Member)
-                    && SlotSignatures.AnswersForClrDispatch(slot, candidate.Member, substitution, candidate.Substitution, interner)).Member is { } method)
+                if(StaticAnswer(slot, substitution, chain, interner).Member is { } method)
                 {
                     yield return new NativeFill(new SlotMember(method), slot.Name);
                 }
@@ -66,6 +64,15 @@ internal sealed partial class ContextAnalyzer
                 }
             }
         }
+    }
+
+    internal static (Method? Member, ConcreteType Owner, TypeSubstitution Closing) StaticAnswer(
+        Method slot, TypeSubstitution substitution, IEnumerable<(ConcreteType Type, IMistType Reached, TypeSubstitution Substitution)> chain, TypeInterner interner)
+    {
+        return chain.SelectMany(entry => entry.Type.MethodsList.Concat(entry.Type.OperatorsList).Concat(entry.Type.CastOperatorsList)
+                .Where(method => IsPublicStatic(method.Modifiers)).Select(method => ((Method?)method, entry.Type, entry.Substitution)))
+            .FirstOrDefault(candidate => MatchesStaticMethod(slot, candidate.Item1!)
+                && SlotSignatures.AnswersForClrDispatch(slot, candidate.Item1!, substitution, candidate.Substitution, interner));
     }
 
     private static bool MatchesStaticMethod(Method slot, Method member)

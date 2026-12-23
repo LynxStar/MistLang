@@ -11,7 +11,8 @@ internal static partial class BodyEmitter
     internal static string? AccessorReceiverPassing { get; private set; }
 
     public static void EmitAccessorBlock(
-        Block block, StructType? owner, bool isReadonly, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
+        Block block, StructType? owner, StructType? declaring, bool isReadonly, IEnumerable<string> parameterNames, CSharpWriter writer,
+        DiagnosticBag diagnostics)
     {
         using var reach = LocalReceiverReach.Enter(block, owner);
         if(owner is not null && AccessorLocalReceiverLimits.Refuse(block, owner, diagnostics))
@@ -26,8 +27,10 @@ internal static partial class BodyEmitter
         }
 
         var previous = EnclosingType;
+        var previousWriter = BodyWriter;
         var passing = AccessorReceiverPassing;
         EnclosingType = owner;
+        BodyWriter = declaring;
         // Every forwarding local must preserve the original accessor location, even through a nested call.
         AccessorReceiverPassing = isReadonly || owner.IsReadonly ? "in" : "ref";
 
@@ -38,6 +41,7 @@ internal static partial class BodyEmitter
         finally
         {
             EnclosingType = previous;
+            BodyWriter = previousWriter;
             AccessorReceiverPassing = passing;
         }
     }

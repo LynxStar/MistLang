@@ -34,6 +34,24 @@ public sealed class StampCandidateReachTests
     }
 
     [Fact]
+    public void KeyingAClosedEnumeratorThatDeclaresADefaultReachesNoArrayEnumerator()
+    {
+        var model = new ProgramModelClass();
+        var integer = HandBuiltModel.Class("Number");
+        var (_, open) = SizeOpenArray(model, integer);
+        var enumerator = (StructType)((ConstructedType)open).Definition;
+        enumerator.FieldsList.Add(new Field("index", integer, default, default) { DeclaringType = enumerator, Initializer = HandBuiltModel.Literal(integer, -1) });
+        var array = model.TypeInterner.GetOrCreateConstructedType((ClassType)enumerator.DeclaringType!, [integer, integer]);
+        var closed = model.TypeInterner.GetOrCreateConstructedType(enumerator, [], array);
+        ArrayEnumeration.Reset();
+
+        var candidates = StampInstantiations.Candidates(model);
+
+        Assert.Contains(candidates, type => type.FullyQualifiedName == closed.FullyQualifiedName);
+        Assert.False(ArrayEnumeration.Used());
+    }
+
+    [Fact]
     public void AnOpenConstructionOverAnAnonymousTypeIsNoCandidateBecauseNoRegistrationCanNameIt()
     {
         var model = new ProgramModelClass();

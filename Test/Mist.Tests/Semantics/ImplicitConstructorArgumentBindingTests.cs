@@ -264,6 +264,25 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
     }
 
+    [Theory]
+    [InlineData("Int32", true, "MIST0385")]
+    [InlineData("Int32", false, null)]
+    [InlineData("Decimal", true, null)]
+    [InlineData("String", true, null)]
+    public void ArgumentsToARefinedScalar_AreRefusedAsToTheScalar(string name, bool argued, string? expected)
+    {
+        var f = new BindingFragments();
+        var scalar = new StructType(name, "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsIntrinsic = true } };
+        var refined = new RefinedType(new RefinedType(scalar, HandBuiltModel.Node(), "Positive"), HandBuiltModel.Node(), "Small");
+        _ = f.Local("value", f.Built.Type("Int32"));
+
+        var (_, choice) = ExpressionBinder.BindConstructorCall(
+            refined, argued ? BindingFragments.Arguments(Value("value")) : null, BindingFragments.At<ObjectCreationExpressionPrimaryNode>(40), f.Binding, f.Builder);
+
+        Assert.Equal(expected is not null, choice.FailureExpression is not null);
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+    }
+
     [Fact]
     public void AConstructorNamedThroughAConstructedBaseUsesItsEnclosingArgument()
     {

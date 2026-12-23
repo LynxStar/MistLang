@@ -130,6 +130,8 @@ internal static class PropertyProjector
             Accessibility = ClrAccessibilityMap.FromMethod(setMethod),
             IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(setMethod),
             HasNativeBody = setMethod.DeclaringType is { IsInterface: true } && !setMethod.IsStatic && !setMethod.IsAbstract,
+            IsClrReadonly = setMethod.DeclaringType is { IsValueType: true }
+                && ClrAttributes.Contain(setMethod.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
         };
     }
 }

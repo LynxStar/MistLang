@@ -316,6 +316,29 @@ internal static class QualifiedCall
             ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
+    public static bool AnyPropertyConstrainedInCopy()
+    {
+        var parameters = new List<TypeParameter>();
+        for(var instance = UnionSpecialization.Current(); instance is not null; instance = instance.Enclosing)
+        {
+            parameters.AddRange((instance.Definition as MemberType)?.TypeParametersList ?? []);
+        }
+
+        if(UnionSpecialization.CurrentMethod() is { } copy)
+        {
+            parameters.AddRange(copy.Method.TypeParametersList);
+            parameters.AddRange(copy.Answer?.TypeParametersList ?? []);
+        }
+
+        return parameters.Exists(parameter => ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null)
+            .Any(each => each.Abstract.PropertiesList.Exists(property => IsConstrainedInCopy(parameter, property))));
+    }
+
+    private static IEnumerable<IMistType> ConstrainingAbstracts(TypeParameter parameter)
+    {
+        return AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
+    }
+
     private static Constrained? InCopy(IMistType? receiver, object? selected)
     {
         if(receiver is null || QualifiedAnswers.SlotOwner(selected) is not { } owner || (OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter)
@@ -330,8 +353,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        var bounds = AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
-        var named = ConformanceAnalyzer.ReachedTypes(bounds, interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
+        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
             .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
 
         if(named is not [var only])

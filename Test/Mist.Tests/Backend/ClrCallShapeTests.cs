@@ -47,11 +47,12 @@ public sealed class ClrCallShapeTests
     [Theory]
     [InlineData(nameof(IFixture.Scoped), "location", true)]
     [InlineData(nameof(IFixture.Scoped), "view", true)]
-    [InlineData(nameof(IFixture.Scoped), "values", false)]
+    [InlineData(nameof(IFixture.Scoped), "values", true)]
+    [InlineData(nameof(IFixture.Span), "values", true)]
     [InlineData(nameof(IFixture.ByRef), "value", false)]
-    public void OnlyAByRefParameterDeclaredScoped_IsAScopedRef(string method, string name, bool expected)
+    public void OnlyAParameterDeclaredScoped_IsScoped(string method, string name, bool expected)
     {
-        Assert.Equal(expected, ParameterProjector.IsScopedRef(Parameter(method, name)));
+        Assert.Equal(expected, ParameterProjector.IsScoped(Parameter(method, name)));
     }
 
     private static ParameterInfo Parameter(string method, string name)

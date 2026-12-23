@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -107,6 +109,21 @@ public sealed class RefLocalScopesTests
 
         Assert.False(scopes.OutlivesSource(rebind));
         Assert.False(scopes.RequiresScoped(alias));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReferenceLivesAsLongAsTheArgumentsItMayReferTo(bool isScoped)
+    {
+        var alias = FrameFragments.Local("a", frames.Integer, isRef: true);
+        var inner = FrameFragments.Local("y", frames.Integer);
+        var given = new Parameter("c", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref, isScoped));
+        var rebind = Rebind(alias, FrameFragments.Call(frames.RefReturning("Other", given), null, 0, FrameFragments.Ref(inner)));
+        var body = HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(
+            FrameFragments.Declare(inner, HandBuiltModel.Literal(frames.Integer, 1L)), rebind));
+
+        Assert.Equal(!isScoped, RefLocalScopes.Of(body).OutlivesSource(rebind));
     }
 
     private LocalDeclarationStatement AliasOfCallerStorage(LocalVariable alias)

@@ -470,6 +470,33 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains(expected, Emit((ClassType)token.DeclaringType!, diagnostics), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMethodClosedByATypeOfItsOwnGenericIsCopiedOncePerClosingOfThatGeneric(bool withinList)
+    {
+        var box = Declare("Box<>");
+        AddUnionField(box, AddParameter(box, "K"), built.Type("String"));
+        var (hidden, taker) = (Declare("Hidden", box), Declare("Taker", box));
+        var run = AddMethod(taker, integer);
+        var parameter = new TypeParameter("T", 0, taker.Scope, declaringType: null);
+        run.TypeParametersList.Add(parameter);
+        run.ParametersList[0] = new Parameter("value", built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]));
+        var list = Declare("List<>");
+        _ = AddParameter(list, "E");
+        built.Model.GenericCalls.Record(run, [withinList ? built.Interner.GetOrCreateConstructedType(list, [hidden]) : hidden]);
+        foreach(var argument in new[] { integer, boolean })
+        {
+            _ = built.Interner.GetOrCreateConstructedType(box, [argument]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        string[] expected = withinList ? ["Probe.List<Box<Boolean>.Hidden>", "Probe.List<Box<Int32>.Hidden>"] : ["Probe.Box<Boolean>.Hidden", "Probe.Box<Int32>.Hidden"];
+        Assert.Equal(expected,
+            UnionSpecialization.InstancesOf(run).Select(arguments => arguments[0].FullyQualifiedName.Replace("Standard.", "", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void AWidenedHelperGrantsAccessToWhatACopyNestedInItExposes()
     {

@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -101,17 +103,37 @@ public sealed class AbsorbedOverloadsTests
     {
         var root = Struct("Root");
         var chosen = index(root, "Int64");
+        var node = HandBuiltModel.Node();
+        var read = new IndexExpression(node, new ThisExpression(node, root), HandBuiltModel.Literal(model.Type("Int64"), 1L), model.Type("Int32")) { Indexer = chosen };
+        root.MethodsList.Add(new Method("Go", read.Type, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ReturnStatement(read, read.Type)),
+        });
         var kid = Struct("Kid", root);
         if(declared)
         {
             _ = index(kid, "Int32");
         }
 
-        Assert.Equal(rechosen, AbsorbedOverloads.Rechooses(chosen, root, absorbed ? kid : root));
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        TypeEmitter.Emit(absorbed ? kid : root, ConstraintClosureMap.Build(model.Model, diagnostics), model.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
+        var text = writer.ToString();
+
+        Assert.Contains("return this[", text, StringComparison.Ordinal);
+        Assert.Equal(rechosen, text.Contains("this[((long)", StringComparison.Ordinal));
 
         Indexer index(StructType owner, string parameter)
         {
-            var indexer = new Indexer(model.Type("Int32"), [new Parameter("at", model.Type(parameter))], DeclarationFragments.Public) { DeclaringType = owner };
+            var indexer = new Indexer(model.Type("Int32"), [new Parameter("at", model.Type(parameter))], DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                Getter = new PropertyAccessor
+                {
+                    Accessibility = Accessibility.Public,
+                    Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 5L), model.Type("Int32"))),
+                },
+            };
             owner.IndexersList.Add(indexer);
             return indexer;
         }

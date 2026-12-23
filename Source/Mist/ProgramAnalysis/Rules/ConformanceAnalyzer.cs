@@ -41,7 +41,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             foreach(var (closing, abstractType, substitution) in reached)
             {
                 CheckSlots(context, inference, signatures, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
-                CheckTypeSlots(context, concrete, node, abstractType, substitution);
+                CheckTypeSlots(context, concrete, node, abstractType, substitution, conformance: null);
             }
 
             CheckConformances(context, inference, signatures, slotViews, concrete, fillers);
@@ -68,7 +68,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             foreach(var (closing, abstractType, substitution) in conformed)
             {
                 CheckSlots(context, inference, signatures, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
-                CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
+                CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution, conformance);
             }
         }
     }
@@ -186,8 +186,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings)))
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, [],
+                ReportUnimplemented(
+                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,
                     DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -230,8 +230,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType),
                 () => ConformsNatively(answer.DeclaringType, abstractType)))
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, [],
+                ReportUnimplemented(
+                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, mappings,
                     DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Name(slot, substitution, interner)), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -340,8 +340,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         if(mappings is not null)
         {
-            context.Report(
-                ProgramAnalysisDiagnostics.ConformanceSlotUnanswered, at, [],
+            ReportUnimplemented(
+                context, ProgramAnalysisDiagnostics.ConformanceSlotUnanswered, at, mappings,
                 DiagnosticSnapshot.Type(concrete), DiagnosticSnapshot.Type(abstractType), new NameValue(signature));
         }
         else
@@ -349,6 +349,19 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             context.Report(
                 named ? ProgramAnalysisDiagnostics.SlotSignatureMismatch : ProgramAnalysisDiagnostics.SlotNotFilled, at, [],
                 DiagnosticSnapshot.Type(concrete), new NameValue(signature), DiagnosticSnapshot.Type(abstractType), new NameValue(member));
+        }
+    }
+
+    private static void ReportUnimplemented(
+        AnalysisContext context, MistDiagnostic descriptor, SyntaxNode at, ConformanceDeclaration? conformance, params ReadOnlySpan<SlotValue> args)
+    {
+        if(conformance is { ConformingType: ConcreteType { CloneSource: not null } })
+        {
+            context.ReportAtConformance(descriptor, conformance, args);
+        }
+        else
+        {
+            context.Report(descriptor, at, [], args);
         }
     }
 
@@ -416,14 +429,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     private static void CheckTypeSlots(
-        AnalysisContext context, ConcreteType concrete, SyntaxNode at, AbstractType abstractType, TypeSubstitution substitution)
+        AnalysisContext context, ConcreteType concrete, SyntaxNode at, AbstractType abstractType, TypeSubstitution substitution, ConformanceDeclaration? conformance)
     {
         foreach(var slot in abstractType.TypeSlotsList)
         {
             if(TypeSlots.Filler(slot, concrete) is not { } filler)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.TypeSlotUnfilled, at, [],
+                ReportUnimplemented(
+                    context, ProgramAnalysisDiagnostics.TypeSlotUnfilled, at,
+                    concrete.CloneSource is { } source && TypeSlots.Filler(slot, source) is not null ? null : conformance,
                     DiagnosticSnapshot.Type(concrete), new NameValue(MistType.StripArity(slot.Name)), DiagnosticSnapshot.Type(abstractType));
                 continue;
             }

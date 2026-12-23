@@ -130,6 +130,19 @@ public sealed class ReadonlySetterEmissionTests
         Assert.Equal("public int Score { get; set; }", Emitted([root, leaf], score, leaf));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AReadonlyStructThatAbsorbsTheReadonlyPropertyDeclaresItInitOnly()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var score = Declare(root, Readonly);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        leaf.Modifiers = new MemberModifiers { IsReadonly = true };
+
+        Assert.Equal("public int Score { get; init; }", Emitted([root, leaf], score, leaf));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(true, "MistInitializerWrites.Set<Owner, int>(__constructed0, \"Score\", __initialized0);")]

@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -22,18 +23,27 @@ public sealed class OperatorChainTests
         var (integer, text) = (built.Type("Int32"), built.Type("String"));
         var word = Newtype("Word", text);
         var plain = Enum("Plain", integer);
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = Source };
+        var point = HandBuiltModel.Class("Pt");
+        point.Assembly = Source;
+        point.BaseAbstractTypes.Add(contract);
         types = new Dictionary<string, IMistType>
         {
             ["int"] = integer,
             ["long"] = built.Type("Int64"),
             ["string"] = text,
             ["string?"] = built.Interner.GetOrCreateUnionType([text, built.Type("Void")]),
+            ["int?"] = built.Interner.GetOrCreateUnionType([integer, built.Type("Void")]),
             ["int|string"] = built.Interner.GetOrCreateUnionType([integer, text]),
             ["Word"] = word,
             ["Plain"] = plain,
             ["Words"] = Enum("Words", word),
             ["Nested"] = Enum("Nested", plain),
             ["Mixed"] = Enum("Mixed", built.Interner.GetOrCreateUnionType([integer, text])),
+            ["IHas"] = contract,
+            ["IHas?"] = built.Interner.GetOrCreateUnionType([contract, built.Type("Void")]),
+            ["Pt"] = point,
+            ["Points"] = Enum("Points", point),
             ["unknown"] = UnknownType.Instance,
         };
     }
@@ -55,6 +65,10 @@ public sealed class OperatorChainTests
     [InlineData("Mixed", "int|string", "")]
     [InlineData("Plain", "string", "")]
     [InlineData("Word", "string", "")]
+    [InlineData("Points", "IHas", "Pt")]
+    [InlineData("Points", "IHas?", "Pt")]
+    [InlineData("Points", "Pt", "")]
+    [InlineData("Pt", "IHas", "")]
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
@@ -65,28 +79,118 @@ public sealed class OperatorChainTests
     [InlineData("Words", "string", "((string)((Probe.Word)(value)))")]
     [InlineData("Nested", "int", "((int)((Probe.Plain)(value)))")]
     [InlineData("Plain", "int", "((int)(value))")]
+    [InlineData("Points", "IHas", "((Probe.IHas)((Probe.Pt)(value)))")]
     public void ACastWritesEachStep(string from, string to, string expected)
     {
         Assert.Equal(expected, Render(new CastExpression(HandBuiltModel.Node(), Value(from), types[to], [], types[to])));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words", "string", "string slot = ((Probe.Word)value);")]
+    [InlineData("Points", "IHas", "Probe.IHas slot = ((Probe.Pt)value);")]
+    [InlineData("Points", "Pt", "Probe.Pt slot = value;")]
+    public void ASlotTakesAValueThroughEachStep(string from, string slot, string expected)
+    {
+        Assert.Contains(expected, Emit(new LocalDeclarationStatement(new LocalVariable("slot", types[slot]), Value(from))), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words", "string", "((string)((Probe.Word)value))")]
+    [InlineData("Nested", "int", "((int)((Probe.Plain)value))")]
+    [InlineData("Nested", "long", "((long)((Probe.Plain)value))")]
+    [InlineData("Plain", "int", "value")]
+    [InlineData("Words", "Word", "value")]
+    public void AnOperandReachesTheOperatorsParameterThroughEachStep(string from, string parameter, string expected)
+    {
+        var binary = new BinaryExpression(HandBuiltModel.Node(), Value(from), BinaryOperatorKind.LessThan, Value(from), built.Type("Boolean"))
+        {
+            ParameterTypes = [types[parameter], types[parameter]],
+        };
+
+        Assert.Equal($"{expected} < {expected}", Render(binary));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("string?", "Words", "string", "held ?? ((Probe.Word)value)")]
+    [InlineData("int?", "Nested", "int", "held ?? ((Probe.Plain)value)")]
+    [InlineData("int?", "Plain", "int", "held ?? value")]
+    public void AFallbackReachesTheOptionalsValueThroughEachStep(string left, string right, string type, string expected)
+    {
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", types[left]));
+
+        Assert.Equal(expected, Render(new CoalesceExpression(HandBuiltModel.Node(), held, Value(right), types[type])));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
-    public void ASlotTakesAValueThroughEachStep()
+    public void AnOperandReachesADeclaredOperatorsParameterThroughEachStep()
     {
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
+        var owner = HandBuiltModel.Struct("V");
+        var declared = new Operator(OperatorKind.Plus, owner, [new Parameter("a", owner), new Parameter("b", types["int"])], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var left = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("left", owner));
 
-        BodyEmitter.EmitBlock(
-            HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("text", types["string"]), Value("Words"))), [], writer, diagnostics);
+        Assert.Equal("left + ((int)((Probe.Plain)value))", Render(
+            new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, Value("Nested"), owner) { Operator = declared, ParameterTypes = [owner, types["int"]] }));
+    }
 
-        Assert.Contains("string text = ((Probe.Word)value);", writer.ToString(), StringComparison.Ordinal);
-        Assert.Empty(diagnostics.ToImmutableArray());
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words")]
+    [InlineData("Plain")]
+    public void TextIsJoinedWithTheEnumItself(string from)
+    {
+        var text = types["string"];
+        var joins = new Operator(OperatorKind.Plus, text, [new Parameter("a", text), new Parameter("b", text)], new MemberModifiers { IsStatic = true, IsIntrinsic = true });
+        var left = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("text", text));
+
+        Assert.Equal("text + value", Render(
+            new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, Value(from), text) { Operator = joins, ParameterTypes = [text, text] }));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words", "string", "foreach (Probe.Words __e1 in values)", "string each = ((Probe.Word)__e1);")]
+    [InlineData("Nested", "long", "foreach (Probe.Nested __e1 in values)", "long each = ((Probe.Plain)__e1);")]
+    [InlineData("Plain", "int", "foreach (int each in values)", "")]
+    public void ALoopVariableTakesAnElementThroughEachStep(string element, string variable, string header, string binding)
+    {
+        var values = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("values", SizedSequenceTypes.ArrayOf(types[element], null)));
+
+        var emitted = Emit(new ForEachStatement(new LocalVariable("each", types[variable]), values, HandBuiltModel.Block()));
+
+        Assert.Contains(header, emitted, StringComparison.Ordinal);
+        Assert.Contains(binding, emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADeconstructedElementReachesItsTargetThroughEachStep()
+    {
+        var pair = new LocalReferenceExpression(
+            HandBuiltModel.Node(), new LocalVariable("pair", built.Interner.GetOrCreateTupleType([types["Words"], types["Plain"]])));
+
+        var emitted = Emit(new TupleDeconstructionStatement([new LocalVariable("text", types["string"]), new LocalVariable("number", types["int"])], pair));
+
+        Assert.Contains("string text = ((Probe.Word)__tuple0.Item1);", emitted, StringComparison.Ordinal);
+        Assert.Contains("int number = __tuple0.Item2;", emitted, StringComparison.Ordinal);
     }
 
     private LocalReferenceExpression Value(string type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", types[type]));
+    }
+
+    private static string Emit(Statement statement)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(statement), [], writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static string Render(Expression expression)

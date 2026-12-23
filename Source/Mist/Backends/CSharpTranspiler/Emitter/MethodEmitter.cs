@@ -455,6 +455,11 @@ internal static class MethodEmitter
         return IsCopy(method) ? [.. Declared(method).Where(SlotRoutes.IsValueRouted)] : Declared(method);
     }
 
+    private static bool IsKept(Method method, TypeParameter parameter)
+    {
+        return !IsCopy(method) || SlotRoutes.IsValueRouted(parameter);
+    }
+
     internal static (Method Slot, TypeSubstitution? Substitution) Contract(Method member, IMistType declarer)
     {
         if(declarer is ConstructedType { Definition: AbstractType contract } closing)
@@ -517,7 +522,7 @@ internal static class MethodEmitter
 
         for(var i = 0; i < declared.Count && i < answering.Count; i++)
         {
-            if(DefaultConstraintWitness.Constrains(answering[i]))
+            if(DefaultConstraintWitness.Constrains(answering[i]) && IsKept(answer ?? slot, answering[i]))
             {
                 arguments.Add(DefaultConstraintWitness.Name(declared[i]));
             }
@@ -527,7 +532,7 @@ internal static class MethodEmitter
 
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters(answering, [.. declared])))
         {
-            foreach(var required in ConstructorWitnesses.Of(answering))
+            foreach(var required in ConstructorWitnesses.Of(answering).Where(witness => IsKept(answer ?? slot, witness.Parameter)))
             {
                 var position = answering.IndexOf(required.Parameter);
                 var signature = Spelled(required.Signature, TypeSubstitution.Empty);

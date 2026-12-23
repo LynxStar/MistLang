@@ -265,7 +265,7 @@ public sealed class UnionSpecializationTests
         var copies = new[] { "Standard_Int32(int value)", "Probe_Hidden(Probe.Hidden value)" }
             .Select(copy => Assert.Single(lines, line => line.Contains("__mistDefault", StringComparison.Ordinal) && line.EndsWith($"__{copy}", StringComparison.Ordinal))).ToList();
         var called = copies[0].Split(' ').Single(word => word.StartsWith("__mistDefault", StringComparison.Ordinal));
-        Assert.Single(lines, line => line.StartsWith("return", StringComparison.Ordinal) && line.Contains(called.Replace("(int", "(5", StringComparison.Ordinal), StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.StartsWith("return", StringComparison.Ordinal) && line.Contains(called.Replace("(int", "(5", StringComparison.Ordinal), StringComparison.Ordinal));
     }
 
     [Theory]

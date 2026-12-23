@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -82,6 +83,30 @@ internal sealed partial class NestedUnionDependencies
                     {
                         yield return type;
                     }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A default's copy is written again in each type that takes the default, which can stand outside the place that
+    /// lets the abstract name the copy's type arguments.
+    /// </summary>
+    private IEnumerable<IMistType> RestatedBodies(
+        ProgramModelClass model, IReadOnlyCollection<Method> methods, Lazy<ILookup<MistType?, SourceRoot>> bodies)
+    {
+        var defaults = methods.Where(method => method.Body is not null && SlotFillers.IsDispatched(method)
+            && UnionSpecialization.InstancesOf(method).Any(arguments => arguments.Any(NamesRestricted))).ToLookup(method => method.DeclaringType);
+        foreach(var type in defaults.Count == 0 ? [] : SourceTypes.Of(model).OfType<ConcreteType>())
+        {
+            var reached = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null);
+            var written = reached.SelectMany(entry => defaults[entry.Definition].SelectMany(method => bodies.Value[method.DeclaringType]
+                .Where(root => ReferenceEquals(root.Member, method)).SelectMany(root => BodyTypes(root, entry.Substitution)))).ToList();
+            foreach(var (places, receiver) in written.Count == 0 ? [] : Sites(type))
+            {
+                foreach(var named in written.Select(each => receiver.Apply(each, interner: null)).SelectMany(Named).Where(named => !Reaches(places, named)))
+                {
+                    yield return named;
                 }
             }
         }

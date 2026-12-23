@@ -221,6 +221,94 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("its own member", "internal int Run__Probe_Hidden(")]
+    [InlineData("the default", "internal int Run__Probe_Hidden(")]
+    [InlineData("the default on a struct", "internal int Run__Probe_Hidden(")]
+    [InlineData("a member qualified by the abstract", "internal int __Run")]
+    [InlineData("a member a with block names", "private protected int __conformance")]
+    public void AConformerAnswersACopyLessVisibleThanItselfExplicitly(string answer, string declared)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        ConcreteType conformer = answer switch
+        {
+            "its own member" => (ClassType)declarations.Sibling.DeclaringType!,
+            "the default" => declarations.Implementing("Taking", Accessibility.Public),
+            "the default on a struct" => declarations.ImplementingStruct("Taking"),
+            "a member qualified by the abstract" => declarations.Qualifying("Taking"),
+            _ => declarations.Mapping("Taking"),
+        };
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+
+        var emitted = declarations.Emit(conformer);
+
+        Assert.Contains(declared, emitted, StringComparison.Ordinal);
+        Assert.Contains("int Probe.IRun.Run__Probe_Hidden(Probe.Hidden value) => this.", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("public int Run", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADerivedStructNamesEachCopyOfTheDefaultItTakesAndCallsItByThatName()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.StructDerivingFrom(declarations.ImplementingStruct("Taking"), "Deriving");
+        declarations.DefaultCallingSlot("Go");
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+
+        var lines = Lines(declarations.Emit(conformer)).ToList();
+
+        var copies = new[] { "Standard_Int32(int value)", "Probe_Hidden(Probe.Hidden value)" }
+            .Select(copy => Assert.Single(lines, line => line.Contains("__mistDefault", StringComparison.Ordinal) && line.EndsWith($"__{copy}", StringComparison.Ordinal))).ToList();
+        var called = copies[0].Split(' ').Single(word => word.StartsWith("__mistDefault", StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.StartsWith("return", StringComparison.Ordinal) && line.Contains(called.Replace("(int", "(5", StringComparison.Ordinal), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "Go")]
+    [InlineData(true, "Run")]
+    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgain(bool listed, string answer)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking"), "Deriving");
+        if(listed)
+        {
+            conformer.BaseAbstractTypes.Add(declarations.Contract);
+        }
+
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+
+        var bridge = Assert.Single(Lines(declarations.Emit(conformer)), line => line.StartsWith("int Probe.IRun.Run__Probe_Hidden(", StringComparison.Ordinal));
+
+        Assert.Contains($"=> this.{answer}", bridge, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AMemberAWithBlockMapsOntoAClosedAbstractAnswersEachCopy(bool lent, bool restricted)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.MappingOntoClosed("Taking", restricted ? declarations.Hidden : declarations.Integer, lent);
+        var copy = restricted ? "Run__Probe_Hidden" : "Run__Standard_Int32";
+
+        var lines = Lines(declarations.Emit(conformer)).ToList();
+
+        _ = Assert.Single(lines, line => line.StartsWith($"int Probe.IKeyed<int>.{copy}(", StringComparison.Ordinal)
+            && line.Contains($"this.{copy}(", StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.Contains("int __conformance", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void AConformerAnswersACopyItCannotDeclarePublicThroughAForwarder(bool isInternal, bool forwarded)
@@ -280,8 +368,10 @@ public sealed class UnionSpecializationTests
     [InlineData("called", true)]
     [InlineData("called through a generic helper", true)]
     [InlineData("not called", false)]
-    [InlineData("called with a type a conformer cannot expose", false)]
-    [InlineData("called through a helper with a type a conformer cannot expose", false)]
+    [InlineData("called with an internal type", true)]
+    [InlineData("called through a helper with an internal type", true)]
+    [InlineData("called with a compiled type", false)]
+    [InlineData("called through a helper with a compiled type", false)]
     [InlineData("called with a growing argument", false)]
     public void ADefaultBodiedSlotJoinsTheMemberThatWritesTheUnionOnlyWhenEveryCopyCanBeWritten(string use, bool joined)
     {
@@ -292,8 +382,11 @@ public sealed class UnionSpecializationTests
             case "called":
                 declarations.Call(declarations.Slot, declarations.Integer);
                 break;
-            case "called with a type a conformer cannot expose":
+            case "called with an internal type":
                 declarations.Call(declarations.Slot, declarations.Hidden);
+                break;
+            case "called with a compiled type":
+                declarations.Call(declarations.Slot, declarations.Compiled);
                 break;
             case "called with a growing argument":
                 declarations.Call(declarations.Slot, declarations.Integer);
@@ -304,7 +397,8 @@ public sealed class UnionSpecializationTests
             default:
                 var helper = declarations.Helper();
                 declarations.Call(declarations.Slot, helper.TypeParametersList[0]);
-                declarations.Call(helper, use.EndsWith("expose", StringComparison.Ordinal) ? declarations.Hidden : declarations.Integer);
+                declarations.Call(helper, use.EndsWith("internal type", StringComparison.Ordinal) ? declarations.Hidden
+                    : use.EndsWith("compiled type", StringComparison.Ordinal) ? declarations.Compiled : declarations.Integer);
                 break;
         }
 
@@ -321,20 +415,20 @@ public sealed class UnionSpecializationTests
     [InlineData(Accessibility.Public, "directly", false)]
     [InlineData(Accessibility.Internal, "from another default", true)]
     [InlineData(Accessibility.Public, "from another default", false)]
-    public void ADefaultBodiedSlotJoinsOnlyWhenEveryConformerTakingADefaultCanExposeTheCopies(Accessibility access, string called, bool joined)
+    public void ADefaultBodiedSlotJoinsOnlyWhenEveryConformerTakingADefaultCanWriteTheCopies(Accessibility access, string called, bool joined)
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: true, Accessibility.Internal);
         declarations.Call(declarations.Splitting, declarations.Integer);
         if(called == "directly")
         {
             _ = declarations.Implementing("Taking", access);
-            declarations.Call(declarations.Slot, declarations.Hidden);
+            declarations.Call(declarations.Slot, declarations.Compiled);
         }
         else
         {
             var caller = declarations.DefaultTakenBy("Taking", access);
             declarations.Call(declarations.Slot, caller.TypeParametersList[0]);
-            declarations.Call(caller, declarations.Hidden);
+            declarations.Call(caller, declarations.Compiled);
         }
 
         using var specialization = declarations.Enter();
@@ -347,26 +441,33 @@ public sealed class UnionSpecializationTests
     [Trait("Tier", "2")]
     [InlineData(true, "with a public type", true)]
     [InlineData(false, "with a public type", true)]
-    [InlineData(true, "with a type a conformer cannot expose", false)]
-    [InlineData(false, "with a type a conformer cannot expose", false)]
+    [InlineData(true, "with an internal type", true)]
+    [InlineData(false, "with an internal type", true)]
+    [InlineData(true, "with a compiled type", false)]
+    [InlineData(false, "with a compiled type", false)]
     [InlineData(true, "with a growing argument", false)]
     [InlineData(false, "with a growing argument", false)]
-    [InlineData(true, "while its other member takes a type it cannot expose", false)]
-    [InlineData(false, "while its other member takes a type it cannot expose", false)]
+    [InlineData(true, "while its other member takes a compiled type", false)]
+    [InlineData(false, "while its other member takes a compiled type", false)]
     public void SlotsSharingAMemberJoinTogetherOrNotAtAll(bool defaulted, string called, bool joined)
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: true);
         var second = declarations.SecondSlotOfSibling(defaulted);
         declarations.Call(declarations.Splitting, declarations.Integer);
         declarations.Call(declarations.Slot, declarations.Integer);
-        declarations.Call(second, called == "with a type a conformer cannot expose" ? declarations.Hidden : declarations.Integer);
+        declarations.Call(second, called switch
+        {
+            "with an internal type" => declarations.Hidden,
+            "with a compiled type" => declarations.Compiled,
+            _ => declarations.Integer,
+        });
         if(called == "with a growing argument")
         {
             declarations.CallGrowing(second);
         }
         else if(called.StartsWith("while", StringComparison.Ordinal))
         {
-            declarations.Call(declarations.AnotherAnswering(second), declarations.Hidden);
+            declarations.Call(declarations.AnotherAnswering(second), declarations.Compiled);
         }
 
         using var specialization = declarations.Enter();
@@ -399,7 +500,7 @@ public sealed class UnionSpecializationTests
         var second = declarations.SecondSlotOfSibling(defaulted: true);
         declarations.Call(declarations.Splitting, declarations.Sibling.TypeParametersList[0]);
         declarations.Call(declarations.Slot, declarations.Integer);
-        declarations.Call(second, declarations.Hidden);
+        declarations.Call(second, declarations.Compiled);
 
         using var specialization = declarations.Enter();
 

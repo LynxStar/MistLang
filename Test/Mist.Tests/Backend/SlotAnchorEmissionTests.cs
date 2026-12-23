@@ -58,6 +58,26 @@ public sealed class SlotAnchorEmissionTests
             writer.ToString().Trim());
     }
 
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, " && (bool)(((dynamic)__e1).__M == 3)")]
+    public void ATestHoldingAnUnknownArgumentAsksTheObjectWhateverItsAnchorIs(bool literal, string compared)
+    {
+        var grid = HandBuiltModel.Struct("Grid<,>");
+        grid.TypeParametersList.Add(new TypeParameter("T", 0, grid.Scope, grid));
+        var slot = new TypeParameter("M", 1, grid.Scope, grid) { IsDependent = true, Domain = (MistType)slots.Int };
+        grid.TypeParametersList.Add(slot);
+        var asked = slots.Closed(grid, UnknownType.Instance, literal ? slots.Literal(3) : UnknownType.Instance);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
+            new TypeTestPattern(HandBuiltModel.Node(), asked, null), slots.Refinements.Bool);
+
+        Assert.Equal(
+            $"(x is object __e1 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Grid<object, MistǀUnknownClosing.AnyIntegral>)){compared})",
+            PropertyPatternEmissionTests.Emit(test));
+    }
+
     [Fact]
     public void ACarrierTheProgramAlreadyDeclaresIsNotDeclaredAgain()
     {

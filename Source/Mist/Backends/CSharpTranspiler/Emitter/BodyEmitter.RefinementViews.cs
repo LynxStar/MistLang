@@ -26,6 +26,7 @@ internal static partial class BodyEmitter
     {
         return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType closing
             && TypeNameEmitter.IsWholeCase(closing)
+            && UnknownClosings.Of(closing) is null
             && (subject is null || TypeNameEmitter.Emit(subject) != TypeNameEmitter.Emit(closing))
                 ? closing
                 : null;

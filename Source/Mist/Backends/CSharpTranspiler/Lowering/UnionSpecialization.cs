@@ -597,7 +597,7 @@ internal sealed partial class UnionSpecialization
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
                 blocks.Require(requiredTypes, requiredMethods);
 
-                requiredTypes.UnionWith(deriving.Where(type => !requiredTypes.Contains(type)).SelectMany(type => AbstractsRespelled(type, requiredTypes)).ToList());
+                requiredTypes.UnionWith(deriving.Where(type => !requiredTypes.Contains(type)).SelectMany(type => RespelledAnswers.Abstracts(type, requiredTypes)).ToList());
 
                 foreach(var constructed in interner.ConstructedTypes.ToList())
                 {
@@ -610,7 +610,7 @@ internal sealed partial class UnionSpecialization
                         {
                             var closing = TypeSubstitution.ForReceiver(constructed);
                             requiredTypes.UnionWith(BaseTakingView(definition, closing) is { } reached ? [reached] : []);
-                            requiredTypes.UnionWith(AbstractsRespelled(constructed, requiredTypes));
+                            requiredTypes.UnionWith(RespelledAnswers.Abstracts(constructed, requiredTypes));
                         }
                     }
                 }

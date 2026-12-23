@@ -101,6 +101,17 @@ internal static class ConstraintSlotBridgeEmitter
                 && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }
 
+    public static bool Forwards(ConcreteType type, Method slot, ConformanceAnalyzer.Filler answer, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
+    {
+        return answer.Method is { } source
+            && ((AsyncPromotion.IsPromoted(source) && !slot.Modifiers.IsAsync)
+                || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+                || Diverges(slot, source, substitution, answer.Substitution)
+                || HiddenBelow(slot, source, substitution, fillers)
+                || (slot.DeclaringType is AbstractType definition
+                    && TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Substitution)));
+    }
+
     public static bool Diverges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
     {
         return Bridges(slot, source, substitution, inherited) || !SamePassing(slot, source);

@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -247,6 +248,83 @@ public sealed class UnknownClosingCopyTests
 
         Assert.Equal(copied, UnionSpecialization.Specializes(sight));
         Assert.Equal(!copied, ConstraintSlotBridgeEmitter.Bridges(sight.MethodsList[0], answer, closing, TypeSubstitution.Empty));
+    }
+
+    [Theory]
+    [InlineData("inherited", true)]
+    [InlineData("qualified", false)]
+    [InlineData("arity", false)]
+    [InlineData("mapped", false)]
+    [InlineData("weaker", false)]
+    [InlineData("tuple names", false)]
+    public void AnAbstractIsCopiedOnlyWhereTheMemberOfTheCopyAnswersItWithoutAForwarder(string answer, bool copied)
+    {
+        var view = Named("view");
+        var closing = slots.Closed(sight, view);
+        var derived = HandBuiltModel.Class("H", slots.Closed(parent, view));
+        _ = slots.Refinements.Built.Model.RegisterType(derived);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        var slot = Read(sight, answer);
+        var inherited = Read(parent, answer);
+
+        switch(answer)
+        {
+            case "qualified":
+                derived.MethodsList.Add(new Method("Read", view, [], new MemberModifiers()) { DeclaringType = derived, ImplementedClosing = closing });
+                break;
+            case "arity":
+                inherited.TypeParametersList.Add(new TypeParameter("U", 0, parent.Scope, parent));
+                Method(derived, "Read", view);
+                break;
+            default:
+                break;
+        }
+
+        if(answer == "mapped")
+        {
+            derived.ConformancesList.Add(new ConformanceDeclaration(derived, closing, "Probe", [new MethodMapping(inherited, slot, closing)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            derived.BaseAbstractTypes.Add(closing);
+        }
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAbstractIsNotCopiedForACopiedClassWhoseMemberNamesTheClosingItself(bool named)
+    {
+        var closing = named ? Named("view") : parent.TypeParametersList[0];
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, closing));
+        Method(sight, "Read", sight.TypeParametersList[0]);
+        Method(parent, "Read", closing);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(!named, Copied(sight));
+    }
+
+    private Method Read(MemberType type, string answer)
+    {
+        var element = type.TypeParametersList[0];
+        var isSlot = type is AbstractType;
+        IMistType pair = new NamedTupleType(new TupleType([slots.Int, slots.Int]), isSlot ? ["a", "b"] : ["x", "y"]);
+        Method(type, "Read", element, answer == "tuple names" ? [pair] : []);
+        var method = type.MethodsList[^1];
+
+        if(answer == "weaker")
+        {
+            var parameter = new TypeParameter("U", 0, type.Scope, type);
+            parameter.ConstraintsList.AddRange(isSlot ? [new KeywordConstraint(TypeParameterConstraintKind.Class)] : []);
+            method.TypeParametersList.Add(parameter);
+        }
+
+        return method;
     }
 
     private void Answers(string slot)

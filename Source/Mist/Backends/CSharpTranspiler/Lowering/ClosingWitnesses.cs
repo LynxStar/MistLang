@@ -486,7 +486,7 @@ internal sealed class ClosingWitnesses : IDisposable
 
             using(writer.Block())
             {
-                writer.WriteLine("return stamp == null ? default(T) : stamp(Values);");
+                writer.WriteLine($"return stamp == null ? {(StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)")} : stamp(Values);");
             }
 
             writer.WriteBlankLine();

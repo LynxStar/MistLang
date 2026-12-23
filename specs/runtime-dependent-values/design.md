@@ -1814,6 +1814,13 @@ definite-assignment Requirement 4.1b. The stamp a witness carries would fix
 it, and it changes the C# of existing programs, so it is a delivery of its
 own.
 
+A struct that holds a closing in a field, `struct CellHolder { Cell<7> cell; }`,
+mentions no slot, and its C# type alone decides its default. It takes no
+witness: `new T[k]` reads its default from the holder kept for each C# type,
+`MistDefault<T>`, and a witness that carries no stamp reads the same holder, so
+`Blank<CellHolder>()[1].cell.Size()` is 7 whatever else fills `T`
+(definite-assignment Requirement 4.1b).
+
 The delivery hands in the list `SlotSensitivity` already implies, each entry
 marked as above: every reason a parameter is marked, and for each the way its
 witness is built, stored, forwarded and asked. `SlotSensitivity.cs` is past

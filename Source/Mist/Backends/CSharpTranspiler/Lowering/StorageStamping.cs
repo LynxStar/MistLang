@@ -14,7 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// closed type, rather than a witness, because a stored witness would make a stampable struct managed and
 /// unfit for <c>stackalloc</c>. The holder answers from registrations of the closed instantiations the
 /// whole program reaches (<see cref="StampInstantiations"/>), made where <see cref="StampVisibility"/>
-/// can name them, and from the CLR zero for the rest.
+/// can name them, and from the CLR zero for the rest. A struct holding a value-routed one is registered though it
+/// declares no default, since the zero loses the slot, unless it mentions the closing itself: closings that share a C#
+/// type share a holder, so <see cref="ClosingWitnesses"/> stamps those and leaves every other type to the holder.
 /// </summary>
 internal static class StorageStamping
 {
@@ -56,8 +58,7 @@ internal static class StorageStamping
 
         if(TypeParameterReach.Collect(closed).Count > 0)
         {
-            (open ??= []).Add(closed);
-            used = true;
+            Reads(closed);
             return (helper, null);
         }
 
@@ -68,6 +69,12 @@ internal static class StorageStamping
 
         used = true;
         return (helper, value);
+    }
+
+    public static void Reads(IMistType element)
+    {
+        (open ??= []).Add(element);
+        used = true;
     }
 
     /// <summary>
@@ -204,12 +211,20 @@ internal static class StorageStamping
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
         return [.. instances.Where(type => StampVisibility.Nameable(type) == nameable
-            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type))) && Value(type) is not null)];
+            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
+            && Value(type) is not null)];
     }
 
     private static string? Value(IMistType type)
     {
-        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
+        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
+            : DefaultSynthesis.Expression(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    private static bool HoldsRouted(IMistType type)
+    {
+        return SlotRoutes.RoutesAny && SlotSensitivity.RoutedClosings(type).Count == 0
+            && StampRepresentation.Holds(type, held => SlotRoutes.ValueRouted(held).Count > 0, inherited: true);
     }
 
     private sealed class Scope : IDisposable

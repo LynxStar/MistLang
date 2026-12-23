@@ -27,7 +27,7 @@ internal static class StructStamp
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
         {
-            return $"{SlotReach.Read(parameter)}.Stamp()";
+            return Witnessed(parameter);
         }
 
         return Needed(closed) ? Build(closed, diagnostics) : null;
@@ -161,12 +161,18 @@ internal static class StructStamp
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
         {
-            return $"{SlotReach.Read(parameter)}.Stamp()";
+            return Witnessed(parameter);
         }
 
         return Needed(closed) || (factories && StampRepresentation.KeepsFactory(closed))
             ? Build(closed, diagnostics, factories)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
+    }
+
+    private static string Witnessed(TypeParameter parameter)
+    {
+        StorageStamping.Reads(parameter);
+        return $"{SlotReach.Read(parameter)}.Stamp()";
     }
 
     private static string FromParts(IMistType type, DiagnosticBag diagnostics, bool factories)

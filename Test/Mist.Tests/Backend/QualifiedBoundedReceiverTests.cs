@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,6 +58,93 @@ public sealed class QualifiedBoundedReceiverTests
         Assert.Null(QualifiedCall.Name(Bounded("W", shape.Concrete, shape.OfInt), shape.Slot));
         Assert.Null(QualifiedCall.Name(Bounded("W", shape.Concrete, child), shape.Slot));
         Assert.NotNull(QualifiedCall.Name(Bounded("W", shape.Concrete, shape.Fragment.Abstract("IOther")), shape.Slot));
+    }
+
+    [Theory]
+    [InlineData(false, "((Refusal.IG<int>)sink).Pick()", "((Refusal.IG<int>)sink).Count", "sink[((Refusal.IG<int>)sink).Count - 1]")]
+    [InlineData(true, "sink.__Pick_Value0()", "sink.__Count_Value0", "sink[sink.__Count_Value0 - 1]")]
+    public void ACopyClosingTheParameterReachesTheClosingItsConstraintNames(bool structure, string called, string read, string indexed)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        if(structure)
+        {
+            argument.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        }
+
+        foreach(var closing in new[] { shape.OfInt, shape.OfText })
+        {
+            _ = QualifiedFixture.Qualified(argument, closing, "Pick", ReferenceEquals(closing, shape.OfInt) ? shape.Integer : shape.Text);
+            _ = QualifiedFixture.QualifiedProperty(argument, closing, "Count", shape.Integer);
+        }
+
+        var item = Bounded("W", shape.OfInt);
+        var (call, count, last) = Reads(shape, slot, item);
+
+        Assert.Equal(("sink.Pick()", "sink.Count", "sink[^1]"), (Render(call), Render(count), Render(last)));
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+        Assert.Equal((called, read, indexed), (Render(call), Render(count), Render(last)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyReachesThePlainMemberAnsweringTheClosingBesideAQualifiedOne(bool structure)
+    {
+        var shape = new QualifiedFixture();
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        if(structure)
+        {
+            argument.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        }
+
+        _ = QualifiedFixture.Qualified(argument, shape.OfText, "Pick", shape.Text);
+        var plain = DeclarationFragments.Method(argument, "Pick", shape.Integer);
+        var item = Bounded("W", shape.OfInt);
+        var (call, _, _) = Reads(shape, Count(shape), item);
+        using var names = OverloadNames.Enter([argument.MethodsList]);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        Assert.NotNull(OverloadNames.Of(plain));
+        Assert.Equal(structure ? $"sink.{OverloadNames.Of(plain)}()" : "((Refusal.IG<int>)sink).Pick()", Render(call));
+    }
+
+    [Fact]
+    public void ACopyOverATypeQualifyingNothingKeepsThePlainNames()
+    {
+        var shape = new QualifiedFixture();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        _ = DeclarationFragments.Method(shape.Concrete, "Pick", shape.Integer);
+        var item = Bounded("W", shape.OfInt);
+        var (call, count, last) = Reads(shape, Count(shape), item);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [shape.Concrete]));
+
+        Assert.Equal(("sink.Pick()", "sink.Count", "sink[^1]"), (Render(call), Render(count), Render(last)));
+    }
+
+    private static Property Count(QualifiedFixture shape)
+    {
+        var slot = new Property("Count", shape.Integer, DeclarationFragments.Public) { DeclaringType = shape.Contract, Getter = new PropertyAccessor() };
+        shape.Contract.PropertiesList.Add(slot);
+        return slot;
+    }
+
+    private static (Expression Call, Expression Count, Expression Last) Reads(QualifiedFixture shape, Property slot, TypeParameter item)
+    {
+        var node = HandBuiltModel.Node();
+        var sink = Local(item);
+        var element = new Indexer(shape.Integer, [new Parameter("i", shape.Integer)], DeclarationFragments.Public) { DeclaringType = shape.Contract, Getter = new PropertyAccessor() };
+        var last = new UnaryExpression(node, UnaryOperatorKind.FromEnd, HandBuiltModel.Literal(shape.Integer, 1L), shape.Integer);
+
+        return (new InvocationExpression(node, new MemberAccessExpression(node, sink, "Pick", shape.Integer), [], shape.Integer, shape.Slot, []),
+            new MemberAccessExpression(node, sink, "Count", shape.Integer, member: new PropertyResult(slot, shape.OfInt, [])),
+            new IndexExpression(node, sink, last, shape.Integer) { Indexer = element, FromEnd = new CountedIndexer(element, shape.Integer, slot) });
+    }
+
+    private static string Render(Expression expression)
+    {
+        return BodyEmitter.Render(expression, new DiagnosticBag());
     }
 
     private static QualifiedFixture Shape()

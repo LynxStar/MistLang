@@ -86,6 +86,11 @@ internal sealed class OverloadNames : IDisposable
             {
                 markers[member] = marker;
             }
+
+            foreach(var method in type is StructType { BaseType: not null } derived ? CoincidingAsClosed(derived) : [])
+            {
+                _ = names.TryAdd(method, Named(method));
+            }
         }
 
         current = new OverloadNames(names, markers, current);
@@ -232,6 +237,24 @@ internal sealed class OverloadNames : IDisposable
             .SelectMany(alike => alike);
     }
 
+    // A generic base's parameter is spelled in the derived struct as the base clause closes it, so signatures that differ as declared can coincide there.
+    private static IEnumerable<Method> CoincidingAsClosed(StructType derived)
+    {
+        return ConformanceAnalyzer.ReceiverChain(derived)
+            .SelectMany(link => link.Type.MethodsList.Where(method => method.ImplementedClosing is null).Select(method => (Method: method, link.Substitution)))
+            .GroupBy(entry => $"{entry.Method.Name}\n{closedKey(entry.Method, entry.Substitution)}", StringComparer.Ordinal)
+            .Where(alike => alike.DistinctBy(entry => entry.Method.DeclaringType).Skip(1).Any()
+                && alike.DistinctBy(entry => Named(entry.Method), StringComparer.Ordinal).Count() == alike.Count()
+                && alike.DistinctBy(entry => Named(entry.Method, entry.Substitution), StringComparer.Ordinal).Count() == alike.Count())
+            .SelectMany(alike => alike.Select(entry => entry.Method));
+
+        static string closedKey(Method method, TypeSubstitution substitution)
+        {
+            using var closed = TypeNameEmitter.Substituting(substitution);
+            return Key(method);
+        }
+    }
+
     public static string Spelled(Method method)
     {
         return UnionSpecialization.CopyOf(method) is { } copied
@@ -292,9 +315,17 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Named(Method method)
     {
+        return Named(method, TypeSubstitution.Empty);
+    }
+
+    private static string Named(Method method, TypeSubstitution substitution)
+    {
+        // A conversion's own name spells its target as Mist writes it, which need not be a C# identifier.
+        var name = method is CastOperator ? Encoded(method.Name) : Unslotted(method);
+
         return method.ParametersList.Count == 0
-            ? $"{Unslotted(method)}{Mark}"
-            : string.Join(Mark, [Unslotted(method), .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+            ? $"{name}{Mark}"
+            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(substitution.Apply(parameter.Type, interner: null))))]);
     }
 
     public static string Encoded(string spelled)

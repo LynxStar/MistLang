@@ -18,12 +18,67 @@ internal static class UnknownUnions
 
     public static (string Opening, string Closing)? Reading(IMistType? from, IMistType? to)
     {
-        return from is null || !Widens(from, to) ? null : Carrier(from) is not null ? ("(", ").Payload") : HeldUnions.Reading;
+        if(from is null || !Widens(from, to))
+        {
+            return null;
+        }
+
+        return OptionalUnion.InnerType(Unaliased(to!)) is not null ? ReadingPresent(from)
+            : Carrier(from) is not null ? ("(", ").Payload")
+            : HeldUnions.Reading;
+    }
+
+    private static (string Opening, string Closing) ReadingPresent(IMistType from)
+    {
+        var held = BodyEmitter.TemporaryName();
+        if(Carrier(from) is null)
+        {
+            var (opening, closing) = HeldUnions.Reading;
+            return ($"({opening}", $"{closing} is var {held} && {held} is {TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)} ? null : {held})");
+        }
+
+        return TaggedOptional.VoidArm(from) is { } tag ? ("((", $") is {{ Is{tag}: false }} {held} ? {held}.Payload : null)") : ("(", ").Payload");
     }
 
     public static bool Widens(IMistType from, IMistType? to)
     {
-        return to is not null && Unaliased(to) is UnknownType && (Carrier(from) is not null || HeldUnions.Boxes(Unaliased(from)));
+        return to is not null && HoldsUnknown(to) && (Carrier(from) is not null || HeldUnions.Boxes(Unaliased(from)));
+    }
+
+    public static bool HoldsUnknown(IMistType type)
+    {
+        var plain = Unaliased(type);
+        return (OptionalUnion.InnerType(plain) is { } present ? Unaliased(present) : plain) is UnknownType;
+    }
+
+    // An optional of unknown is null where it is absent, and a type that holds void is asked about the void that null stands for.
+    // Unknown holds no void (unknown-type 4.2), and neither it nor an optional of it has a default in C#, so a parameter closed with either answers no.
+    public static string WithVoid(string value, IMistType? subject, IMistType asked)
+    {
+        if(!AsksAbsent(subject, asked))
+        {
+            return value;
+        }
+
+        var absent = $"(object){TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)}.Instance";
+        if(Unaliased(asked) is not TypeParameter parameter)
+        {
+            return $"{value} ?? {absent}";
+        }
+
+        var name = TypeNameEmitter.Emit(parameter);
+        return $"{value} ?? ((object)default({name}) is null ? null : {absent})";
+    }
+
+    public static bool AsksAbsent(IMistType? subject, IMistType? asked)
+    {
+        return subject is not null && asked is not null && HoldsOptionalUnknown(subject)
+            && (Unaliased(asked) is TypeParameter parameter ? HeldUnions.AdmitsVoid(parameter) : HoldsOptionalUnknown(asked) || TaggedOptional.VoidArm(asked) is not null);
+    }
+
+    private static bool HoldsOptionalUnknown(IMistType type)
+    {
+        return OptionalUnion.InnerType(Unaliased(type)) is { } present && Unaliased(present) is UnknownType;
     }
 
     public static string? Entering(Expression value, IMistType? slot, string text)
@@ -33,20 +88,11 @@ internal static class UnknownUnions
 
     public static (string Opening, string Closing)? Reading(Expression value, IMistType? slot)
     {
-        var from = value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type;
+        var selected = NullableCarriers.Of(value);
+        var from = selected ?? (value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type);
         return Reading(from, slot) is var (opening, closing)
-            ? (opening, IsNullableCarrier(value) && Carrier(from) is not null ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
+            ? (opening, selected is not null && closing.StartsWith(").", StringComparison.Ordinal) ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
             : null;
-    }
-
-    private static bool IsNullableCarrier(Expression value)
-    {
-        return value switch
-        {
-            MemberAccessExpression { IsConditional: true, Receiver: var receiver } => TaggedOptional.VoidArm(receiver.Type) is null,
-            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } call => !BodyEmitter.NeedsConditionalBranch(call),
-            _ => false,
-        };
     }
 
     public static UnionType? Carrier(IMistType type)
@@ -68,7 +114,7 @@ internal static class UnknownUnions
     }
 
     // An unknown holds the payload itself; narrowing rebuilds only its carrier and never clones that payload.
-    public static string Test(TypeTestPattern pattern, string value, Func<Pattern, string, string> condition)
+    public static string Test(TypeTestPattern pattern, string value, IMistType? subject, Func<Pattern, string, string> condition)
     {
         var union = Carrier(pattern.NarrowedType)!;
         var carrier = TypeNameEmitter.Emit(union);
@@ -86,7 +132,7 @@ internal static class UnknownUnions
         });
         var bindingText = pattern.Binding is { } bound ? $" {LocalNames.Of(bound)}" : "";
         var rebuilt = $"(({TypeNames.Of("System.Func")}<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
-            + string.Concat(parts) + $"default({carrier}?)))({value})";
+            + string.Concat(parts) + $"default({carrier}?)))({WithVoid(value, subject, union)})";
         return $"{rebuilt} is {carrier}{bindingText}";
     }
 

@@ -19,7 +19,7 @@ internal static class BoxedTuples
 {
     public static bool CopiesBinding(LocalVariable binding)
     {
-        return !binding.IsDiscard && (Boxed(binding.Type) || Holds(binding.Type));
+        return !binding.IsDiscard && (Boxed(binding.Type) || ViewedStructs.Is(binding.Type) || Holds(binding.Type));
     }
 
     public static IMistType? Copied(Expression expression)
@@ -39,11 +39,16 @@ internal static class BoxedTuples
 
     public static bool Holds(IMistType? type)
     {
-        return Tuple(type) is { } tuple && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => Boxed(element) || Holds(element));
+        return Tuple(type) is { } tuple && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => Boxed(element) || ViewedStructs.Is(element) || Holds(element));
     }
 
     public static string Copy(IMistType type, string read, string? bound, bool preserveDefault = false)
     {
+        if(ViewedStructs.Is(type))
+        {
+            return ViewedStructs.Copy(read);
+        }
+
         if(Boxed(type))
         {
             return CopyBox(read, preserveDefault);
@@ -62,7 +67,9 @@ internal static class BoxedTuples
     {
         var parts = TypeNameEmitter.Expand(Tuple(type)!.ElementTypes)
             .Select((element, position) => (element, path: $"{read}.{ValueTupleNesting.Path(position)}"))
-            .Select(each => Boxed(each.element) ? CopyBox(each.path, preserveDefault) : Holds(each.element) ? Rebuilt(each.element, each.path, preserveDefault) : each.path)
+            .Select(each => Boxed(each.element) ? CopyBox(each.path, preserveDefault)
+                : ViewedStructs.Is(each.element) ? ViewedStructs.Copy(each.path)
+                : Holds(each.element) ? Rebuilt(each.element, each.path, preserveDefault) : each.path)
             .ToList();
 
         return parts.Count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create({parts[0]})" : $"({string.Join(", ", parts)})";

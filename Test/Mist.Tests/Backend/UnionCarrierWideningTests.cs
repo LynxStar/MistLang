@@ -79,6 +79,23 @@ public sealed class UnionCarrierWideningTests
     }
 
     [Fact]
+    public void TwoSpellingsOfOneCarrier_ConvertOnlyWhereAConstituentReachesAnotherArm()
+    {
+        const string shared = "Union_Int32_Int64_String";
+        var text = new HandBuiltModel().Type("String");
+        var number = new StructType("Int64", "Standard", null, null, null);
+        var plain = new UnionType([model.Int, number, text]);
+        var refined = new UnionType([model.Refine(model.Int, ComparisonKind.GreaterThanOrEqual, 18L, "Adult"), number, text]);
+        UnionType[] unions = [plain, refined];
+
+        Assert.Equal(
+            $"{shared} x = (held is var __e1 ? __e1.IsInt32 ? ({shared})((long)__e1.AsInt32) : __e1.IsInt64 ? ({shared})(__e1.AsInt64) : ({shared})(__e1.AsString) : default);",
+            Declared(unions, refined, plain));
+        Assert.Equal($"{shared} x = held;", Declared(unions, plain, refined));
+        Assert.Equal($"{shared} x = held;", Declared(unions, refined, new UnionType([.. refined.Constituents])));
+    }
+
+    [Fact]
     public void AConstituentReachingAWiderOne_EntersItsArm()
     {
         var built = new HandBuiltModel();

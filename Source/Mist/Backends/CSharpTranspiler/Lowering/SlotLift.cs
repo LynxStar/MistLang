@@ -287,6 +287,22 @@ internal static class SlotLift
         return new ConstructedType(Definition(abstractRef), arguments);
     }
 
+    public static TypeSubstitution? Filling(AbstractType definition, ConcreteType conformer)
+    {
+        return Lifted(definition).Count == 0 ? null
+            : TypeSlots.Closing(conformer, AbstractInheritance.Reached([definition], interner: null).Select(reached => reached.Definition));
+    }
+
+    /// <summary>
+    /// An inherited slot's constraint is written over the type parameters of the abstract that declares it, so it is
+    /// spelled once for each closing <paramref name="type"/> inherits that abstract at.
+    /// </summary>
+    public static IEnumerable<TypeSubstitution> InheritedClosings(AbstractType type, TypeSlot slot)
+    {
+        return AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+            .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Select(reached => reached.Substitution);
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)
@@ -320,6 +336,11 @@ internal static class SlotLift
         return TypeSubstitution
             .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
             .Apply(bound, interner: null);
+    }
+
+    public static TypeSubstitution? BoundClosing(IMistType type, IMistType declarer)
+    {
+        return ErasesResult(type) ? TypeSubstitution.ForReceiver(declarer as ConstructedType) : null;
     }
 
     public static bool ErasesResult(IMistType type)

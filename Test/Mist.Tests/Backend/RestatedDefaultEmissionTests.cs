@@ -270,6 +270,33 @@ public sealed class RestatedDefaultEntryEmissionTests
         Assert.Equal(expected, lines.Where(line => line.StartsWith("public int Take", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("String", true)]
+    [InlineData("Int32", false)]
+    public void AClassRestatesASecondDefaultOfOneNameAndParameterCount_WhereItsSignatureDiffers(string second, bool restated)
+    {
+        var text = new ClassType("String", "Standard", null, null, null);
+        var abstracts = new[] { "IFirst", "ISecond" }.Select(each => new AbstractType(each, "Probe", null, null, null)).ToList();
+        foreach(var (source, parameter) in abstracts.Zip(["Int32", second]))
+        {
+            source.MethodsList.Add(new Method("Take", text, [new Parameter("a", new ClassType(parameter, "Standard", null, null, null))], default)
+            {
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, source.Name), text)),
+                DeclaringType = source,
+            });
+        }
+
+        abstracts[1].BaseAbstractTypes.Add(abstracts[0]);
+        var conformer = new ClassType("Plain", "Probe", null, null, null);
+        conformer.BaseAbstractTypes.Add(abstracts[1]);
+
+        var emitted = Emitted(conformer);
+
+        Assert.Equal(restated, emitted.Contains("public string Take(int a)", StringComparison.Ordinal));
+        Assert.Equal(restated, emitted.Contains("public string Take(string a)", StringComparison.Ordinal));
+    }
+
     private static string Emitted(MemberType type, VariadicUseRegistry? uses = null)
     {
         var writer = new CSharpWriter();

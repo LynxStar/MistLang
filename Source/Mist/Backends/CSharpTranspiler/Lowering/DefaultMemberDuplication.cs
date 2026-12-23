@@ -41,7 +41,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </para>
 /// <para>
 /// C# never runs an interface's body for a ref struct, so each default one takes answers its closing. No Mist value holds a
-/// ref struct as an abstract, so an async default that the struct's own member hides is never run, and answers with a throw.
+/// ref struct as an abstract, so a default taken through a with block, or an async one that the struct's own member hides,
+/// is never run and answers with a throw.
 /// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
@@ -92,13 +93,19 @@ internal static class DefaultMemberDuplication
             foreach(var method in abstractType.MethodsList)
             {
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
-                    || (throughWith && type is StructType structure && (structure.IsRef || !YieldsToObject(method, substitution)))
+                    || (throughWith && type is StructType && !isRefStruct && !YieldsToObject(method, substitution))
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
                         && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
                     || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null
                     || mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
                         && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
+                    continue;
+                }
+
+                if(throughWith && isRefStruct)
+                {
+                    restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Unreached: true));
                     continue;
                 }
 

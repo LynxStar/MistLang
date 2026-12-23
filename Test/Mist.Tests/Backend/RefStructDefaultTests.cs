@@ -90,6 +90,23 @@ public sealed class RefStructDefaultTests
         Assert.Matches(@"Task<int> \S*IGo\.Go\(\) => throw new System\.Diagnostics\.UnreachableException\(\);", writer.ToString());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyARefStructAnswersADefaultTakenThroughAWithBlock(bool isRef)
+    {
+        var fragment = new DeclarationFragments();
+        var contract = fragment.Abstract("INamed");
+        var taken = QualifiedFixture.Default(contract, "Hi", fragment.Built.Type("Int32"));
+        var structure = Structure(isRef);
+        structure.ConformancesList.Add(new ConformanceDeclaration(structure, contract, "Fixture", [], [], HandBuiltModel.Node()));
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(isRef ? [taken] : [], restated.Where(entry => entry is { Unreached: true, Explicit: true }).Select(entry => entry.Method));
+        Assert.Equal(isRef ? 1 : 0, restated.Count);
+    }
+
     private static Method Hidden(DeclarationFragments fragment, AbstractType contract)
     {
         var integer = fragment.Built.Type("Int32");

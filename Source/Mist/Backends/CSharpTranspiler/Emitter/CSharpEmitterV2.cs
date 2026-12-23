@@ -200,6 +200,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        using var zeroed = ZeroedFactories.Enter(model);
         ReportForeignConformances();
 
         var files = new GeneratedFiles();

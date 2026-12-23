@@ -326,7 +326,7 @@ public sealed class ConformanceSlotDecisionTests
     {
         Assert.Equal(missing, ConformanceAnalyzer.MissingAccessors(
             new PropertyAccessor(), new PropertyAccessor(),
-            new PropertyAccessor { Accessibility = getter }, new PropertyAccessor { Accessibility = setter }, _ => forwarded));
+            new PropertyAccessor { Accessibility = getter }, new PropertyAccessor { Accessibility = setter }, _ => forwarded, () => false));
     }
 
     [Theory]

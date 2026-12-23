@@ -1791,6 +1791,14 @@ until the owner rules on each:
   prints 0 once `Cell` is value-routed, and any CLR generic may hand back a
   zeroed value.
 
+A struct closed with a plain type is safe there too, even where another closing
+gives its parameter a witness: `Tester<int>` has no slot to tell apart, so a
+zeroed one, whose hidden field is null, reads the shared witness of the plain
+type. The types that need a witness of their own, a value-routed declaration
+and a carried union, are marked in the C#, and a zeroed struct closed with one
+is given no answer. A program that routes no slot by value has no marks and
+keeps its C#.
+
 `new T[k]` in a generic body also zeroes an ordinary struct whose declared
 default is not zero: `Blank<Pt>()` with `X = 5` prints 0 at ad262e7e, against
 definite-assignment Requirement 4.1b. The stamp a witness carries would fix

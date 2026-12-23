@@ -91,6 +91,8 @@ internal sealed partial class SlotRoutes : IDisposable
         return parameter is SpecializedSlot || current?.valueRouted.Contains(parameter) == true;
     }
 
+    public static bool RoutesAny => current?.valueRouted.Count > 0;
+
     public static bool IsAnchored(TypeParameter parameter)
     {
         return parameter is { IsDependent: true, IsPack: false, DeclaringMethod: null, DeclaringType: StructType }

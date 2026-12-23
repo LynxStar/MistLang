@@ -8,10 +8,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// What TypeMemberLookup reaches beyond a class's own declarations and its class bases: the types it
-// walks as bases (a newtype's source, a type parameter's constraints), the accessibility that admits
-// a member or nested type found past depth 0, and the names a fixed-arity spread projects. The
-// expectations come from the lookup's own documentation, newtypes Requirement 3.8, full-accessibility
+// The expectations come from the lookup's own documentation, newtypes Requirement 3.8, full-accessibility
 // Requirements 7 and 11 and variadics Requirement 10.1.
 [Trait("Tier", "1")]
 public sealed class TypeMemberLookupReachTests
@@ -140,7 +137,7 @@ public sealed class TypeMemberLookupReachTests
 
     /// <summary>
     /// Each kind of nested type carries its accessibility on a modifiers property of its own, so each
-    /// is read separately; a private one is its declaring type's alone.
+    /// is read separately.
     /// </summary>
     [Theory]
     [InlineData("class")]

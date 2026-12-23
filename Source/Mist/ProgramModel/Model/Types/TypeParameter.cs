@@ -74,11 +74,10 @@ internal class TypeParameter : MistType, ITypeParameter
     }
 
     /// <summary>
-    /// The domain annotation as a descriptor and a name rather than syntax, which keeps the AST out of
-    /// the model. Of the annotation's four shapes only a named refinement needs anything deferred, and
-    /// that is a qualified name: a primitive keyword maps to a well-known type by a pure switch, a
-    /// pack's domain is built from <see cref="PackKind"/> and <see cref="PackLength"/>, and a plain
-    /// parameter's is constant.
+    /// The domain annotation as a descriptor and a name rather than syntax. Of its four shapes only a
+    /// named refinement needs anything deferred, and that is a qualified name: a primitive keyword maps
+    /// to a well-known type by a pure switch, a pack's domain is built from <see cref="PackKind"/> and
+    /// <see cref="PackLength"/>, and a plain parameter's is constant.
     /// </summary>
     public WellKnownType? DomainPrimitive { get; internal set; }
 

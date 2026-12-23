@@ -6,10 +6,8 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Model.Patterns;
 
 /// <summary>
-/// <c>[p, .. q, r]</c>. Positional elements match against what the scrutinee holds at that position and
-/// a slice matches the contiguous middle, so a positional element's scrutinee is the element type and a
-/// slice's is the slice type -- two different types within one pattern, which is what separates this
-/// from <see cref="TuplePattern"/>.
+/// <c>[p, .. q, r]</c>. A slice matches the contiguous middle, so its scrutinee is the slice type where a
+/// positional element's is the element type.
 /// <para>
 /// Keeps no binding of its own: the grammar spells no trailing name here at all, so every binder a list
 /// pattern contributes lives on an element, the slice included.

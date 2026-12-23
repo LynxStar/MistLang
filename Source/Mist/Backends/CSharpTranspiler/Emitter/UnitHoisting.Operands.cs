@@ -246,6 +246,8 @@ internal static partial class UnitHoisting
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression { IsConditional: false } access when BodyEmitter.HoldsReceiverAcrossAwait(access.Receiver, call.Arguments)
                 => [new Operand(access.Receiver, Reading: Reading.Location, HoldsReceiver: true)],
+            MemberAccessExpression access when BodyEmitter.ResumesCalledSelection(call)
+                => [new Operand(access.Receiver, Reading: Reading.Location, HoldsReceiver: true, ResumesSelection: true)],
             MemberAccessExpression { IsConditional: false } access when BodyEmitter.ReplaysPayload(access.Receiver, call.Arguments) => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access when BodyEmitter.LendsCalledReceiver(call) => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [MemberReceiver(access)],

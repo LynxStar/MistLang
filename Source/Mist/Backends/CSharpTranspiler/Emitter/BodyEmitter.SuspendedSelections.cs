@@ -2,10 +2,12 @@ using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -38,6 +40,8 @@ internal static partial class BodyEmitter
 
     private sealed class SuspendedSelection(DiagnosticBag diagnostics)
     {
+        private readonly HashSet<LocalVariable> copies = [];
+
         public List<string> Declarations { get; } = [];
 
         public (string Text, bool IsBorrow) Prepare(Expression expression, CSharpWriter writer)
@@ -62,6 +66,7 @@ internal static partial class BodyEmitter
                 LocationKind.Direct when ResumableLocationRoot(source) is { } root => CaptureRoot(source, root, writer),
                 LocationKind.Temporary when NeedsHeldLocation(source) => PrepareLocation(source, writer, diagnostics),
                 LocationKind.Temporary => CaptureValue(source, target, writer),
+                LocationKind.Direct when LenderStorage.Of(source)?.Place.Root is LocalVariable root && copies.Contains(root) => CaptureValue(source, target, writer),
                 _ => RenderBoundLocation(source, readOnly: false, diagnostics),
             };
         }
@@ -99,6 +104,7 @@ internal static partial class BodyEmitter
             else
             {
                 var choice = (SwitchExpression)source;
+                copies.UnionWith(Bindings(choice).Where(binding => TypeNameEmitter.IsValueKind(binding.Type) && !LendingConvention.LocatedStruct(binding.Type)));
                 using var subject = EmitHoistedScrutinee(choice, writer, diagnostics);
                 var outer = capturing;
                 capturing = (choice, this);

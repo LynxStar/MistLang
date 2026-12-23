@@ -32,6 +32,33 @@ internal static partial class BodyEmitter
             && LendsInPlace(call) && !call.Arguments.Any(ContainsAwait) && LendsSelectedReceiver(receiver, [method]);
     }
 
+    internal static bool ResumesCalledSelection(InvocationExpression call)
+    {
+        return !blockingAwaits && call.Receiver is MemberAccessExpression { IsConditional: false, Receiver: var receiver }
+            && LendsInPlace(call) && call.Arguments.Any(ContainsAwait) && LendsCopiedSelection(receiver);
+    }
+
+    private static bool LendsCopiedSelection(Expression receiver)
+    {
+        var type = TypeNameEmitter.Closed(receiver.Type);
+        var source = LocationOperand(receiver);
+        return TypeNameEmitter.IsValueKind(type) && !LendingConvention.LocatedStruct(type) && !RefStructs.Is(type)
+            && source is SwitchExpression or CoalesceExpression && PlanLocation(source).MayHoldSource && !ContainsAwait(source);
+    }
+
+    internal static Expression? ReturnedLeaf(Expression selection)
+    {
+        return Operands.Selected(LocationOperand(selection)).Select(ReturnedRoot).FirstOrDefault(returned => returned is not null);
+    }
+
+    private static Expression? ReturnedRoot(Expression location)
+    {
+        var source = LocationOperand(location);
+        return ReturnsLocation(source) ? source
+            : source is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
+                && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(owner.Type)) ? ReturnedRoot(owner) : null;
+    }
+
     private static bool LendsInPlace(InvocationExpression call)
     {
         return call.Method is { } method && !AsyncPromotion.EmitsAsync(method) && !OwnedReceivers.Takes(call);

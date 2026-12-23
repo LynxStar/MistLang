@@ -87,7 +87,7 @@ internal static class HiddenBaseCall
     {
         return type is ClassType && selected is not null && QualifiedCall.Through(type, selected) is null
             && RestatedCalls.Answer(selected) is { DeclaringType: ClassType declaring } answer && !ReferenceEquals(declaring, type)
-                ? ReceiverType((IMistType)type, answer) : null;
+                ? ReceiverType(type, answer) : null;
     }
 
     private static IMistType? HidingAbstract(IMistType receiver, Method? selected)

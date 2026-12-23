@@ -112,6 +112,21 @@ public sealed class RestatedCallTests
     }
 
     [Fact]
+    public void AnArgumentWhoseTypeHasNoNameIsGivenTheSlotsType()
+    {
+        var unnamed = new LocalVariable("held", new AnonymousType(["A"], [integer]));
+        var contract = fragment.Abstract("IA");
+        var slot = Declare(contract, answered: false, new Parameter("value", UnknownType.Instance));
+        _ = Label(contract, slot, new LocalReferenceExpression(HandBuiltModel.Node(), unnamed));
+        var type = fragment.Struct("S");
+        type.BaseAbstractTypes.Add(contract);
+        _ = Declare(type, answered: true, new Parameter("value", UnknownType.Instance));
+        _ = Add(type, integer);
+
+        Assert.Contains("return Add(((object)(held)));", Emit(type));
+    }
+
+    [Fact]
     public void DefaultsOnlyAConstraintSeparatesEachGiveTheirCallsArgumentTheSlotsType()
     {
         var type = fragment.Struct("S");

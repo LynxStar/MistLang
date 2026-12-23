@@ -40,8 +40,13 @@ internal static class OverloadPinning
 
     public static string? CastForRestated(Expression argument, Parameter parameter, IMistType? closedTarget, Method? callee, int arguments)
     {
-        return callee is not null && !parameter.Modifier.IsRef && !AsyncLentLocations.TakesCell(callee, parameter)
-            && TypeNameEmitter.Emit(closedTarget ?? parameter.Type) is var target && !IsSpelled(argument, target) && RestatedCalls.Rivalled(callee, arguments) ? target : null;
+        return callee is not null && !parameter.Modifier.IsRef && !AsyncLentLocations.TakesCell(callee, parameter) && RestatedCalls.Rivalled(callee, arguments)
+            ? Unspelled(argument, closedTarget ?? parameter.Type) : null;
+    }
+
+    private static string? Unspelled(Expression argument, IMistType target)
+    {
+        return !AnonymousReach.Mentions(target) && TypeNameEmitter.Emit(target) is var spelled && !IsSpelled(argument, spelled) ? spelled : null;
     }
 
     private static bool IsSpelled(Expression argument, string target)
@@ -51,7 +56,7 @@ internal static class OverloadPinning
             ImplicitConversionExpression { Operator: null } conversion => IsSpelled(conversion.Operand, target),
             LiteralExpression => target is "int" or "string" or "bool" && TypeNameEmitter.Emit(argument.Type) == target,
             VoidLiteralExpression or DefaultExpression or LambdaExpression or FunctionReferenceExpression or TupleLiteralExpression or SwitchExpression => false,
-            _ => TypeNameEmitter.Emit(argument.Type) == target,
+            _ => !AnonymousReach.Mentions(argument.Type) && TypeNameEmitter.Emit(argument.Type) == target,
         };
     }
 
@@ -171,7 +176,7 @@ internal static class OverloadPinning
                 ? TypeNameEmitter.Emit(target)
                 : null
             : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer))
-                ?? (access.Receiver is ThisExpression && TypeNameEmitter.Emit(target) is var spelled && !IsSpelled(access.Index, spelled) && RestatedCalls.Rivalled(indexer) ? spelled : null);
+                ?? (access.Receiver is ThisExpression && RestatedCalls.Rivalled(indexer) ? Unspelled(access.Index, target) : null);
     }
 
     private static bool Overloaded(Indexer indexer)

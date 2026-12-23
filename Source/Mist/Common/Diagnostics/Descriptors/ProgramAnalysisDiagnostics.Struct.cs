@@ -13,4 +13,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("base", SlotKind.Type), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic StructContainsItself = new(
+        DiagnosticNumber.Mint("MIST0720"),
+        Title: "Struct contains itself",
+        Template: "{kind} '{member}' of '{type}' stores another '{type}' by value, so '{type}' has no finite size. Hold it through a reference instead, such as a class or an array.",
+        Description: "A struct holds its fields, its stored properties and its base's storage inside itself, and so does every struct, tuple or optional among them. A struct that reaches itself this way, or a larger construction of itself, would need endless storage. Break the chain with a member that is a reference: a class, an array or another collection.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 }

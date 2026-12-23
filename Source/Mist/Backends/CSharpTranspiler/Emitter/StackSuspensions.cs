@@ -185,7 +185,8 @@ internal static class StackSuspensions
 
     private static bool HoldsStackValue(object root)
     {
-        return AsyncCallGraph.OwnNodes(root).Any(node => node is Expression expression && RefStructs.Is(expression.Type))
+        return AsyncCallGraph.OwnNodes(root).Any(node => (node is Expression expression && RefStructs.Is(expression.Type))
+                || (node is ForEachStatement loop && StackSuspensionFlow.Iterates(loop)))
             || Locals(root).Any();
     }
 

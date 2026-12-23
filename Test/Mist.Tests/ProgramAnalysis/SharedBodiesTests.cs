@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -21,6 +23,7 @@ public sealed class SharedBodiesTests
     [InlineData("a-union-or-nothing", false)]
     [InlineData("a-parameter-closed-with-a-union", false)]
     [InlineData("a-parameter-closed-with-a-plain-type", true)]
+    [InlineData("an-associated-type", false)]
     [InlineData("a-union-written-over-it", false)]
     [InlineData("a-union-written-over-its-neighbour", false)]
     [InlineData("an-optional-written-over-it", false)]
@@ -43,6 +46,7 @@ public sealed class SharedBodiesTests
             "a-union-or-nothing" => [(parameter, new UnionType([h.Int, h.String, h.Built.Type("Void")]))],
             "a-parameter-closed-with-a-union" => [(parameter, caller), (caller, union)],
             "a-parameter-closed-with-a-plain-type" => [(parameter, caller), (caller, h.Int)],
+            "an-associated-type" => [(parameter, new AssociatedType(caller, Contract(hasSlot: true, isInherited: false).TypeSlotsList[0], h.Int, []))],
             "a-copied-declaration-closed-over-it" => [(caller, parameter)],
             _ => [],
         };
@@ -56,7 +60,132 @@ public sealed class SharedBodiesTests
             _ => [union, optional],
         };
 
-        Assert.Equal(isShared, new SharedBodies(fills, unions).Holds(parameter));
+        Assert.Equal(isShared, new SharedBodies(new SharedBodies.Uses(fills, unions)).Holds(parameter));
+    }
+
+    [Theory]
+    [InlineData("plain", false)]
+    [InlineData("abstract-bound", false)]
+    [InlineData("unread", false)]
+    [InlineData("conditional-method", true)]
+    [InlineData("unread-conditional-method", false)]
+    [InlineData("projected-owned", true)]
+    [InlineData("projected-unrestricted", true)]
+    [InlineData("undisciplined-projection", true)]
+    [InlineData("linear", true)]
+    [InlineData("pack", true)]
+    [InlineData("associated-type-bound", true)]
+    [InlineData("inherited-associated-type-bound", true)]
+    public void ATypeIsCopied_WhereItsDeclarationAloneCanAskForIt(string shape, bool isCopied)
+    {
+        var type = new ClassType("Box<>", "Probe", new Scope(null), null, null) { IsUndisciplinedProjection = shape == "undisciplined-projection" };
+        var parameter = new TypeParameter("T", 0, type.Scope, type) { PackKind = shape == "pack" ? TypePackKind.Unbracketed : TypePackKind.None };
+        type.TypeParametersList.Add(parameter);
+        parameter.ProjectedOwnership = shape switch
+        {
+            "projected-owned" => OwnershipKind.Owned,
+            "projected-unrestricted" => OwnershipKind.Unrestricted,
+            _ => null,
+        };
+
+        if(shape == "linear")
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        }
+
+        if(shape.EndsWith("-bound", StringComparison.Ordinal))
+        {
+            parameter.ConstraintsList.Add(new TypeConstraint(Contract(hasSlot: shape != "abstract-bound", isInherited: shape.StartsWith("inherited", StringComparison.Ordinal))));
+        }
+
+        if(shape.EndsWith("conditional-method", StringComparison.Ordinal))
+        {
+            var method = DeclarationFragments.Method(type, "Only", h.Int);
+            method.EnclosingConditions.Add(new TypeParameter("T", 0, type.Scope, type) { EnclosingParameter = parameter });
+        }
+
+        if(shape.StartsWith("unread", StringComparison.Ordinal))
+        {
+            type.Owe(MemberParts.Declarations);
+        }
+
+        Assert.Equal(isCopied, SharedBodies.IsCopied(type));
+    }
+
+    [Theory]
+    [InlineData("closed-over-it", false)]
+    [InlineData("closed-over-its-associated-type", false)]
+    [InlineData("closed-over-a-type-nested-in-its-type", false)]
+    [InlineData("nested-in-a-closing-over-it", false)]
+    [InlineData("declared-around-it", false)]
+    [InlineData("closed-over-its-extension-block", false)]
+    [InlineData("closed-over-something-else", true)]
+    public void AParameterIsNotShared_WhereItsDeclarationNamesOrSitsInACopiedOne(string naming, bool isShared)
+    {
+        var copied = HandBuiltModel.Class("Copied<>");
+        var item = new TypeParameter("U", 0, copied.Scope, copied);
+        copied.TypeParametersList.Add(item);
+
+        var owner = new ClassType("Owner<>", "Probe", new Scope(null), naming == "declared-around-it" ? copied : null, null);
+        var block = new ExtensionBlock("self", "Probe", new ExtensionScope(null), declarationNode: null);
+        var parameter = naming == "closed-over-its-extension-block" ? new TypeParameter("T", 0, block.Scope, null) : new TypeParameter("T", 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        var nested = new ClassType("Nested<>", "Probe", new Scope(null), owner, null);
+        var contract = Contract(hasSlot: true, isInherited: false);
+
+        var uses = naming switch
+        {
+            "closed-over-it" or "closed-over-its-extension-block" => Fills((item, parameter)),
+            "closed-over-its-associated-type" => Fills((item, new AssociatedType(parameter, contract.TypeSlotsList[0], contract, []))),
+            "closed-over-a-type-nested-in-its-type" => Fills((item, new ConstructedType(nested, [h.Int]))),
+            "nested-in-a-closing-over-it" => Fills() with { Names = [(copied, new ConstructedType(copied, [h.Int], new ConstructedType(owner, [parameter])))] },
+            _ => Fills((item, h.Int)),
+        };
+
+        Assert.Equal(isShared, new SharedBodies(uses with { Copied = [copied] }).Holds(parameter));
+    }
+
+    [Theory]
+    [InlineData("a-base-closed-with-unknown", false)]
+    [InlineData("a-base-closed-with-a-parameter-closed-with-unknown", false)]
+    [InlineData("a-base-closed-with-a-plain-type", true)]
+    [InlineData("no-base-closed-with-unknown", true)]
+    public void ABaseClosedWithUnknown_IsNotShared(string closing, bool isShared)
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        var held = new TypeParameter("T", 0, holder.Scope, holder);
+        var passed = Parameter("U");
+        var list = HandBuiltModel.Class("List<>");
+
+        var uses = closing switch
+        {
+            "a-base-closed-with-a-plain-type" => Fills((held, new ConstructedType(list, [h.Int]))),
+            "a-base-closed-with-a-parameter-closed-with-unknown" => Fills((held, new ConstructedType(list, [passed])), (passed, UnknownType.Instance)),
+            _ => Fills((held, new ConstructedType(list, [UnknownType.Instance]))),
+        };
+
+        var bases = closing.StartsWith("no-base", StringComparison.Ordinal) ? new HashSet<object>() : [holder];
+
+        Assert.Equal(isShared, new SharedBodies(uses with { Bases = bases }).Holds(held));
+    }
+
+    private static SharedBodies.Uses Fills(params (TypeParameter, IMistType)[] fills)
+    {
+        return new SharedBodies.Uses(fills, []);
+    }
+
+    private static AbstractType Contract(bool hasSlot, bool isInherited)
+    {
+        var contract = new AbstractType("ISource", "Probe", new Scope(null), null, null);
+
+        if(hasSlot)
+        {
+            contract.TypeSlotsList.Add(new TypeSlot("Item", 0, contract.Scope, contract));
+        }
+
+        var derived = new AbstractType("IDerived", "Probe", new Scope(null), null, null);
+        derived.BaseAbstractTypes.Add(contract);
+        return isInherited ? derived : contract;
     }
 
     private TypeParameter Parameter(string name, Method? method = null)

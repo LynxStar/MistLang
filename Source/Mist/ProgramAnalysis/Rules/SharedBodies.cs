@@ -1,5 +1,6 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -14,65 +15,140 @@ namespace Mist.ProgramAnalysis.Rules;
 /// The type parameters whose tests C# judges as they are written, because one generic body serves every closing. C#
 /// refuses a dead test there. It accepts one where a closing fills the parameter with a union or with a type closed over
 /// a value, since the test is then asked in a guard, and where the declaration is emitted once per closing, since a dead
-/// arm is then left out of the copy. Those programs run, so a rule about dead tests asks here first. Every doubt is
-/// answered as not shared: a parameter of an operator, a pack, or a union written over any parameter of its declaration.
+/// arm is then left out of the copy and a declaration nothing closes is not emitted at all. Those programs run, so a rule
+/// about dead tests asks here first. The backend decides which declarations it copies, and this stage cannot ask it, so
+/// each reason it has is answered here by a condition at least as wide: every doubt is answered as not shared.
 /// </summary>
 internal sealed class SharedBodies
 {
-    private readonly HashSet<object> apart = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> copied = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TypeParameter> guarded = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TypeParameter> viewed = new(ReferenceEqualityComparer.Instance);
 
-    public SharedBodies(IEnumerable<(TypeParameter Parameter, IMistType Argument)> fills, IEnumerable<UnionType> unions)
+    public SharedBodies(Uses uses)
     {
-        var edges = fills.Where(fill => !ReferenceEquals(fill.Parameter, fill.Argument))
-            .Select(fill => (fill.Parameter, fill.Argument, Mentioned: TypeParameterOccurrences.In(fill.Argument))).ToList();
+        var fills = uses.Fills.Where(fill => !ReferenceEquals(fill.Parameter, fill.Argument))
+            .Select(fill => (fill.Parameter, fill.Argument, Mentioned: Mentioned(fill.Argument))).ToList();
+        var names = fills.Select(fill => (Declaration: Declaration(fill.Parameter), Over: fill.Mentioned))
+            .Concat(uses.Names.Select(name => (name.Declaration, Over: Mentioned(name.Over))))
+            .Select(name => (name.Declaration, Over: name.Over.Select(Declaration).ToList())).ToList();
 
-        apart.UnionWith(unions.Where(IsCopied).SelectMany(TypeParameterOccurrences.In).Select(Declaration));
-        apart.UnionWith(edges.Where(edge => OwnedTypes.CanBeLinear(edge.Parameter)).Select(edge => Declaration(edge.Parameter)));
+        copied.UnionWith(uses.Copied);
+        copied.UnionWith(uses.Unions.Where(IsCopied).SelectMany(Mentioned).Select(Declaration));
 
-        for(var before = -1; before != apart.Count;)
+        for(var before = -1; before != copied.Count + guarded.Count + viewed.Count;)
         {
-            before = apart.Count;
+            before = copied.Count + guarded.Count + viewed.Count;
 
-            foreach(var (parameter, argument, mentioned) in edges)
-            {
-                if(IsGuarded(argument))
-                {
-                    _ = apart.Add(parameter);
-                }
-
-                if(apart.Contains(Declaration(parameter)))
-                {
-                    apart.UnionWith(mentioned.Select(Declaration));
-                }
-            }
+            guarded.UnionWith(fills.Where(fill => IsGuarded(fill.Argument)).Select(fill => fill.Parameter));
+            viewed.UnionWith(fills.Where(fill => TypeParameterOccurrences.BearsUnknown(fill.Argument) || fill.Mentioned.Overlaps(viewed)).Select(fill => fill.Parameter));
+            copied.UnionWith(viewed.Select(Declaration).Where(uses.Bases.Contains));
+            copied.UnionWith(names.Where(name => copied.Contains(name.Declaration)).SelectMany(name => name.Over).ToList());
         }
     }
 
     public static SharedBodies Of(ProgramModelClass model)
     {
-        var constructed = model.TypeInterner.ConstructedTypes
-            .SelectMany(type => type.Definition is IHasTypeParameters generic ? generic.TypeParametersList.Zip(type.TypeArguments) : []);
-        var called = model.GenericCalls.All().SelectMany(call => call.Method.TypeParametersList.Zip(call.TypeArguments));
+        var types = model.TypesByFQN.Values.OfType<MemberType>().ToList();
+        var read = types.Where(type => !type.OwesDeclarations).ToList();
+        var blocks = SourceTypes.ExtensionsOf(model).ToList();
+        var declarations = types.Concat<IHasTypeParameters>(blocks)
+            .Concat(read.SelectMany(type => type.MethodsList.Concat(type.OperatorsList))).Concat(blocks.SelectMany(block => block.MethodsList));
+
+        var constructed = model.TypeInterner.ConstructedTypes.ToList();
+        var filled = constructed.SelectMany(type => type.Definition is IHasTypeParameters generic ? generic.TypeParametersList.Zip(type.TypeArguments) : []);
+        var called = model.GenericCalls.All().SelectMany(call => Closed(call.Method, call.TypeArguments))
+            .Concat(model.GenericCalls.OfBlocks().SelectMany(method => Closed(method, [])));
         var bound = model.ConstructorConstraintClosures.MemberClosings.SelectMany(closing => closing.Substitution.Bindings.Select(binding => (binding.Key, binding.Value)));
-        var answered = SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(type => ContextCalls.Answers(type, model.TypeInterner))
-            .SelectMany(answer => answer.Slot.TypeParametersList.Zip(answer.Answer.Member.TypeParametersList))
+        var answered = SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(type => SlotFillers.Answers(type, SlotFillers.IsDispatched)
+                .Concat(ContextCalls.Answers(type, model.TypeInterner).Select(answer => (answer.Slot, Filler: answer.Answer.Member))))
+            .SelectMany(pair => pair.Slot.TypeParametersList.Zip((pair.Filler.SourceDeclaration ?? pair.Filler).TypeParametersList))
             .SelectMany(pair => new (TypeParameter, IMistType)[] { (pair.First, pair.Second), (pair.Second, pair.First) });
 
-        return new SharedBodies([.. constructed, .. called, .. bound, .. answered], [.. model.TypeInterner.UnionTypes]);
+        return new SharedBodies(new Uses([.. filled, .. called, .. bound, .. answered], [.. model.TypeInterner.UnionTypes])
+        {
+            Names = [.. constructed.Where(type => type.Definition is MistType { DeclaringType: not null }).Select(type => (type.Definition, (IMistType)type))],
+            Copied = [.. declarations.Where(IsCopied)],
+            Bases = read.OfType<ClassType>().Select(type => (type.BaseType as ConstructedType)?.Definition).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance),
+        });
     }
 
     public bool Holds(TypeParameter parameter)
     {
-        return parameter is { IsPack: false } and not (PackElementType or AssociatedType)
-            && parameter.DeclaringMethod is not Operator
-            && !OwnedTypes.CanBeLinear(parameter)
-            && !apart.Contains(parameter) && !apart.Contains(Declaration(parameter));
+        return parameter is { IsPack: false, EnclosingParameter: null } and not (PackElementType or AssociatedType)
+            && !guarded.Contains(parameter)
+            && !IsCopied(parameter)
+            && !Around(parameter).Any(copied.Contains);
+    }
+
+    internal static bool IsCopied(IHasTypeParameters declaration)
+    {
+        return declaration is Operator { TypeParametersList.Count: > 0 }
+            || declaration.TypeParametersList.Exists(IsCopied)
+            || (declaration is MemberType type
+                && (type.TypeParametersList.Exists(HasSlots) || (!type.OwesDeclarations && type.MethodsList.Exists(method => method.EnclosingConditions.Count > 0))));
+    }
+
+    private static bool IsCopied(TypeParameter parameter)
+    {
+        return parameter.IsPack || OwnedTypes.CanBeLinear(parameter) || parameter.ProjectedOwnership is not null
+            || parameter.DeclaringType is ClassType { IsUndisciplinedProjection: true };
+    }
+
+    private static bool HasSlots(TypeParameter parameter)
+    {
+        return AbstractInheritance.Reached(parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType), interner: null)
+            .Any(reached => reached.Definition.TypeSlotsList.Count > 0);
+    }
+
+    private static IEnumerable<(TypeParameter, IMistType)> Closed(Method called, IReadOnlyList<IMistType> arguments)
+    {
+        var declared = called.SourceDeclaration ?? called;
+        var own = called.TypeParametersList.Concat(declared.TypeParametersList).Distinct().Where(parameter => parameter.Ordinal < arguments.Count)
+            .Select(parameter => (parameter, arguments[parameter.Ordinal]));
+        var around = called.DeclaringBlock?.TypeParametersList.Select(parameter => (parameter, called.BlockClosing.Apply(parameter, interner: null)));
+
+        return own.Concat(around ?? []);
+    }
+
+    private static HashSet<TypeParameter> Mentioned(IMistType type)
+    {
+        var found = TypeParameterOccurrences.In(type).Select(Source).ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        found.UnionWith(ImplicitlyAround(type));
+        return found;
+    }
+
+    private static IEnumerable<TypeParameter> ImplicitlyAround(IMistType type)
+    {
+        return (type is ConstructedType { Enclosing: null, Definition: MistType { DeclaringType: { } declaring } } ? TypeParameterOccurrences.In(declaring) : [])
+            .Concat(CastAnalyzer.Nested(type).SelectMany(ImplicitlyAround));
+    }
+
+    private static TypeParameter Source(TypeParameter parameter)
+    {
+        return parameter switch
+        {
+            AssociatedType slot => Source(slot.Receiver),
+            PackElementType element => element.Pack,
+            { EnclosingParameter: { } enclosing } => Source(enclosing),
+            _ => parameter,
+        };
     }
 
     private static object Declaration(TypeParameter parameter)
     {
         return (object?)parameter.DeclaringMethod?.DeclaringBlock ?? (object?)parameter.DeclaringMethod
             ?? (object?)parameter.DeclaringType ?? (object?)(parameter.Scope as ExtensionScope)?.Block ?? parameter;
+    }
+
+    private static IEnumerable<object> Around(TypeParameter parameter)
+    {
+        yield return Declaration(parameter);
+
+        for(var type = parameter.DeclaringMethod?.DeclaringType ?? parameter.DeclaringType; type is not null; type = type.DeclaringType)
+        {
+            yield return type;
+        }
     }
 
     private static bool IsCopied(UnionType union)
@@ -91,7 +167,9 @@ internal sealed class SharedBodies
             TypeAlias { AliasedType: { } aliased } => IsGuarded(aliased),
             RefinedType refined => IsGuarded(refined.BaseType),
             UnionType union => OptionalUnion.InnerType(union) is not { } present || IsGuarded(present),
-            TypeParameter parameter => parameter.IsPack || parameter is PackElementType || apart.Contains(parameter),
+            IQualifiedType qualified => IsGuarded(qualified.ReferentType),
+            AssociatedType or TypeSlot => true,
+            TypeParameter parameter => parameter.IsPack || parameter is PackElementType || guarded.Contains(parameter),
             LiftedType { Value: TypePackValue } or SpreadType => true,
             _ => IsClosedOverAValue(argument),
         };
@@ -102,5 +180,14 @@ internal sealed class SharedBodies
         return (type is ConstructedType { Definition: IHasTypeParameters definition } && !WellKnownTypes.HasErasedLength((IMistType)definition)
                 && definition.TypeParametersList.Exists(parameter => parameter.IsDependent))
             || CastAnalyzer.Nested(type).Any(IsClosedOverAValue);
+    }
+
+    internal sealed record Uses(IReadOnlyList<(TypeParameter Parameter, IMistType Argument)> Fills, IReadOnlyList<UnionType> Unions)
+    {
+        public IReadOnlyList<(object Declaration, IMistType Over)> Names { get; init; } = [];
+
+        public IReadOnlyList<object> Copied { get; init; } = [];
+
+        public IReadOnlySet<object> Bases { get; init; } = new HashSet<object>();
     }
 }

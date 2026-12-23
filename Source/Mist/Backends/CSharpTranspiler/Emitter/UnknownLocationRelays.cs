@@ -9,10 +9,12 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
+internal sealed record UnknownLocationRelay(ConcreteType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
 {
     public IReadOnlySet<int> Exact { get; } = Lent.Where(each => each.IsCollected || (!each.Parameter.Modifier.IsRef && !UnknownEntries.IsObject(each.Viewed)))
         .Select(each => Method.ParametersList.IndexOf(each.Parameter)).ToHashSet();
+
+    public IReadOnlyList<TypeParameter>? Stated { get; init; }
 }
 
 /// <param name="Viewed">
@@ -31,7 +33,7 @@ internal sealed record LentParameter(Parameter Parameter, IMistType Viewed, bool
 /// made to the location meanwhile is lost only to a member that also wrote; until the call ends, a member lent a copy
 /// and the location do not see each other's writes, nor do two copies of one location.
 /// </summary>
-internal static class UnknownLocationRelays
+internal static partial class UnknownLocationRelays
 {
     [ThreadStatic]
     private static List<UnknownLocationRelay>? current;
@@ -46,7 +48,7 @@ internal static class UnknownLocationRelays
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Method: { } method } call && Lending(call) is { } lending && Find(relays, lending) is null)
+            if(node is InvocationExpression { Method: { } method } call && (Lending(call) ?? Inferring(call)) is { } lending && Find(relays, lending) is null)
             {
                 relays.Add(lending with { Name = IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}") });
             }
@@ -58,14 +60,22 @@ internal static class UnknownLocationRelays
 
     public static UnknownLocationRelay? Of(InvocationExpression call)
     {
-        return current is { Count: > 0 } relays && Lending(call) is { } lending ? Find(relays, lending) : null;
+        return current is { Count: > 0 } relays && (Lending(call) ?? Inferring(call)) is { } lending ? Find(relays, lending) : null;
     }
 
-    public static void Emit(ClassType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Owner, type)) ?? [])
         {
-            UnknownClosingRelays.EmitCopies(relay.Method, relay.Closing, type, relay.Name, relay.Lent, relay.Returned, writer, diagnostics, ref anyEmitted);
+            if(relay.Stated is not null)
+            {
+                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                UnknownClosingRelays.EmitInferred(relay, relay.Stated, writer, diagnostics);
+            }
+            else if(type is ClassType viewed)
+            {
+                UnknownClosingRelays.EmitCopies(relay.Method, relay.Closing, viewed, relay.Name, relay.Lent, relay.Returned, writer, diagnostics, ref anyEmitted);
+            }
         }
     }
 
@@ -126,7 +136,7 @@ internal static class UnknownLocationRelays
         {
             var element = Written(closing, ValuePack.ElementOf(parameter)!);
             var structured = UnknownEntries.HasParts(lent.Viewed, element);
-            return (structured || (UnknownEntries.IsObject(lent.Viewed) && !UnknownEntries.IsObject(element)))
+            return (structured || (UnknownEntries.IsObject(lent.Viewed) ? !UnknownEntries.IsObject(element) : !UnknownEntries.IsArray(written)))
                 && (!UnknownEntries.IsArray(written) || arguments.Any(structured ? IsTypedByCSharp : IsHeldAsObject));
         }
 
@@ -150,6 +160,11 @@ internal static class UnknownLocationRelays
         return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, call.Method!.ParametersList, call.ParameterTypes) is not null;
     }
 
+    private static bool IsBuiltByRelay(InvocationExpression call, Parameter parameter)
+    {
+        return IsCollected(call, parameter) && !UnknownEntries.IsArray(parameter.Type) && !TypeParameterOccurrences.BearsUnknown(parameter.Type);
+    }
+
     private static bool IsArrayOfValues(Expression argument)
     {
         return argument is ImplicitConversionExpression { Operator: null } conversion ? IsArrayOfValues(conversion.Operand) : UnknownEntries.IsArrayOfValues(argument.Type);
@@ -168,7 +183,7 @@ internal static class UnknownLocationRelays
 
     private static List<Parameter> Reached(InvocationExpression call, Method method)
     {
-        return method.ParametersList.FindAll(parameter => TypeParameterOccurrences.In(parameter.Type).Any() && (parameter.Modifier.IsRef
+        return method.ParametersList.FindAll(parameter => (TypeParameterOccurrences.In(parameter.Type).Any() || IsBuiltByRelay(call, parameter)) && (parameter.Modifier.IsRef
             ? call.DefaultClosing is null && LendsLocation(parameter, method)
             : (!parameter.IsFlattened || ValuePack.ElementOf(parameter) is not null)
                 && !LendingConvention.PassesLocation(parameter) && !AsyncLentLocations.TakesCell(method, parameter)));
@@ -195,6 +210,7 @@ internal static class UnknownLocationRelays
     private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, UnknownLocationRelay lending)
     {
         return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Method, lending.Method) && relay.Returned == lending.Returned
+            && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated))
             && (lending.Closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, lending.Closing)) && relay.Lent.Count == lending.Lent.Count
             && relay.Lent.Zip(lending.Lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)
                 && pair.First.IsCollected == pair.Second.IsCollected && ContextKeys.Same(pair.First.Viewed, pair.Second.Viewed)));

@@ -26,10 +26,14 @@ timestamps {
                 archiveArtifacts artifacts: 'book/site.tar.gz', fingerprint: true
             }
             stage('Publish book') {
-                withCredentials([sshUserPrivateKey(credentialsId: 'mist-book-isengard-deploy', keyFileVariable: 'BOOK_SSH_KEY', usernameVariable: 'BOOK_SSH_USER')]) {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'mist-book-deploy-key', keyFileVariable: 'BOOK_SSH_KEY', usernameVariable: 'BOOK_SSH_USER'),
+                    file(credentialsId: 'mist-book-known-hosts', variable: 'BOOK_KNOWN_HOSTS'),
+                    string(credentialsId: 'mist-book-deploy-host', variable: 'BOOK_SSH_HOST'),
+                    string(credentialsId: 'mist-book-revision-url', variable: 'BOOK_REVISION_URL')
+                ]) {
                     withEnv(["BOOK_REVISION=${revision}"]) {
                         sh 'bash book/ci/deploy.sh'
-                        sh 'test "$(curl --fail --silent --show-error http://192.168.1.6:8090/revision.txt)" = "$BOOK_REVISION"'
                     }
                 }
             }

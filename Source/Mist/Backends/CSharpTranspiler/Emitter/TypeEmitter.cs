@@ -389,7 +389,7 @@ internal static partial class TypeEmitter
 
             foreach(var inherited in restated)
             {
-                using var through = Substituting(inherited.Path);
+                using var through = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(concrete!, inherited));
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
@@ -549,6 +549,11 @@ internal static partial class TypeEmitter
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
             accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private
                 : yields && access == Accessibility.Public ? Accessibility.Internal : access);
+        }
+        else if(explicitClosing is null && owner is not null && MethodEmitter.ClosedSignatureAccessibility(method) is var signature
+            && !Declarations.IsAtLeast(signature, Declarations.Effective(owner)))
+        {
+            accessibility = MemberModifierEmitter.Spell(signature == Accessibility.Protected && owner is StructType ? Accessibility.Private : signature);
         }
 
         if(yields)

@@ -2385,7 +2385,10 @@ internal static partial class BodyEmitter
 
             case ConjunctionPattern conjunction:
                 EmitBindingLast(conjunction, hoisted, () => EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
-                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics)));
+                {
+                    writer.Append(Restated(conjunction, operand) is { } narrower ? $"{TypeNameEmitter.EmitUnannotated(narrower)} and " : "");
+                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics);
+                }));
                 break;
 
             case DisjunctionPattern disjunction:

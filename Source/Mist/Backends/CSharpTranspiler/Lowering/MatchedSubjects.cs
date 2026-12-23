@@ -51,6 +51,7 @@ internal sealed class MatchedSubjects(Dictionary<Pattern, IMistType> matched, Ha
                         onCopy = true;
                     }
 
+                    subject = inGuard ? subject : BodyEmitter.Restated(conjunction, operand) ?? subject;
                     subject = Record(operand, held, subject, comparisonSubject, inGuard && !onCopy);
 
                     if(!onCopy)

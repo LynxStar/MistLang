@@ -83,6 +83,76 @@ public sealed class ConvertedViewCopyTests
         Assert.Equal(copied, Copied(parent));
     }
 
+    [Theory]
+    [InlineData("adds its parameter to a list", true)]
+    [InlineData("calls an extension on a list", false)]
+    [InlineData("hands its parameter beside a lambda", false)]
+    [InlineData("infers a type argument from its parameter", false)]
+    [InlineData("calls an overload beside one taking a class", false)]
+    [InlineData("calls an overload beside one taking a number", true)]
+    [InlineData("reads a list as an abstract", false)]
+    [InlineData("hands a list to another class", false)]
+    public void ABaseStaysGenericWhereItsOwnBodyWouldMeanAnotherThingInACopy(string body, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var shelf = Generic("Shelf<>");
+        var held = HandBuiltRefinements.Local(element, "k");
+        var list = HandBuiltRefinements.Local(slots.Closed(shelf, element), "l");
+        var tool = HandBuiltModel.Class("Tool");
+        var number = HandBuiltModel.Struct("Number");
+        number.Assembly = new MistAssembly("System.Runtime", MistAssemblyKind.Ambient);
+
+        Runs(parent, body switch
+        {
+            "adds its parameter to a list" => Call(list, Method(shelf, "Add", shelf.TypeParametersList[0]), held),
+            "calls an extension on a list" => Call(list, new Method("Count", slots.Int, [], default) { DeclaringType = tool, ClrReceiver = default(ParameterModifier) }),
+            "hands its parameter beside a lambda" => Call(null, Method(parent, "Run", element, new FunctionType([], slots.Int)), held, Lambda(HandBuiltModel.Literal(slots.Int, 1L), null)),
+            "infers a type argument from its parameter" => Call(null, Inferring(tool), held),
+            "calls an overload beside one taking a class" => Call(null, Overloaded(parent, element, HandBuiltModel.Class("Y", view)), held),
+            "calls an overload beside one taking a number" => Call(null, Overloaded(parent, element, number), held),
+            "reads a list as an abstract" => HandBuiltRefinements.Local(slots.Closed(Sight(), element), "s"),
+            _ => Call(null, Method(tool, "Take", slots.Closed(shelf, element)), list),
+        });
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a value", true)]
+    [InlineData("a value handed beside an overload", false)]
+    [InlineData("a list", false)]
+    public void ABaseStaysGenericWhereCodeOutsideItWouldMeanAnotherThing(string read, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var type = read == "a list" ? slots.Closed(Generic("Shelf<>"), element) : (IMistType)element;
+        var field = new Field("V", type, default, default) { DeclaringType = parent };
+        parent.FieldsList.Add(field);
+        var value = new FieldReferenceExpression(HandBuiltModel.Node(), field, TypeSubstitution.ForReceiver(slots.Closed(parent, view)).Apply(type, interner: null));
+
+        Runs(derived, read == "a value handed beside an overload" ? Call(null, Overloaded(derived, view, HandBuiltModel.Class("Y", view)), value) : value);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Fact]
+    public void ABaseReachedOnlyThroughARefusedCopyStaysGeneric()
+    {
+        var root = Generic("Root<>");
+        var middle = Generic("Middle<>", root);
+        var element = middle.TypeParametersList[0];
+        _ = Chain(middle, "tuple");
+        HoldAnother(true);
+        Runs(middle, Call(null, Method(root, "Look", root.TypeParametersList[0]), HandBuiltRefinements.Local(element, "k")));
+        Runs(middle, HandBuiltRefinements.Local(slots.Closed(Sight(), element), "s"));
+
+        Assert.False(Copied(middle));
+        Assert.False(Copied(root));
+    }
+
     [Fact]
     public void ABaseThatCannotBeCopiedLeavesAnotherItsCopy()
     {
@@ -124,8 +194,7 @@ public sealed class ConvertedViewCopyTests
     private void Hold(string holding, ClassType derived)
     {
         var element = parent.TypeParametersList[0];
-        var sight = new AbstractType("ISight<>", "Probe", new Scope(null), null, null);
-        sight.TypeParametersList.Add(new TypeParameter("T", 0, sight.Scope, sight));
+        var sight = Sight();
 
         switch(holding)
         {
@@ -201,9 +270,42 @@ public sealed class ConvertedViewCopyTests
             new FunctionType([], (result ?? returned)!.Type));
     }
 
-    private Method Method(ClassType owner, string name, IMistType taken)
+    private static AbstractType Sight()
     {
-        var method = new Method(name, slots.Int, [new Parameter("k", taken)], default) { DeclaringType = owner };
+        var sight = new AbstractType("ISight<>", "Probe", new Scope(null), null, null);
+        sight.TypeParametersList.Add(new TypeParameter("T", 0, sight.Scope, sight));
+        return sight;
+    }
+
+    private static void Runs(ClassType owner, Expression value)
+    {
+        owner.MethodsList.Add(new Method($"Go{owner.MethodsList.Count}", UnknownType.Instance, [], default) { DeclaringType = owner, Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(value)) });
+    }
+
+    private static InvocationExpression Call(Expression? receiver, Method method, params Expression[] arguments)
+    {
+        Expression callee = receiver is null ? new MethodReferenceExpression(HandBuiltModel.Node(), method)
+            : new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, method.ParametersList.ConvertAll(parameter => parameter.Type));
+    }
+
+    private Method Overloaded(ClassType owner, IMistType taken, IMistType other)
+    {
+        _ = Method(owner, "Pick", other);
+        return Method(owner, "Pick", taken);
+    }
+
+    private Method Inferring(ClassType owner)
+    {
+        var item = new TypeParameter("U", 0, new Scope(null), null!);
+        var method = new Method("Same", slots.Int, [new Parameter("u", item)], default) { DeclaringType = owner };
+        method.TypeParametersList.Add(item);
+        return method;
+    }
+
+    private Method Method(ClassType owner, string name, params IMistType[] taken)
+    {
+        var method = new Method(name, slots.Int, [.. taken.Select((type, i) => new Parameter($"k{i}", type))], default) { DeclaringType = owner };
         owner.MethodsList.Add(method);
         return method;
     }
@@ -216,10 +318,12 @@ public sealed class ConvertedViewCopyTests
         return derived;
     }
 
-    private ClassType Generic(string name)
+    private ClassType Generic(string name, ClassType? over = null)
     {
-        var type = HandBuiltModel.Class(name);
-        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        var item = new TypeParameter("T", 0, new Scope(null), null!);
+        var type = HandBuiltModel.Class(name, over is null ? null : slots.Closed(over, item));
+        type.TypeParametersList.Add(over is null ? new TypeParameter("T", 0, type.Scope, type) : item);
+        unit.Types.Add(type);
         _ = slots.Refinements.Built.Model.RegisterType(type);
         return type;
     }

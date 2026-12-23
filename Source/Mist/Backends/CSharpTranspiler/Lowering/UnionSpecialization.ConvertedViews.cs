@@ -27,6 +27,7 @@ internal sealed partial class UnionSpecialization
             if(widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
+                refused.UnionWith(asked.Where(each => !plan.types.ContainsKey(each)));
                 continue;
             }
 
@@ -51,7 +52,8 @@ internal sealed partial class UnionSpecialization
         var added = types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToList();
         return !IsEndless
             && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model));
+            && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model))
+            && new CopiedBodies(model, added.ToDictionary()).KeepMeaning();
     }
 
     private static bool IsExtended(MemberType type, ProgramModelClass model)

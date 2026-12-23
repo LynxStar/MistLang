@@ -273,6 +273,7 @@ internal static partial class PostfixBinder
 
         var (returnType, catchAdapter) = ClrCatch.Adapt(selected, declaredReturn, context.Resolver.ConstructTask, interner);
 
+        var yieldsTask = TaskResult.IsTask(returnType);
         if(group.IsConditional)
         {
             returnType = OptionalLifting.Lift(
@@ -327,7 +328,7 @@ internal static partial class PostfixBinder
             InAsyncContext = ctx.IsAsyncContext,
         };
 
-        return TaskResult.IsDrop(selected) ? invocation : AutoDrop(invocation, ctx, context);
+        return TaskResult.IsDrop(selected) || !yieldsTask ? invocation : AutoDrop(invocation, ctx, context);
     }
 
     /// <summary>
@@ -346,9 +347,10 @@ internal static partial class PostfixBinder
         // A POSITION WANTING THE TASK suppresses the insertion as surely as an async context does:
         // `Task<int> t = f();` asks for what f returns, and unwrapping it there would answer with a
         // type the position rejected.
-        if(ctx.IsAsyncContext
-            || (ctx.TargetType is { } target && TaskResult.IsTask(target))
-            || !TaskResult.IsTask(invocation.Type))
+        var wanted = invocation.Receiver is MemberAccessExpression { IsConditional: true } && ctx.TargetType is { } optional
+            ? OptionalUnion.InnerType(optional) ?? optional
+            : ctx.TargetType;
+        if(ctx.IsAsyncContext || (wanted is not null && TaskResult.IsTask(wanted)))
         {
             return invocation;
         }
@@ -367,15 +369,20 @@ internal static partial class PostfixBinder
     internal static Expression BindDrop(
         Storm.Runtime.SyntaxNode node, Expression task, bool isImplicit, BindingContext ctx, BuilderContext context)
     {
+        var present = OptionalUnion.InnerType(task.Type);
         var (found, constructed, _) = MemberResolution.Resolve(
-            task.Type, "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
+            present ?? task.Type, "Drop", MemberVisibility.InstanceOnly, node, context, ctx.Scope);
 
         if(found is not MethodGroupResult { Methods.Count: > 0 } group)
         {
             return new ErrorExpression(node);
         }
 
-        var callee = new MethodGroupExpression(node, task, "Drop", group.Methods, constructed) { Paths = group.Paths };
+        var callee = new MethodGroupExpression(node, task, "Drop", group.Methods, constructed, isConditional: present is not null)
+        {
+            Paths = group.Paths,
+            BoundReceiverType = present,
+        };
 
         return BindInvocation(node, callee, arguments: null, typeArguments: null, ctx, context, isImplicit);
     }
@@ -393,6 +400,11 @@ internal static partial class PostfixBinder
         if(!OptionalUnion.AdmitsConditionalAccess(receiver.Type))
         {
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true);
+        }
+
+        if(memberName == "Drop" && receiver is InvocationExpression { IsImplicit: true } inserted && TaskResult.Dropped(inserted) is { } task)
+        {
+            receiver = task;
         }
 
         var interner = context.ProgramModel.TypeInterner;
@@ -425,7 +437,7 @@ internal static partial class PostfixBinder
 
         return new MemberAccessExpression(
             node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
-        { BoundReceiverType = projected };
+        { BoundReceiverType = projected, PresentType = resolved };
     }
 
     private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)

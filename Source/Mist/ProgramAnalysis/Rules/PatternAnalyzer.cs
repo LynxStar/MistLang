@@ -257,12 +257,27 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
             || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || (!asksOnly && IsTextWithout(held, tested))
             || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
 
         return OptionalUnion.IsVoid(tested) || CanMatch(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    }
+
+    // C# answers a bare `is` of an interface string lacks, and refuses every other pattern that names one.
+    private static bool IsTextWithout(IMistType held, IMistType tested)
+    {
+        return ConversionRelation.Unrefined(held).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
+            && Definition(ConversionRelation.Unrefined(tested)) is AbstractType contract && !Underived(ConversionRelation.Unrefined(held), contract)
+            && !IsSequenceOfCharacters(ConversionRelation.Unrefined(tested));
+    }
+
+    private static bool IsSequenceOfCharacters(IMistType tested)
+    {
+        return tested is ConstructedType { TypeArguments: [var element] } closing && closing.Definition.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
+            && (Comparability.IsIndeterminate(element) || ConversionRelation.Unrefined(element).FullyQualifiedName == WellKnownTypes.Char.FullyQualifiedName);
     }
 
     internal static bool CanMatch(IMistType input, IMistType tested, TypeInterner? interner)
@@ -390,9 +405,14 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                     ConversionClassifier.Normalized(wide.NarrowedType, interner)),
             ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } wide }
                 when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } narrow }
-                => SameConstant(first, second) && (Requirement.Unrefined(input) is not UnknownType || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
+                => SameConstant(first, second) && (!HoldsSeveralTypes(input, interner) || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
             _ => false,
         };
+    }
+
+    private static bool HoldsSeveralTypes(IMistType input, TypeInterner interner)
+    {
+        return Requirement.Unrefined(OptionalLifting.NonVoidPortion(input, interner)) is UnknownType or TypeParameter or UnionType;
     }
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)

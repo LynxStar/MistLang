@@ -281,7 +281,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitEntering(expression, entered ?? target, writer, diagnostics, keepsDelegate: entered is not null);
+        EmitEntering(expression, entered ?? target, writer, diagnostics, keepsDelegate: entered is IFunctionType);
     }
 
     private static void EmitPinnedArgument(

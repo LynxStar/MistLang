@@ -205,6 +205,23 @@ public sealed class NestedUnionWideningTests
         AssertStays(!widened, container, copy);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyInsideAWidenedDeclarationGrantsTheProtectedArgumentItExposes(bool widened)
+    {
+        var holder = Declare("Holder", outer, Accessibility.Protected);
+        inner = Declare("Inner<,>", Declare("Within", holder));
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        AddMethod(inner, Parameter(inner, "B"), Accessibility.Public);
+        Widen(widened ? holder : source.Built.Type("Int32"));
+        _ = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(widened, UnionSpecialization.GrantsAssemblyAccess(shown));
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null, Accessibility access = Accessibility.Public)
     {
         var type = source.Class(name, declaring, access);

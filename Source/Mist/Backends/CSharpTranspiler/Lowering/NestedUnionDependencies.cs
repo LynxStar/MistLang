@@ -38,6 +38,11 @@ internal sealed partial class NestedUnionDependencies
             Grant(type, widened);
         }
 
+        Widen(widened);
+    }
+
+    private void Widen(Queue<IMistType> widened)
+    {
         while(widened.TryDequeue(out var type))
         {
             foreach(var exposed in Exposed(type).SelectMany(Named).Where(exposed => !IsWithin(exposed, Definition(type))))

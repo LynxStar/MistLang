@@ -154,6 +154,12 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return null;
     }
 
+    public static IEnumerable<IMistType> Exposed(ConstructedType instance, CarrierVisibility.Site site)
+    {
+        var copy = new EmittedCopy(instance, site);
+        return SignatureTypes((MemberType)instance.Definition, exposedOnly: true, copy).Select(type => copy.Substitution.Apply(type, interner: null));
+    }
+
     private static bool NamesFurther(ConstructedType instance, MemberType definition, CarrierVisibility.Site site, FurtherNames further)
     {
         bool named(bool exported, bool widened)

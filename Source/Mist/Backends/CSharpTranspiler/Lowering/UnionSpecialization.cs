@@ -155,13 +155,14 @@ internal sealed partial class UnionSpecialization
         List<ConstructedType> instances = [.. types.Values.SelectMany(instances => instances)];
         dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving: []);
         var moving = dependencies.NeededMoves(model, instances);
-        if(moving.Count == 0)
+        if(moving.Count > 0)
         {
-            return dependencies;
+            dependencies = null;
+            dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving);
         }
 
-        dependencies = null;
-        return new NestedUnionDependencies(model, instances, methods.Keys, moving);
+        dependencies.CoverExposures(instances);
+        return dependencies;
     }
 
     internal static bool GrantsAssemblyAccess(IMistType type)

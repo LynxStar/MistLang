@@ -483,7 +483,8 @@ internal static class MethodEmitter
             }
         }
 
-        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed) : (member, null);
+        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed)
+            : (member, SignatureTypes(member).Select(type => SlotLift.BoundClosing(TaskResult.Of(type) ?? type, declarer)).FirstOrDefault(found => found is not null));
     }
 
     internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)

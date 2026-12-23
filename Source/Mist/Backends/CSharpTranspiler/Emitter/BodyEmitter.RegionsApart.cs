@@ -3,10 +3,12 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -31,7 +33,7 @@ internal static partial class BodyEmitter
             _ => [],
         };
 
-        return roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(root.Type))
+        return roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
             .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement))).Where(apart => apart.Owed.Count > 0);
     }
 
@@ -119,7 +121,12 @@ internal static partial class BodyEmitter
     private static bool DeconstructsInPlace(Expression initializer)
     {
         return initializer is TupleLiteralExpression literal
-            && (literal.ContextualSlots is not null || literal.Elements.Any(element => RefStructs.Is(element.Type)));
+            && literal.Elements.Select(element => element.Type).Concat(literal.ContextualSlots ?? []).Any(RefStructs.Is);
+    }
+
+    private static IMistType EvaluatedType(Expression root)
+    {
+        return root is TupleLiteralExpression { ContextualSlots: { } slots } ? new TupleType(slots) : root.Type;
     }
 
     internal static void EmitLoopTest(Expression condition, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -139,8 +146,9 @@ internal static partial class BodyEmitter
         var bindings = guarded is null ? [] : Bindings(root);
         var carried = bindings.FindAll(binding => Reads(guarded!, binding))
             .ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding), IsAssigned: Assigns(root, binding, whenTrue: true)));
-        var type = TypeNameEmitter.EmitInferable(root.Type);
-        writer.WriteLine($"{type} {result} = {(type == "var" ? AnonymousReach.DefaultWitness(root.Type) : "default!")};");
+        var evaluatedType = EvaluatedType(root);
+        var type = TypeNameEmitter.EmitInferable(evaluatedType);
+        writer.WriteLine($"{type} {result} = {(type == "var" ? AnonymousReach.DefaultWitness(evaluatedType) : "default!")};");
         foreach(var (binding, name, isAssigned) in carried)
         {
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {name}{(isAssigned ? " = default!" : "")};");

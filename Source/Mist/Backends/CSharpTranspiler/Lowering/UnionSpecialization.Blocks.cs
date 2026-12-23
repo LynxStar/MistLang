@@ -51,9 +51,9 @@ internal sealed partial class UnionSpecialization
             }))).ToDictionary();
         }
 
-        public Method Getter(Property property)
+        public Method? Getter(Property property)
         {
-            return getters[property];
+            return getters.GetValueOrDefault(property);
         }
 
         public IEnumerable<Method>? Copy(TypeParameter parameter)
@@ -63,7 +63,7 @@ internal sealed partial class UnionSpecialization
                 return null;
             }
 
-            List<Method> members = [.. block.MethodsList, .. block.PropertiesList.Select(Getter)];
+            List<Method> members = [.. block.MethodsList, .. block.PropertiesList.Select(property => getters[property])];
 
             foreach(var member in members.Where(member => !parameters.ContainsKey(member)))
             {

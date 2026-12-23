@@ -248,6 +248,26 @@ public sealed class UnionSpecializationAdmissionTests
     }
 
     [Fact]
+    public void APropertyOfABlockDeclaringNoParameterKeepsItsOneGetter()
+    {
+        var (block, key) = GenericBlock();
+        block.TypeParametersList.Clear();
+        block.ResolvedReceiverType = built.Type("Int32");
+        var property = new Property("Head", built.Type("Boolean"), Public) { Getter = new PropertyAccessor() };
+        block.PropertiesList.Add(property);
+        built.Model.GenericCalls.RecordRead(property, TypeSubstitution.ForParameters([key], [built.Type("Boolean")]));
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
+
+        Assert.Contains("get_Head(this int self", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
     public void ABlockMemberCallingItselfAtAGrowingArgumentIsRefused()
     {
         var (block, key) = GenericBlock();

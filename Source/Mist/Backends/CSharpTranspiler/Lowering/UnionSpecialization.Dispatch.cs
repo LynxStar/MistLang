@@ -73,7 +73,8 @@ internal sealed partial class UnionSpecialization
                 call.TypeArguments)
             { BlockClosing = call.Method.BlockClosing }),
             .. model.GenericCalls.Extended.Select(method => new MethodUse(method.SourceDeclaration ?? method, []) { BlockClosing = method.BlockClosing }),
-            .. model.GenericCalls.Read.Select(read => new MethodUse(blocks.Getter(read.Property), []) { BlockClosing = read.Closing }),
+            .. model.GenericCalls.Read.SelectMany(read => blocks.Getter(read.Property) is { } getter
+                ? new[] { new MethodUse(getter, []) { BlockClosing = read.Closing } } : []),
         ];
     }
 

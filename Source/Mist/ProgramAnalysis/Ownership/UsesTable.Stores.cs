@@ -420,7 +420,7 @@ internal static partial class UsesTable
             }
 
             if(index.Type is UnionType union && union.Constituents.Any(part => part is not IQualifiedType
-                && (view.IsOwnedValue(part) || LocalLifetimes.IsRelevant(part) || TaskResult.Awaits(part))))
+                && (view.IsOwnedValue(part) || LocalLifetimes.RunsKnownRelevantDrop(part) || TaskResult.Awaits(part))))
             {
                 return [RetainedRefusal(node, "the displaced alternative may carry an owning obligation")];
             }

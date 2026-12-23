@@ -2,6 +2,8 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -54,6 +56,27 @@ public sealed class ConstraintClosingSiteTests
         var finding = Assert.Single(fragment.Run(new ConstraintAnalyzer()));
         Assert.Equal("MIST0178", finding.Number.Value);
         Assert.Equal("hand-built.mist", finding.Location.Path);
+        Assert.Equal(56, finding.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AClrExtensionCallIsJudgedByItsBlocksStructConstraint()
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        var block = new ExtensionBlock("c", "Probe", new Scope(null), null) { ResolvedReceiverType = parameter };
+        block.TypeParametersList.Add(parameter);
+        var hue = HandBuiltModel.Enum("Hue", built.Type("Int32"));
+        var size = new Method("Size", built.Type("Int32"), [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClosedBlock = block,
+            BlockClosing = TypeSubstitution.ForParameters([parameter], [hue]),
+        };
+
+        var finding = Assert.Single(built.Analyze(new ConstraintAnalyzer(), FrameFragments.Call(size, HandBuiltModel.Literal(hue), 55)));
+
+        Assert.Equal("MIST0178", finding.Number.Value);
         Assert.Equal(56, finding.Position().Start.Column);
     }
 }

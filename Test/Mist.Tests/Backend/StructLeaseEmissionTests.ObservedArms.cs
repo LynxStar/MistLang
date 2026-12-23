@@ -154,9 +154,9 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Theory]
-    [InlineData("optional", ".Held.GetValueOrDefault().Inner")]
-    [InlineData("union", ".Held.AsBoxOrNull.GetValueOrDefault().Inner")]
-    public void AStructWrittenInsideAnOptionalOrAUnionIsReadFromOneCopyByEveryArm(string carrier, string opened)
+    [InlineData("optional", @"MistOwnership\.NarrowedPayload\(in \w+\.Held\)\.Inner")]
+    [InlineData("union", @"\w+\.Held\.StoredBox\.Inner")]
+    public void AStructWrittenInsideAnOptionalOrAUnionIsReadInItsOwnStorageByEveryArm(string carrier, string location)
     {
         var (structure, next) = WritesAndDrops();
         var box = HandBuiltModel.OwnedStruct("Box");
@@ -167,11 +167,10 @@ public sealed partial class StructLeaseEmissionTests
         var code = EmitHeld([structure, box], held, Arm(tested(Tests(structure, next, Equal(2)), null), Number(3)),
             Arm(tested(new ConjunctionPattern(HandBuiltModel.Node(), structure, [Tests(structure, next, Equal(1)), Holding(structure, IntegerField(structure), Equal(1), null)]), whole), Peek(whole)));
 
-        var copies = Regex.Matches(code, @"\(\((?<copy>__e\d+) = \w+(?<read>[\w.()]*\.Inner)\)").Select(found => (Copy: found.Groups["copy"].Value, Read: found.Groups["read"].Value)).Distinct();
-        var (copy, read) = Assert.Single(copies);
-        Assert.Equal(opened, read);
-        var members = Regex.Matches(code, @"\(\(__e\d+ = (?<read>\w+\.(Next|N))\)");
-        Assert.Equal([$"{copy}.Next", $"{copy}.Next", $"{copy}.N"], members.Select(found => found.Groups["read"].Value));
+        var reads = Regex.Matches(code, $@"\(\((?<cell>__e\d+) = {location}\.(?<member>Next|N)\)");
+        Assert.Equal(["Next", "Next", "N"], reads.Select(found => found.Groups["member"].Value));
+        Assert.Equal(reads[0].Groups["cell"].Value, reads[1].Groups["cell"].Value);
+        Assert.DoesNotMatch(@"__e\d+ = [^=]*\.Inner\)", code);
 
         PropertyPattern tested(Pattern test, LocalVariable? binding)
         {

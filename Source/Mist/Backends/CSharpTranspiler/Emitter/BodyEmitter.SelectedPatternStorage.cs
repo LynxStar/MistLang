@@ -115,12 +115,13 @@ internal static partial class BodyEmitter
         });
     }
 
-    private static string SelectedLocation(string tag, IReadOnlyList<string> locations)
+    private static string SelectedLocation(string tag, IReadOnlyList<string> locations, bool byRef = true)
     {
+        var direction = byRef ? "ref " : "";
         var location = locations[^1];
         for(var i = locations.Count - 2; i >= 0; i--)
         {
-            location = $"({tag} == {i} ? ref {locations[i]} : ref {location})";
+            location = $"({tag} == {i} ? {direction}{locations[i]} : {direction}{location})";
         }
 
         return location;

@@ -61,6 +61,7 @@ internal sealed class CompilationUnitBuilder
         for(var i = firstExtension; i < context.PendingExtensions.Count; i++)
         {
             context.PendingExtensions[i].Unit = modelUnit;
+            context.PendingExtensions[i].Assembly = assembly;
         }
 
         assembly.CompilationUnits.Add(modelUnit);

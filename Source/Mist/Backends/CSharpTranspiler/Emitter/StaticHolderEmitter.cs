@@ -27,7 +27,7 @@ internal static class StaticHolderEmitter
     {
         foreach(var field in flattened.Fields.Where(field => !field.Field.Modifiers.IsStatic))
         {
-            FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics, deferInitializer: deferInstanceInitializers);
+            FieldEmitter.Emit(field, type, inReadonlyType, writer, diagnostics, deferInitializer: deferInstanceInitializers);
             anyEmitted = true;
         }
 
@@ -41,7 +41,7 @@ internal static class StaticHolderEmitter
             if(member is Field field)
             {
                 using var copy = BodyEmitter.CopyingStatics(type, field.DeclaringType);
-                FieldEmitter.Emit(fields[field], inReadonlyType, writer, diagnostics, deferInitializer: initializeInConstructor);
+                FieldEmitter.Emit(fields[field], type, inReadonlyType, writer, diagnostics, deferInitializer: initializeInConstructor);
                 anyEmitted = true;
             }
             else if(member is Property property)

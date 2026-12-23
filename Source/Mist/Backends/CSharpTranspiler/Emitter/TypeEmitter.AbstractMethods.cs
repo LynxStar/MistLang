@@ -22,13 +22,20 @@ internal static partial class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        var prefix = hides ? "new " : "";
+        var access = MemberAccessibility.Of(Accessibility.Public, method.DeclaringType, method);
+        if(UnionSpecialization.CopyOf(method) is not null)
+        {
+            access = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, access);
+        }
+
+        var hiding = hides ? "new " : "";
+        var prefix = (access == Accessibility.Public ? "" : MemberModifierEmitter.Spell(access)) + hiding;
         if(ConstructionLowering.TracksAbstractDispatch(method))
         {
             var runtime = ConstructionLowering.Runtime();
             var signature = MethodEmitter.EmitSignature(method, diagnostics, out var name,
                 leadingParameter: $"{runtime}.Call {ConstructionLowering.CallParameter}", trackConstruction: true);
-            WriteHeader($"internal {prefix}{signature}", MethodEmitter.ConstraintLines(method), writer);
+            WriteHeader($"internal {hiding}{signature}", MethodEmitter.ConstraintLines(method), writer);
             using(writer.Block())
             {
                 ConstructionDispatch.EmitReferenceLinks(method, writer);
@@ -39,14 +46,8 @@ internal static partial class TypeEmitter
             writer.WriteBlankLine();
             if(ConstructionDispatch.HasConstrainedCalls(method))
             {
-                ConstructionDispatch.EmitConstrainedMethod(method, prefix, writer, diagnostics);
+                ConstructionDispatch.EmitConstrainedMethod(method, hiding, writer, diagnostics);
             }
-        }
-
-        if(UnionSpecialization.CopyOf(method) is not null)
-        {
-            var access = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, Accessibility.Public);
-            prefix = (access == Accessibility.Public ? "" : MemberModifierEmitter.Spell(access)) + prefix;
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);

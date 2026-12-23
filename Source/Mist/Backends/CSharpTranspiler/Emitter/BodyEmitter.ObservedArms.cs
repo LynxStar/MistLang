@@ -1,12 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -26,8 +24,9 @@ internal static partial class BodyEmitter
     {
         var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
         var held = HeldType(choice, storage);
-        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
-            || (!(TestedInPlace(choice.Scrutinee) && SameLocationType(held, choice.Scrutinee.Type)) && arms.Any(arm => WritesTestedCopy(arm.Pattern)))
+        var whole = SameLocationType(held, choice.Scrutinee.Type);
+        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type) || WritesOpenedCopy(arm.Pattern))
+            || (!(whole && TestedInPlace(choice.Scrutinee)) && arms.Any(arm => WritesTestedCopy(arm.Pattern)))
             || ObserveArmTests(choice, arms, storage, held) is not var (reads, tests))
         {
             return null;
@@ -74,51 +73,31 @@ internal static partial class BodyEmitter
         };
     }
 
+    private static bool WritesOpenedCopy(Pattern pattern)
+    {
+        return BodyWalker.DescendantsAndSelf(pattern).Any(node => node switch
+        {
+            PropertySubpattern part => opens(part.MemberType, part.Pattern),
+            ListPatternElement { Subpattern: { } part, ScrutineeType: { } type } => opens(type, part),
+            TuplePattern tuple when TypeNameEmitter.TupleSlots(OptionalUnion.InnerType(tuple.NarrowedType) ?? tuple.NarrowedType) is { } slots => slots.Zip(tuple.Elements).Any(slot => opens(slot.First, slot.Second)),
+            _ => false,
+        });
+
+        static bool opens(IMistType type, Pattern part)
+        {
+            return TypeNameEmitter.Closed(type) is UnionType && WritesTestedCopy(part);
+        }
+    }
+
     private static bool WritesTestedCopy(Pattern pattern)
     {
         return pattern switch
         {
             PropertyPattern property => TypeNameEmitter.IsValueKind(property.NarrowedType)
-                && property.Subpatterns.Any(part => RunsGetter(part) && PatternCalls.TestsOrBinds(part.Pattern) && WritesOwnStruct(((PropertyResult)part.Member).Property)),
+                && property.Subpatterns.Any(part => RunsGetter(part) && PatternCalls.TestsOrBinds(part.Pattern) && StructWrites.ByGetter(((PropertyResult)part.Member).Property)),
             ListPattern list => TypeNameEmitter.IsValueKind(list.NarrowedType),
             TuplePattern => false,
             _ => Parts(pattern).Any(WritesTestedCopy),
-        };
-    }
-
-    private static bool WritesOwnStruct(Property property)
-    {
-        var getter = property.Getter;
-        if(property.Modifiers.IsReadonly || property.DeclaringType is not StructType { Modifiers.IsReadonly: false }
-            || ((object?)getter?.Body ?? getter?.ExpressionBody) is not { } body)
-        {
-            return !property.Modifiers.IsReadonly && property.DeclaringType is not StructType { Modifiers.IsReadonly: true };
-        }
-
-        var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
-        var read = nodes.OfType<MemberAccessExpression>().Where(access => access.Member is FieldResult).Select(access => access.Receiver)
-            .ToHashSet(ReferenceEqualityComparer.Instance);
-        return nodes.Exists(node => node switch
-        {
-            ThisExpression => !read.Contains(node),
-            AssignmentExpression assignment => InOwnStruct(assignment.Target),
-            CompoundAssignmentExpression compound => InOwnStruct(compound.Target),
-            ReplaceExpression or SwapExpression or FlagChangeExpression or LocalDeclarationStatement { Local.IsRef: true } or PropertyReferenceExpression { Property.Modifiers.IsStatic: false } => true,
-            InvocationExpression call => (call.Method?.Modifiers.IsReadonly != true && InOwnStruct(call.Receiver))
-                || call.Arguments.Where((argument, at) => InOwnStruct(argument) && (call.Parameters?.ElementAtOrDefault(at) is not { } parameter || LendingConvention.PassesLocation(parameter))).Any(),
-            _ => false,
-        });
-    }
-
-    private static bool InOwnStruct(Expression? location)
-    {
-        return location switch
-        {
-            ThisExpression => true,
-            FieldReferenceExpression { Field.Modifiers.IsStatic: false } => true,
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: { } receiver } => receiver is ThisExpression
-                || (TypeNameEmitter.IsValueKind(receiver.Type) && InOwnStruct(receiver)),
-            _ => false,
         };
     }
 }

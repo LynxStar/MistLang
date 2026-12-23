@@ -64,19 +64,45 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void AGetterThatWritesItsStructRunsOnTheCopyEachArmTests(bool writes)
+    [InlineData("assignment", true)]
+    [InlineData("call", true)]
+    [InlineData("read", false)]
+    public void AGetterThatWritesItsStructRunsOnTheCopyEachArmTests(string body, bool writes)
     {
         var structure = Affine();
         var count = IntegerField(structure);
-        var next = Computed(structure, HandBuiltModel.Block(Write(new ThisExpression(HandBuiltModel.Node(), structure), count), Return(Number(1))));
+        var self = new ThisExpression(HandBuiltModel.Node(), structure);
+        var up = new Method("Up", model.Type("Int32"), [], Public) { DeclaringType = structure, Body = HandBuiltModel.Block(Write(self, count), Return(Number(1))) };
+        var next = Computed(structure, body switch
+        {
+            "assignment" => HandBuiltModel.Block(Write(self, count), Return(Number(1))),
+            "call" => HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), up), [], up.ReturnType, up, []))),
+            _ => HandBuiltModel.Block(Return(Access(self, count))),
+        });
         var whole = Whole(structure);
-        next = writes ? next : Computed(structure, HandBuiltModel.Block(Return(Access(new ThisExpression(HandBuiltModel.Node(), structure), count))));
 
         var code = EmitValue(FieldChoice(structure, "", whole, next, Peek(whole), Number(3)));
 
         Assert.Equal(writes, code.Contains(".Held is { Next: 1 }", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWritingGetterOfAnOptionalMemberSharesOneCopyWithTheMembersBesideIt(bool optional)
+    {
+        var inner = HandBuiltModel.Struct("Inner");
+        var count = IntegerField(inner);
+        var next = Computed(inner, HandBuiltModel.Block(Write(new ThisExpression(HandBuiltModel.Node(), inner), count), Return(Number(1))));
+        var structure = Affine();
+        var part = new Property("Part", optional ? new UnionType([inner, model.Type("Void")]) : inner, Public) { DeclaringType = structure, Getter = new PropertyAccessor { IsAuto = true } };
+        var holder = HandBuiltModel.Class("Holder");
+        var field = new Field("Held", structure, default, Public) { DeclaringType = holder };
+        var whole = Whole(structure);
+        var choice = Choose(Access(Ref(new LocalVariable("holder", holder)), field),
+            Arm(Tests(structure, part, Tests(inner, next, Equal(2))), Number(3)), Arm(Tests(structure, part, Tests(inner, next, Equal(1)), whole), Peek(whole)), Fallback(structure, Number(3)));
+
+        Assert.Equal(optional, EmitValue(choice).Contains(".Held is { Part: { Next: 1 } }", StringComparison.Ordinal));
     }
 
     [Fact]

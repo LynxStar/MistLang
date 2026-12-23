@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -63,6 +65,65 @@ public sealed class DuplicateNameTests
         Assert.Equal("MIST0722", finding.Number.Value);
         Assert.Equal(DiagnosticHelper.ResolveLocation(later).Location, finding.Location);
         Assert.Equal(DiagnosticHelper.ResolveLocation(HandBuiltModel.Node(10)).Location, Assert.Single(finding.Related).Location);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("parameter", "ordinary", true)]
+    [InlineData("context-clause", "ordinary", true)]
+    [InlineData("parameter", "dependent", false)]
+    [InlineData("parameter", "pack", false)]
+    [InlineData("parameter", "of-the-type", false)]
+    [InlineData("other-name", "ordinary", false)]
+    public void AParameterDoesNotRepeatItsMethodsTypeParameter(string named, string typeParameter, bool refused)
+    {
+        var type = fragment.Class("Program");
+        var node = DeclarationFragments.At<ParameterNode>(30);
+        var method = new Method("G", fragment.Built.Type("Int32"), [], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(20) };
+        var declared = typeParameter == "of-the-type" ? DeclarationFragments.Parameter(type, type.Scope, "T") : DeclarationFragments.Parameter(method, type.Scope, "T");
+        declared.IsDependent = typeParameter is "dependent" or "pack";
+        declared.PackKind = typeParameter == "pack" ? TypePackKind.Unbracketed : TypePackKind.None;
+
+        if(named == "context-clause")
+        {
+            method.ContextBindingsList.Add(new ContextBinding(type, "T") { Node = node });
+        }
+        else
+        {
+            method.ParametersList.Add(new Parameter(named == "other-name" ? "t" : "T", type) { DeclarationNode = node });
+        }
+
+        Assert.Equal(refused ? [("T", node)] : [], DuplicateNames.InSignature(method).Select(repeat => (repeat.Name, repeat.Later)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARepeatedTypeParameterNameIsReportedAtTheParameter(bool extension)
+    {
+        var parameter = DeclarationFragments.At<ParameterNode>(30);
+        var method = new Method("G", fragment.Built.Type("Int32"), [new Parameter("T", fragment.Built.Type("Int32")) { DeclarationNode = parameter }], DeclarationFragments.Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(20),
+        };
+        _ = DeclarationFragments.Parameter(method, fragment.Class("Program").Scope, "T");
+
+        if(extension)
+        {
+            var block = new ExtensionSignatureFragments().Block(fragment.Built.Type("Int32"));
+            block.MethodsList.Add(method);
+            fragment.Extensions.Add(block);
+        }
+        else
+        {
+            fragment.Class("Holder").MethodsList.Add(method);
+        }
+
+        var finding = Assert.Single(fragment.Run(new DeclarationShapeAnalyzer()));
+
+        Assert.Equal("MIST0723", finding.Number.Value);
+        Assert.Equal(DiagnosticHelper.ResolveLocation(parameter).Location, finding.Location);
     }
 
     private SyntaxNode Declare(MemberType type, string kind, string name, int offset)

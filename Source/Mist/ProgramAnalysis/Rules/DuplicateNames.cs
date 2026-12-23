@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -33,6 +34,27 @@ internal static class DuplicateNames
                 }
             }
         }
+    }
+
+    public static IEnumerable<NameRepeat> InSignature(Method method)
+    {
+        var declared = method.ParametersList.Select(parameter => (parameter.Name, Node: parameter.DeclarationNode ?? method.DeclarationNode))
+            .Concat(method.ContextBindingsList.Select(binding => (Name: binding.Identifier, Node: binding.Node ?? method.DeclarationNode)));
+
+        foreach(var (name, node) in declared)
+        {
+            if(node is not null && method.TypeParametersList.Find(parameter => !parameter.IsDependent && parameter.Name == name) is { } repeated)
+            {
+                yield return new NameRepeat(name, node, Declaration(method, repeated.Ordinal));
+            }
+        }
+    }
+
+    private static SyntaxNode? Declaration(Method method, int ordinal)
+    {
+        return (method.DeclarationNode as MethodDeclarationNode)?.TypeParams is { } parameters
+            ? parameters.TypeParameters.Prepend(parameters.TypeParameter).ElementAtOrDefault(ordinal)
+            : null;
     }
 }
 

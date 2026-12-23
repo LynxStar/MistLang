@@ -95,4 +95,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("member", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ParameterNamedLikeTypeParameter = new(
+        DiagnosticNumber.Mint("MIST0723"),
+        Title: "Parameter named like a type parameter",
+        Template: "Parameter '{parameter}' has the name of a type parameter of '{method}'.",
+        Description: "A generic method declares its type parameters and its parameters in one scope, where a name is declared once, so a parameter, or the name a 'with' clause gives a context value, cannot repeat the name of one of the method's own type parameters. Rename one of the two. A type parameter of the enclosing type belongs to another scope, and a parameter can repeat its name.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("method", SlotKind.Name)]);
 }

@@ -47,7 +47,22 @@ internal static class ReadonlySetters
     public static bool EmitsInit(Property property, IMistType? emittedIn = null)
     {
         return property.Setter is { } setter
-            && (setter.IsInit ? !SettableByAncestors(property, emittedIn) : (inScope?.Contains(property) == true && (emittedIn is not StructType || ReferenceEquals(emittedIn, property.DeclaringType))));
+            && (AbsorbedReadonly(property, emittedIn)
+                || (setter.IsInit
+                    ? !SettableByAncestors(property, emittedIn)
+                    : inScope?.Contains(property) == true && (emittedIn is not StructType || ReferenceEquals(emittedIn, property.DeclaringType))));
+    }
+
+    /// <summary>
+    /// Whether a plain <c>get; set;</c> property is absorbed by a readonly struct, whose members are all readonly
+    /// (readonly-contexts Requirement 8.1): C# lets that struct have no automatic <c>set</c>, and
+    /// <see cref="AbsorbedStorage"/> writes the storage for the ancestor's constructor.
+    /// </summary>
+    public static bool AbsorbedReadonly(Property property, IMistType? emittedIn)
+    {
+        return property is { Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false }, Modifiers.IsStatic: false }
+            && emittedIn is StructType { IsReadonly: true } absorbing && !ReferenceEquals(absorbing, property.DeclaringType)
+            && BackingStorage.DeclaredField(property) is null;
     }
 
     /// <summary>

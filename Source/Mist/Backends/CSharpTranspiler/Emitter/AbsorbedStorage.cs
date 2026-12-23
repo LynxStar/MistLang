@@ -86,7 +86,7 @@ internal sealed class AbsorbedStorage : IDisposable
     private bool Holds(Property property)
     {
         return absorbing.IsReadonly
-            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsInit: true } }
+            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsInit: true } or { IsAuto: true } }
             && BackingStorage.DeclaredField(property) is null
             && !ConstructionLowering.TracksPropertyStorage(property)
             && flattened.Properties.Contains(property);

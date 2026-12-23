@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -95,6 +96,14 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     JudgeTypeTests(context, test.Scrutinee, test.Pattern);
                     break;
 
+                case InvocationExpression call:
+                    JudgeDefault(context, call, call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
+                    break;
+
+                case FunctionReferenceExpression reference:
+                    JudgeDefault(context, reference, reference.Method, reference.Receiver, reference.DefaultClosing);
+                    break;
+
                 case SwitchExpression switched when RefStructs.Is(switched.Scrutinee.Type):
                     foreach(var arm in switched.Arms)
                     {
@@ -103,6 +112,18 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
                     break;
             }
+        }
+    }
+
+    private static void JudgeDefault(AnalysisContext context, Expression use, Method? selected, Expression? receiver, IMistType? closing)
+    {
+        var held = receiver is null or ThisExpression ? context.OwnerOf(use) ?? receiver?.Type : receiver.Type;
+
+        if(RefStructDefaults.BoxedBy(selected, held, closing) is { } boxed)
+        {
+            context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
+                [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
+                DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Abstract));
         }
     }
 

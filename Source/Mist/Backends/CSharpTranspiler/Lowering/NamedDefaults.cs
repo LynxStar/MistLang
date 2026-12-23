@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -30,20 +31,20 @@ internal static class NamedDefaults
             || ConformanceAnalyzer.ReceiverChain(receiver).Any(link => link.Type is StructType type && known.Value.Contains((type, member, true))));
     }
 
-    public static (Method Method, Expression? Receiver)? Call(object node)
+    public static (Method Method, Expression? Receiver, IMistType? Selected)? Call(object node)
     {
         return node switch
         {
-            MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
-            FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
-            InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
+            MethodReferenceExpression bare => (bare.Method, null, bare.DefaultClosing),
+            FunctionReferenceExpression group => (group.Method, group.Receiver, group.DefaultClosing),
+            InvocationExpression { Method: { } method, Receiver: MemberAccessExpression access } call => (method, access.Receiver, call.DefaultClosing),
             _ => null,
         };
     }
 
     private static (StructType, Method, bool)? Named(object node, MistType? owner)
     {
-        if(Call(node) is not { } call || (call.Method.SourceDeclaration ?? call.Method) is not { Body: not null, DeclaringType: AbstractType } member)
+        if(Call(node) is not { Selected: null } call || (call.Method.SourceDeclaration ?? call.Method) is not { Body: not null, DeclaringType: AbstractType } member)
         {
             return null;
         }

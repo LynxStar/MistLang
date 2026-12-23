@@ -267,10 +267,11 @@ internal static class QualifiedCall
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
-            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
+            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType derived
             && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && entry is { Explicit: false, YieldsByName: false }
                 && (restating is null || entry.CalledFrom is null)) is { Count: > 0 } copies
             && (copies.FindAll(entry => entry.CalledFrom is null) is { Count: > 0 } answering ? answering : copies) is [var only]
+            && (RestatedReach(receiver, selected) is not { Closing: { } reached } || ContextKeys.Same(only.Closing, reached))
             ? only.GeneratedName : null;
     }
 
@@ -403,6 +404,11 @@ internal static class QualifiedCall
             return hidden;
         }
 
+        if(restating is null && ErasedAnswers.Closing(receiver, selected) is { } erased)
+        {
+            return erased;
+        }
+
         return Within(receiver, selected, OnSelf(target), throughDefault: true) is { Qualified: false, Member: Method answering } within
             && restating is { } scope
             && (answering.DeclaringType is AbstractType || MappedName(within) is null)
@@ -437,14 +443,14 @@ internal static class QualifiedCall
             : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null && !ReceiverSpelling.HasCell ? null : OverloadNames.Spelled((Method)answer.Member));
     }
 
-    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null)
+    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null, Expression? target = null)
     {
         if(closing is null || receiver is null)
         {
             return closing;
         }
 
-        return KeptDefaultName(method, closing, writer) is not null
+        return KeptDefaultName(method, closing, target is null ? writer : OnSelf(target) ? BodyEmitter.ImplicitWriter : null) is not null
             || SelectedQualified(receiver, method, closing, writer) is not null || UsesStructRestatement(receiver, method, closing)
             || UnknownClosingRelays.Name(receiver, method, closing) is not null
             ? null : closing;

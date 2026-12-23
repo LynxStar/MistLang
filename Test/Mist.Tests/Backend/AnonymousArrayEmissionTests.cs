@@ -74,6 +74,58 @@ public sealed class AnonymousArrayEmissionTests
         Assert.Equal(expected, Regex.Replace(emitted, "__[a-z]+[0-9]+", "__"));
     }
 
+    [Theory]
+    [InlineData("tuple", "(item, ((System.Func<int, int>)((int x) => x)))")]
+    [InlineData("nested tuple", "(item, (count, ((System.Func<int, int>)((int x) => x))))")]
+    [InlineData("array", "new[] { (item, ((System.Func<int, int>)((int x) => x))) }")]
+    [InlineData("anonymous", "new { Value = ((System.Func<int, int>)((int x) => x)) }")]
+    [InlineData("tuple in an anonymous", "new { Value = (count, ((System.Func<int, int>)((int x) => x))) }")]
+    [InlineData("unnamed result", "(item, new[] { (int x) => item }[0])")]
+    [InlineData("contextual", "(item, (int x) => x)")]
+    [InlineData("nameable", "(count, (int x) => x)")]
+    [InlineData("held", "(item, held)")]
+    [InlineData("absent", "new[] { (item, ((int?)(null))) }")]
+    public void APartWithoutATypeOfItsOwnIsCastOnlyWhereCSharpInfersTheWhole(string shape, string expected)
+    {
+        var integer = built.Type("Int32");
+        var anonymous = new AnonymousType(["Value"], [integer]);
+        var (item, count) = (Local("item", anonymous), Local("count", integer));
+        var x = new LocalVariable("x", integer);
+        var lambda = Lambda(x, new LocalReferenceExpression(HandBuiltModel.Node(), x));
+        var (unnamed, optional) = (Lambda(x, item), new UnionType([integer, built.Type("Void")]));
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var inner = Tuple([integer, lambda.Type], count, lambda);
+        var element = shape switch
+        {
+            "tuple" => Tuple([anonymous, lambda.Type], item, lambda),
+            "nested tuple" => Tuple([anonymous, inner.Type], item, inner),
+            "array" => Array(Tuple([anonymous, lambda.Type], item, lambda)),
+            "anonymous" => Anonymous(lambda),
+            "tuple in an anonymous" => Anonymous(inner),
+            "unnamed result" => Tuple([anonymous, unnamed.Type], item, unnamed),
+            "contextual" => new TupleLiteralExpression(HandBuiltModel.Node(), [item, lambda], [null, null], new TupleType([anonymous, lambda.Type])) { ContextualSlots = [anonymous, lambda.Type] },
+            "nameable" => inner,
+            "held" => Tuple([anonymous, lambda.Type], item, Local("held", lambda.Type)),
+            _ => Array(Tuple([anonymous, optional], item, absent)),
+        };
+
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(element, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, emitted);
+    }
+
+    private static LambdaExpression Lambda(LocalVariable parameter, Expression result)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [parameter], result, null, false, new FunctionType([parameter.Type], result.Type));
+    }
+
+    private static AnonymousObjectExpression Anonymous(Expression value)
+    {
+        return new AnonymousObjectExpression(HandBuiltModel.Node(), [value], new AnonymousType(["Value"], [value.Type]));
+    }
+
     private ArrayLiteralExpression Array(Expression element, IMistType? slot = null)
     {
         slot ??= element.Type;

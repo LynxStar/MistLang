@@ -641,6 +641,7 @@ internal static partial class BodyEmitter
 
         writer.Append("(");
         var inferred = IsInferredElement(tupleLiteral);
+        var typeless = inferred || IsUntargeted(tupleLiteral);
 
         for(var i = 0; i < tupleLiteral.Elements.Count; i++)
         {
@@ -655,11 +656,11 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
-            using var spelled = inferred ? SpellingSlots(element) : null;
-            var cast = inferred ? SlotCast(element, slot) : null;
-            writer.Append(cast is null ? "" : $"({cast}(");
+            using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
+            var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null);
+            writer.Append(cast?.Opening ?? "");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
-            writer.Append(cast is null ? "" : "))");
+            writer.Append(cast?.Closing ?? "");
         }
 
         writer.Append(")");

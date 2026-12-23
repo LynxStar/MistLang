@@ -12,11 +12,38 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static IReadOnlyList<Expression>? inferredElements;
 
+    [ThreadStatic]
+    private static IReadOnlyList<Expression>? untargeted;
+
     private static SpelledScope SpellingSlots(Expression element)
     {
-        var outer = inferredElements;
+        var scope = new SpelledScope(inferredElements, untargeted);
         inferredElements = [.. Operands.Selected(element)];
-        return new SpelledScope(outer);
+        return scope;
+    }
+
+    private static SpelledScope WithoutTarget(Expression value)
+    {
+        var scope = new SpelledScope(inferredElements, untargeted);
+        untargeted = [.. Operands.Selected(value)];
+        return scope;
+    }
+
+    private static bool IsUntargeted(TupleLiteralExpression tuple)
+    {
+        return (tuple.ContextualSlots is null && AnonymousReach.Mentions(tuple.Type)) || untargeted?.Any(value => ReferenceEquals(value, tuple)) == true;
+    }
+
+    /// <summary>
+    /// What gives a function a type of its own, which C# infers for none inside a tuple or an anonymous object. A
+    /// function type over an anonymous one has no name to cast to, so an array of one infers it.
+    /// </summary>
+    private static (string Opening, string Closing)? Typed(Expression part, IMistType type)
+    {
+        return !Operands.Selected(part).Any(leaf => leaf is LambdaExpression or FunctionReferenceExpression) ? null
+            : !AnonymousReach.Mentions(type) ? ($"(({TypeNameEmitter.Emit(type)})(", "))")
+            : part is LambdaExpression ? ("new[] { ", " }[0]")
+            : null;
     }
 
     private static bool IsInferredElement(Expression value)
@@ -28,12 +55,12 @@ internal static partial class BodyEmitter
     /// The cast that gives a tuple's part the type of its slot where C# infers the tuple's type from its parts: a part
     /// of another type would otherwise give an array literal over an anonymous type an element type of its own.
     /// </summary>
-    private static string? SlotCast(Expression part, IMistType? slot)
+    private static (string Opening, string Closing)? SlotCast(Expression part, IMistType? slot)
     {
         var written = part is ImplicitConversionExpression conversion ? conversion.Operand.Type : part.Type;
-        return slot is null || AnonymousReach.Mentions(slot) || written.FullyQualifiedName == slot.FullyQualifiedName
+        return slot is null || AnonymousReach.Mentions(slot) || (written.FullyQualifiedName == slot.FullyQualifiedName && part is not VoidLiteralExpression)
             ? null
-            : $"({TypeNameEmitter.Emit(slot)})";
+            : ($"(({TypeNameEmitter.Emit(slot)})(", "))");
     }
 
     private static bool EmitRebuilt(Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -72,11 +99,12 @@ internal static partial class BodyEmitter
         return IsRespelled(from, slot) ? $"({TypeNameEmitter.Emit(slot)})({UnionEntry.Element(from, slot, read) ?? read})" : read;
     }
 
-    private sealed class SpelledScope(IReadOnlyList<Expression>? outer) : IDisposable
+    private sealed class SpelledScope(IReadOnlyList<Expression>? elements, IReadOnlyList<Expression>? values) : IDisposable
     {
         public void Dispose()
         {
-            inferredElements = outer;
+            inferredElements = elements;
+            untargeted = values;
         }
     }
 }

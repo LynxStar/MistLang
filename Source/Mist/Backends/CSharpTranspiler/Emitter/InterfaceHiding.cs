@@ -34,12 +34,33 @@ internal static class InterfaceHiding
             return false;
         }
 
-        var closing = leftSubstitution.Extend(TypeSubstitution.ForParameters(left.TypeParametersList, [.. right.TypeParametersList]));
+        var closing = Closing(left, leftSubstitution, right);
         var leftParameters = ValuePack.Expand(left.ParametersList, closing, interner: null);
         var rightParameters = ValuePack.Expand(right.ParametersList, rightSubstitution, interner: null);
 
         return leftParameters.Count == rightParameters.Count && leftParameters.Zip(rightParameters).All(pair =>
             pair.First.Modifier.Direction == pair.Second.Modifier.Direction
             && TypeNameEmitter.EmitUnannotated(pair.First.Type) == TypeNameEmitter.EmitUnannotated(pair.Second.Type));
+    }
+
+    /// <summary>
+    /// Whether C# refuses to declare both methods on one type, read from the names and parameters they are emitted with.
+    /// </summary>
+    public static bool SameOverload(Method left, TypeSubstitution leftSubstitution, Method right, TypeSubstitution rightSubstitution)
+    {
+        return left.Name == right.Name && left.TypeParametersList.Count == right.TypeParametersList.Count
+            && OverloadNames.Spelled(left) == OverloadNames.Spelled(right)
+            && signature(left, Closing(left, leftSubstitution, right)).SequenceEqual(signature(right, rightSubstitution), StringComparer.Ordinal);
+
+        static IReadOnlyList<string> signature(Method method, TypeSubstitution substitution)
+        {
+            using var closed = TypeNameEmitter.Substituting(substitution);
+            return ParameterEmitter.Signature(method);
+        }
+    }
+
+    private static TypeSubstitution Closing(Method left, TypeSubstitution substitution, Method right)
+    {
+        return substitution.Extend(TypeSubstitution.ForParameters(left.TypeParametersList, [.. right.TypeParametersList]));
     }
 }

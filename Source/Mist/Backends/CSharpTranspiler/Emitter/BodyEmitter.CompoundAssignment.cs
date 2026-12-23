@@ -257,6 +257,7 @@ internal static partial class BodyEmitter
             PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
             IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers: var modifiers } } when UnknownPlaceRelays.IsRelayed(target) => modifiers with { IsRef = true },
             _ => null,
         };
     }
@@ -339,9 +340,9 @@ internal static partial class BodyEmitter
                 : RenderOperand([compound.Target, compound.Value], 1, compound.Operator, compound.ParameterTypes, AssignmentPrecedence, diagnostics);
     }
 
-    private static bool IsDiscarded(AssignmentExpression assignment)
+    private static bool IsDiscarded(Expression change)
     {
-        return ReferenceEquals(discardedChange, assignment) && StatementLead(assignment).Length == 0;
+        return ReferenceEquals(discardedChange, change) && StatementLead(change).Length == 0;
     }
 
     private static string StatementLead(Expression expression)

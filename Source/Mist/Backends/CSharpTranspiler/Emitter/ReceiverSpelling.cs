@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -50,7 +51,7 @@ internal static class ReceiverSpelling
 
     public static bool Carries => CarriedType is not null;
 
-    public static string Qualifier(MemberType? declaringType, bool isStatic)
+    public static string Qualifier(MemberType? declaringType, bool isStatic, string? name = null)
     {
         if(abstractDefaultReceiver is not null && declaringType is AbstractType && !isStatic)
         {
@@ -64,7 +65,7 @@ internal static class ReceiverSpelling
 
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
-            return "";
+            return isStatic && declaringType is not null && name is not null && HiddenOwner(declaringType, name) is { } hidden ? TypeNameEmitter.Emit(hidden) + "." : "";
         }
 
         if(!isStatic)
@@ -75,6 +76,28 @@ internal static class ReceiverSpelling
         var owner = UnsafeReach.Closed(declaringType);
 
         return TypeNameEmitter.Emit(owner is MemberType open ? RespelledGroups.OpenOwner(open) : owner) + ".";
+    }
+
+    /// <summary>
+    /// The enclosing type whose static a bare name means, where C# would stop at an instance member of a nearer enclosing
+    /// type. Mist leaves that member out of the lookup, since a nested type holds no receiver for it.
+    /// </summary>
+    private static IMistType? HiddenOwner(MemberType declaringType, string name)
+    {
+        var isHidden = false;
+        var body = BodyEmitter.EnclosingType ?? FieldReceiver.Emitting;
+        for(var type = ((body as ConstructedType)?.Definition ?? body) as MistType; type is not null; type = type.DeclaringType)
+        {
+            if(UnsafeReach.DerivesFrom(type, declaringType))
+            {
+                var owner = UnsafeReach.ClosedOwner(declaringType, type);
+                return !isHidden ? null : owner is MemberType open ? RespelledGroups.OpenOwner(open) : owner;
+            }
+
+            isHidden |= TypeMemberLookup.Find(type, LookupRequest.Member(name, MemberVisibility.InstanceOnly, locationNode: null)) is not NotFoundResult;
+        }
+
+        return null;
     }
 
     public static ReadonlyScope WithReadonly(bool isReadonly)

@@ -491,8 +491,8 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Nothing selected when the type is not a concrete one to declare any. A type parameter goes to
-    /// <see cref="TypeParameterConstruction"/>; any other construction that reaches none is already being reported elsewhere.
+    /// Selects nothing, and reports nothing, for a type that is not concrete: a type parameter goes to
+    /// <see cref="TypeParameterConstruction"/>, and any other such construction is reported elsewhere.
     /// </summary>
     private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) SelectConstructor(
         IMistType type,

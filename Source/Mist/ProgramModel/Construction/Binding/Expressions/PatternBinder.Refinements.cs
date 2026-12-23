@@ -14,10 +14,8 @@ internal static partial class PatternBinder
     }
 
     /// <summary>
-    /// The declaration's predicate bound again for one test, in the scope the declaration bound it in, so every node
-    /// under the test is that test's own. The declaration's binding is the one that reports and records: this one
-    /// is its repeat, and what it would report or record is dropped. A type no declaration bound keeps
-    /// <see cref="BindRefinement"/>'s answer.
+    /// The declaration's predicate bound again for one test, so every node under the test is that test's own. The
+    /// declaration's binding is the one that reports and records: what this repeat would report or record is dropped.
     /// </summary>
     private static Pattern? PredicateOfTest(RefinedType refined, BindingContext ctx, BuilderContext context)
     {

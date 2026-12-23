@@ -11,8 +11,8 @@ using StormToken = Storm.Runtime.Token;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// The exchange operators. Each operand is bound as a location both read and written, at the type its
-/// storage was declared with, whatever a <c>??=</c> narrowed its reads to.
+/// Each operand is bound as a location both read and written, at the type its storage was declared with,
+/// whatever a <c>??=</c> narrowed its reads to.
 /// </summary>
 internal static class ExchangeBinder
 {

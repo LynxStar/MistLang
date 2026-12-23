@@ -8,7 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// How an ancestor's constructor body names readonly storage once <see cref="StructInitEmitter"/> has made it a
 /// method of the absorbing struct. C# writes a readonly field, and any storage of a readonly struct, only from a
-/// constructor, so inside that method the storage is named by reference through <c>Unsafe.AsRef</c>.
+/// constructor, so inside that method, and inside a <c>set</c> accessor it calls, the storage is named by reference
+/// through <c>Unsafe.AsRef</c>.
 /// </summary>
 internal sealed class AbsorbedStorage : IDisposable
 {
@@ -36,7 +37,8 @@ internal sealed class AbsorbedStorage : IDisposable
 
     public AbsorbedStorage? Resume(Property property)
     {
-        if(!absorbing.IsReadonly || !ReadonlySetters.SettableByAncestors(property, absorbing))
+        var writesField = property is { Modifiers.IsStatic: false, Setter.IsInit: false } && !ReferenceEquals(property.DeclaringType, absorbing) && BackingStorage.DeclaredField(property) is not null;
+        if(!absorbing.IsReadonly || (!writesField && !ReadonlySetters.SettableByAncestors(property, absorbing)))
         {
             return null;
         }
@@ -86,8 +88,9 @@ internal sealed class AbsorbedStorage : IDisposable
     private bool Holds(Property property)
     {
         return absorbing.IsReadonly
-            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsInit: true } or { IsAuto: true } }
+            && property is { Modifiers.IsStatic: false, Getter.IsAuto: true, Setter: null or { IsAuto: true } }
             && BackingStorage.DeclaredField(property) is null
+            && (property.Setter is null || ReadonlySetters.EmitsInit(property, absorbing))
             && !ConstructionLowering.TracksPropertyStorage(property)
             && flattened.Properties.Contains(property);
     }

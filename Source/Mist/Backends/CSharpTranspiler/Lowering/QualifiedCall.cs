@@ -157,8 +157,7 @@ internal static class QualifiedCall
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Yields && !entry.Explicit && entry.CalledFrom is null) is [var only]
-            && (ReferenceEquals(restating?.Type, derived) || !only.Overloaded)
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit && entry.CalledFrom is null) is [var only]
             ? only.GeneratedName : null;
     }
 

@@ -1588,7 +1588,7 @@ internal static partial class BodyEmitter
                 {
                     EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? elementAccess.Indexer!.ParametersList[0].Type, pinnedIndex, writer, diagnostics);
                 }
-                else
+                else if(!EmitClrDelegate(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics))
                 {
                     EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
                 }

@@ -66,10 +66,14 @@ internal static class QualifiedCall
             return relay;
         }
 
+        if(OnSelf(target) && KeptDefaultName(selected, selectedClosing, target is null ? writer : BodyEmitter.ImplicitWriter) is { } kept)
+        {
+            return kept;
+        }
+
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
-                ?? KeptDefaultName(selected, selectedClosing, writer, target)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
@@ -110,11 +114,6 @@ internal static class QualifiedCall
         if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
         {
             return PlainName(receiver, selected);
-        }
-
-        if(OnSelf(target) && KeptDefaultName(selected, writer) is { } kept)
-        {
-            return kept;
         }
 
         if(CallReceiver(receiver, selected) is not { } type)
@@ -242,37 +241,35 @@ internal static class QualifiedCall
             : selected;
     }
 
-    private static string? KeptDefaultName(object? selected, ConcreteType? writer)
+    public static bool KeepsDefault(Method selected)
     {
-        return restating is null && writer is StructType && QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
-            && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } derived
-            && !ReferenceEquals(derived, writer)
-            ? DefaultMemberDuplication.For(derived, derived.MethodsList)
-                .Find(entry => ReferenceEquals(entry.Method, method.SourceDeclaration ?? method) && entry.CalledFrom?.Contains(writer) == true)?.GeneratedName
-                ?? InheritedDefaultName(derived, selected)
-            : null;
+        return KeptDefaultName(selected, selectedClosing: null, BodyEmitter.ImplicitWriter) is not null;
     }
 
-    private static string? KeptDefaultName(object? selected, IMistType selectedClosing, ConcreteType? writer, Expression? target)
+    private static string? KeptDefaultName(object? selected, IMistType? selectedClosing, ConcreteType? writer)
     {
-        var writing = target is null ? writer : BodyEmitter.ImplicitWriter;
-        if(restating is not null || !OnSelf(target) || writing is not StructType || selected is not Method method
-            || BodyEmitter.ImplicitReceiver is not StructType { BaseType: not null } derived || ReferenceEquals(derived, writing))
+        if(restating is not null || writer is not StructType || QualifiedAnswers.SlotOwner(selected) is null || selected is not Method method
+            || BodyEmitter.ImplicitReceiver is not StructType { BaseType: not null } derived || ReferenceEquals(derived, writer))
         {
             return null;
         }
 
-        var link = ConformanceAnalyzer.ReceiverChain(derived).FirstOrDefault(each => ReferenceEquals(each.Type, writing));
-        return link.Type is null ? null : DefaultMemberDuplication.For(derived, derived.MethodsList).Find(entry =>
-            entry is { Explicit: false, GeneratedName: not null } && ReferenceEquals(entry.Method, method.SourceDeclaration ?? method)
-            && entry.CalledFrom?.Contains(writing) != false && ContextKeys.Same(entry.Closing, link.Substitution.Apply(selectedClosing, interner: null)))?.GeneratedName;
+        var (_, _, chain) = ConformanceAnalyzer.ReceiverChain(derived).FirstOrDefault(link => ReferenceEquals(link.Type, writer));
+        var slot = method.SourceDeclaration ?? method;
+        var copies = chain is null ? [] : DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot)
+            && entry is { Explicit: false, RoutedClosing: false, NeedsAsyncStorage: false }
+            && (selectedClosing is null || ContextKeys.Same(chain.Apply(selectedClosing, interner: null), entry.Closing)));
+        var kept = copies.Find(entry => entry.CalledFrom?.Contains(writer) == true)
+            ?? copies.Find(entry => entry.CalledFrom is null && DefaultMemberDuplication.AnswersByDefault(writer, chain!, entry.Closing, slot));
+        return kept?.GeneratedName ?? (kept is not null && InheritedDefaultName(writer, slot) is not null ? OverloadNames.Of(slot) ?? slot.Name : null);
     }
 
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && entry is { Explicit: false, YieldsByName: false }) is { Count: > 0 } copies
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && entry is { Explicit: false, YieldsByName: false }
+                && (restating is null || entry.CalledFrom is null)) is { Count: > 0 } copies
             && (copies.FindAll(entry => entry.CalledFrom is null) is { Count: > 0 } answering ? answering : copies) is [var only]
             && (RestatedReach(receiver, selected) is not { Closing: { } reached } || ContextKeys.Same(only.Closing, reached))
             ? only.GeneratedName : null;
@@ -321,6 +318,29 @@ internal static class QualifiedCall
             ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
+    public static bool AnyPropertyConstrainedInCopy()
+    {
+        var parameters = new List<TypeParameter>();
+        for(var instance = UnionSpecialization.Current(); instance is not null; instance = instance.Enclosing)
+        {
+            parameters.AddRange((instance.Definition as MemberType)?.TypeParametersList ?? []);
+        }
+
+        if(UnionSpecialization.CurrentMethod() is { } copy)
+        {
+            parameters.AddRange(copy.Method.TypeParametersList);
+            parameters.AddRange(copy.Answer?.TypeParametersList ?? []);
+        }
+
+        return parameters.Exists(parameter => ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null)
+            .Any(each => each.Abstract.PropertiesList.Exists(property => IsConstrainedInCopy(parameter, property))));
+    }
+
+    private static IEnumerable<IMistType> ConstrainingAbstracts(TypeParameter parameter)
+    {
+        return AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
+    }
+
     private static Constrained? InCopy(IMistType? receiver, object? selected)
     {
         if(receiver is null || QualifiedAnswers.SlotOwner(selected) is not { } owner || (OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter)
@@ -335,8 +355,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        var bounds = AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
-        var named = ConformanceAnalyzer.ReachedTypes(bounds, interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
+        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
             .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
 
         if(named is not [var only])
@@ -431,8 +450,8 @@ internal static class QualifiedCall
             return closing;
         }
 
-        return SelectedQualified(receiver, method, closing, writer) is not null || KeptDefaultName(method, closing, writer, target) is not null
-            || UsesStructRestatement(receiver, method, closing)
+        return KeptDefaultName(method, closing, target is null ? writer : OnSelf(target) ? BodyEmitter.ImplicitWriter : null) is not null
+            || SelectedQualified(receiver, method, closing, writer) is not null || UsesStructRestatement(receiver, method, closing)
             || UnknownClosingRelays.Name(receiver, method, closing) is not null
             ? null : closing;
     }

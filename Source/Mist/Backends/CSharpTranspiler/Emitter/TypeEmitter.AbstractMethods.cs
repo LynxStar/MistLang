@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -199,22 +198,15 @@ internal static partial class TypeEmitter
         }
     }
 
-    private static void EmitUnreachedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry? uses, MemberType writer)
     {
-        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
-        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
-    }
-
-    private static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry uses, MemberType writer)
-    {
-        return Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)
+        return uses is null || Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)
             ? [null]
             : [.. MonomorphSet.MethodSpecializations(method, uses, writer)];
     }
 
     [return: NotNullIfNotNull(nameof(name))]
-    private static string? AtWidths(Method method, string? name)
+    internal static string? AtWidths(Method method, string? name)
     {
         return name is not null && Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
             ? MonomorphSet.SpecializedName(name, monomorph.Widths)

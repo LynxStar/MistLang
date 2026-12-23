@@ -101,6 +101,9 @@ internal static class StatedMethodArguments
         return new MethodGroupExpression(group.Node, group.Receiver, group.MemberName, candidates, group.ReceiverConstructed, group.IsConditional)
         {
             Paths = group.Paths,
+            LessSpecific = perCandidate is null
+                ? [.. group.LessSpecific.Where(method => PackBinding.AbsorbingSlot(method.TypeParametersList) is null && !ScopeResolver.HasSlot(method.TypeParametersList, written))]
+                : [],
             BoundReceiverType = group.BoundReceiverType,
             EnclosingType = group.EnclosingType,
             StatedTypeArguments = arguments ?? shape,

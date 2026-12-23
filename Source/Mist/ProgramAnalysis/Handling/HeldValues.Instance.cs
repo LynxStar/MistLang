@@ -83,8 +83,15 @@ internal sealed partial class HeldValues
         };
     }
 
-    private ImmutableHashSet<Held> InstanceAt(string place)
+    private ImmutableHashSet<Held> InstanceAt(Expression read)
     {
+        if(bodyOf is not null)
+        {
+            return (ReadAt(read) ?? Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing));
+        }
+
+        var place = PlaceOf(read);
+
         return stored.GetValueOrDefault(place, Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing)).Add(new Held(new InstancePart(place)));
     }
 
@@ -113,12 +120,33 @@ internal sealed partial class HeldValues
             }
         }
 
+        if(called.LocalFunction is not null)
+        {
+            return IsOrdered ? state : KeepByPlace(state, called);
+        }
+
         if(HomeOf(called).Contains(Held.This))
         {
+            state = Move(state, called);
+            called = called with { Context = [] };
             Link(called);
         }
 
-        return StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
+        state = StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
+
+        return RunOthers(state, called);
+    }
+
+    private Holdings KeepByPlace(Holdings state, CalledMember function)
+    {
+        Link(function);
+
+        foreach(var (place, held) in signatureOf(function)?.Stored.Where(placed => placed.Held.Source is not InstancePart) ?? [])
+        {
+            Keep(place, Mapped(function, held.Source, held.OnlyIf));
+        }
+
+        return state;
     }
 
     private void Link(CalledMember called)
@@ -133,6 +161,7 @@ internal sealed partial class HeldValues
 
         foreach(var (place, held) in signature.Stored)
         {
+            HasMoves |= own && called.RunsOnInstance && place is not WholeInstance && held.Source is InstancePart { Place: not WholeInstance };
             Link(own ? place : PlaceOf(called.Receiver!), held.Source is InstancePart part && own
                 ? changeability.Closed(held.OnlyIf, called.Closing).Select(parameter => new Held(part, parameter))
                 : Mapped(called, held.Source, held.OnlyIf));
@@ -167,6 +196,11 @@ internal sealed partial class HeldValues
     private void Grow<TKey>(Dictionary<TKey, ImmutableHashSet<Held>> into, TKey key, ImmutableHashSet<Held> held)
         where TKey : notnull
     {
+        if(isRunningOthers)
+        {
+            return;
+        }
+
         var known = into.GetValueOrDefault(key, Held.Nothing);
         var joined = known.Union(held);
         grew |= joined.Count != known.Count;

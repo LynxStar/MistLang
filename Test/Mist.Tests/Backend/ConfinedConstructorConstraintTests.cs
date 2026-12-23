@@ -49,6 +49,18 @@ public sealed class ConfinedConstructorConstraintTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Public, false)]
+    [InlineData(Accessibility.Private, true)]
+    public void AConstraintIsConfinedByATypeNestedInAGenericThatIsNotPublic(Accessibility access, bool confined)
+    {
+        var outer = Register(source.Class("Outer<>", host));
+        outer.TypeParametersList.Add(new TypeParameter("K", 0, outer.Scope, outer));
+
+        Assert.Equal(confined, ConstructorConstraintInterfaces.IsConfined([source.Class("Node", outer, access)]));
+    }
+
+    [Theory]
     [Trait("Tier", "2")]
     [InlineData(Accessibility.Public, "public class Lock : Mist.Emission.CSharp.__IConstruct_Refusal_dHost_dKey<Lock>")]
     [InlineData(Accessibility.Internal, "public class Lock")]

@@ -124,7 +124,7 @@ internal static class HiddenBaseCall
     /// Whether some number of arguments suits both signatures. A <c>params</c> slot takes more counts than it declares
     /// parameters, and a call on an implicit <c>this</c> does not hand over how many it passes, so every count is weighed.
     /// </summary>
-    private static bool SharesCount(List<Parameter> own, List<Parameter> slot)
+    internal static bool SharesCount(List<Parameter> own, List<Parameter> slot)
     {
         return Enumerable.Range(0, Math.Max(own.Count, slot.Count) + 1)
             .Any(count => ValuePack.AcceptsCount(own, count) && ValuePack.AcceptsCount(slot, count));

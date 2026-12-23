@@ -25,11 +25,35 @@ internal sealed partial class ClosingWitnesses
             writer.WriteLine("public readonly object[] Values;");
             writer.WriteBlankLine();
 
+            var copied = HeldUnions.Reenters ? ", enter" : "";
+            if(AnyPassedToCopies)
+            {
+                writer.WriteLine($"private {Runtime}<T> key;");
+                writer.WriteBlankLine();
+                writer.WriteLine($"public {Runtime}<T> Key => key ?? this;");
+                writer.WriteBlankLine();
+                writer.WriteLine($"public {Runtime}<T> Keyed({TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp{(HeldUnions.Reenters ? $", {TypeNames.Of("System.Func")}<object, object[], object> enter = null" : "")})");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine($"key = new {Runtime}<T>(Values, test, stamp{copied}){(Declares ? " { Declared = Declared }" : "")};");
+                    writer.WriteLine("return this;");
+                }
+
+                writer.WriteBlankLine();
+            }
+
             if(HoldsLengths)
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths }};");
+                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{copied}) {{ Lengths = lengths{(AnyPassedToCopies ? ", key = key?.At(lengths)" : "")}{(Declares ? ", Declared = Declared" : "")} }};");
+                writer.WriteBlankLine();
+            }
+
+            if(Declares)
+            {
+                writer.WriteLine($"public {TypeNames.Of("System.Func")}<object[], T> Declared {{ private get; init; }}");
                 writer.WriteBlankLine();
             }
 
@@ -82,7 +106,8 @@ internal sealed partial class ClosingWitnesses
 
             using(writer.Block())
             {
-                writer.WriteLine($"return stamp == null ? {(StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)")} : stamp(Values);");
+                var shared = StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)";
+                writer.WriteLine($"return stamp == null ? {(Declares ? $"Declared == null ? {shared} : Declared(Values)" : shared)} : stamp(Values);");
             }
 
             writer.WriteBlankLine();

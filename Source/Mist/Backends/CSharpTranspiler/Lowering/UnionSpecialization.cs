@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -132,6 +133,14 @@ internal sealed partial class UnionSpecialization
         return active?.methods.ContainsKey(method) == true;
     }
 
+    public static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Fills()
+    {
+        return active is not { } plan ? []
+            : plan.types.Values.SelectMany(instances => instances).SelectMany(instance => instance.Definition is IHasTypeParameters generic
+                    ? generic.TypeParametersList.Zip(instance.TypeArguments) : [])
+                .Concat(plan.methods.SelectMany(entry => entry.Value.SelectMany(arguments => ParametersOf(entry.Key).Zip(arguments))));
+    }
+
     public static IReadOnlyList<ConstructedType> InstancesOf(MemberType definition)
     {
         return active?.types.GetValueOrDefault(definition) ?? [];
@@ -141,7 +150,7 @@ internal sealed partial class UnionSpecialization
     {
         if(definition.DeclaringType is null)
         {
-            return InstancesOf(definition);
+            return InstancesOf(definition).Where(instance => DependencyPlacement(instance) is null);
         }
 
         var scope = SpecializationPath(current);
@@ -230,6 +239,11 @@ internal sealed partial class UnionSpecialization
             .Where(entry => SpecializationPath(entry.Placement.Construction) == scope)
             .DistinctBy(entry => entry.Placement.Name, StringComparer.Ordinal)
             .Select(entry => entry.Instance);
+    }
+
+    public static IReadOnlySet<MistType> InheritedInto(CompilationUnit unit)
+    {
+        return active?.dependencies?.InheritedInto(unit) ?? new HashSet<MistType>();
     }
 
     internal static string SpecializationPath(ConstructedType? instance)
@@ -764,7 +778,7 @@ internal sealed partial class UnionSpecialization
             var unit = units.Dequeue();
             var (substitution, owner, methodOwner) = unit;
             var ownerParameters = blocks.ParametersOf(owner);
-            var ownerWidths = SpecializationGrowth.Widths(ownerParameters, substitution);
+            var ownerWidths = SpecializationGrowth.Widths(owner, ownerParameters, substitution);
             var sourceWidths = ownerParameters.ToDictionary(parameter => parameter, _ => ownerWidths);
             if(methodOwner is not null)
             {
@@ -780,7 +794,7 @@ internal sealed partial class UnionSpecialization
                 _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in constructions.Of(sourceWidths.Keys))
+            foreach(var constructed in constructions.Of(sourceWidths.Keys).Where(constructed => !blocks.IsOnlyInAnother(owner, constructed)))
             {
                 var isOpen = carried.Of(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter)));
                 if(!isOpen && carriedBy(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter))))
@@ -816,7 +830,7 @@ internal sealed partial class UnionSpecialization
             foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(parameters.Overlaps(sourceWidths.Keys))
+                if(parameters.Overlaps(sourceWidths.Keys) && !blocks.IsOnlyInAnother(owner, call))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 

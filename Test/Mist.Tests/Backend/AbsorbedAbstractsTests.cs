@@ -942,6 +942,93 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
+    public void ABodyOfTheBase_CallsItsQualifiedMemberAheadOfTheDefaultWhereTheDerivedStructsWithBlockMapsTheSlot()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        Calls(root, hold);
+        CallsThroughThis(root, hold.MethodsList[0]);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            var text = Emit(type);
+            Assert.Contains("return __Held_Root0();", text, StringComparison.Ordinal);
+            Assert.Contains("return this.__Held_Root0();", text, StringComparison.Ordinal);
+            Assert.Contains("return __Held_Root0;", text, StringComparison.Ordinal);
+            Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("__mistDefault", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("listed")]
+    [InlineData("qualified")]
+    public void ABodyOfTheBase_KeepsTheDefaultItCallsWhereTheDerivedStructAnswersItsSlot(string answer)
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        CallsThroughThis(root, held);
+        var again = Struct("Again", root, answer == "plain" ? [] : [hold]);
+        _ = Held(again, answer == "qualified" ? hold : null);
+
+        foreach(var type in new[] { again, Struct("Leaf", again) })
+        {
+            var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, held));
+            var text = Emit(type);
+
+            Assert.Equal<StructType>([root], kept.CalledFrom!);
+            Assert.Contains($"int {kept.GeneratedName}()", text, StringComparison.Ordinal);
+            Assert.Contains($"return {kept.GeneratedName}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
+            Assert.DoesNotContain($"int IHold.Held() => this.{kept.GeneratedName}", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyOfTheBase_CallsTheDerivedStructsCopyOfADefaultThroughThis(bool listed)
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        var middle = Struct("Middle", root);
+        CallsThroughThis(middle, held);
+        var leaf = Struct("Leaf", middle, listed ? [hold] : []);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
+
+        Assert.Equal(listed, copy.GeneratedName is null);
+        Assert.Contains($"return this.{copy.GeneratedName ?? held.Name}();", Emit(leaf), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABodyOfTheBase_KeepsTheDefaultOfTheClosingItsCallSelected()
+    {
+        var shape = new QualifiedFixture();
+        var slot = Default(shape.Contract, "Read", new Parameter("value", shape.Contract.TypeParametersList[0]));
+        var root = Struct("Root", null, shape.OfInt, shape.OfText);
+        CallsThroughThis(root, slot, shape.OfText);
+        var leaf = Struct("Leaf", root);
+        _ = DeclarationFragments.Method(leaf, "Read", model.Type("Int32"), shape.Text);
+
+        var kept = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => entry.CalledFrom is not null);
+
+        Assert.True(ContextKeys.Same(shape.OfText, kept.Closing));
+        Assert.Contains($"return this.{kept.GeneratedName}();", Emit(leaf), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ABodyOfTheBaseThatCallsADefaultOnThis_NamesTheDerivedStructsCopyAsABareCallDoes()
     {
         var hold = Contract("IHold", answered: true);
@@ -1042,8 +1129,7 @@ public sealed class AbsorbedAbstractsTests
 
     private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
     {
-        var modifiers = new MemberModifiers { Accessibility = closing is null ? Accessibility.Public : Accessibility.Private };
-        var method = new Method(name, model.Type("Int32"), [], modifiers)
+        var method = new Method(name, model.Type("Int32"), [], Declared(closing))
         {
             DeclaringType = owner,
             ImplementedClosing = closing,
@@ -1055,7 +1141,7 @@ public sealed class AbsorbedAbstractsTests
 
     private Property Size(ConcreteType owner, IMistType? closing = null, string name = "Size")
     {
-        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        var property = new Property(name, model.Type("Int32"), Declared(closing))
         {
             DeclaringType = owner,
             ImplementedClosing = closing,
@@ -1067,6 +1153,11 @@ public sealed class AbsorbedAbstractsTests
         };
         owner.PropertiesList.Add(property);
         return property;
+    }
+
+    private static MemberModifiers Declared(IMistType? closing)
+    {
+        return closing is null ? DeclarationFragments.Public : new MemberModifiers { Accessibility = Accessibility.Private };
     }
 
     private void Calls(StructType owner, AbstractType contract)
@@ -1086,14 +1177,14 @@ public sealed class AbsorbedAbstractsTests
         }
     }
 
-    private static void CallsThroughThis(StructType owner, Method held)
+    private static void CallsThroughThis(StructType owner, Method slot, IMistType? closing = null)
     {
         var node = HandBuiltModel.Node();
-        var through = new MemberAccessExpression(node, new ThisExpression(node, owner), held.Name, held.ReturnType, []);
-        owner.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
+        var through = new MemberAccessExpression(node, new ThisExpression(node, owner), slot.Name, slot.ReturnType, []);
+        owner.MethodsList.Add(new Method("Through", slot.ReturnType, [], DeclarationFragments.Public)
         {
             DeclaringType = owner,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], slot.ReturnType, slot, []) { DefaultClosing = closing }, slot.ReturnType)),
         });
     }
 

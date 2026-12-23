@@ -27,7 +27,7 @@ internal static partial class PatternBinder
         Pattern? own = null;
         var again = new BindingContext(new BodyScope(declared), returnType: null);
 
-        context.Diagnostics.Withhold(() => own = context.ProgramModel.Discarding(() => Predicate(refined.Declaration, again, context))).Discard();
+        context.Diagnostics.Withhold(() => own = context.ProgramModel.Discarding(() => Predicate(refined.Declaration, again, context), keepsTree: true)).Discard();
 
         return own ?? throw new InvalidOperationException($"ICE: the predicate of {refined.Name} bound where it is declared and not under a test of it.");
     }

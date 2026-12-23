@@ -269,7 +269,8 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics);
+                var slot = InitializedSlot(entry);
+                EmitArgumentHandoff(entry.Value, slot, "", () => EmitEntering(entry.Value, slot, writer, diagnostics), writer);
             }
         });
     }

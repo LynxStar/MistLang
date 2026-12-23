@@ -1344,6 +1344,11 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
+            case CastExpression { Operator: null, IsConditional: false } cast when IsDecomposed(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderDecomposed(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient, IsFlags: false } } lookup:
                 writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
                     () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));

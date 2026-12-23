@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
+        if((EnteringBase(coalesce.Right.Type, fallback) ?? UnknownUnions.Reading(coalesce.Right, fallback)) is var (opening, closing))
         {
             writer.Append(opening);
             EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);

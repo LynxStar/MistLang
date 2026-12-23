@@ -78,7 +78,7 @@ internal static class UnionEntry
                 parts[i] = nested;
                 entered = true;
             }
-            else if(BodyEmitter.EnteringBase(elements[i], slots[i]) is var (opening, closing))
+            else if((BodyEmitter.EnteringBase(elements[i], slots[i]) ?? UnknownUnions.Reading(elements[i], slots[i])) is var (opening, closing))
             {
                 parts[i] = $"{opening}{read}{closing}";
                 entered = true;

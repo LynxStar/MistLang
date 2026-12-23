@@ -22,12 +22,13 @@ internal static partial class BodyEmitter
         var contextualSlots = (deconstruction.Initializer as TupleLiteralExpression)?.ContextualSlots;
         var tupleType = contextualSlots is null ? deconstruction.Initializer.Type : new TupleType(contextualSlots);
         var elements = TypeNameEmitter.TupleSlots(tupleType);
-        var based = deconstruction.Targets
-            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? SlotPredicates.Entering(target, elements[i]) ?? EnteringBase(elements[i], target.Type) : null)
+        var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
+        var entered = deconstruction.Targets
+            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? EnteringRead(target, elements[i], target.Type, $"{tuple}.Item{i + 1}") : null)
             .ToList();
 
         if(!deconstruction.Targets.Any(HasSuspendedStorage)
-            && deconstruction.ElementConversions.All(conversion => conversion is null) && based.All(entering => entering is null))
+            && deconstruction.ElementConversions.All(conversion => conversion is null) && entered.All(entering => entering is null))
         {
             var targets = deconstruction.Targets.Select(
                 target => $"{TypeNameEmitter.EmitInferable(target.Type)} {LocalNames.Of(target)}");
@@ -39,8 +40,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var tuple = $"__tuple{deconstruction.Initializer.Node.Span.Start}";
-
         writer.Write($"{TypeNameEmitter.EmitInferable(tupleType)} {tuple} = ");
         EmitPreparedValue(deconstruction.Initializer, initial, writer, diagnostics);
         writer.Append(";");
@@ -50,8 +49,7 @@ internal static partial class BodyEmitter
         {
             var read = $"{tuple}.Item{i + 1}";
             var value = deconstruction.ElementConversions[i] is { } conversion ? CastLowering.Implicit(conversion, read, diagnostics)
-                : based[i] is var (opening, closing) ? $"{opening}{read}{closing}"
-                : read;
+                : entered[i] ?? read;
 
             var target = deconstruction.Targets[i];
             var name = LocalNames.Of(target);

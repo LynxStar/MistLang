@@ -80,6 +80,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression.Kind is AsConversionKind.Widening && IsDecomposed(asExpression.Operand, asExpression.TargetType))
+        {
+            writer.Append(RenderDecomposed(asExpression.Operand, asExpression.TargetType, diagnostics));
+            return;
+        }
+
         if(asExpression.Kind is AsConversionKind.Widening)
         {
             writer.Append($"(({target})");
@@ -401,12 +407,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is not TupleLiteralExpression && UnionEntry.Decomposed(value.Type, slot, "") is not null)
+        if(IsDecomposed(value, slot))
         {
-            var bound = TemporaryName();
-            writer.Append("(");
-            EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
-            writer.Append($" is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)");
+            writer.Append(RenderDecomposed(value, slot, diagnostics));
             return;
         }
 
@@ -444,6 +447,24 @@ internal static partial class BodyEmitter
         {
             enteringTuple = enclosing;
         }
+    }
+
+    private static bool IsDecomposed(Expression value, IMistType? slot)
+    {
+        return value is not TupleLiteralExpression && UnionEntry.Decomposed(value.Type, slot, "") is not null;
+    }
+
+    private static string RenderDecomposed(Expression value, IMistType? slot, DiagnosticBag diagnostics)
+    {
+        var bound = TemporaryName();
+        return $"({RenderAt(value, RelationalPrecedence, diagnostics)} is var {bound} ? {UnionEntry.Decomposed(value.Type, slot, bound)} : default)";
+    }
+
+    private static string? EnteringRead(object position, IMistType from, IMistType slot, string read)
+    {
+        return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
+            ? $"{opening}{read}{closing}"
+            : UnionEntry.Decomposed(from, slot, read);
     }
 
     private static bool EmitNumberComparison(BinaryExpression binary, CSharpWriter writer, DiagnosticBag diagnostics)

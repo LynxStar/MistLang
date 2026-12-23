@@ -108,6 +108,26 @@ public sealed class UnknownUnionEmissionTests
     }
 
     [Fact]
+    public void ConvertingWithAsToAUnion_AnswersTheRebuiltCarrierOrItsAbsence()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var wider = new UnionType([.. union.Constituents, model.Type("Boolean")]);
+        var optional = new UnionType([.. union.Constituents, model.Type("Void")]);
+
+        var fromUnknown = Emit(new AsExpression(HandBuiltModel.Node(), Local("x", Unknown), union, AsConversionKind.Narrowing, null, optional));
+        var fromUnion = Emit(new AsExpression(HandBuiltModel.Node(), Local("u", wider), union, AsConversionKind.Narrowing, null, optional));
+
+        Assert.StartsWith("((x is var __e1 && ((System.Func<object, Union_Int32_String?>)", fromUnknown);
+        Assert.Contains("((u).Payload is var ", fromUnion);
+        foreach(var emitted in new[] { fromUnknown, fromUnion })
+        {
+            Assert.Contains("__payload is string __part1", emitted);
+            Assert.EndsWith(" is Union_Int32_String __as0) ? (Union_Int32_String_Void)__as0 : ((Union_Int32_String_Void)(Standard.Void.Instance)))", emitted);
+            Assert.DoesNotContain(" as ", emitted);
+        }
+    }
+
+    [Fact]
     public void RetestingUnknownAgainstAUnion_ChecksBothRefinementsBeforeRebuildingTheCarrier()
     {
         var h = new HandBuiltRefinements();

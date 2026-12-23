@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -10,6 +11,25 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ResultPayloads
 {
+    /// <summary>
+    /// The payload's own location: an owning carrier shares its box with every copy <c>Value</c> hands out, so a write
+    /// here is seen by whoever ends the Result. An ordinary carrier keeps its payload inline, and has none to give.
+    /// </summary>
+    public static string? Stored(string receiver, ResultTypes result)
+    {
+        var closed = ResultTypes.Of(TypeNameEmitter.Closed(result.Type)) ?? result;
+        var value = TypeNameEmitter.Closed(TypeSubstitution.ForReceiver(closed.Type).Apply(closed.ValueProperty.Type, AsyncPromotion.Interner));
+        var payload = TypeNameEmitter.Closed(closed.Success);
+        return value is UnionType union && !OptionalUnion.IsOptional(union) && StoredLocations.InCarrier(payload) && !StoredLocations.StoresInline(union)
+            ? StoredLocations.Of($"{receiver}.Value", union, payload)
+            : null;
+    }
+
+    public static bool HasLocation(ResultPropagationExpression propagation)
+    {
+        return ResultTypes.Of(TypeNameEmitter.Closed(propagation.Result.Type)) is { } result && Stored("", result) is not null;
+    }
+
     public static string Read(string receiver, ResultTypes result, ResultCase selected)
     {
         var closed = ResultTypes.Of(TypeNameEmitter.Closed(result.Type)) ?? result;

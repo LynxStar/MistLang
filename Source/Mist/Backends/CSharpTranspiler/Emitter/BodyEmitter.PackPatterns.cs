@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -15,7 +16,7 @@ internal static partial class BodyEmitter
             ReportUnstatedArguments(named, heldSubject, tuple.Node, diagnostics);
         }
 
-        var matched = MatchedElements(tuple);
+        var matched = MatchedElements(tuple, matchedSubject);
         using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);
 
@@ -72,10 +73,17 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple)
+    internal static IReadOnlyList<IMistType>? MatchedElements(TuplePattern tuple, IMistType? subject)
     {
-        var types = TypeNameEmitter.TupleSlots(tuple.TestedType ?? tuple.Constituent ?? matchedSubject)
-            ?? TypeNameEmitter.TupleSlots(tuple.NarrowedType);
+        var types = WrittenSlots(tuple.TestedType ?? tuple.Constituent ?? subject) ?? WrittenSlots(tuple.NarrowedType);
         return types?.Count == tuple.Elements.Count ? types : null;
+    }
+
+    // An element written as a type parameter stays one, so a copy closed with a union still tests the object that union holds.
+    private static IReadOnlyList<IMistType>? WrittenSlots(IMistType? type)
+    {
+        return type is not null && Unaliased(type) is ITupleType tuple && !tuple.ElementTypes.Any(element => element is SpreadType)
+            ? tuple.ElementTypes
+            : TypeNameEmitter.TupleSlots(type);
     }
 }

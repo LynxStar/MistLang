@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
             }
             else
             {
-                if(!EmitReceiverEntering(callee.Receiver, (call.Method.SourceDeclaration ?? call.Method).DeclaringBlock?.ResolvedReceiverType, writer, diagnostics)
+                if(!EmitReceiverEntering(callee.Receiver, ExtensionCalls.Extended(call.Method), writer, diagnostics)
                     && ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
                 {
                     writer.Append("!");
@@ -200,7 +200,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(EnteringBase(receiver.Type, extended) is var (opening, closing))
+        if((EnteringBase(receiver.Type, extended) ?? UnknownUnions.Reading(receiver, extended)) is var (opening, closing))
         {
             writer.Append(opening);
             EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);

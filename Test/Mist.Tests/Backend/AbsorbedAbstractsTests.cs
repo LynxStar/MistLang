@@ -876,7 +876,7 @@ public sealed class AbsorbedAbstractsTests
         var type = Struct("Leaf", root);
         _ = DeclarationFragments.Method(type, "Pick", shape.Integer, shape.Integer);
 
-        var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Closing, shape.OfInt));
+        var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, shape.Slot) && ReferenceEquals(entry.Closing, shape.OfInt));
         var text = Emit(type);
 
         Assert.Equal<StructType>([root], kept.CalledFrom!);

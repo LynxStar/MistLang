@@ -53,7 +53,7 @@ internal sealed partial class UnionSpecialization
         return !unbounded
             && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
             && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model))
-            && new CopiedBodies(model, added.ToDictionary()).KeepMeaning();
+            && new CopiedBodies(model, this, generic).KeepMeaning();
     }
 
     private static bool IsExtended(MemberType type, ProgramModelClass model)

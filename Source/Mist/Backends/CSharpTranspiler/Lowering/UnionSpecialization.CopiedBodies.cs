@@ -24,12 +24,30 @@ internal sealed partial class UnionSpecialization
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
     /// </summary>
-    private sealed class CopiedBodies(ProgramModelClass model, IReadOnlyDictionary<MemberType, List<ConstructedType>> copied)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic)
     {
+        private readonly Dictionary<MemberType, List<ConstructedType>> copied = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToDictionary();
+
         public bool KeepMeaning()
         {
-            return copied.All(entry => Closings(entry.Key).All(closing => Within(closing, () => AndNested(entry.Key).All(KeepsMeaning))))
-                && SourceBodies.Of(model).All(KeepsMeaning);
+            return copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
+                    .All(type => KeepsDeclaredTypes(type) && (!TypeParameterOccurrences.BearsUnknown(closing) || KeepsMeaning(type))))))
+                && plan.methods.Keys.Where(IsCopied).All(KeepsMeaning)
+                && !SourceTypes.Of(model).OfType<MemberType>().Any(MakesCopyUnasked)
+                && SourceBodies.Of(model).All(root => !BodyWalker.DescendantsAndSelf(root.Root).Any(PrintsCopy) && KeepsMeaning(root));
+        }
+
+        private bool IsCopied(Method method)
+        {
+            return plan.methods.ContainsKey(method) && !generic.methods.ContainsKey(method);
+        }
+
+        private static bool KeepsMeaning(Method method)
+        {
+            var beside = method.DeclaringBlock?.MethodsList ?? method.DeclaringType?.MethodsList ?? [];
+            return ContextBinding.TypesOf(method).Count == 0 && !method.ParametersList.Exists(parameter => parameter.IsFlattened)
+                && !beside.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name
+                    && other.TypeParametersList.Count == method.TypeParametersList.Count && other.ParametersList.Count == method.ParametersList.Count);
         }
 
         private static IEnumerable<MemberType> AndNested(MemberType type)
@@ -45,17 +63,34 @@ internal sealed partial class UnionSpecialization
 
         private bool KeepsMeaning(SourceRoot root)
         {
-            if(Copy(root.Owner) is not { } owner)
-            {
-                var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
-                return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
-            }
-
-            return Closings(owner).All(closing => Within(closing, () => BodyWalker.DescendantsAndSelf(root.Root).All(node =>
-                !Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !Receives(node) && !NamesAbstractView(node))));
+            var isCopied = IsCopied(root.Owner) || (root.Member is Method member && IsCopied(member));
+            return Closings(root).All(copy => Within(copy.Closing, () => isCopied ? KeepsMeaningInside(root, copy.BearsUnknown) : KeepsMeaningOutside(root)));
         }
 
-        private MemberType? Copy(MistType? type)
+        private IEnumerable<(TypeSubstitution Closing, bool BearsUnknown)> Closings(SourceRoot root)
+        {
+            var owners = Copy(root.Owner, plan.types) is { } owner
+                ? plan.types[owner].Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
+                : [(TypeSubstitution.Empty, false)];
+            return root.Member is Method member && plan.methods.TryGetValue(member, out var copies)
+                ? owners.SelectMany(each => copies.Select(arguments => (each.Closing.Extend(TypeSubstitution.ForParameters(plan.blocks.ParametersOf(member), arguments)),
+                    each.BearsUnknown || arguments.Any(TypeParameterOccurrences.BearsUnknown))))
+                : owners;
+        }
+
+        private bool KeepsMeaningOutside(SourceRoot root)
+        {
+            var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
+        }
+
+        private bool KeepsMeaningInside(SourceRoot root, bool bearsUnknown)
+        {
+            return BodyWalker.DescendantsAndSelf(root.Root).All(node => KeepsTypes(node)
+                && (!bearsUnknown || (!Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !Receives(node) && !NamesAbstractView(node))));
+        }
+
+        private static MemberType? Copy(MistType? type, Dictionary<MemberType, List<ConstructedType>> copied)
         {
             for(var enclosing = type; enclosing is not null; enclosing = enclosing.DeclaringType)
             {
@@ -70,17 +105,12 @@ internal sealed partial class UnionSpecialization
 
         private bool IsCopied(MistType? type)
         {
-            return Copy(type) is not null;
+            return Copy(type, copied) is not null;
         }
 
-        private IEnumerable<ConstructedType> Closings(MemberType type)
+        private static bool Within(TypeSubstitution closing, Func<bool> holds)
         {
-            return copied[type].Where(TypeParameterOccurrences.BearsUnknown);
-        }
-
-        private static bool Within(ConstructedType closing, Func<bool> holds)
-        {
-            using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+            using var closed = TypeNameEmitter.Substituting(closing);
             return holds();
         }
 

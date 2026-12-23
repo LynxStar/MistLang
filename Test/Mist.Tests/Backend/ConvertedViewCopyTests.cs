@@ -16,7 +16,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class ConvertedViewCopyTests
+public sealed partial class ConvertedViewCopyTests
 {
     private readonly HandBuiltSlots slots = new();
     private readonly CompilationUnit unit = new() { SourcePath = "probe.mist" };

@@ -324,7 +324,9 @@ internal static class ConditionalLowering
 
         if(result is not null)
         {
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = default;");
+            var absent = expression is InvocationExpression conditional && UnknownUnions.Carrier(conditional.Type) is not null
+                ? BodyEmitter.RenderAbsentCall(conditional, diagnostics) : "default";
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(expression.Type)} {result} = {absent};");
         }
 
         if(expression is InvocationExpression call && BodyEmitter.NeedsConditionalBranch(call))

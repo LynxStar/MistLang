@@ -80,6 +80,33 @@ public sealed class ExtensionMethodGroupTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void UnqualifiedSiblingGroups_ReachTheBlocksReceiverAndTypeArguments(bool isStatic, bool isGeneric)
+    {
+        var text = model.Type("String");
+        var integer = model.Type("Int32");
+        var sibling = Extension("Read", text, integer, [new Parameter("count", integer)], isStatic);
+        var block = sibling.DeclaringBlock!;
+        block.Receiver = new LocalVariable("self", text) { IsReceiver = true };
+        if(isGeneric)
+        {
+            block.TypeParametersList.Add(new TypeParameter("U", 0, block.Scope, null));
+        }
+
+        var group = new MethodGroupExpression(HandBuiltModel.Node(), null, "Read", [sibling], null);
+        var converted = MethodGroupConversion.Convert(group, new FunctionType([integer], integer), model.Interner);
+
+        var arguments = isGeneric ? "<U>" : "";
+        Assert.Equal(isStatic
+            ? $"((System.Func<int, int>)((__arg0) => Probe.StringExtensions.Read{arguments}(__arg0)))"
+            : $"((System.Func<string, System.Func<int, int>>)(__receiver => (__arg0) => Probe.StringExtensions.Read{arguments}(__receiver, __arg0)))(self)",
+            Emit(Assert.IsType<FunctionReferenceExpression>(converted)));
+    }
+
+    [Theory]
     [InlineData("ToString", 0)]
     [InlineData("GetHashCode", 0)]
     [InlineData("Equals", 1)]

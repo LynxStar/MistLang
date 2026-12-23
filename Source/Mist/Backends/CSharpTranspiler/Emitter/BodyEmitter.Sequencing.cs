@@ -207,6 +207,13 @@ internal static partial class BodyEmitter
                     : new SymbolValue("<value-call>", "The call"), new EnumValue(unplaced.Reason));
         }
 
+        foreach(var late in hoisting.ReachedLate)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
+                new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
+            hoisting.BindRefused(late.Location);
+        }
+
         foreach(var step in hoisting.Steps)
         {
             if(step.Kind == UnitHoisting.StepKind.Initialize && step.Expression is NewExpression creation)

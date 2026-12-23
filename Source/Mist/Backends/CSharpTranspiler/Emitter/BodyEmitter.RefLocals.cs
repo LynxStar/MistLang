@@ -110,13 +110,13 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound => (compound.Target, compound.Value),
             _ => (expression, null),
         };
-        if(value is null || blockingAwaits)
+        if(value is null || blockingAwaits || UnitHoisting.IsRefused(target))
         {
             return;
         }
 
         var (returned, awaits) = target is InvocationExpression { Signature: { Modifiers.IsRef: true } method }
-            ? (method.Name, UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value) : null))
+            ? (method.Name, UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null))
             : (StorageLocations.ReturnedReference(target), ContainsAwait(value) || (expression is CompoundAssignmentExpression && CompletesPromoted(expression)));
         if(awaits && returned is { } name)
         {

@@ -1,11 +1,17 @@
+using System.Collections;
+using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -18,6 +24,7 @@ public sealed class SuspendedReceiverEmissionTests
 {
     private readonly LifetimeFragments f = new();
     private readonly IMistType ticket = LendingConventionTests.Type("linear struct");
+    private StructType? unit;
 
     [Theory]
     [InlineData(false, "return MistOwnership.Lent(ref held, new Ticket(), ref owed).Add(1);")]
@@ -64,11 +71,172 @@ public sealed class SuspendedReceiverEmissionTests
         Assert.Matches(@"(?s)^int (\w+) = 0;.*\1 = 1;.*int (\w+) = await pending;\s*return \(\(\1 == 0 \? ref .*\ba\b.* : ref b\)\)\.Add\(\2\);$", emitted);
     }
 
+    [Theory]
+    [InlineData("assigned", true)]
+    [InlineData("compounded", true)]
+    [InlineData("coalesced", true)]
+    [InlineData("assigned to a field", true)]
+    [InlineData("compounded into a field", true)]
+    [InlineData("assigned beside another await", true)]
+    [InlineData("assigned from an arm", true)]
+    [InlineData("assigned from an entry", true)]
+    [InlineData("called on", true)]
+    [InlineData("assigned after an await ahead", false)]
+    [InlineData("assigned without an await", false)]
+    public void AReturnedReferenceIsNotReachedAfterAHeldReceiverAwaits(string form, bool refused)
+    {
+        var findings = Returned(form, held => held);
+
+        Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("assigned")]
+    [InlineData("compounded into a field")]
+    [InlineData("called on")]
+    public void AReturnedReferenceIsNotReachedAfterAMemberOfASelectionAwaits(string form)
+    {
+        var node = HandBuiltModel.Node();
+        var selection = new CoalesceExpression(node, Ref(f.Local("a", f.Optional(ticket))), Ref(f.Local("b", ticket)), ticket);
+
+        var finding = Assert.Single(Returned(form, _ => selection));
+
+        Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, finding.Number);
+    }
+
+    [Fact]
+    public void AnExtensionCopiesTheReturnedReceiverBeforeTheHeldReceiverAwaits()
+    {
+        var node = HandBuiltModel.Node();
+        var pair = HandBuiltModel.Struct("Pair");
+        var slot = new Method("Slot", pair, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        var returned = new InvocationExpression(node, new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, pair), [], pair, slot, []);
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "PairExtensions",
+            ResolvedReceiverType = pair,
+            Receiver = new LocalVariable("self", pair) { IsReceiver = true },
+        };
+        var show = new Method("Show", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringBlock = block };
+
+        var emitted = EmitHeld(receiver => new InvocationExpression(node, new MemberAccessExpression(node, returned, show.Name, f.Int32),
+            [Add(receiver, awaits: true)], f.Int32, show, [f.Int32]));
+
+        Assert.Matches(@"(?s)^Pair (\w+) = box\.Slot\(\);.*held = new Ticket\(\).*await pending;.*return PairExtensions\.Show\(\1, held\.Add\(\w+\)\);$", emitted);
+    }
+
+    [Fact]
+    public void AnInitializerEntryWhoseLastArgumentStillAwaitsFollowsTheConstruction()
+    {
+        var emitted = EmitHeld(receiver => new NewExpression(HandBuiltModel.Node(), f.Box, [], null,
+            [new ObjectInitializerAssignment(HandBuiltModel.Node(), "Count", Add(receiver, Ahead(), Pending()), f.Int32)], []));
+
+        Assert.Matches(@"(?s)^Box \w+ = new Box\(\);.*held = new Ticket\(\).*await pending", emitted);
+    }
+
+    [Fact]
+    public void PlanningNestedEntriesDoesNotRepeatForEachLevelAroundThem()
+    {
+        var shallow = Reads(4);
+
+        Assert.InRange(Reads(8), shallow, 8 * shallow);
+    }
+
+    private int Reads(int depth)
+    {
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        var innermost = new CountedArguments([Unit()]);
+        Expression value = new InvocationExpression(HandBuiltModel.Node(), f.Call(Pick()).Receiver, innermost, f.Int32, Pick(), [Void()]);
+        for(var level = 0; level < depth; level++)
+        {
+            var receiver = Made((MemberType)ticket);
+            LifetimeLowering.AdoptLent(receiver, $"held{level}", $"owed{level}");
+            var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), "Count", value, f.Int32);
+            var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Box };
+            var made = new NewExpression(HandBuiltModel.Node(), f.Box, [], null, [entry], []);
+            value = Add(receiver, new MemberAccessExpression(HandBuiltModel.Node(), made, count.Name, f.Int32, member: new FieldResult(count, f.Box, [])));
+        }
+
+        _ = UnitHoisting.Plan(value);
+        return innermost.Reads;
+    }
+
+    private ImmutableArray<Diagnostic> Returned(string form, Func<Expression, Expression> receiver)
+    {
+        var node = HandBuiltModel.Node();
+        var held = Made((MemberType)ticket);
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        LifetimeLowering.AdoptLent(held, "held", "owed");
+        var owner = receiver(held);
+        var structure = HandBuiltModel.Struct("Pair");
+        var field = new Field("Left", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = structure };
+        IMistType type = form.Contains("field", StringComparison.Ordinal) || form == "called on" ? structure : form == "coalesced" ? f.Optional(f.Int32) : f.Int32;
+        var slot = new Method("Slot", type, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        var returned = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, type), [], type, slot, []);
+        Expression target = form.EndsWith("a field", StringComparison.Ordinal)
+            ? new MemberAccessExpression(node, returned, field.Name, f.Int32, member: new FieldResult(field, structure, []))
+            : returned;
+        Expression value = form switch
+        {
+            "assigned beside another await" => new BinaryExpression(node, Add(owner, awaits: true), BinaryOperatorKind.Add, Pending(), f.Int32),
+            "assigned from an arm" => new SwitchExpression(node, f.Condition(),
+                [new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Add(owner, awaits: true))], f.Int32),
+            "assigned from an entry" => new NewExpression(node, f.Box, [], null, [new ObjectInitializerAssignment(node, "Count", Add(owner, awaits: true), f.Int32)], []),
+            "assigned after an await ahead" => Add(owner, Ahead()),
+            "assigned without an await" => Add(owner, awaits: false),
+            _ => Add(owner, awaits: true),
+        };
+        var show = new Method("Show", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = structure };
+        Expression use = form switch
+        {
+            "called on" => new InvocationExpression(node, new MemberAccessExpression(node, returned, show.Name, f.Int32), [value], f.Int32, show, [f.Int32]),
+            _ when form.StartsWith("compounded", StringComparison.Ordinal) =>
+                new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None),
+            _ => new AssignmentExpression(node, target, value, type, form == "coalesced"),
+        };
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitSequenced(use, null, new CSharpWriter(), diagnostics);
+        return diagnostics.ToImmutableArray();
+    }
+
+    private StructType Void()
+    {
+        return unit ??= new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+    }
+
+    private Method Pick()
+    {
+        return new Method("Pick", f.Int32, [new Parameter("u", Void())], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+    }
+
+    private InvocationExpression Unit()
+    {
+        return Drop(f.Local("pending", f.ValueTaskOf(Void())));
+    }
+
+    private InvocationExpression Ahead()
+    {
+        return f.Call(Pick(), Unit());
+    }
+
+    private InvocationExpression Pending()
+    {
+        return Drop(f.Local("pending", f.ValueTaskOf(f.Int32)));
+    }
+
+    private InvocationExpression Add(Expression receiver, params Expression[] arguments)
+    {
+        var parameters = arguments.Select((_, i) => new Parameter($"n{i}", f.Int32)).ToList();
+        var add = new Method("Add", f.Int32, parameters, default) { DeclaringType = (MemberType)ticket };
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, add.Name, f.Int32), arguments, f.Int32, add,
+            [.. parameters.Select(parameter => parameter.Type)]);
+    }
+
     private InvocationExpression Add(Expression receiver, bool awaits)
     {
-        var add = new Method("Add", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = (MemberType)ticket };
-        Expression argument = awaits ? Drop(f.Local("pending", f.ValueTaskOf(f.Int32))) : HandBuiltModel.Literal(f.Int32, 1L);
-        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, add.Name, f.Int32), [argument], f.Int32, add, [f.Int32]);
+        return Add(receiver, awaits ? Pending() : HandBuiltModel.Literal(f.Int32, 1L));
     }
 
     private string EmitHeld(Func<Expression, Expression> use)
@@ -87,5 +255,25 @@ public sealed class SuspendedReceiverEmissionTests
         BodyEmitter.EmitSequenced(expression, "return ", writer, diagnostics);
         Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString().ReplaceLineEndings("\n").Trim();
+    }
+
+    private sealed class CountedArguments(IReadOnlyList<Expression> arguments) : IReadOnlyList<Expression>
+    {
+        public int Reads { get; private set; }
+
+        public int Count => arguments.Count;
+
+        public Expression this[int index] => arguments[index];
+
+        public IEnumerator<Expression> GetEnumerator()
+        {
+            Reads++;
+            return arguments.GetEnumerator();
+        }
+
+        IEnumerator IEnumerable.GetEnumerator()
+        {
+            return GetEnumerator();
+        }
     }
 }

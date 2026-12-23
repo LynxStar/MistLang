@@ -373,6 +373,27 @@ internal static class LentValues
                 ? carrier : null;
     }
 
+    public static IEnumerable<Expression> HeldScrutinees(IReadOnlyList<object> nodes)
+    {
+        var loops = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
+        foreach(var loop in nodes.OfType<Statement>())
+        {
+            foreach(var test in Nodes(RepeatedRoots(loop)).OfType<IsPatternExpression>())
+            {
+                loops[test] = loop;
+            }
+        }
+
+        return nodes.Select(node => HeldScrutinee(node, loops.GetValueOrDefault(node))).OfType<Expression>();
+    }
+
+    private static Expression? HeldScrutinee(object node, Statement? scope)
+    {
+        return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
+            && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
+            && !PatternBindings.HasOwner(test, scope) ? test.Scrutinee : null;
+    }
+
     private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
     {
         var lent = new List<Expression>();
@@ -395,11 +416,9 @@ internal static class LentValues
                 }
             }
 
-            if(node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
-                && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
-                && !PatternBindings.HasOwner(test, scope) && !lent.Contains(test.Scrutinee))
+            if(HeldScrutinee(node, scope) is { } scrutinee && !lent.Contains(scrutinee))
             {
-                lent.Add(test.Scrutinee);
+                lent.Add(scrutinee);
             }
 
             if(ResultCarrierOf(node) is { } carrier && !lent.Contains(carrier))

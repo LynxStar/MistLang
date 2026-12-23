@@ -2264,12 +2264,6 @@ internal static partial class BodyEmitter
             return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(variant.Type)} {held} && {held} == {Render(variant, diagnostics)}";
         }
 
-        if(ComparesOnlyPresent(comparison))
-        {
-            var present = TemporaryName();
-            return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
-        }
-
         if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
         {
             return stepped;

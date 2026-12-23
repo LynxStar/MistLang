@@ -91,7 +91,7 @@ internal static class Ancestry
         return null;
     }
 
-    private static IEnumerable<IMistType> BasesOf(MistType type)
+    public static IEnumerable<IMistType> BasesOf(MistType type)
     {
         if(type is ConcreteType { BaseType: { } concreteBase })
         {

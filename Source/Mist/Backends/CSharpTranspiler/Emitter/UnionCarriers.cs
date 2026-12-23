@@ -32,7 +32,12 @@ internal sealed class UnionCarriers
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access)))
                 ?? candidates.Find(candidate => IsAmbient(candidate.Owner)) ?? candidates.FirstOrDefault();
-            site = site is null ? null : site with { IsAssemblyOnly = IsAssemblyOnly(site, named) };
+            if(site is { Access: Accessibility.Protected } && !IsAmbient(site.Owner))
+            {
+                var (access, isAssemblyOnly) = UnionSpecialization.InheritedAccess(union, (IMistType?)site.Construction ?? site.Owner);
+                site = site with { Access = access, IsAssemblyOnly = access == Accessibility.Protected && (isAssemblyOnly || IsAssemblyOnly(site, named)) };
+            }
+
             carriers[name] = new Carrier(name, union, site)
             {
                 IsInherited = site is not null && IsAmbient(site.Owner),
@@ -193,19 +198,7 @@ internal sealed class UnionCarriers
 
         public Accessibility Access()
         {
-            if(Site is null)
-            {
-                return CarrierVisibility.IsPublic(Union) ? Accessibility.Public : Accessibility.Internal;
-            }
-
-            if(IsInherited)
-            {
-                return Site.Access;
-            }
-
-            var protectedDomain = Declarations.Narrowest(Accessibility.Protected, Declarations.Effective(Site.Owner));
-            return Site.Access == Accessibility.Protected && Declarations.Effective(Union) == protectedDomain
-                ? Accessibility.Protected : Accessibility.Private;
+            return Site?.Access ?? (CarrierVisibility.IsPublic(Union) ? Accessibility.Public : Accessibility.Internal);
         }
     }
 

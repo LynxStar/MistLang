@@ -40,6 +40,12 @@ internal sealed partial class NestedUnionDependencies
         }
 
         Widen(widened);
+        foreach(var type in UnreachedParts(model).ToList())
+        {
+            Grant(type, widened);
+        }
+
+        Widen(widened);
     }
 
     private void Widen(Queue<IMistType> widened)

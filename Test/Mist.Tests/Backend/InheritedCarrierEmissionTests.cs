@@ -96,6 +96,29 @@ public sealed class InheritedCarrierEmissionTests
         Assert.Equal(declares, emitted.Contains("\n        protected readonly struct Union_Part_String", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// C# refuses a member typed by a struct less visible than itself, so the struct a derived class exposes is internal and the
+    /// protected type in it reaches as far.
+    /// </summary>
+    [Theory]
+    [InlineData(Accessibility.Private, "private protected readonly struct", "protected class Part")]
+    [InlineData(Accessibility.Protected, "internal readonly struct", "protected internal class Part")]
+    public void ACarrierOfAProtectedAndAnInternalTypeReachesTheClassesThatDeriveFromItsHolder(Accessibility field, string spelled, string protectedPart)
+    {
+        var (root, low, wide) = (Declare("Root"), Declare("Low"), Declare("Wide"));
+        var part = Declare("Part", root);
+        part.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        low.Modifiers = wide.Modifiers = Public with { Accessibility = Accessibility.Internal };
+        low.BaseType = root;
+        AddToSelf(root, low, wide);
+        low.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType([part, wide]), OwnershipKind.Unrestricted, Public with { Accessibility = field }) { DeclaringType = low });
+
+        var emitted = EmitCarriers([[part, wide]], [], root);
+
+        Assert.Contains($"\n    {spelled} Union_Part_Wide", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {protectedPart}", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ACarrierThatAlsoNamesAPrivateTypeIsDeclaredOnlyWhereBothAreInReach()
     {
@@ -109,6 +132,13 @@ public sealed class InheritedCarrierEmissionTests
 
         Assert.Contains("\n        private readonly struct Union_Hidden_Part", emitted, StringComparison.Ordinal);
         Assert.Equal(emitted.IndexOf("struct Union_Hidden_Part", StringComparison.Ordinal), emitted.LastIndexOf("struct Union_Hidden_Part", StringComparison.Ordinal));
+    }
+
+    private void AddToSelf(params ClassType[] types)
+    {
+        var unit = new CompilationUnit { SourcePath = "probe.mist" };
+        unit.Types.AddRange(types);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
     }
 
     private (ClassType Native, ClassType Part) DeclareNative()

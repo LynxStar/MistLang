@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -20,6 +21,30 @@ internal static partial class TypeEmitter
         var baseName = CleanName(type);
         var typeParams = string.Join(", ", parameters.Select(DependentCarrierNames.Parameter));
         return $"{baseName}<{typeParams}>";
+    }
+
+    /// <summary>
+    /// The type's own name as a member of it writes it. C# looks a bare name up among inherited members first, so where
+    /// a base declares a nested type of the same name, the bare name is that type through the base's own closing.
+    /// </summary>
+    internal static string EmitOwnName(ConcreteType type)
+    {
+        var name = EmitTypeName(type);
+        return type.DeclaringType is DeclaredType declaring && InheritsTypeNamed(type) ? $"{TypeNameEmitter.Qualified(declaring)}.{name}" : name;
+    }
+
+    private static bool InheritsTypeNamed(ConcreteType type)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        for(var written = type.BaseType; written is not null && Defaultability.DeclarationOf(written) is { } ancestor && seen.Add(ancestor); written = ancestor.BaseType)
+        {
+            if(ancestor.NestedTypes.Exists(nested => nested.Name == type.Name))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

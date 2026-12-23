@@ -76,6 +76,24 @@ public sealed class DefaultFactoryInheritanceEmissionTests
         Assert.Contains(": base(marker, __default_V)", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "Probe.Parent<T>.Child")]
+    [InlineData(false, "Child")]
+    public void AFactoryNamesItsOwnTypeInFullOnlyWhereTheBareNameIsAnInheritedType(bool inheritsParent, string expected)
+    {
+        var shapes = new GenericDefaultShapes();
+        var parent = shapes.Type("Parent");
+        _ = Parameter(parent);
+        var child = new DeclarationFragments().Class("Child", parent);
+        parent.NestedTypes.Add(child);
+        child.BaseType = Construct(inheritsParent ? parent : shapes.Box(name: "Elsewhere"), shapes.Integer);
+
+        var text = Emit(child);
+
+        Assert.Contains($"static {expected} __CreateDefault(", text, StringComparison.Ordinal);
+        Assert.Contains($"return new {expected}(", text, StringComparison.Ordinal);
+    }
+
     private static string Emit(ConcreteType type)
     {
         var writer = new CSharpWriter();

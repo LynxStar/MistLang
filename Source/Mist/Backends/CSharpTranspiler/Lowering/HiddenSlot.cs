@@ -12,9 +12,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// The ancestor a member is selected on when C# would not consider it: C# drops an ancestor's members as soon as a
-/// nearer type declares one that could take the arguments, where Mist weighs them all together. A struct declares every slot
-/// itself, so nothing hides one from its own body, while an override counts as the slot it fills, which its own class can hide. Whether C# could convert an argument is answered yes where unsure, since
-/// it converts constants Mist does not.
+/// nearer type declares one that could take the arguments, where Mist weighs them all together. A struct declares every
+/// slot itself, so nothing hides one from its own body, while an override counts as the slot it fills, which its own
+/// class can hide. Whether C# could convert an argument is answered yes where unsure, since it converts constants Mist
+/// does not.
 /// </summary>
 internal static class HiddenSlot
 {

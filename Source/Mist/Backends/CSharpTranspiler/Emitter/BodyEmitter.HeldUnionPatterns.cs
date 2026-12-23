@@ -52,7 +52,9 @@ internal static partial class BodyEmitter
 
     private static bool EmitEnteredUnion(Pattern test, List<HoistedTest>? hoisted, CSharpWriter writer, Action<List<HoistedTest>, CSharpWriter> emitTest)
     {
-        if(hoisted is null || HeldUnions.Entered(test, matchedSubject) is not { } parameter)
+        var asked = HeldUnions.Asked(test);
+        var parameter = HeldUnions.Entered(test, matchedSubject);
+        if(hoisted is null || asked is null || (parameter is null && !UnknownUnions.AsksAbsent(matchedSubject, asked)))
         {
             return false;
         }
@@ -61,8 +63,10 @@ internal static partial class BodyEmitter
         var entered = new CSharpWriter();
         var tests = new List<HoistedTest>();
         writer.Append($"var {value}");
+        var held = UnknownUnions.WithVoid(value, matchedSubject, asked);
+        using var subject = Subject(patternSubject, matched: null);
         emitTest(tests, entered);
-        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Enter({value}) is {entered}"));
+        hoisted.Add(new HoistedTest($"{(parameter is null ? $"({held})" : $"{SlotReach.Read(parameter)}.Enter({held})")} is {entered}"));
         hoisted.AddRange(tests);
         return true;
     }

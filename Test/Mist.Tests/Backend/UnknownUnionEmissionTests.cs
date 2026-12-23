@@ -94,6 +94,37 @@ public sealed class UnknownUnionEmissionTests
     }
 
     [Fact]
+    public void AUnionReturnedByAnInheritedMethodThroughAnOptional_IsReadAsTheCarrierItsBaseWasClosedWith()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var declaring = HandBuiltModel.Class("Source");
+        var item = new TypeParameter("T", 0, new Scope(null), declaring);
+        declaring.TypeParametersList.Add(item);
+        var closing = new ConstructedType(declaring, [union]);
+        var get = new Method("Get", item, [], new MemberModifiers()) { DeclaringType = declaring };
+        var receiver = Local("derived", new UnionType([HandBuiltModel.Class("Derived", closing), model.Type("Void")]));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, get.Name, tagged, isConditional: true);
+        var call = new InvocationExpression(callee.Node, callee, [], tagged, get, []) { ReceiverPath = [closing] };
+
+        Assert.Equal("object? x = (derived?.Get())?.Payload;", Statement(new LocalDeclarationStatement(new LocalVariable("x", new UnionType([Unknown, model.Type("Void")])), call)));
+        Assert.Equal("Union_Int32_String_Void x = (derived?.Get() is { } __e1 ? (Union_Int32_String_Void)__e1 : Standard.Void.Instance);",
+            Statement(new LocalDeclarationStatement(new LocalVariable("x", tagged), call)));
+    }
+
+    [Theory]
+    [InlineData(true, true, "(__e1 ?? (object)Standard.Void.Instance) is Union_Int32_String_Void k)")]
+    [InlineData(true, false, "(__e1) is Union_Int32_String k)")]
+    [InlineData(false, true, "(__e1) is Union_Int32_String_Void k)")]
+    public void AnAbsentOptionalOfUnknown_IsTheVoidOnlyAUnionThatHoldsVoidAsksFor(bool optional, bool asksVoid, string expected)
+    {
+        IMistType subject = optional ? new UnionType([Unknown, model.Type("Void")]) : Unknown;
+        IMistType[] asked = [model.Type("Int32"), model.Type("String"), model.Type("Void")];
+
+        Assert.EndsWith(expected, Test(Local("x", subject), new UnionType([.. asked.Take(asksVoid ? 3 : 2)]), "k"));
+    }
+
+    [Fact]
     public void UnknownPayloadTests_BindTheConcreteValueAndLeaveFormattingOnThePayload()
     {
         var integer = model.Type("Int32");

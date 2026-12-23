@@ -51,6 +51,30 @@ internal static class UnknownUnions
         return (OptionalUnion.InnerType(plain) is { } present ? Unaliased(present) : plain) is UnknownType;
     }
 
+    // An optional of unknown is null where it is absent, and a union that holds void is asked about the void that null stands for.
+    public static string WithVoid(string value, IMistType? subject, IMistType asked)
+    {
+        if(!AsksAbsent(subject, asked))
+        {
+            return value;
+        }
+
+        var absent = $"(object){TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)}.Instance";
+        if(Unaliased(asked) is not TypeParameter parameter)
+        {
+            return $"{value} ?? {absent}";
+        }
+
+        var name = TypeNameEmitter.Emit(parameter);
+        return $"{value} ?? ((object)default({name}) is null && typeof({name}) != typeof(object) ? null : {absent})";
+    }
+
+    public static bool AsksAbsent(IMistType? subject, IMistType? asked)
+    {
+        return subject is not null && asked is not null && HoldsUnknown(subject) && OptionalUnion.InnerType(Unaliased(subject)) is not null
+            && (Unaliased(asked) is TypeParameter parameter ? HeldUnions.AdmitsVoid(parameter) : HoldsUnknown(asked) || TaggedOptional.VoidArm(asked) is not null);
+    }
+
     public static string? Entering(Expression value, IMistType? slot, string text)
     {
         return Reading(value, slot) is var (opening, closing) ? $"{opening}{text}{closing}" : null;
@@ -84,7 +108,7 @@ internal static class UnknownUnions
     }
 
     // An unknown holds the payload itself; narrowing rebuilds only its carrier and never clones that payload.
-    public static string Test(TypeTestPattern pattern, string value, Func<Pattern, string, string> condition)
+    public static string Test(TypeTestPattern pattern, string value, IMistType? subject, Func<Pattern, string, string> condition)
     {
         var union = Carrier(pattern.NarrowedType)!;
         var carrier = TypeNameEmitter.Emit(union);
@@ -102,7 +126,7 @@ internal static class UnknownUnions
         });
         var bindingText = pattern.Binding is { } bound ? $" {LocalNames.Of(bound)}" : "";
         var rebuilt = $"(({TypeNames.Of("System.Func")}<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
-            + string.Concat(parts) + $"default({carrier}?)))({value})";
+            + string.Concat(parts) + $"default({carrier}?)))({WithVoid(value, subject, union)})";
         return $"{rebuilt} is {carrier}{bindingText}";
     }
 

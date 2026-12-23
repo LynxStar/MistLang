@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -20,22 +19,22 @@ internal static class NullableCarriers
         return value switch
         {
             MemberAccessExpression { IsConditional: true } access when TaggedOptional.VoidArm(access.Receiver.Type) is null
-                => Selected(access, access.Type, method: null),
+                => Selected(access, access.Type, call: null),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call when !BodyEmitter.NeedsConditionalBranch(call)
-                => Selected(access, call.Type, call.Method),
+                => Selected(access, call.Type, call),
             _ => null,
         };
     }
 
-    private static UnionType? Selected(MemberAccessExpression access, IMistType lifted, Method? method)
+    private static UnionType? Selected(MemberAccessExpression access, IMistType lifted, InvocationExpression? call)
     {
         if(UnknownUnions.Carrier(lifted) is not { } carrier)
         {
             return null;
         }
 
-        var owner = BaseMembers.Present(access) as ConstructedType;
-        var declared = method is not null ? Returned(owner, method, access.TypeArguments) : access.Member switch
+        var owner = BodyEmitter.Unaliased(BaseMembers.Present(access)!) as ConstructedType;
+        var declared = call?.Method is { } method ? Returned(owner, method, call.ReceiverPath, access.TypeArguments) : access.Member switch
         {
             FieldResult found => TypeSubstitution.ForMember(owner, found, interner: null).Apply(found.Field.Type, interner: null),
             PropertyResult found => TypeSubstitution.ForMember(owner, found, interner: null).Apply(found.Property.Type, interner: null),
@@ -44,10 +43,8 @@ internal static class NullableCarriers
         return UnknownUnions.Carrier(declared) ?? carrier;
     }
 
-    private static IMistType Returned(ConstructedType? owner, Method method, IReadOnlyList<IMistType> arguments)
+    private static IMistType Returned(ConstructedType? owner, Method method, IReadOnlyList<ConstructedType> path, IReadOnlyList<IMistType> arguments)
     {
-        var closing = method.DeclaringType is { } declaring && owner is not null ? SlotReads.Closing(owner, declaring) : null;
-        var returned = TypeSubstitution.ForMethod(method, arguments).Apply(method.ReturnType, interner: null);
-        return TypeSubstitution.ForReceiver(closing ?? owner).Apply(returned, interner: null);
+        return TypeSubstitution.ForPath(owner, path, interner: null).Extend(TypeSubstitution.ForMethod(method, arguments)).Apply(method.ReturnType, interner: null);
     }
 }

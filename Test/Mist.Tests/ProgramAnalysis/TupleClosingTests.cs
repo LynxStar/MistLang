@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -56,9 +55,19 @@ public sealed class TupleClosingTests
     [InlineData("pure function", "function")]
     [InlineData("object", "open")]
     [InlineData("open", "object")]
+    [InlineData("list of a spread", "list of int")]
     public void ATupleDotNetMayGiveTheSameType_IsAdmitted(string held, string tested)
     {
         Assert.Null(Finding(Pair(held), Pair(tested)));
+    }
+
+    [Fact]
+    public void ATupleThatSpreadsAPack_MayHaveAnyWidth()
+    {
+        var spread = new TupleType([new SpreadType(open)]);
+
+        Assert.Null(Finding(spread, Pair("string")));
+        Assert.Null(Finding(Pair("string"), spread));
     }
 
     [Fact]
@@ -100,6 +109,7 @@ public sealed class TupleClosingTests
             "nested string" => Pair("string"),
             "list of int" => h.Built.Interner.GetOrCreateConstructedType(list, [h.Int]),
             "list of unknown" => h.Built.Interner.GetOrCreateConstructedType(list, [UnknownType.Instance]),
+            "list of a spread" => h.Built.Interner.GetOrCreateConstructedType(list, [new TupleType([new SpreadType(open)])]),
             "sized 3" => h.Built.Interner.GetOrCreateConstructedType(sized, [new LiftedType(h.Int, 3L)]),
             "sized unknown" => h.Built.Interner.GetOrCreateConstructedType(sized, [UnknownType.Instance]),
             "function" => h.Built.Interner.GetOrCreateFunctionType([h.Int], h.Int),

@@ -10,8 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Whether two tuple types are certainly different types at run time. A tuple is a struct, so <c>(Object, int)</c> never
-/// holds a <c>(string, int)</c> although each element converts. An element a closing decides, a dependent slot and two
-/// delegates are left undecided, since .NET may give both sides one type.
+/// holds a <c>(string, int)</c> although each element converts. An element or a width a closing decides, a dependent slot
+/// and two delegates are left undecided, since .NET may give both sides one type.
 /// </summary>
 internal static class TupleClosings
 {
@@ -19,6 +19,7 @@ internal static class TupleClosings
     {
         return EmittedType.Elements(EmittedType.Stored(held, interner)) is { } first
             && EmittedType.Elements(EmittedType.Stored(tested, interner)) is { } second
+            && !first.Concat(second).Any(element => element is SpreadType)
             && (first.Count != second.Count || first.Zip(second).Any(pair => ElementsDiffer(pair.First, pair.Second, interner)));
     }
 
@@ -49,7 +50,8 @@ internal static class TupleClosings
 
     private static bool IsOpen(IMistType type)
     {
-        return type is AssociatedType or ErrorType or NotProjectedType || CastAnalyzer.TypeParameters(type).Any();
+        return type is TypeParameter or SpreadType or ErrorType or NotProjectedType or ConstructedType { Definition: TypeParameter }
+            || CastAnalyzer.Nested(type).Any(IsOpen);
     }
 
     private static bool IsUndecided(IMistType type)

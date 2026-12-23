@@ -1,3 +1,6 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -31,9 +34,9 @@ internal static class SourceBodies
                     yield return new SourceRoot(root, type, assembly, member);
                 }
 
-                foreach(var (value, stored, path) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type as ConcreteType, []))
+                foreach(var (value, stored, storedType, path) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type, [], model.TypeInterner))
                 {
-                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored, DefaultOverridePath = path };
+                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored, StoredType = storedType, DefaultOverridePath = path };
                 }
             }
 
@@ -166,20 +169,24 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<(Expression Value, Field? Stored, string[] Path)> OfDefaults(
-        IReadOnlyList<DefaultEntry> entries, ConcreteType? declaring, IReadOnlyList<string> path)
+    private static IEnumerable<(Expression Value, Field? Stored, IMistType? StoredType, string[] Path)> OfDefaults(
+        IReadOnlyList<DefaultEntry> entries, IMistType? holder, IReadOnlyList<string> path, TypeInterner interner)
     {
+        var closed = holder as ConstructedType;
+        var declaring = (closed?.Definition ?? holder) as ConcreteType;
+        var closing = TypeSubstitution.ForReceiver(closed);
+
         foreach(var entry in entries)
         {
             switch(entry)
             {
                 case DefaultValueEntry valued:
                     var field = declaring?.FieldsList.Find(field => field.Name == valued.FieldName);
-                    yield return (valued.Value, field, [.. path, valued.FieldName]);
+                    yield return (valued.Value, field, field is null ? null : closing.Apply(field.Type, interner), [.. path, valued.FieldName]);
                     break;
 
                 case DefaultBindingEntry binding:
-                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType as ConcreteType, [.. path, binding.FieldName]))
+                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType, [.. path, binding.FieldName], interner))
                     {
                         yield return root;
                     }
@@ -208,5 +215,6 @@ internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Ass
     }
 
     public Field? Initializes { get; init; }
+    public IMistType? StoredType { get => field ?? Initializes?.Type; init; }
     public IReadOnlyList<string>? DefaultOverridePath { get; init; }
 }

@@ -65,6 +65,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public object? Initializes { get; init; }
 
+    public IMistType? StoredType { get; init; }
+
     public static BodyView Over(IReadOnlyList<object> roots, Func<LocalVariable, Holder> tierOf, Holder self, Signatures signatures, CloneDerivation clones)
     {
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);

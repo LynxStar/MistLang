@@ -60,6 +60,25 @@ public sealed class SelfCallRouteTests
         Assert.Equal(["o.__M"], AbstractDispatch.Values(size, HandBuiltRefinements.Local(held, "o"), enclosing: null, diagnostics: null));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedDefaultOnThisIsNamedByTheInterfaceItIsCastTo(bool group)
+    {
+        var told = new AbstractType("ITold", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        _ = Declare(told, "Size", HandBuiltModel.Literal(slots.Int, 7L));
+        var both = Conforming(HandBuiltModel.Class("Both"), 1);
+        both.BaseAbstractTypes.Add(told);
+        var self = new ThisExpression(HandBuiltModel.Node(), both);
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), self, size.Name, slots.Int), [], slots.Int, size, []) { DefaultClosing = At(1) };
+        _ = Declare(both, "Self", group ? Group(self, At(1)) : call);
+
+        var lines = Body(both);
+
+        Assert.Contains(group ? "return ((Probe.ISized<Const_1>)this).Size;" : "return ((Probe.ISized<Const_1>)this).Size();", lines);
+    }
+
     private (AbstractType Type, TypeParameter Slot, Method Member) Sized(string name, string member)
     {
         var type = (AbstractType)HandBuiltSlots.Generic(new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public }, "N", slots.Int);
@@ -79,6 +98,14 @@ public sealed class SelfCallRouteTests
             type.BaseAbstractTypes.Add(child);
         }
 
+        return type;
+    }
+
+    private T Conforming<T>(T type, params long[] values)
+        where T : ConcreteType
+    {
+        type.Modifiers = Public;
+        type.BaseAbstractTypes.AddRange(values.Select(At));
         return type;
     }
 

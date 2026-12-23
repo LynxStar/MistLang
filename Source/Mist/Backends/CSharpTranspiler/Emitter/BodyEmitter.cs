@@ -1159,7 +1159,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(needsAwait
                     ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{TaskProjection.RunArgument(lift.Type)}(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try

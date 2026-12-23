@@ -339,6 +339,30 @@ public sealed class SelfCallRouteTests
         Assert.Contains(lines, line => line.Contains("() => Probe.Box<TM>.Bump(__Mǀcaptured)", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClosureReadingAStructsBareStaticFindsItsStorageThroughACopyOfTheSlot(bool property)
+    {
+        var box = Box(out var capacity);
+        var shared = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
+        var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, shared) { DeclaringType = box };
+        var size = new Property("hits", slots.Int, shared) { DeclaringType = box, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        Expression read = property ? new PropertyReferenceExpression(HandBuiltModel.Node(), size) : new FieldReferenceExpression(HandBuiltModel.Node(), hits);
+        _ = box.MethodsList.RemoveAll(method => method.Name == "Raise");
+        box.PropertiesList.AddRange(property ? [size] : []);
+        box.FieldsList.AddRange(property ? [] : [hits]);
+        _ = Declare(box, "Read", Lambda(read));
+        var mid = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Mid<>"), "M", slots.Int);
+        mid.Modifiers = Public;
+        var passed = mid.TypeParametersList[0];
+        mid.BaseType = slots.Closed(box, passed);
+        using var routes = SlotRoutes.Enter([capacity, passed]);
+
+        Assert.Contains(Body(box), line => line.Contains("() => Probe.Box<TN>.__StaticsOf(__Nǀcaptured).hits", StringComparison.Ordinal));
+        Assert.Contains(Body(mid), line => line.Contains("() => Probe.Mid<TM>.__StaticsOf(__Mǀcaptured).hits", StringComparison.Ordinal));
+    }
+
     private FunctionReferenceExpression Raising(Method bump, Expression? receiver)
     {
         return new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, bump, new FunctionType([], slots.Int));

@@ -16,8 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// own C# type, so a pattern conjoined after it still reads the struct; a value held in a box or a union is tested
 /// against the interface every refinement of the struct implements, and what is conjoined after that test reads the
 /// re-encoded value. The binding, and any slot compared at run time, is the value re-encoded to the tested closing's C#
-/// type. A union carrier holds a closing at its whole-domain carrier, and a box or a union carrier holds a tuple or
-/// function type holding one with that closing at its whole-domain carrier, so a value is re-encoded to that spelling
+/// type. A union carrier holds a closing at its whole-domain carrier, except one of a nested struct, which keeps its own
+/// C# type in a union and in a box. A box or a union carrier holds a tuple or function type holding a closing that is so
+/// held with that closing at its whole-domain carrier, so a value is re-encoded to that spelling
 /// where it is erased, and a test there names that spelling and re-encodes what it binds. A closing that holds
 /// <c>unknown</c> is asked of the object at run time instead, unless <see cref="Unstated"/> names a part of it that the
 /// question could not establish, or the test binds the value: what the question admits has no C# type but <c>dynamic</c>,
@@ -28,11 +29,38 @@ internal static partial class BodyEmitter
     private static ConstructedType? Viewing(IMistType tested, IMistType? subject, bool binds)
     {
         return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType closing
-            && TypeNameEmitter.IsWholeCase(closing)
+            && TypeNameEmitter.HasView(closing)
+            && (TypeNameEmitter.IsWholeCase(closing) || !HoldsOwnType(subject, closing))
             && (binds || UnknownClosings.Of(closing) is null || Unstated(tested) is not null)
             && (subject is null || TypeNameEmitter.Emit(subject) != TypeNameEmitter.Emit(closing))
                 ? closing
                 : null;
+    }
+
+    internal static bool ReadsThroughView(Pattern pattern, IMistType? subject)
+    {
+        return pattern switch
+        {
+            ConjunctionPattern conjunction => conjunction.Operands.SkipLast(1).Any(operand => operand is TypeTestPattern { Refinement: null } test && !TestsAncestor(test)
+                && NestedView(test.NarrowedType, subject) is { } closing && !Held(subject, closing)),
+            PropertyPattern { TypeTest: { Refinement: null, TestsAbsence: false } test, Subpatterns.Count: > 0 } => NestedView(test.NarrowedType, subject) is not null,
+            _ => false,
+        };
+    }
+
+    private static ConstructedType? NestedView(IMistType tested, IMistType? subject)
+    {
+        return TypeNameEmitter.IsWholeCase(tested) || !TypeNameEmitter.HasView(tested) ? null
+            : subject is null ? Unaliased(TypeNameEmitter.Closed(tested)) as ConstructedType
+            : Viewing(tested, subject, binds: false);
+    }
+
+    private static bool HoldsOwnType(IMistType? subject, ConstructedType closing)
+    {
+        return (subject ?? matchedSubject) is not { } held
+            || (Unaliased(TypeNameEmitter.Closed(held)) is UnionType union && !OptionalUnion.IsOptional(union)
+                ? union.Constituents.Any(constituent => Held(constituent, closing))
+                : subject is null && Held(held, closing));
     }
 
     private static bool Held(IMistType? subject, ConstructedType closing)
@@ -45,6 +73,12 @@ internal static partial class BodyEmitter
         }
 
         return held is ConstructedType { Definition: var definition } && ReferenceEquals(definition, closing.Definition);
+    }
+
+    // The re-encoding of a value held as dynamic is bound by the runtime binder, so what a test binds to it is boxed too.
+    private static bool IsBoxed(ConstructedType closing)
+    {
+        return Held(patternSubject, closing) && TypeNameEmitter.Emit(OptionalUnion.InnerType(patternSubject!) ?? patternSubject!) == TypeNameEmitter.Dynamic;
     }
 
     private static string View(ConstructedType closing, IMistType? subject)
@@ -71,7 +105,7 @@ internal static partial class BodyEmitter
         writer.Append($"{View(closing, patternSubject)} {viewed}");
         hoisted.Add(new HoistedTest($"({Reencoding(viewed, closing)} is var {bound})", Binds: true));
 
-        if(typeTest.Binding is { } binding)
+        if(typeTest.Binding is { } binding && !IsBoxed(closing))
         {
             ViewedStructs.Unbox(binding);
         }

@@ -116,6 +116,20 @@ public sealed class UnknownClosingTestEmissionTests
     }
 
     [Fact]
+    public void AMemberPatternNamingADependentParameter_ReadsTheSlotTheObjectStores()
+    {
+        var (cell, slot) = Cell();
+        var asked = new ConstructedType(cell, [UnknownType.Instance, new UnknownValueType(model.Type("Int32"))]);
+        var read = new CatchAllPattern(HandBuiltModel.Node(), model.Type("Int32"), new LocalVariable("count", model.Type("Int32")));
+        var members = new PropertyPattern(HandBuiltModel.Node(), asked, [new PropertySubpattern(HandBuiltModel.Node(), "N", read, read.NarrowedType, new TypeResult(slot, []))]);
+        var joined = new ConjunctionPattern(HandBuiltModel.Node(), asked, [new TypeTestPattern(HandBuiltModel.Node(), asked, null), members]);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.EndsWith("&& (int)((dynamic)__e3).__N is var count)", Emit(Test(joined)), StringComparison.Ordinal);
+        Assert.EndsWith("&& (int)((dynamic)__e1).__N is var count)", Emit(Test(members)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AMemberPatternJoinedToATestUnderANegation_IsComposedOutsideThePattern()
     {
         var joined = new ConjunctionPattern(HandBuiltModel.Node(), Asked, [new TypeTestPattern(HandBuiltModel.Node(), Asked, null), Members()]);

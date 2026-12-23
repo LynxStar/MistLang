@@ -155,8 +155,8 @@ internal sealed class RefLocalScopes
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) && !LendsOtherStorage(property, property.Modifiers) => Depth(access.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
-                when OwnedTypes.IsValueHolder(index.Receiver.Type)
-                => LendsOtherStorage(indexer, indexer.Modifiers) ? new RefLocalScopes(this).IndexDepth(index, indexer) : Depth(index.Receiver),
+                => OwnedTypes.IsValueHolder(index.Receiver.Type) && !LendsOtherStorage(indexer, indexer.Modifiers)
+                    ? Depth(index.Receiver) : new RefLocalScopes(this).IndexDepth(index),
             InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
             ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand, receiver),
             _ => 0,
@@ -195,29 +195,37 @@ internal sealed class RefLocalScopes
 
     private int IndexedDepth(IndexExpression index)
     {
-        return Math.Max(ValueDepth(index.Receiver), LentDepth([index.Index], index.Indexer?.ParametersList));
+        return Math.Max(ValueDepth(index.Receiver), IndexDepth(index));
     }
 
     /// <summary>
-    /// Asked with no <see cref="allocations"/>, because C# gives a <c>stackalloc</c> the method's scope in any block. An
-    /// index that is neither a location nor certainly a temporary keeps the receiver's depth: C# lets a property read
-    /// outlive the block and refuses other values, and only the emitter knows which of the two it writes.
+    /// A by-ref indexer asks this with no <see cref="allocations"/>, because C# gives a <c>stackalloc</c> the method's
+    /// scope in any block. C# lets what a getter returns outlive the block and ends every other value with it. A getter
+    /// read keeps a struct receiver's depth, because the emitter may write that read as such a value.
     /// </summary>
-    private int IndexDepth(IndexExpression index, Indexer indexer)
+    private int IndexDepth(IndexExpression index)
     {
+        if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])
+        {
+            return ValueDepth(index.Index);
+        }
+
+        if(modifier.IsScoped)
+        {
+            return 0;
+        }
+
         var held = ValueDepth(index.Index);
-        if(indexer.ParametersList is not [{ Modifier.Direction: ByRefDirection.Ref or ByRefDirection.In }])
+        if(modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.In))
         {
             return held;
         }
 
-        return Math.Max(held, index.Index switch
+        return Math.Max(held, index.ParameterType switch
         {
-            LiteralExpression or UnaryExpression or BinaryExpression or CoalesceExpression or SwitchExpression
-                or InvocationExpression { Signature.Modifiers.IsRef: false } => temporaries.GetValueOrDefault(index),
-            var argument when index.ParameterType is { } type && ReferenceReceivers.Widens(argument.Type, type) => temporaries.GetValueOrDefault(index),
-            var argument when index.ParameterType is { } type && ReferenceReceivers.IsLocationOf(argument, type) => Depth(argument, MethodScope),
-            _ => Depth(index.Receiver),
+            { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => OwnedTypes.IsValueHolder(index.Receiver.Type) ? Depth(index.Receiver) : 0,
+            _ => temporaries.GetValueOrDefault(index),
         });
     }
 

@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -132,6 +133,140 @@ public sealed class RefLocalReceiverScopeTests
 
         Assert.Equal(outlives, scopes.OutlivesSource(rebind));
         Assert.Equal(scoped, scopes.RequiresScoped(alias));
+    }
+
+    [Theory]
+    [InlineData("class", "alone", "local", false)]
+    [InlineData("class", "alone", "local", true)]
+    [InlineData("class", "alone", "stack span", true)]
+    [InlineData("class", "method argument", "local", false)]
+    [InlineData("class", "method argument", "local", true)]
+    [InlineData("class", "method argument", "stack span", false)]
+    [InlineData("class", "method argument", "stack span", true)]
+    [InlineData("class", "indexer argument", "local", false)]
+    [InlineData("class", "indexer argument", "local", true)]
+    [InlineData("class", "indexer argument", "stack span", false)]
+    [InlineData("class", "indexer argument", "stack span", true)]
+    [InlineData("abstract", "method argument", "local", true)]
+    [InlineData("type parameter", "method argument", "local", true)]
+    [InlineData("ref struct", "method argument", "local", true)]
+    [InlineData("ref struct", "indexer argument", "literal", false)]
+    public void AnIndexerThatLendsNoReceiverStorageLendsNoLongerThanItsIndexArgument(string receiver, string passed, string argument, bool isInner)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var isSpan = argument == "stack span";
+        var held = Local("held", isSpan ? frames.Span : frames.Integer);
+        var lent = Index(Ref(Local("owner", Receiver(receiver))), argument == "literal" ? HandBuiltModel.Literal(frames.Integer, 5L) : Ref(held), held.Type, isSpan);
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), passed switch
+        {
+            "method argument" => Call(new Method("At", frames.Integer, [Borrowed(frames.Integer)], new MemberModifiers { IsRef = true }) { DeclaringType = inner },
+                Ref(Local("box", inner)), 0, lent),
+            "indexer argument" => Index(Ref(Local("box", inner)), lent, frames.Integer),
+            _ => lent,
+        });
+        var holding = Declare(held, isSpan ? frames.Stackalloc() : HandBuiltModel.Literal(frames.Integer, 5L));
+
+        var scopes = Scopes(alias, isInner, holding, rebind);
+
+        Assert.Equal(isInner && !isSpan, scopes.OutlivesSource(rebind));
+        Assert.Equal(!isInner || isSpan, scopes.RequiresScoped(alias));
+    }
+
+    [Theory]
+    [InlineData("property", false)]
+    [InlineData("property of the non-optional type", false)]
+    [InlineData("by-value indexer", false)]
+    [InlineData("enum variant", false)]
+    [InlineData("array length", false)]
+    [InlineData("static field", false)]
+    [InlineData("caller storage", false)]
+    [InlineData("literal", true)]
+    [InlineData("cast of caller storage", true)]
+    [InlineData("widened property", true)]
+    [InlineData("conditional property", true)]
+    [InlineData("slice", true)]
+    [InlineData("this", true)]
+    public void AClassIndexerOutlivesTheBlockOnlyWithALocationOrAReadOfItsParametersType(string argument, bool ends)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var owner = HandBuiltModel.Class("Owner");
+        var text = frames.Model.Type("String");
+        var color = HandBuiltModel.Enum("Color", frames.Integer);
+        var length = new TypeParameter("Length", 0, new Scope(null), null) { IsDependent = true, Domain = frames.Model.Type("Int32") };
+        var caller = Ref(Parameter("p", frames.Integer, byRef: true));
+        var elements = Ref(Parameter("elements", frames.Array));
+        Expression index = argument switch
+        {
+            "property" or "widened property" => read(frames.Integer),
+            "property of the non-optional type" => read(text),
+            "conditional property" => new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), owner), "Count", frames.Integer,
+                isConditional: true, member: new PropertyResult(new Property("Count", frames.Integer, default) { DeclaringType = owner }, owner, [])),
+            "by-value indexer" => new IndexExpression(HandBuiltModel.Node(), Ref(Local("list", owner)), HandBuiltModel.Literal(frames.Integer, 0L), frames.Integer)
+            {
+                Indexer = new Indexer(frames.Integer, [new Parameter("i", frames.Integer)], default) { DeclaringType = owner },
+            },
+            "enum variant" => new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), color), "Red", color,
+                member: new EnumMemberResult(new EnumMember("Red", isDefault: false, null), color)),
+            "array length" => new MemberAccessExpression(HandBuiltModel.Node(), elements, "Length", length, member: new TypeResult(length)),
+            "static field" => new FieldReferenceExpression(HandBuiltModel.Node(), Field("Shared", frames.Integer, owner, isStatic: true)),
+            "caller storage" => caller,
+            "cast of caller storage" => new CastExpression(HandBuiltModel.Node(), caller, frames.Integer, [], frames.Integer),
+            "slice" => new IndexExpression(HandBuiltModel.Node(), elements, HandBuiltModel.Literal(frames.Model.Type("Range"), 0L), frames.Array),
+            "this" => new ThisExpression(HandBuiltModel.Node(), owner),
+            _ => HandBuiltModel.Literal(frames.Integer, 5L),
+        };
+        var parameter = argument switch
+        {
+            "widened property" => frames.Model.Type("Int64"),
+            "property of the non-optional type" => frames.Model.Interner.GetOrCreateUnionType([text, frames.Model.Type("Void")]),
+            "array length" => frames.Integer,
+            _ => index.Type,
+        };
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), Index(Ref(Local("owner", owner)), index, parameter));
+
+        var scopes = Scopes(alias, isInner: true, rebind);
+
+        Assert.Equal(ends, scopes.OutlivesSource(rebind));
+        Assert.False(scopes.RequiresScoped(alias));
+
+        static PropertyReferenceExpression read(IMistType type)
+        {
+            return new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", type, new MemberModifiers { IsStatic = true }));
+        }
+    }
+
+    private RefLocalScopes Scopes(LocalVariable alias, bool isInner, params Statement[] statements)
+    {
+        var aliased = Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true)));
+        return RefLocalScopes.Of(isInner ? HandBuiltModel.Block(aliased, HandBuiltModel.Block(statements)) : HandBuiltModel.Block([aliased, .. statements]));
+    }
+
+    private IMistType Receiver(string kind)
+    {
+        return kind switch
+        {
+            "abstract" => new AbstractType("IOwner", "Probe", new Scope(null), null, null),
+            "type parameter" => new TypeParameter("T", 0, new Scope(null), null),
+            "ref struct" => frames.Holder,
+            _ => HandBuiltModel.Class("Owner"),
+        };
+    }
+
+    private IndexExpression Index(Expression receiver, Expression index, IMistType type, bool byValue = false)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, index, frames.Integer)
+        {
+            Indexer = new Indexer(frames.Integer, [byValue ? new Parameter("i", type) : Borrowed(type)], new MemberModifiers { IsRef = true })
+            {
+                DeclaringType = receiver.Type as ConcreteType ?? inner,
+            },
+            ParameterType = type,
+        };
+    }
+
+    private static Parameter Borrowed(IMistType type)
+    {
+        return new Parameter("i", type, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
     }
 
     private void AssertScoped((Expression Source, Statement[] Before) rebound, bool scoped)

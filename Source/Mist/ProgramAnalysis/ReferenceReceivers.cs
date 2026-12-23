@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -64,7 +65,37 @@ internal static class ReferenceReceivers
 
     public static bool IsLocationOf(Expression argument, IMistType type)
     {
-        return Same(argument.Type, type) && IsDirect(argument);
+        return Passed(argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
+    }
+
+    public static bool IsReadOf(Expression argument, IMistType type)
+    {
+        return Passed(argument, type) switch
+        {
+            PropertyReferenceExpression => true,
+            MemberAccessExpression { IsConditional: false, Member: PropertyResult or TypeResult { Type: TypeParameter } } => true,
+            MemberAccessExpression { Member: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
+            IndexExpression read => !Indexability.IsRange(read.Index.Type),
+            _ => false,
+        };
+    }
+
+    private static Expression? Passed(Expression argument, IMistType type)
+    {
+        var inner = argument is ImplicitConversionExpression { Operator: null } or AsExpression ? Operands.Unwrapped(argument) : argument;
+        var read = inner is MemberAccessExpression { Member: TypeResult { Type: TypeParameter { Domain: { } domain } } } ? domain : inner.Type;
+        return EmittedType.IsSame(read, type, interner: null) ? inner : EmittedType.IsSame(argument.Type, type, interner: null) ? argument : null;
+    }
+
+    private static bool IsCopied(Expression location)
+    {
+        return location switch
+        {
+            CastExpression => true,
+            ThisExpression self => !OwnedTypes.IsValue(self.Type),
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } => OwnedTypes.IsValueHolder(holder.Type) && IsCopied(holder),
+            _ => false,
+        };
     }
 
     private static string? Transient(Expression location)
@@ -113,7 +144,7 @@ internal static class ReferenceReceivers
         return IntegralConstant.IsIntegral(Requirement.Unrefined(from)) && IntegralConstant.IsIntegral(Requirement.Unrefined(to)) && !Same(from, to) && !Widens(from, to);
     }
 
-    public static bool Widens(IMistType from, IMistType to)
+    private static bool Widens(IMistType from, IMistType to)
     {
         return ConversionRelation.WidensNumerically(Requirement.Unrefined(from).FullyQualifiedName, Requirement.Unrefined(to).FullyQualifiedName);
     }

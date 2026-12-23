@@ -35,6 +35,7 @@ internal sealed partial class HeldValues
     private RunAt? here;
     private bool isLive;
     private bool isRunningOthers;
+    private bool isHanded;
 
     private IEnumerable<(IReadOnlyList<IMistType> Under, Leaving? Before)> RunsOf(object function)
     {
@@ -76,6 +77,7 @@ internal sealed partial class HeldValues
     private Holdings RunHanded(Holdings state, Expression evaluated)
     {
         var after = state;
+        isHanded = true;
 
         foreach(var called in IsOrdered ? CallsAt(evaluated) : [])
         {
@@ -85,6 +87,7 @@ internal sealed partial class HeldValues
             }
         }
 
+        isHanded = false;
         return after;
     }
 
@@ -178,6 +181,7 @@ internal sealed partial class HeldValues
             }
         }
 
+        Meet(state);
         return new Outcome(MayRun(state), null);
     }
 
@@ -223,7 +227,13 @@ internal sealed partial class HeldValues
             return state;
         }
 
-        return BodyOnInstance(called) is { } body ? After(state, body.LetGo) : MayRun(state);
+        if(BodyOnInstance(called) is { } body)
+        {
+            return After(state, body.LetGo);
+        }
+
+        Meet(state);
+        return MayRun(state);
     }
 
     private Holdings After(Holdings state, ImmutableHashSet<Held> letGo)
@@ -409,6 +419,11 @@ internal sealed partial class HeldValues
     private static object Named(LocalVariable local)
     {
         return (object?)local.Parameter ?? local;
+    }
+
+    private static object NameOf(LocalVariable local)
+    {
+        return local is FunctionSlot slot ? slot.Named : Named(local);
     }
 
     private FunctionSlot SlotOf(LocalVariable local)

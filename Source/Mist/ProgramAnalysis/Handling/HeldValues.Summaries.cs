@@ -43,6 +43,7 @@ internal sealed partial class HeldValues
     private void SolveInRounds(FlowGraph graph)
     {
         var settled = judged;
+        Body? outermostBody;
 
         do
         {
@@ -53,16 +54,23 @@ internal sealed partial class HeldValues
             enteredThisRound.ForEach(call => entering.Remove(call));
             enteredThisRound.Clear();
             round++;
-            Solve(graph, entered, Leave);
-
-            while(deferred.TryPop(out var summary))
-            {
-                Solve(summary);
-            }
+            outermostBody = Solve(graph, entered, Leave);
+            SolveDeferred();
+            StartHanded(outermostBody);
+            SolveDeferred();
         }
         while(grew || isAwaited);
 
+        Amid = [.. (outermostBody?.Amid ?? []).Select(LeftBy)];
         enteredThisRound.Clear();
+    }
+
+    private void SolveDeferred()
+    {
+        while(deferred.TryPop(out var summary))
+        {
+            Solve(summary);
+        }
     }
 
     private bool IsAwaited(Holdings state)
@@ -136,7 +144,7 @@ internal sealed partial class HeldValues
         }
 
         return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver)
-            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name) : names.Contains(local is FunctionSlot slot ? slot.Named : Named(local)))));
+            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name) : names.Contains(NameOf(local)))));
 
         IEnumerable<object> heldBy(object name)
         {
@@ -153,7 +161,7 @@ internal sealed partial class HeldValues
 
     private bool IsSeen(LocalVariable local)
     {
-        var name = local is FunctionSlot slot ? slot.Named : Named(local);
+        var name = NameOf(local);
 
         return local is FieldSlot || ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
     }
@@ -175,6 +183,16 @@ internal sealed partial class HeldValues
         if(SolvedBy(new FunctionRun(function, isLiveRun, isRunningOthers, run), Known(entry)) is not { } summary)
         {
             return new Outcome(Awaited, null);
+        }
+
+        if(!isRunningOthers && met is not null)
+        {
+            (isHanded ? met.Handed : met.Runs).Add(summary);
+
+            foreach(var amid in summary.Body?.Amid ?? [])
+            {
+                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, Brought(called, entry.Value)))));
+            }
         }
 
         foreach(var (local, held) in summary.Exit ?? Holdings.Empty)
@@ -237,7 +255,7 @@ internal sealed partial class HeldValues
         (here, isLive, isRunningOthers, isUnfollowed) = (summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers, false);
         (summary.Round, summary.IsRunning) = (round, true);
         depth++;
-        Solve(written[summary.Of.Function], summary.Entry, solution => Settle(summary, solution));
+        summary.Body = Solve(written[summary.Of.Function], summary.Entry, solution => Settle(summary, solution));
         depth--;
         (here, isLive, isRunningOthers, isUnfollowed) = outer;
     }
@@ -336,6 +354,8 @@ internal sealed partial class HeldValues
         public Holdings? Exit { get; set; }
 
         public Leaving? Left { get; set; }
+
+        public Body? Body { get; set; }
 
         public ImmutableHashSet<Held> Returned { get; set; } = Held.Nothing;
 

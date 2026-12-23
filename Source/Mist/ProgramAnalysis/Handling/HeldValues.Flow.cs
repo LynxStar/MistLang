@@ -41,14 +41,15 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         SolveInRounds(graph);
     }
 
-    private void Solve(FlowGraph graph, Holdings entry, Action<FlowSolution<Holdings>>? settle = null)
+    private Body? Solve(FlowGraph graph, Holdings entry, Action<FlowSolution<Holdings>>? settle = null)
     {
-        var outer = (running, frame);
-        (running, frame) = (graph, IsOrdered ? new Reads(frame) : null);
+        var outer = (running, frame, met, isHanded);
+        (running, frame, met, isHanded) = (graph, IsOrdered ? new Reads(frame) : null, null, false);
         var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
         settle?.Invoke(solution);
-        SolveNested(graph, solution);
-        (running, frame) = outer;
+        var body = SolveNested(graph, solution);
+        (running, frame, met, isHanded) = outer;
+        return body;
     }
 
     private static HashSet<FlowBlock> Following(FlowBlock block)

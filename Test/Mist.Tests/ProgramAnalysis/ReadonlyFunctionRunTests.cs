@@ -140,6 +140,100 @@ public sealed class ReadonlyFunctionRunTests
             [Let(go, Lambda(Set(Static(third), Static(other)))), Do(OnThis(link)), Run(Use(go)), .. isReset ? [Do(OnThis(reset))] : Array.Empty<Statement>(), Run(Use(go)), Clear(third)]));
     }
 
+    [Theory]
+    [InlineData("saved by a lambda", "MIST0710")]
+    [InlineData("saved by a lambda another runs", "MIST0710")]
+    [InlineData("saved by a lambda a method runs", "MIST0710")]
+    [InlineData("saved by a local function", "MIST0710")]
+    [InlineData("named, then saved by a lambda", "MIST0710")]
+    [InlineData("saved by a saved lambda", "MIST0710")]
+    [InlineData("offers the field", "MIST0711")]
+    [InlineData("returned", "MIST0710")]
+    [InlineData("changes a local", "MIST0710")]
+    public void FunctionHandedOnInsideARunIsJudgedByWhatFollowsThatRunToo(string shape, string expected)
+    {
+        Assert.Empty(HandedOnInside(shape, isReset: true));
+        Assert.Equal(expected, Assert.Single(new ReadonlyFunctionRunTests().HandedOnInside(shape, isReset: false)));
+    }
+
+    [Fact]
+    public void FunctionHandedOnInsideARunKeepsWhatThatRunsOwnLocalHolds()
+    {
+        var own = Named("own", f.Box);
+        var go = Named("go", runs);
+
+        Assert.Equal(["MIST0710"], Judged(
+            [Do(OnThis(link)), Let(go, Lambda(Let(own, Static(other)), Do(OnThis(Saving().Save, Lambda(Do(f.Clearing(Use(own)))))))), Run(Use(go)), Do(OnThis(reset))]));
+    }
+
+    [Theory]
+    [InlineData("resets, runs it, then links", false, false)]
+    [InlineData("resets, runs it, then links", true, false)]
+    [InlineData("resets, links, then runs it", false, true)]
+    [InlineData("resets, links, then runs it", true, true)]
+    public void FunctionHandedOnIsJudgedByWhatTheFieldHoldsWhereALaterCallMayRunIt(string shape, bool isLambda, bool refused)
+    {
+        var (save, kept) = Saving();
+        var run = Run(Static(kept));
+        Statement[] body = shape == "resets, runs it, then links"
+            ? [Do(OnThis(reset)), run, Do(OnThis(link))]
+            : [Do(OnThis(reset)), Do(OnThis(link)), run];
+        var later = f.Define(f.Holder, "Later", f.Void, isStatic: false, [], _ => isLambda ? [] : body);
+        var go = Named("go", runs);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], Judged(
+            [Do(OnThis(link)), Do(OnThis(save, Lambda(Clear(other)))), .. isLambda ? [Let(go, Lambda(body)), Run(Use(go))] : new[] { Do(OnThis(later)) }]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FunctionHandedOnDoesNotRunWhatALocalStopsNaming(bool isRenamed)
+    {
+        var go = Named("go", runs);
+
+        Assert.Equal(isRenamed ? [] : ["MIST0710"], Judged(
+            [Let(go, Lambda(Clear(other))), Run(Use(go)), Do(OnThis(link)), Do(OnThis(Saving().Save, Lambda(Run(Use(go))))), .. isRenamed ? [Set(Use(go), Lambda())] : Array.Empty<Statement>()]));
+    }
+
+    private (Method Save, Field Kept) Saving()
+    {
+        var kept = OwnedSlotFragments.Hold(f.Holder, "Go", runs);
+
+        return (f.Define(f.Holder, "Save", f.Void, isStatic: false, [runs], p => [Set(Static(kept), p[0])]), kept);
+    }
+
+    private IReadOnlyList<string> HandedOnInside(string shape, bool isReset)
+    {
+        var (save, _) = Saving();
+        var run = f.Define(f.Holder, "Run", f.Void, isStatic: false, [runs], p => [Run(p[0])]);
+        var go = Named("go", runs);
+        var second = Named("second", runs);
+        var held = Named("held", f.Box);
+        var makes = new FunctionType([], runs);
+        var make = Named("make", makes);
+        var saving = Do(OnThis(save, Lambda(Clear(other))));
+        var local = new Method("Local", f.Void, [], default) { Body = Block(saving) };
+        var returning = new LambdaExpression(Node(), [], Lambda(shape == "changes a local" ? Do(f.Clearing(Use(held))) : Clear(other)), null, isStatic: false, makes);
+        var returned = new[] { Let(make, returning), Let(go, new InvocationExpression(Node(), Use(make), [], runs, null, [])) };
+
+        Statement[] body = shape switch
+        {
+            "saved by a lambda" => [Let(go, Lambda(saving)), Run(Use(go))],
+            "saved by a lambda another runs" => [Let(go, Lambda(saving)), Let(second, Lambda(Run(Use(go)))), Run(Use(second))],
+            "saved by a lambda a method runs" => [Do(OnThis(run, Lambda(saving)))],
+            "saved by a local function" => [new LocalFunctionStatement(local, []), Do(Calling(local))],
+            "named, then saved by a lambda" => [Let(go, Lambda(Let(second, Lambda(Clear(other))), Do(OnThis(save, Use(second))))), Run(Use(go))],
+            "saved by a saved lambda" => [Do(OnThis(save, Lambda(saving)))],
+            "offers the field" => [Let(go, Lambda(Do(OnThis(save, Lambda(With(Static(other), Do(Calling(change)))))))), Run(Use(go))],
+            "returned" => returned,
+            "changes a local" => [Let(held, Static(other)), .. returned],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        return Judged([Do(OnThis(link)), .. body, .. !isReset ? Array.Empty<Statement>() : shape == "changes a local" ? [Set(Use(held), New(f.Box))] : [Do(OnThis(reset))]]);
+    }
+
     private IReadOnlyList<string> Judged(string shape, bool isLinkedFirst)
     {
         var go = Named("go", runs);

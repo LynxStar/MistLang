@@ -23,6 +23,8 @@ internal sealed partial class HeldValues
 
     public Moves? Left { get; private set; }
 
+    public IReadOnlyList<Moves> Amid { get; private set; } = [];
+
     public ImmutableHashSet<Held> LetGo { get; private set; } = Held.Nothing;
 
     public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).SelectMany(entry => entry.Value
@@ -67,7 +69,14 @@ internal sealed partial class HeldValues
 
     private Holdings Move(Holdings state, CalledMember called)
     {
-        return BodyOnInstance(called) is { Left: { } moves } ? Moved(state, moves, called) : state;
+        var body = BodyOnInstance(called);
+
+        foreach(var amid in body?.Amid ?? [])
+        {
+            Meet(Moved(state, amid, called));
+        }
+
+        return body?.Left is { } moves ? Moved(state, moves, called) : state;
     }
 
     private HeldValues? BodyOnInstance(CalledMember called)

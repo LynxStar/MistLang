@@ -113,7 +113,35 @@ internal static class TypeSlots
             var constructed = current as ConstructedType;
             var substitution = TypeSubstitution.ForReceiver(constructed);
             yield return (concrete, constructed, substitution);
+
+            foreach(var source in CloneSources(concrete, substitution, interner))
+            {
+                yield return source;
+            }
+
             current = concrete.BaseType is { } inherited ? substitution.Apply(inherited, interner) : null;
+        }
+    }
+
+    /// <summary>
+    /// A newtype declares no nested type: it names those of its source (newtypes spec Requirement 3.5), closed as the newtype names it.
+    /// </summary>
+    private static IEnumerable<(ConcreteType Type, ConstructedType? Constructed, TypeSubstitution Substitution)> CloneSources(
+        ConcreteType clone, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        var seen = new HashSet<ConcreteType> { clone };
+        while(clone.CloneSourceType is { } named)
+        {
+            var source = substitution.Apply(named, interner);
+            var constructed = source as ConstructedType;
+            if((constructed?.Definition ?? source) is not ConcreteType declared || !seen.Add(declared))
+            {
+                yield break;
+            }
+
+            substitution = TypeSubstitution.ForReceiver(constructed);
+            yield return (declared, constructed, substitution);
+            clone = declared;
         }
     }
 

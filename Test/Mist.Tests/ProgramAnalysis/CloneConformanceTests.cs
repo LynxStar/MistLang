@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -56,6 +57,7 @@ public sealed class CloneConformanceTests
     [InlineData("a set the mapped property has", null)]
     [InlineData("a type nothing names", "MIST0191")]
     [InlineData("a type the source names", null)]
+    [InlineData("a class the source names a value for", "MIST0192")]
     public void AWithBlockThatLeavesANewtypeWithoutAnImplementationIsRefusedAtTheBlock(string asked, string? expected)
     {
         var (clone, contract, block) = MappedClone(asked);
@@ -96,6 +98,7 @@ public sealed class CloneConformanceTests
                 break;
             case "a type nothing names":
             case "a type the source names":
+            case "a class the source names a value for":
                 contract.TypeSlotsList.Add(new TypeSlot("Item", 0, contract.Scope, contract));
                 break;
             default:
@@ -107,8 +110,9 @@ public sealed class CloneConformanceTests
                 break;
         }
 
-        if(asked == "a type the source names")
+        if(asked.Contains("the source names", StringComparison.Ordinal))
         {
+            contract.TypeSlotsList[0].ConstraintsList.AddRange(asked.StartsWith("a class", StringComparison.Ordinal) ? [new KeywordConstraint(TypeParameterConstraintKind.Class)] : []);
             source.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(null), source, DeclarationFragments.At<TypeAliasDeclarationNode>(37)) { AliasedType = f.Int });
         }
 

@@ -463,8 +463,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             if(TypeSlots.Filler(slot, concrete) is not { } filler)
             {
                 ReportUnimplemented(
-                    context, ProgramAnalysisDiagnostics.TypeSlotUnfilled, at,
-                    concrete.CloneSource is { } source && TypeSlots.Filler(slot, source) is not null ? null : conformance,
+                    context, ProgramAnalysisDiagnostics.TypeSlotUnfilled, at, conformance,
                     DiagnosticSnapshot.Type(concrete), new NameValue(MistType.StripArity(slot.Name)), DiagnosticSnapshot.Type(abstractType));
                 continue;
             }
@@ -493,8 +492,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
                 if(!satisfied)
                 {
-                    context.Report(
-                        ProgramAnalysisDiagnostics.TypeSlotConstraintNotSatisfied, at, [],
+                    ReportUnimplemented(
+                        context, ProgramAnalysisDiagnostics.TypeSlotConstraintNotSatisfied, at, conformance,
                         DiagnosticSnapshot.Type(filler),
                         new OptionalValue(SlotKind.Type, constraint is TypeConstraint typed ? DiagnosticSnapshot.Type(typed.ConstraintType) : null),
                         new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(Spelled(constraint))),

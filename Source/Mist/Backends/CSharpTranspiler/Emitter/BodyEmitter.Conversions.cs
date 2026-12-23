@@ -275,6 +275,31 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    private static bool EmitDelegateEntry(
+        Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, Action<CSharpWriter>? held = null)
+    {
+        if(DelegateLowering.Entered(value, slot) is not { } entered)
+        {
+            return false;
+        }
+
+        var factory = UnionEntry.Factory(entered, slot);
+        writer.Append($"{(factory is null ? "" : $"{factory}(")}new {TypeNameEmitter.EmitUnannotated(entered)}(");
+        if(held is null)
+        {
+            writer.Append(RenderAt(value, PostfixPrecedence, diagnostics));
+        }
+        else
+        {
+            writer.Append("(");
+            held(writer);
+            writer.Append(")");
+        }
+
+        writer.Append(factory is null ? ".Invoke)" : ".Invoke))");
+        return true;
+    }
+
     internal static void EmitCoerced(
         Expression expression, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? entered = null)
     {
@@ -385,9 +410,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!keepsDelegate && DelegateLowering.CrossesEntering(value, slot))
+        if(!keepsDelegate && EmitDelegateEntry(value, slot, writer, diagnostics))
         {
-            writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
             return;
         }
 

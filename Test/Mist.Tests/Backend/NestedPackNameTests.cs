@@ -26,6 +26,7 @@ public sealed class NestedPackNameTests
         using(Monomorph.For([pack], [width])!.Enter())
         {
             Assert.Equal(expected, TypeNameEmitter.Emit(kin));
+            Assert.Equal(expected, TypeNameEmitter.Emit(new ConstructedType(kin, [], new ConstructedType(outer, outer.TypeParametersList))));
         }
     }
 }

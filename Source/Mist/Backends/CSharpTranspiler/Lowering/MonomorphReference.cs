@@ -154,19 +154,14 @@ internal static class MonomorphReference
                 continue;
             }
 
-            if(constructed.TypeArguments[i] is not LiftedType { Value: TypePackValue pack })
-            {
-                return null;
-            }
-
             // A spread among the elements is the enclosing declaration's own pack, `Inner<TArgs...>` inside
             // `Outer<params TArgs>`, so only the specialization in scope says how wide it is.
-            if(Expand(pack, out var elements) is not true)
+            if(Elements(constructed.TypeArguments[i]) is not { } elements)
             {
                 return null;
             }
 
-            expanded[i] = elements;
+            expanded[i] = [.. elements];
         }
 
         if(expanded.Count == 0)

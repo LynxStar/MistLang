@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -34,7 +35,7 @@ internal static partial class BodyEmitter
 
     private static void EmitUnderlying(Expression value, IMistType? underlying, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitEntering(value, Unaliased(TypeNameEmitter.Closed(value.Type)) is EnumType ? underlying : null, writer, diagnostics);
+        EmitEntering(value, EnumClosings.Declared(Unaliased(TypeNameEmitter.Closed(value.Type))) is not null ? underlying : null, writer, diagnostics);
     }
 
     private static string? DemandedVariant(MemberAccessExpression read)

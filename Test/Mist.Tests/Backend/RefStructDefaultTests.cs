@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -127,6 +128,21 @@ public sealed class RefStructDefaultTests
         var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
 
         Assert.Equal(called ? [held] : [], restated.Select(entry => entry.Method));
+    }
+
+    [Fact]
+    public void ARefStructAnswersADefaultOnceAtClosingsThatDifferOnlyInNullability()
+    {
+        var fragment = new DeclarationFragments();
+        var contract = fragment.Abstract("INamed<>");
+        contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        _ = QualifiedFixture.Default(contract, "Hi", fragment.Built.Type("Int32"));
+        var text = fragment.Built.Type("String");
+        var structure = Structure(isRef: true);
+        structure.ConformancesList.AddRange(new IMistType[] { text, new UnionType([text, fragment.Built.Type("Void")]) }.Select(argument =>
+            new ConformanceDeclaration(structure, new ConstructedType(contract, [argument]), "Fixture", [], [], HandBuiltModel.Node())));
+
+        Assert.True(Assert.Single(DefaultMemberDuplication.For(structure, structure.MethodsList)).Unreached);
     }
 
     private static Method Hidden(DeclarationFragments fragment, AbstractType contract)

@@ -1,10 +1,7 @@
-using Mist.Common.Diagnostics;
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -18,7 +15,7 @@ internal static class ArrayArguments
     internal static bool AwaitsElementType(ExpressionNode expression)
     {
         return Written(expression) is { } literal && literal.GetElements().Any(element => ArgumentBinder.NeedsTarget(element)
-            || element is LambdaFormExpressionNode { Lambda: { } lambda } && LambdaBinder.NeedsParameterTypes(lambda)
+            || (element is LambdaFormExpressionNode { Lambda: { } lambda } && LambdaBinder.NeedsParameterTypes(lambda))
             || AwaitsElementType(element));
     }
 

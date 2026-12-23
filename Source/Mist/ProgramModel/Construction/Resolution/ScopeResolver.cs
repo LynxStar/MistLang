@@ -360,7 +360,7 @@ internal sealed partial class ScopeResolver
             return Construct(baseType, typeArgs, scope, enclosing);
         }
 
-        return EnclosingConstruction(baseType, scope) is { } enclosingType
+        return EnclosingConstruction(baseType, scope, stem) is { } enclosingType
             ? Construct(baseType, [], scope, enclosingType)
             : baseType;
     }
@@ -381,9 +381,10 @@ internal sealed partial class ScopeResolver
 
     /// <summary>
     /// Carries the arguments of the source's lexical parent into a clone, and a construction's into its body bound for a
-    /// conversion, including through any constructed base the lookup crossed. Ordinary lexical definitions stay open.
+    /// conversion, including through any constructed base the lookup crossed. Ordinary lexical definitions stay open, and so
+    /// does a clone <paramref name="written"/> as its source: the name is the clone itself, declared where the newtype is.
     /// </summary>
-    public ConstructedType? EnclosingConstruction(IMistType definition, Scope scope)
+    public ConstructedType? EnclosingConstruction(IMistType definition, Scope scope, string? written = null)
     {
         if(definition is not DeclaredType { DeclaringType: { } declaring } nested)
         {
@@ -400,8 +401,9 @@ internal sealed partial class ScopeResolver
             }
             else if(current is CloneScope clone)
             {
-                lexical = TypeSubstitution.ForReceiver(clone.Enclosing)
-                    .Extend(TypeSubstitution.ForParameters(clone.Source.TypeParametersList, clone.Arguments ?? []));
+                lexical = ReferenceEquals(definition, clone.Clone) && written == clone.Source.Name ? null
+                    : TypeSubstitution.ForReceiver(clone.Enclosing)
+                        .Extend(TypeSubstitution.ForParameters(clone.Source.TypeParametersList, clone.Arguments ?? []));
                 break;
             }
         }

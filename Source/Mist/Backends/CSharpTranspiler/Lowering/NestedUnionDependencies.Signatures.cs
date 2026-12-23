@@ -12,13 +12,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// The signatures the backend adds to a declared type. Their types come from the type's private members or from a
-/// closing, so Mist has judged none of them against the visibility the added member needs.
+/// closing, so Mist has judged none of them against the visibility the added member needs. A protected type granted
+/// assembly access is written <c>protected internal</c>, which <see cref="Spelling"/> records as widened.
 /// </summary>
 internal sealed partial class NestedUnionDependencies
 {
-    /// <summary>
-    /// The types an <c>internal</c> ancestor factory takes for the struct's own state (<see cref="StructAncestorFactory"/>).
-    /// </summary>
     private IEnumerable<IMistType> FactoryExposures(ProgramModelClass model)
     {
         foreach(var type in SourceTypes.Of(model).OfType<StructType>())
@@ -28,6 +26,24 @@ internal sealed partial class NestedUnionDependencies
             foreach(var (places, receiver) in state.Count == 0 ? [] : Sites(type))
             {
                 foreach(var named in Widenable(state.Select(held => receiver.Apply(held, interner: null)), Accessibility.Internal, places))
+                {
+                    yield return named;
+                }
+            }
+        }
+    }
+
+    private IEnumerable<IMistType> RestatedExposures(ProgramModelClass model)
+    {
+        foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0))
+        {
+            var signatures = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type), interner: null)
+                .SelectMany(reached => reached.Definition.MethodsList.Where(method => method is { Body: not null, Modifiers.IsStatic: false })
+                    .SelectMany(MethodEmitter.SignatureTypes).Select(named => reached.Substitution.Apply(named, interner: null)))
+                .Where(NamesRestricted).ToList();
+            foreach(var (places, receiver) in signatures.Count == 0 ? [] : Sites(type))
+            {
+                foreach(var named in Widenable(signatures.Select(signature => receiver.Apply(signature, interner: null)), Accessibility.Internal, places))
                 {
                     yield return named;
                 }
@@ -122,7 +138,5 @@ internal sealed partial class NestedUnionDependencies
         return [(within, TypeSubstitution.Empty)];
     }
 
-    /// <param name="Access">The level C# reads.</param>
-    /// <param name="IsWidened">A protected type granted assembly access, which is written <c>protected internal</c>.</param>
     private readonly record struct Spelling(Accessibility Access, bool IsWidened = false);
 }

@@ -115,6 +115,44 @@ public sealed class ReadonlyStructAbsorptionTests
         Assert.Equal(["this.Id = 7", "Side = 9"], writer.ToString().Split('\n').Select(line => line.TrimEnd()));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAncestorsConstructorBody_WritesAReadonlyPropertysOwnSetterByReference()
+    {
+        var root = Struct("Root", isReadonly: false);
+        var side = Property(root, "Side", new PropertyAccessor { IsAuto = true }, isReadonly: true);
+        var leaf = Struct("Leaf", isReadonly: true, root);
+        var writer = new CSharpWriter();
+
+        using var setters = ReadonlySetters.Enter([root, leaf], model.Interner);
+        using(Absorbing(leaf))
+        {
+            BodyEmitter.EmitExpression(Assign(Target(root, side, throughThis: false), 9L), writer, new DiagnosticBag());
+        }
+
+        Assert.Equal($"ǀAbsorbedSide(ref {AsRef}(in this)) = 9", writer.ToString().TrimEnd());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "__Side_field")]
+    [InlineData(true, AsRef + "(in this.__Side_field)")]
+    public void ASetterBodyOfAnAncestor_WritesItsStorageByReferenceOnlyInAReadonlyStruct(bool isReadonly, string storage)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var setter = new PropertyAccessor();
+        var side = Property(root, "Side", setter, isReadonly: true);
+        setter.ExpressionBody = Assign(new BackingFieldReferenceExpression(HandBuiltModel.Node(), side), 9L);
+        side.UsesBackingField = true;
+        var leaf = Struct("Leaf", isReadonly, root);
+        var writer = new CSharpWriter();
+
+        using var setters = ReadonlySetters.Enter([root, leaf], model.Interner);
+        TypeEmitter.EmitTypeBody(leaf, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+
+        Assert.Contains($" {storage} = 9", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(false, false, "public int Side { get; internal set; }")]
@@ -187,9 +225,9 @@ public sealed class ReadonlyStructAbsorptionTests
         return field;
     }
 
-    private Property Property(StructType owner, string name, PropertyAccessor? setter = null)
+    private Property Property(StructType owner, string name, PropertyAccessor? setter = null, bool isReadonly = false)
     {
-        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public with { IsReadonly = isReadonly })
         {
             DeclaringType = owner,
             Getter = new PropertyAccessor { IsAuto = true },

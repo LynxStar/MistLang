@@ -135,13 +135,14 @@ internal static partial class TypeNameEmitter
     public static string Emit(IMistType type)
     {
         var abstractSignature = substituting?.AbstractSignature == true;
-        if(abstractSignature && type is AssociatedType applied && AppliedSlotLifts.Erased(applied) is { } declared)
+        if(abstractSignature && type is AssociatedType applied && !UnionSpecialization.Closes(applied) && AppliedSlotLifts.Erased(applied) is { } declared)
         {
             // The interface declares the bound however the receiver is closed.
             return Emit(declared);
         }
 
-        if(abstractSignature && OptionalUnion.InnerType(type) is AssociatedType inner && AppliedSlotLifts.Erased(inner, optional: true) is { } bound)
+        if(abstractSignature && OptionalUnion.InnerType(type) is AssociatedType inner && !UnionSpecialization.Closes(inner)
+            && AppliedSlotLifts.Erased(inner, optional: true) is { } bound)
         {
             return EmitOptional(bound);
         }

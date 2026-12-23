@@ -112,6 +112,11 @@ internal sealed partial class UnionSpecialization
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
     }
 
+    public static bool Closes(AssociatedType slot)
+    {
+        return slot.Receiver is { DeclaringMethod: null, DeclaringType: { } owner } && Specializes(owner);
+    }
+
     public static bool Specializes(Method method)
     {
         return active?.methods.ContainsKey(method) == true;
@@ -494,7 +499,7 @@ internal sealed partial class UnionSpecialization
             foreach(var parameter in carried.Of(type))
             {
                 var declared = TypeParameterReach.Declared(parameter);
-                if(typeOwners.TryGetValue((declared as AssociatedType)?.Receiver ?? declared, out var owner))
+                if(typeOwners.TryGetValue(declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }

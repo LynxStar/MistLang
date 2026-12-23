@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
@@ -47,7 +48,7 @@ public sealed class AppliedSlotBridgeEmissionTests
         box.NestedTypes.Add(held);
         crated = new ConstructedType(held, [built.Type("Int32")]);
         conformer.Assembly = Source;
-        conformer.BaseAbstractTypes.Add(new ConstructedType(user, [box]));
+        conformer.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(user, [box]));
     }
 
     [Theory]
@@ -77,6 +78,37 @@ public sealed class AppliedSlotBridgeEmissionTests
             ],
             bridge);
         Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void AnInterfaceEmittedForItsClosingDeclaresWhatTheMemberReturnsAndNeedsNoBridge()
+    {
+        _ = DeclarationFragments.Method(user, "Find", built.Interner.GetOrCreateUnionType([user.TypeParametersList[0], built.Type("Void")]));
+        _ = DeclarationFragments.Method(user, "Make", declared);
+        _ = DeclarationFragments.Method(user, "Take", built.Type("Int32"), new UnionType([declared, built.Type("Void")]));
+        _ = DeclarationFragments.Method(conformer, "Make", crated);
+        _ = DeclarationFragments.Method(conformer, "Take", built.Type("Int32"), new UnionType([crated, built.Type("Void")]));
+        _ = built.Model.RegisterType(user);
+        _ = built.Model.RegisterType(conformer);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        var (bridge, diagnostics) = Bridge();
+
+        Assert.True(UnionSpecialization.Specializes(user));
+        Assert.Empty(bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void AnOptionalOfAParameterizedSlotAloneLeavesTheInterfaceShared()
+    {
+        _ = DeclarationFragments.Method(user, "Make", built.Interner.GetOrCreateUnionType([declared, built.Type("Void")]));
+        _ = built.Model.RegisterType(user);
+        _ = built.Model.RegisterType(conformer);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.False(UnionSpecialization.Specializes(user));
     }
 
     [Fact]

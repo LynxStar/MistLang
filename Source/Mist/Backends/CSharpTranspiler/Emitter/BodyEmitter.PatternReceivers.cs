@@ -106,7 +106,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitSubExpression(scrutinee, precedence, writer, diagnostics);
+        EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
     }
 
     private static LocalReferenceExpression? PatternReceiver(Expression scrutinee)

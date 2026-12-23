@@ -209,12 +209,34 @@ internal static partial class BodyEmitter
     {
         if(UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
         {
-            writer.Append($"({TypeNameEmitter.Emit(call.Type)})");
-            EmitEntering(new VoidLiteralExpression(call.Node, VoidReading.Singleton, absent), call.Type, writer, diagnostics);
+            EmitVoidCarrier(call, absent, writer, diagnostics);
             return;
         }
 
         writer.Append($"default({TypeNameEmitter.Emit(call.Type)})");
+    }
+
+    private static void EmitVoidCarrier(Expression absentee, IMistType absent, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append($"({TypeNameEmitter.Emit(absentee.Type)})");
+        EmitEntering(new VoidLiteralExpression(absentee.Node, VoidReading.Singleton, absent), absentee.Type, writer, diagnostics);
+    }
+
+    private static void EmitLiftedCarrier(Expression value, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!UnknownUnions.IsNullableCarrier(value)
+            || UnknownUnions.Carrier(value.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent)
+        {
+            EmitSubExpression(value, precedence, writer, diagnostics);
+            return;
+        }
+
+        var present = TemporaryName();
+        writer.Append("(");
+        EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
+        writer.Append($" is {{ }} {present} ? ({TypeNameEmitter.Emit(value.Type)}){present} : ");
+        EmitVoidCarrier(value, absent, writer, diagnostics);
+        writer.Append(")");
     }
 
     internal static string RenderAbsentCall(InvocationExpression call, DiagnosticBag diagnostics)

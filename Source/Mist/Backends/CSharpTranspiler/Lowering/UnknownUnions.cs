@@ -39,7 +39,7 @@ internal static class UnknownUnions
             : null;
     }
 
-    private static bool IsNullableCarrier(Expression value)
+    internal static bool IsNullableCarrier(Expression value)
     {
         return value switch
         {

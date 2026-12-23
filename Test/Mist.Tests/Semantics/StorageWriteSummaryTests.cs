@@ -167,8 +167,7 @@ public sealed partial class StorageWriteSummaryTests
     }
 
     /// <summary>
-    /// A callee with no body to read -- projected, intrinsic, abstract, or a function value -- writes
-    /// whatever its arguments mention, the spec's conservative rule, and no more: an argument typed
+    /// The conservative rule <see cref="StorageEffects"/> states, and no more: an argument typed
     /// <c>string</c> is no write, however the callee is typed.
     /// </summary>
     [Fact]

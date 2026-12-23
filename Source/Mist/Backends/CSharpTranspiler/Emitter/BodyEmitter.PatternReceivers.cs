@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
             writer.Append("new bool?(true).GetValueOrDefault() && ");
         }
 
-        EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+        EmitCondition(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
     }
 
     private static bool IsCSharpConstant(Expression expression)

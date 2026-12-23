@@ -1266,6 +1266,13 @@ internal static partial class BodyEmitter
                     $"{RenderOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand(binary.Right, binary.Operator, binary.ParameterTypes, 1, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
                 break;
 
+            case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { Modifiers.IsIntrinsic: true } } chain
+                when DynamicOperands.Is(chain.Left) || DynamicOperands.Is(chain.Right):
+                EmitCondition(chain.Left, GetPrecedence(chain.OperatorKind), writer, diagnostics);
+                writer.Append($" {MapBinaryOperator(chain.OperatorKind)} ");
+                EmitCondition(chain.Right, GetPrecedence(chain.OperatorKind) + 1, writer, diagnostics);
+                break;
+
             case BinaryExpression binary:
                 EmitOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), writer, diagnostics);
                 writer.Append($" {MapBinaryOperator(binary.OperatorKind)} ");
@@ -3370,6 +3377,25 @@ internal static partial class BodyEmitter
         }
 
         EmitExpression(child, writer, diagnostics);
+    }
+
+    internal static string RenderCondition(Expression condition, int operatorPrecedence, DiagnosticBag diagnostics)
+    {
+        var scratch = new CSharpWriter();
+        EmitCondition(condition, operatorPrecedence, scratch, diagnostics);
+        return scratch.ToString();
+    }
+
+    private static void EmitCondition(Expression condition, int operatorPrecedence, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!DynamicOperands.Is(condition))
+        {
+            EmitSubExpression(condition, operatorPrecedence, writer, diagnostics);
+            return;
+        }
+
+        writer.Append("(bool)");
+        EmitSubExpression(condition, PrefixPrecedence, writer, diagnostics);
     }
 
     private static int GetPrecedence(Expression expression)

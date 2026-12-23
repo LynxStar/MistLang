@@ -585,6 +585,7 @@ Note the distinction: bare `unknown` still lowers to `object` (not `dynamic`) be
 - **What a `dynamic` operand costs its operation**: C# binds an operation holding one at run time and drops three things it gives a static one. The emitter restores each with a cast, at that operation only.
   - A bare lambda cannot be another argument, so a hidden factory for `new()` or `default` is written with its delegate type.
   - A constructor initializer cannot be bound at run time, so an argument there is cast to its parameter's C# type, or to `object` where that type is itself `dynamic`.
+  - A variable an operand of `&&` or `||` introduces is not definitely assigned, so an operand that is `dynamic` is cast to `bool`.
 - **RuntimeBinderException risk**: a malformed emitted call that passes the Mist type checker but fails DLR lookup produces a `RuntimeBinderException` at runtime. In practice, the Mist type checker's member resolution is faithful to the closed generic's public API, so this should not occur; defensive integration tests catch any regression.
 - **Dependencies**: the generated C# requires `Microsoft.CSharp.dll`, `System.Linq.Expressions.dll`, and `System.Dynamic.Runtime.dll`. The Mist CLI's in-process Roslyn driver resolves these to the SDK's reference-assembly pack at compile time. The emitted `.csproj` declares a `PackageReference` to `Microsoft.CSharp` for users who build the emitted C# directly.
 

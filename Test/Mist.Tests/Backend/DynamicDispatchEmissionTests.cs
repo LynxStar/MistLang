@@ -71,6 +71,24 @@ public sealed class DynamicDispatchEmissionTests
         Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("LogicalAnd", true, "x is Probe.Box<int> c && (bool)(b.Count > 5)")]
+    [InlineData("LogicalOr", true, "x is Probe.Box<int> c || (bool)(b.Count > 5)")]
+    [InlineData("LogicalAnd", false, "x is Probe.Box<int> c && b.Count > 5")]
+    public void AnOperandReadFromADynamicValueEntersALogicalChainAsABool(string kind, bool unknown, string expected)
+    {
+        var truth = slots.Refinements.Bool;
+        var closed = slots.Closed(box, slots.Int);
+        var test = new IsPatternExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), new TypeTestPattern(HandBuiltModel.Node(), closed, new LocalVariable("c", closed)), truth);
+        var count = new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(unknown ? held : closed, "b"), "Count", slots.Int);
+        var compared = new BinaryExpression(
+            HandBuiltModel.Node(), count, BinaryOperatorKind.GreaterThan, HandBuiltModel.Literal(slots.Int, 5L), truth);
+
+        Assert.Equal(expected, Emit(new BinaryExpression(HandBuiltModel.Node(), test, Enum.Parse<BinaryOperatorKind>(kind), compared, truth)));
+    }
+
     private static string Emit(Expression expression)
     {
         var writer = new CSharpWriter();

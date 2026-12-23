@@ -385,7 +385,7 @@ internal static partial class BodyEmitter
             }
             else if(includeGuard && arm.Guard is { } guard)
             {
-                writer.Append($" && {RenderAt(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
+                writer.Append($" && {RenderCondition(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
             }
 
             return;

@@ -23,7 +23,7 @@ internal static class CellDefaults
             return [];
         }
 
-        var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.WithWithheld(type), interner: null).ToList();
+        var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null).ToList();
         if(!reached.Exists(each => each.Definition.MethodsList.Exists(method => IsRoot(type, method))))
         {
             return [];

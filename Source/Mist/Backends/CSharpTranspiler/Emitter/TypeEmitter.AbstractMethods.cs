@@ -140,13 +140,6 @@ internal static partial class TypeEmitter
         }
     }
 
-    private static void EmitUnreachedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
-        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
-    }
-
     private static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry uses, MemberType writer)
     {
         return Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)

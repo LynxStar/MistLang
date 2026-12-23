@@ -283,6 +283,31 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void OverloadsADerivedStructAbsorbsFromItsBaseTakeTheirOwnNamesWhereTheirParametersCoincide()
+    {
+        var model = slots.Refinements.Built;
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        var (inherited, own) = (declare(root, "Name", 3), declare(leaf, "Name", 4));
+        var (repeated, again) = (declare(root, "Same", 3), declare(leaf, "Same", 3));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, leaf], []));
+
+        Assert.Equal($"Name{Mark}Ring_l3_g", OverloadNames.Of(inherited));
+        Assert.Equal($"Name{Mark}Ring_l4_g", OverloadNames.Of(own));
+        Assert.Null(OverloadNames.Of(repeated));
+        Assert.Null(OverloadNames.Of(again));
+
+        Method declare(StructType owner, string name, long value)
+        {
+            var method = new Method(name, model.Type("Int32"), [new Parameter("r", Ring(value))], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner, Scope = owner.Scope };
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
+    [Fact]
     public void OverloadsThatLeaveASlotOutBesideAWiderParameterTakeTheirOwnNames()
     {
         var wide = Declare("Put", Object(), slots.ArrayOf(slots.Literal(3)));

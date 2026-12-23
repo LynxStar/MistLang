@@ -83,6 +83,25 @@ public sealed class QualifiedValueRouteEmissionTests
     }
 
     [Fact]
+    public void AnAnswerABaseClassDeclaresIsReachedPastAMemberWhoseCSharpSignatureHidesIt()
+    {
+        var ring = Ring(slots, out var capacity);
+        sized.MethodsList[0] = new Method("Tick", slots.Int, [new Parameter("r", slots.Closed(ring, n))], Public) { DeclaringType = sized, Scope = sized.Scope };
+        var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(At(2));
+        _ = Plain(root, "Tick", slots.Closed(ring, slots.Literal(2)));
+        var leaf = HandBuiltModel.Class("Leaf", root);
+        leaf.BaseAbstractTypes.Add(At(1));
+        _ = Plain(leaf, "Tick", slots.Closed(ring, slots.Literal(1)));
+        using var routes = SlotRoutes.Enter([n, capacity]);
+
+        var lines = Dispatchers(leaf);
+
+        Assert.Contains("return this.Tick(r);", lines);
+        Assert.Contains("return ((Root)this).Tick(r);", lines);
+    }
+
+    [Fact]
     public void ACallOnTheTypeThatOneQualifiedMemberAnswersPassesNoSlotValue()
     {
         var only = Implementing(3);

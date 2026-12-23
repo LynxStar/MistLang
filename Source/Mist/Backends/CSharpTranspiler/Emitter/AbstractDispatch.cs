@@ -206,6 +206,32 @@ internal static partial class AbstractDispatch
         return Answer(method, held, receiver) is { } answer ? AnsweringName(answer) : null;
     }
 
+    private static string AnsweringReceiver(ConcreteType owner, Method answer)
+    {
+        if(owner is not ClassType || answer.ImplementedClosing is not null)
+        {
+            return "this";
+        }
+
+        var links = ConformanceAnalyzer.ReceiverChain(owner).ToList();
+        var declaring = links.FindIndex(link => ReferenceEquals(link.Type, answer.DeclaringType));
+        if(declaring <= 0)
+        {
+            return "this";
+        }
+
+        var called = spelled(answer, links[declaring].Substitution);
+        return links.Take(declaring).Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == answer.Name && spelled(own, link.Substitution) == called))
+            ? $"(({TypeNameEmitter.Emit(TypeNameEmitter.Closed(links[declaring].Reached))})this)"
+            : "this";
+
+        static string spelled(Method method, TypeSubstitution chain)
+        {
+            using var closed = TypeNameEmitter.Substituting(chain);
+            return $"{AnsweringName(method)}({ValueRouteEmitter.Spelled(method)})";
+        }
+    }
+
     private static string AnsweringName(Method answer)
     {
         return answer.ImplementedClosing is not null ? QualifiedCall.HiddenName(answer) : DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name);
@@ -499,7 +525,7 @@ internal static partial class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? RoutedAnswer(member, answer, returning, groups[i].First().Closing, kept)
+                    ? RoutedAnswer(owner, member, answer, returning, groups[i].First().Closing, kept)
                     : member.Body is not null && hosted
                         ? $"{returning}{copy}({Joined([.. kept.Select(KeptName), .. ConstructorWitnesses.Names(factories)], DefaultArguments(member))});"
                     : member.Body is not null
@@ -611,9 +637,9 @@ internal static partial class AbstractDispatch
         return signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
     }
 
-    private static string RoutedAnswer(Method slot, Method answer, string returning, ConstructedType closing, List<TypeParameter> kept)
+    private static string RoutedAnswer(ConcreteType owner, Method slot, Method answer, string returning, ConstructedType closing, List<TypeParameter> kept)
     {
-        var call = ForwardAnswer(slot, answer, closing, kept);
+        var call = ForwardAnswer(owner, slot, answer, closing, kept);
         var lead = returning.Length == 0 ? "" : "return ";
         return $"{lead}{GenericReadonlyLoan.ForwardedResult(slot, answer, call)};";
     }

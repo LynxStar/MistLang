@@ -1,0 +1,143 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class UnknownEntryTests
+{
+    private readonly QualifiedFixture shape = new();
+    private readonly ClassType box;
+    private readonly TypeParameter element;
+
+    public UnknownEntryTests()
+    {
+        box = shape.Fragment.Class("Box");
+        element = DeclarationFragments.Parameter(box, box.Scope, "T");
+    }
+
+    [Fact]
+    public void AValueHeldAsUnknownInsideATupleEntersTheClosingOneElementAtATime()
+    {
+        var call = Call(Take(new TupleType([element, shape.Integer])), Tuple(Held(), Number()));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        Assert.NotNull(name);
+        Assert.StartsWith($"view.{name}((({Viewed})((held, ", Render(call), StringComparison.Ordinal);
+        Assert.Contains($"{name}(object item) => this.Take(MistUnknown.Enter<{Viewed}, ({element.Name}, {Integer})>(item, __part0 => (({element.Name})__part0.Item1, __part0.Item2)));", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATupleInsideATupleIsEnteredThroughBoth()
+    {
+        var inner = new TupleType([element, shape.Integer]);
+        var call = Call(Take(new TupleType([inner, element])), Tuple(Tuple(Held(), Number()), Held()));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Contains(
+            $"__part0 => (MistUnknown.Enter<{Viewed}, ({element.Name}, {Integer})>(__part0.Item1, __part1 => (({element.Name})__part1.Item1, __part1.Item2)), ({element.Name})__part0.Item2)",
+            Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValuesHeldAsUnknownThatAParamsArrayCollectsArePackedAndEnteredInsideTheRelay()
+    {
+        var call = Call(Collect(SizedSequenceTypes.ArrayOf(element, null)), Held(), Held());
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith("((object[])[held, held])", Render(call), StringComparison.Ordinal);
+        Assert.Contains($"(object item) => this.Take(System.Array.ConvertAll((object[])item, __part0 => ({element.Name})__part0));", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACollectionTheRuntimeBinderCannotGatherIsBuiltInsideTheRelay()
+    {
+        var call = Call(Collect(SizedSequenceTypes.ReadOnlySpanOf(element, null)), Number());
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Contains("((object[])[", Render(call), StringComparison.Ordinal);
+        Assert.Contains($"this.Take([.. (System.Array.ConvertAll((object[])item, __part0 => ({element.Name})__part0))]);", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ValuesOfOneStaticTypeThatAParamsArrayCollectsAreLeftToTheRuntimeBinder()
+    {
+        using var relays = UnknownLocationRelays.Enter([Call(Collect(SizedSequenceTypes.ArrayOf(element, null)), Number(), Number())]);
+
+        Assert.Empty(Emit());
+    }
+
+    [Fact]
+    public void ATupleThatDoesNotMentionTheClosingIsLeftToTheRuntimeBinder()
+    {
+        var pair = new TupleType([shape.Integer, shape.Integer]);
+        using var relays = UnknownLocationRelays.Enter([Call(Take(pair), Tuple(Number(), Number()))]);
+
+        Assert.Empty(Emit());
+    }
+
+    private string Integer => TypeNameEmitter.Emit(shape.Integer);
+
+    private string Viewed => $"(object, {Integer})";
+
+    private Method Collect(IMistType type)
+    {
+        var method = Take(type);
+        method.ParametersList[0].IsFlattened = true;
+        return method;
+    }
+
+    private Method Take(IMistType type)
+    {
+        var method = DeclarationFragments.Method(box, "Take", shape.Integer);
+        method.ParametersList.Add(new Parameter("item", type));
+        return method;
+    }
+
+    private static LocalReferenceExpression Held()
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", UnknownType.Instance));
+    }
+
+    private LiteralExpression Number()
+    {
+        return HandBuiltModel.Literal(shape.Integer);
+    }
+
+    private static TupleLiteralExpression Tuple(params Expression[] elements)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), elements, [.. elements.Select(_ => (string?)null)], new TupleType([.. elements.Select(each => each.Type)]));
+    }
+
+    private InvocationExpression Call(Method method, params Expression[] arguments)
+    {
+        var closing = TypeSubstitution.Empty.With(element, UnknownType.Instance);
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(box, [UnknownType.Instance])));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), view, method.Name, shape.Integer);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
+    }
+
+    private static string Render(InvocationExpression call)
+    {
+        return BodyEmitter.Render(call, new DiagnosticBag());
+    }
+
+    private string Emit()
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var emitted = false;
+        UnknownLocationRelays.Emit(box, writer, diagnostics, ref emitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().Trim();
+    }
+}

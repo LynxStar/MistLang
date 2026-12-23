@@ -1863,6 +1863,7 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
+        IReadOnlySet<int>? exact = null;
         var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod)
             && !OwnedReceivers.Takes(invocation);
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
@@ -1891,9 +1892,10 @@ internal static partial class BodyEmitter
             marker = BaseMembers.MarkerArgument(reach);
         }
         else if(invocation.Receiver is MemberAccessExpression lending
-            && UnknownLocationRelays.Name(invocation) is { } relay)
+            && UnknownLocationRelays.Of(invocation) is { } relay)
         {
-            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
+            exact = relay.Exact;
+            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay.Name,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
@@ -1959,7 +1961,7 @@ internal static partial class BodyEmitter
         }
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction, exact: exact);
         writer.Append(capturesResult ? "))" : ")");
     }
 

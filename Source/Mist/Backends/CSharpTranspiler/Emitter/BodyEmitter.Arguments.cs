@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null,
-        bool packs = false)
+        bool packs = false, IReadOnlySet<int>? exact = null)
     {
         if(callee?.SourceDeclaration is not null)
         {
@@ -41,6 +41,9 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var collection = collected is not var (gathering, gathers) ? null
+            : exact?.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
+            : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
         var next = 0;
         var written = 0;
@@ -53,9 +56,9 @@ internal static partial class BodyEmitter
             }
 
             Separate(written++, writer);
-            if(packs && collected?.Slot == next)
+            if(collection is not null && collected?.Slot == next)
             {
-                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+                writer.Append($"({collection})[");
             }
 
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
@@ -97,7 +100,10 @@ internal static partial class BodyEmitter
                 var reference = (trackedReference || projected) && (passing is "ref " or "in ")
                     && SameLocationType(argument.Type, closedTarget ?? parameter!.Type)
                     ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics) : null;
+                var cast = target is not null && exact?.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
+                writer.Append(cast is null ? "" : $"(({cast})(");
                 EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference);
+                writer.Append(cast is null ? "" : "))");
                 if(trackedReference && !stateInCall)
                 {
                     var location = LocationOperand(argument);
@@ -107,12 +113,12 @@ internal static partial class BodyEmitter
             }
         }
 
-        if(packs && collected is var (first, _))
+        if(collection is not null && collected is var (first, _))
         {
             if(next <= first)
             {
                 Separate(written, writer);
-                writer.Append($"({TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes))})[");
+                writer.Append($"({collection})[");
             }
 
             writer.Append("]");

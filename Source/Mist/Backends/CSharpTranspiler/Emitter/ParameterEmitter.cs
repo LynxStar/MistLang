@@ -56,7 +56,7 @@ internal static class ParameterEmitter
                 }
             }
 
-            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter, collects)
+            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + (erased?.Contains(parameter) == true ? "" : Collects(parameter, collects))
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
             {

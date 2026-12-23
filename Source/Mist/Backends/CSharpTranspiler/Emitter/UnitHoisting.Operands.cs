@@ -169,7 +169,7 @@ internal static partial class UnitHoisting
             && operands.Skip(1).All(operand => operand.Reading == Reading.Value && !operand.CaptureValue)
             && call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
             && call.Arguments.All(argument => argument is not SpreadExpression)
-            && (call.Method is null || !AsyncStructReceiver.NeedsCell(call.Method))
+            && (call.Method is null || !AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)))
             && !BodyEmitter.HasDependentCallSlot(call)
                 ? local : null;
     }

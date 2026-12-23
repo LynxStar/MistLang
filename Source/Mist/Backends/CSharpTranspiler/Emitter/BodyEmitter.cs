@@ -1139,7 +1139,12 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
+            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing):
+                AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
+                writer.Append("default!");
+                break;
+
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -1712,7 +1717,8 @@ internal static partial class BodyEmitter
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
-                writer.Append(storage is not null && ReceiverSpelling.QualifiesBackingStorage
+                writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
+                    : storage is not null && ReceiverSpelling.QualifiesBackingStorage
                     ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
                     : storage ?? "field");
                 break;

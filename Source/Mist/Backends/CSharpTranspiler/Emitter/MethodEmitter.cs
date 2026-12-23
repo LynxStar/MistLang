@@ -53,7 +53,7 @@ internal static class MethodEmitter
         var declared = StaticCopyReach.Modifiers(method, owner);
         declared = declared with
         {
-            Accessibility = closing is null ? StructAccessibility.Of(declared.Accessibility, self, method) : Accessibility.Public,
+            Accessibility = MemberAccessibility.Of(closing is null ? declared.Accessibility : Accessibility.Public, self, method),
         };
         if(closing is null && copy is not null)
         {
@@ -237,7 +237,7 @@ internal static class MethodEmitter
     private static void EmitSlotReceiver(Method method, IMistType receiver, string? hidden, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
+        var accessibility = MemberAccessibility.Of(hidden is null ? method.Modifiers.Accessibility : Accessibility.Public, method.DeclaringType, method);
         writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = accessibility }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name, hidden));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)", receiver, AsyncPromotion.Declaration(method));

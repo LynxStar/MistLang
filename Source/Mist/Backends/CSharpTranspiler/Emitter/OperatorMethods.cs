@@ -80,16 +80,9 @@ internal static class OperatorMethods
     /// </summary>
     private static bool IsConfined(Method op)
     {
-        for(MistType? holder = op.DeclaringType; holder is not null; holder = holder.DeclaringType)
-        {
-            if(Declarations.ModifiersOf(holder)?.Accessibility == Accessibility.Protected)
-            {
-                return op.ParametersList.Select(parameter => parameter.Type).Append((op as CastOperator)?.TargetType ?? op.ReturnType)
-                    .Any(type => !UnionSpecialization.Admits(type, op.Modifiers.Accessibility, op.DeclaringType!));
-            }
-        }
-
-        return false;
+        return MemberAccessibility.IsWithinProtected(op.DeclaringType)
+            && op.ParametersList.Select(parameter => parameter.Type).Append((op as CastOperator)?.TargetType ?? op.ReturnType)
+                .Any(type => !UnionSpecialization.Admits(type, op.Modifiers.Accessibility, op.DeclaringType!));
     }
 
     public static MemberModifiers Modifiers(Method op)

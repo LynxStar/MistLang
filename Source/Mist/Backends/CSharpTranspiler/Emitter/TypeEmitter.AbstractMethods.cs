@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -20,13 +21,16 @@ internal static partial class TypeEmitter
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
     {
-        var prefix = hides ? "new " : "";
+        var access = MemberAccessibility.Of(Accessibility.Public, method.DeclaringType, method) == Accessibility.Internal
+            ? MemberModifierEmitter.Spell(Accessibility.Internal) : "";
+        var hiding = hides ? "new " : "";
+        var prefix = access + hiding;
         if(ConstructionLowering.TracksAbstractDispatch(method))
         {
             var runtime = ConstructionLowering.Runtime();
             var signature = MethodEmitter.EmitSignature(method, diagnostics, out var name,
                 leadingParameter: $"{runtime}.Call {ConstructionLowering.CallParameter}", trackConstruction: true);
-            WriteHeader($"internal {prefix}{signature}", MethodEmitter.ConstraintLines(method), writer);
+            WriteHeader($"internal {hiding}{signature}", MethodEmitter.ConstraintLines(method), writer);
             using(writer.Block())
             {
                 ConstructionDispatch.EmitReferenceLinks(method, writer);
@@ -37,7 +41,7 @@ internal static partial class TypeEmitter
             writer.WriteBlankLine();
             if(ConstructionDispatch.HasConstrainedCalls(method))
             {
-                ConstructionDispatch.EmitConstrainedMethod(method, prefix, writer, diagnostics);
+                ConstructionDispatch.EmitConstrainedMethod(method, hiding, writer, diagnostics);
             }
         }
 

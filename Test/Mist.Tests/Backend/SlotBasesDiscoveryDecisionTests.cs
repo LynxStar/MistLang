@@ -43,6 +43,32 @@ public sealed class SlotBasesDiscoveryDecisionTests
         Assert.Equal(routed ? [] : [id], forwarded);
     }
 
+    [Theory]
+    [InlineData("interned", false)]
+    [InlineData("local", true)]
+    [InlineData("parameter", true)]
+    [InlineData("tuple element", true)]
+    [InlineData("optional", false)]
+    public void AUnionThatIsWrittenWithAClosingOfUnknownGivesTheDeclarationItsBase(string place, bool based)
+    {
+        var built = slots.Refinements.Built;
+        var other = built.Type(place == "optional" ? "Void" : "String");
+        var union = built.Interner.GetOrCreateUnionType([slots.Closed(tag, UnknownType.Instance), other]);
+        var written = place == "tuple element" ? new TupleType([union, slots.Int]) : union;
+        using var routes = SlotRoutes.Enter([]);
+
+        if(place == "parameter")
+        {
+            var owner = HandBuiltModel.Class("Owner");
+            owner.MethodsList.Add(new Method("Take", built.Type("Void"), [new Parameter("value", written)], DeclarationFragments.Public) { DeclaringType = owner });
+            _ = built.Model.RegisterType(owner);
+        }
+
+        var program = place is "parameter" or "interned" ? Program() : Program(new LocalDeclarationStatement(new LocalVariable("x", written), null));
+
+        Assert.Equal(based, SlotBases.Discover(program).Based.Contains(tag));
+    }
+
     [Fact]
     public void AStructBindingLentToAnObjectLocationStaysHeldAsAnObjectWhenLaterLentToItsBase()
     {

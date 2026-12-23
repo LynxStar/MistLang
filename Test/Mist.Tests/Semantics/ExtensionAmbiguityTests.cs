@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -60,6 +61,34 @@ public sealed class ExtensionAmbiguityTests
 
         Assert.Same(satisfied ? null : free, choice.Selected);
         Assert.Equal(satisfied ? tied : [], choice.Ambiguous);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("One", "One", "(A.Cat | string), (B.Cat | string)")]
+    [InlineData("One", "Two", "One.F(A.Cat | string), Two.F(B.Cat | string)")]
+    public void ATieBetweenTypesThatShareOnlyASimpleNameIsRefusedAndSpelledInFull(string first, string second, string spelled)
+    {
+        Method[] tied = [Taking(first, "A"), Taking(second, "B")];
+        var diagnostics = new DiagnosticBag();
+
+        var choice = Select(tied, f.Text);
+        OverloadFailure.Report(choice, tied, [], "method 'F'", HandBuiltModel.Node(), diagnostics);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal(tied, choice.Ambiguous);
+        var reported = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0386", reported.Number.Value);
+        Assert.Contains(spelled, reported.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ATieBetweenSignaturesOfOneSpellingAndOneDeclarationIsBound()
+    {
+        Method[] tied = [Taking("One", "A"), Taking("One", "A")];
+
+        Assert.Same(tied[0], Select(tied, f.Text).Selected);
     }
 
     [Fact]
@@ -180,6 +209,12 @@ public sealed class ExtensionAmbiguityTests
     {
         var group = new MethodGroupExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(dog), "Named", methods, null);
         return MethodGroupConversion.Convert(group, f.Binding.Built.Interner.GetOrCreateFunctionType([], f.Text), f.Binding.Built.Interner, out ambiguous) as FunctionReferenceExpression;
+    }
+
+    private Method Taking(string blockNamespace, string catNamespace)
+    {
+        var cat = new ClassType("Cat", catNamespace, new Scope(null), null, null);
+        return f.Method(f.Block(blockNamespace, dog, blockNamespace), "F", f.Binding.Built.Interner.GetOrCreateUnionType([cat, f.Text]));
     }
 
     private Method Generic(ExtensionBlock block, params TypeParameterConstraint[] constraints)

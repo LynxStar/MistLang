@@ -29,6 +29,21 @@ public sealed class UnionEntryTests
     }
 
     [Fact]
+    public void AnUnknownConstituentUsesANamedFactoryAndYieldsToOneThatNamesTheValue()
+    {
+        var unknown = UnknownType.Instance;
+        var error = new AbstractType("Error", "Standard", null, null, null);
+        var failure = HandBuiltModel.Class("Failure");
+        failure.BaseAbstractTypes.Add(error);
+        var union = new UnionType([unknown, StringType, error]);
+
+        Assert.True(UnionEntry.NeedsFactory(union, unknown));
+        Assert.Equal("Union_Error_String_unknown.Fromunknown", UnionEntry.Factory(IntegerType, union));
+        Assert.Equal("Union_Error_String_unknown.FromError", UnionEntry.Factory(failure, union));
+        Assert.Null(UnionEntry.Factory(StringType, union));
+    }
+
+    [Fact]
     public void AClosingSpelledAsItsNominalBase_UsesANamedFactory()
     {
         var slots = new HandBuiltSlots();

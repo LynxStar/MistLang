@@ -240,7 +240,7 @@ internal static partial class BodyEmitter
         var access = (MemberAccessExpression)call.Receiver;
         var name = TemporaryName();
         var tag = TaggedOptional.VoidArm(access.Receiver.Type);
-        var payload = lends ? ConditionalPayload(access.Receiver)
+        var payload = lends ? OptionalUnion.InnerType(Unaliased(Requirement.Unrefined(access.Receiver.Type))) as TypeParameter ?? ConditionalPayload(access.Receiver)
             : tag is not null ? access.BoundReceiverType : OptionalUnion.InnerType(access.Receiver.Type);
         var local = new LocalVariable(name, payload ?? access.Receiver.Type);
         var receiver = new LocalReferenceExpression(access.Receiver.Node, local);

@@ -118,6 +118,26 @@ public sealed class SlotLiftInheritanceTests
         Assert.Equal(["where Output : class, Probe.IEq<K>, new()"], ConstraintEmitter.Lines(TypeEmitter.Parameters(maker), liftSlots: false, inheriting: maker));
     }
 
+    [Theory]
+    [InlineData(1, "where __associated_0 : class, Probe.IEq<int>, new()")]
+    [InlineData(2, "where __associated_0 : class, Probe.IEq<int>, Probe.IEq<string>, new()")]
+    public void AParameterThatReachesASlotAtTwoClosings_BoundsItsOneParameterByBoth(int closings, string expected)
+    {
+        var equal = Abstract("IEq<>");
+        equal.TypeParametersList.Add(new TypeParameter("K", 0, equal.Scope, equal));
+        var maker = Abstract("IMake<>", "Output");
+        maker.TypeParametersList.Add(new TypeParameter("K", 0, maker.Scope, maker));
+        maker.TypeSlotsList[0].ConstraintsList.AddRange(
+            [new KeywordConstraint(TypeParameterConstraintKind.Class), new TypeConstraint(new ConstructedType(equal, [maker.TypeParametersList[0]])), new ConstructorConstraint([])]);
+        var both = Abstract("IBoth", null, [.. new[] { "Int32", "String" }.Take(closings).Select(key => new ConstructedType(maker, [built.Type(key)]))]);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(both));
+
+        var line = ConstraintEmitter.Lines([parameter], liftSlots: true)[^1];
+
+        Assert.Equal(expected, line.Replace(SlotLift.Name(SlotLift.Synthesized([parameter])[0]), "__associated_0", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AMethodConstrainedToADerivedAbstract_SynthesizesTheInheritedSlot_AndACallSuppliesTheFiller()
     {

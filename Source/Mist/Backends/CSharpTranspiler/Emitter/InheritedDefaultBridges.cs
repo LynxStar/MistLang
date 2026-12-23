@@ -30,7 +30,7 @@ internal static class InheritedDefaultBridges
                         {
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);
                             EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
-                                arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                                arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.Source, method.SourceName, arguments), writer, diagnostics, isRelay: true);
                         }
                     }
 
@@ -126,7 +126,7 @@ internal static class InheritedDefaultBridges
                             {
                                 using var copy = TypeEmitter.Copying(method, answer, arguments);
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                                var name = $"{interfaceName}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(method.Name, arguments))}";
+                                var name = $"{interfaceName}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(method, method.Name, arguments))}";
                                 EmitMethod(type, method, answer, name, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments)), writer, diagnostics);
                             }
                         }
@@ -206,7 +206,7 @@ internal static class InheritedDefaultBridges
             foreach(var arguments in UnionSpecialization.CopiesOf(mapping.DeclaredSlot, mapping.Source))
             {
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                var target = arguments is null ? ConformanceEmitter.SlotName(mapping) : UnionSpecialization.Copied(mapping.TargetName, arguments);
+                var target = arguments is null ? ConformanceEmitter.SlotName(mapping) : UnionSpecialization.Copied(mapping.DeclaredSlot, mapping.TargetName, arguments);
                 EmitMapping(type, mapping, arguments, $"{interfaceName}.{TypeEmitter.AtWidths(mapping.Target, target)}",
                     UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
             }

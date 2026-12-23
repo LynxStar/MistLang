@@ -34,6 +34,16 @@ internal sealed class DispatchedMethods
         related = [.. answers.Select(group => group.Key), .. answers.SelectMany(group => group.Select(answer => answer.Filler))];
     }
 
+    public IReadOnlyList<Method> NamedSlots(Method method)
+    {
+        return SlotFillers.IsDispatched(method) ? [method] : [.. slots[method].Where(slot => slot.Name == method.Name)];
+    }
+
+    public bool NamesAlone(Method slot)
+    {
+        return !slots[slot].Any() && Fillers(slot).All(filler => NamedSlots(filler).Count <= 1);
+    }
+
     public IEnumerable<Method> Fillers(Method slot)
     {
         return answers[slot].Select(answer => answer.Filler).Where(filler => !ReferenceEquals(filler, slot)).Distinct();

@@ -74,6 +74,52 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Equal(expected, UnionSpecialization.Specializes(method));
     }
 
+    // F<T>(T held) and F<T>(int held), each holding a T?
+    [Theory]
+    [InlineData(false, "Int32", "F__Standard_Int32__o0", "F__Standard_Int32__o1")]
+    [InlineData(false, "String", "F__Standard_String", "F__Standard_String")]
+    [InlineData(true, "Int32", "F__Standard_Int32__s0", "F__Standard_Int32__s1")]
+    [InlineData(true, "String", "F__Standard_String", "F__Standard_String")]
+    public void CopiesThatCloseToOneSignature_HaveNamesOfTheirOwn_WhichAnAnswerSharesWithItsSlot(bool dispatched, string closing, string ofParameter, string ofInteger)
+    {
+        var helpers = HandBuiltModel.Class("Helpers");
+        var contract = new AbstractType("IHelpers", "Probe", new Scope(null), null, null);
+        List<Method> named = [overload(helpers, open: true), overload(helpers, open: false)];
+        if(dispatched)
+        {
+            helpers.BaseAbstractTypes.Add(contract);
+            named.AddRange([overload(contract, open: true), overload(contract, open: false)]);
+        }
+
+        Register(contract, helpers);
+        helpers.Assembly = contract.Assembly = built.Model.AddSelfAssembly("Probe");
+        helpers.Assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "helpers.mist", Types = { contract, helpers } });
+        foreach(var method in named)
+        {
+            built.Model.GenericCalls.Record(method, [built.Type(closing)]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(dispatched ? [ofParameter, ofInteger, ofParameter, ofInteger] : [ofParameter, ofInteger],
+            named.Select(method => UnionSpecialization.Name(method, [built.Type(closing)])));
+
+        Method overload(MemberType owner, bool open)
+        {
+            var parameter = new TypeParameter("T", 0, owner.Scope, null);
+            _ = built.Interner.GetOrCreateUnionType([parameter, built.Type("Void")]);
+            var method = new Method("F", built.Type("Void"), [new Parameter("held", open ? parameter : built.Type("Int32"))], Public)
+            {
+                DeclaringType = owner,
+                Body = owner is AbstractType ? null : HandBuiltModel.Block(),
+            };
+            parameter.DeclaringMethod = method;
+            method.TypeParametersList.Add(parameter);
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -357,6 +403,36 @@ public sealed class UnionSpecializationAdmissionTests
 
         Assert.False(UnionSpecialization.Specializes(outer));
         Assert.Same(node, Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(inner)).TypeArguments));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheBoundASignatureSpellsForAnAppliedSlot_HasItsCopyAndItsCarrier(bool throughAnotherSlot)
+    {
+        var integer = built.Type("Int32");
+        var holder = Assert.IsType<ClassType>(HoldingAUnion(built.Type("String")).Definition);
+        var thing = new AbstractType("IThing<>", "Probe", new Scope(null), null, null);
+        thing.TypeParametersList.Add(new TypeParameter("A", 0, thing.Scope, thing));
+        var owner = new AbstractType("IIn", "Probe", new Scope(null), null, null);
+        var inner = applied("Lock<>", key => new ConstructedType(thing, [new ConstructedType(holder, [key])]));
+        var used = throughAnotherSlot ? applied("Key<>", key => new ConstructedType(thing, [new ConstructedType(inner, [key])])) : inner;
+        Register(thing, owner);
+        owner.MethodsList.Add(new Method("Go", built.Interner.GetOrCreateConstructedType(used, [integer]), [], Public) { DeclaringType = owner });
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains("Holder__Standard_Int32", InstanceNames(holder));
+        Assert.Contains(built.Interner.UnionTypes, union => union.Constituents.Contains(integer));
+
+        TypeSlot applied(string name, Func<TypeParameter, IMistType> bound)
+        {
+            var slot = new TypeSlot(name, owner.TypeSlotsList.Count, owner.Scope, owner);
+            slot.TypeParametersList.Add(new TypeParameter("B", 0, slot.Scope, slot));
+            slot.ConstraintsList.Add(new TypeConstraint(bound(slot.TypeParametersList[0])));
+            owner.TypeSlotsList.Add(slot);
+            return slot;
+        }
     }
 
     private ConstructedType HoldingAUnion(IMistType argument)

@@ -422,13 +422,6 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit || inherited.SelfName is not null ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(concrete!, inherited);
-                if(inherited.Forwarded)
-                {
-                    SeparateMember(writer, ref anyEmitted);
-                    EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
-                    continue;
-                }
-
                 if(inherited is { OnCell: true, GeneratedName: { } lending })
                 {
                     SeparateMember(writer, ref anyEmitted);
@@ -457,8 +450,18 @@ internal static partial class TypeEmitter
                     foreach(var arguments in UnionSpecialization.RestatedCopies(inherited.Method, inherited.Explicit ? inherited.Method.DeclaringType! : type))
                     {
                         using var copy = Copying(inherited.Method, answer: null, arguments);
+                        if(inherited.Explicit && explicitDispatchers.Count > 0
+                            && explicitDispatchers.Contains((inherited.Method, ClosingSignature(inherited.Method, inherited.Closing, concrete!, diagnostics))))
+                        {
+                            continue;
+                        }
+
                         SeparateMember(writer, ref anyEmitted);
-                        if(inherited.RoutedClosing)
+                        if(inherited.Forwarded)
+                        {
+                            EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                        }
+                        else if(inherited.RoutedClosing)
                         {
                             EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
                         }
@@ -649,16 +652,17 @@ internal static partial class TypeEmitter
         EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
     }
 
+    private static string ClosingSignature(Method method, IMistType closing, ConcreteType owner, DiagnosticBag diagnostics)
+    {
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
+        return MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}");
+    }
+
     private static void EmitClosingForwarder(Method method, IMistType closing, ConcreteType owner, string name,
         HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        string signature;
-        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
-        {
-            signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}");
-        }
-
+        var signature = ClosingSignature(method, closing, owner, diagnostics);
         if(!explicitDispatchers.Contains((method, signature)) && InheritedAbstracts.Holds(owner, closing))
         {
             writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{AtWidths(method, name)}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");

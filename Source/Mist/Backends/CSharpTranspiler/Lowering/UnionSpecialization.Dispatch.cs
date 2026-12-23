@@ -63,6 +63,11 @@ internal sealed partial class UnionSpecialization
         return arguments is null ? IdentifierSpelling.Of(name) : Name(name, arguments);
     }
 
+    public static string Copied(Method method, string name, IReadOnlyList<IMistType>? arguments)
+    {
+        return arguments is null ? IdentifierSpelling.Of(name) : Marked(method, Name(name, arguments), arguments);
+    }
+
     private static List<MethodUse> Calls(ProgramModelClass model, HashSet<Method> requiredMethods)
     {
         return [.. model.GenericCalls.All().Select(call => call.Method.SourceDeclaration is { } source && requiredMethods.Contains(source)

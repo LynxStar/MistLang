@@ -700,8 +700,10 @@ internal static partial class BodyEmitter
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
     {
-        return InvariantCulture.Fixes(operand.Type)
+        return InvariantCulture.Joins(operand.Type)
             ? RenderAt(operand, precedence, diagnostics)
+            : InvariantCulture.Fixes(operand.Type)
+            ? $"((object){RenderAt(operand, PrefixPrecedence, diagnostics)})"
             : InvariantCulture.Text(RenderAt(operand, PostfixPrecedence, diagnostics), operand.Type);
     }
 
@@ -1772,7 +1774,7 @@ internal static partial class BodyEmitter
                     }
                 }
                 else if(functionRef.Receiver is { } closingTarget
-                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method, closingTarget) is { } closingOwner)
+                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method, closingTarget, functionRef.ReceiverPath) is { } closingOwner)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwner)})");
@@ -1876,7 +1878,7 @@ internal static partial class BodyEmitter
             case VoidLiteralExpression voidLiteral:
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
-                        ? EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(voidLiteral.Type))
+                        ? SlotOptionals.Empty(TypeNameEmitter.Closed(voidLiteral.Type))
                         : $"{TypeNames.Of("Standard.Void")}.Instance");
                 break;
 
@@ -1924,7 +1926,7 @@ internal static partial class BodyEmitter
     {
         if(OptionalUnion.IsOptional(type))
         {
-            return EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(type));
+            return SlotOptionals.Empty(TypeNameEmitter.Closed(type));
         }
 
         if(type is not ConcreteType { IsIntrinsic: true })
@@ -2033,13 +2035,13 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
-            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method, throughClosing.Receiver) is { } closing)
+            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method, throughClosing.Receiver, invocation.ReceiverPath) is { } closing)
         {
             EmitMemberAccess(throughClosing, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, throughClosing.TypeArguments),
                 writer, diagnostics, OverloadNames.Of(invocation.Method) ?? invocation.Method!.Name, closing);
         }
         else if(invocation.Receiver is MemberAccessExpression qualified
-            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing, target: qualified.Receiver) is { } hidden)
+            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing, target: qualified.Receiver, path: invocation.ReceiverPath) is { } hidden)
         {
             EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2451,6 +2453,7 @@ internal static partial class BodyEmitter
         bool matchCarrier = true)
     {
         pattern = pattern is ConjunctionPattern every ? ClosedPatterns.Narrowed(every) : pattern;
+        pattern = matchCarrier && matchedSubject is { } within && !HeldUnions.Decides(pattern, within) ? ClosedCarriers.Restated(pattern, within) : pattern;
 
         if(matchCarrier && PatternUnion(pattern) is { } union && !AsksHeldUnion(pattern))
         {
@@ -2613,7 +2616,10 @@ internal static partial class BodyEmitter
 
         if(!EmitEnteredUnion(typeTest, hoisted, writer, (tests, entered) => EmitBoundTypeTest(typeTest, tests, entered, diagnostics)))
         {
+            var foreign = ClosedCarriers.IsForeign(typeTest.NarrowedType, matchedSubject);
+            writer.Append(foreign ? "(object and " : "");
             EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
+            writer.Append(foreign ? ")" : "");
         }
     }
 
@@ -2863,7 +2869,11 @@ internal static partial class BodyEmitter
 
         if(!EmitEnteredUnion(property, hoisted, writer, (tests, entered) => EmitHeadedProperty(property, tests, entered, diagnostics)))
         {
+            var foreign = property.TypeTest is { TestsAbsence: false } heading && ClosedCarriers.IsForeign(heading.NarrowedType, matchedSubject);
+            using var widened = foreign ? Subject(patternSubject, UnknownType.Instance) : null;
+            writer.Append(foreign ? "(object and " : "");
             EmitHeadedProperty(property, hoisted, writer, diagnostics);
+            writer.Append(foreign ? ")" : "");
         }
     }
 
@@ -3411,7 +3421,7 @@ internal static partial class BodyEmitter
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(
                 reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : ImplicitReceiver, reference.Method, reference.DefaultClosing,
-                reference.Receiver is null ? ImplicitWriter : null, reference.Receiver)
+                reference.Receiver is null ? ImplicitWriter : null, reference.Receiver, reference.ReceiverPath)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver, throughClosing: reference.DefaultClosing is not null);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

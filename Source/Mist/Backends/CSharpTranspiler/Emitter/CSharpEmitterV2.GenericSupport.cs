@@ -16,7 +16,7 @@ internal sealed partial class CSharpEmitterV2
 
     private IDisposable SpecializeUnions(ProgramModelClass model)
     {
-        var specialization = UnionSpecialization.Enter(model, diagnostics);
+        var specialization = SpecializeSlotOptionals(model);
 
         while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(SourceBodies.Of(model))))
         {
@@ -26,6 +26,22 @@ internal sealed partial class CSharpEmitterV2
         }
 
         return specialization;
+    }
+
+    private IDisposable SpecializeSlotOptionals(ProgramModelClass model)
+    {
+        IDisposable? specialization = null;
+        var withheld = diagnostics.Withhold(() => specialization = UnionSpecialization.Enter(model, diagnostics));
+
+        if(!withheld.Occurrences.IsEmpty || !SlotOptionals.Lift(model))
+        {
+            withheld.Commit();
+            return specialization!;
+        }
+
+        withheld.Discard();
+        specialization!.Dispose();
+        return UnionSpecialization.Enter(model, diagnostics);
     }
 
     private bool DiscoverMonomorphs(ProgramModelClass model)

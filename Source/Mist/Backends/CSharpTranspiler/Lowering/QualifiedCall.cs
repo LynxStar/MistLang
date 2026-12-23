@@ -22,7 +22,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// (<see cref="Through"/>), so C# dispatches it there. A declaration emitted once per closing spells a type parameter as
 /// its argument, on which C# no longer sees the closing the parameter's constraint names, so a slot read through the
 /// parameter is reached the same two ways (Requirement 7.1): on a class through a cast, so that a deriving class still
-/// answers, and on a struct by name.
+/// answers, and on a struct by name. A default the struct has no copy of runs in the interface, through a cast.
 /// </summary>
 internal static class QualifiedCall
 {
@@ -53,7 +53,8 @@ internal static class QualifiedCall
     }
 
     public static string? Name(
-        IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null)
+        IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null,
+        IReadOnlyList<ConstructedType>? path = null)
     {
         if(target is ThisExpression && restating is null && BodyEmitter.ImplicitWriter is { } author
             && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } absorbing && !ReferenceEquals(absorbing, author))
@@ -83,9 +84,9 @@ internal static class QualifiedCall
             return null;
         }
 
-        if(InCopy(receiver, selected) is { Type: StructType } copied)
+        if(InCopy(receiver, selected, path) is { Type: StructType } copied)
         {
-            return copied.Answer switch
+            return copied.Restated ?? copied.Answer switch
             {
                 { Qualified: true } qualified => CallName(qualified.Member),
                 { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
@@ -311,11 +312,23 @@ internal static class QualifiedCall
         return InCopy(receiver, selected) is not null;
     }
 
-    public static IMistType? ThroughConstraint(IMistType? receiver, object? selected)
+    public static IMistType? ThroughConstraint(IMistType? receiver, object? selected, IReadOnlyList<ConstructedType>? path = null)
     {
-        return InCopy(receiver, selected) is { Type: var type, Closing: var closing } copied
-            && (type is not StructType || (copied.Answer is { Qualified: false, Mapping: null } && StructRestatement(TypeNameEmitter.Closed(receiver!), selected, closing) is null))
-            ? SlotLift.Base(closing, type) ?? closing : null;
+        return InCopy(receiver, selected, path) is { Type: var type, Closing: var closing } copied
+            && (type is not StructType || copied.Hidden
+                || (copied is { Restated: null, Answer: { Qualified: false, Mapping: null } } && StructRestatement(TypeNameEmitter.Closed(receiver!), selected, closing) is null))
+            ? Spelled(closing, type, TypeNameEmitter.Closed(OptionalUnion.InnerType(receiver!) ?? receiver!)) : null;
+    }
+
+    public static string? NamedInCopy(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path)
+    {
+        return InCopy(Receiver(receiver), selected, path) is { Type: StructType } && ThroughConstraint(Receiver(receiver), selected, path) is null
+            ? Name(Receiver(receiver), selected, target: receiver, path: path) : null;
+    }
+
+    public static IMistType Spelled(IMistType closing, MemberType type, IMistType receiver)
+    {
+        return SlotLift.Base(closing, type) is { } filled ? TypeSubstitution.ForReceiver(receiver as ConstructedType).Apply(filled, interner: null) : closing;
     }
 
     public static bool AnyPropertyConstrainedInCopy()
@@ -341,7 +354,7 @@ internal static class QualifiedCall
         return AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
     }
 
-    private static Constrained? InCopy(IMistType? receiver, object? selected)
+    private static Constrained? InCopy(IMistType? receiver, object? selected, IReadOnlyList<ConstructedType>? path = null)
     {
         if(receiver is null || QualifiedAnswers.SlotOwner(selected) is not { } owner || (OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter)
         {
@@ -355,10 +368,7 @@ internal static class QualifiedCall
             return null;
         }
 
-        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
-            .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-
-        if(named is not [var only])
+        if(Named(parameter, owner, path) is not { } only)
         {
             return null;
         }
@@ -378,8 +388,55 @@ internal static class QualifiedCall
         }
 
         var answer = QualifiedAnswers.At(closed, reached, selected!);
-        return answer is { Qualified: true } or { Mapping: not null } || QualifiedAnswers.Splits(type, owner) || DefaultSlots.CompetingClosings(closed, selected).Count > 1
-            ? new Constrained(type, reached, found.Substitution, answer) : null;
+        if(answer is { Qualified: true } or { Mapping: not null } || (QualifiedAnswers.Splits(type, owner) && !(type is StructType && SlotOptionals.Copies(owner))))
+        {
+            return new Constrained(type, reached, found.Substitution, answer);
+        }
+
+        return RestatedInCopy(type, closed, found.Substitution, reached, answer)
+            ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
+    }
+
+    private static IMistType? Named(TypeParameter parameter, AbstractType owner, IReadOnlyList<ConstructedType>? path)
+    {
+        var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
+            .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+
+        if(named.Count > 1 && path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner))
+        {
+            var taken = TypeNameEmitter.Closed(TypeSubstitution.ForPath(receiver: null, path, interner: null).Apply(path[^1], interner: null));
+            _ = named.RemoveAll(closing => !ContextKeys.Same(closing, taken));
+        }
+
+        return named is [var only] ? only : null;
+    }
+
+    public static (IMistType Closing, TypeSubstitution Substitution)? ClosingInCopy(
+        TypeParameter parameter, IMistType closed, AbstractType owner, IReadOnlyList<ConstructedType> path)
+    {
+        return Named(parameter, owner, path) is { } only
+            && QualifiedAnswers.Reached(closed).FirstOrDefault(each => ContextKeys.Same(each.Closing, only)) is { Closing: { } reached } found
+            ? (reached, found.Substitution) : null;
+    }
+
+    private static Constrained? RestatedInCopy(
+        ConcreteType type, IMistType closed, TypeSubstitution substitution, IMistType reached, QualifiedAnswers.ClosingAnswer? answer)
+    {
+        if(answer is not { Member: Method { DeclaringType: AbstractType, Body: not null } slot } || AbstractDispatch.Dispatched(slot)
+            || Plain(type, slot, substitution) is { DeclaringType: not AbstractType })
+        {
+            return null;
+        }
+
+        var restated = ConformanceAnalyzer.ReceiverChain(closed).Take(type is StructType ? 1 : int.MaxValue)
+            .Select(link => Restatement(link.Type, link.Substitution, slot, reached, selfRun: true)).FirstOrDefault(entry => entry is not null);
+        return restated switch
+        {
+            { GeneratedName: { } name } when restated.SelfName is not null || restated.AnswersClosing || ReceiverDefaults.RunOn(type, slot, restated.Closing) => new Constrained(type, reached, substitution, answer, name),
+            null when type is StructType structure && AbstractDispatch.SharedRoute(structure, slot, reached) is { } route => new Constrained(type, reached, substitution, answer, route),
+            null or { GeneratedName: not null } or { NeedsAsyncStorage: true } => new Constrained(type, reached, substitution, answer, Hidden: true),
+            _ => null,
+        };
     }
 
     private static bool Rivals(AbstractType inherited, AbstractType owner, object selected)
@@ -392,9 +449,9 @@ internal static class QualifiedCall
                 || inherited.PropertiesList.Exists(member => !member.Modifiers.IsStatic && member.Name == name);
     }
 
-    public static IMistType? Through(IMistType? receiver, Method? selected, Expression? target = null)
+    public static IMistType? Through(IMistType? receiver, Method? selected, Expression? target = null, IReadOnlyList<ConstructedType>? path = null)
     {
-        if(ThroughConstraint(receiver, selected) is { } constraint)
+        if(ThroughConstraint(receiver, selected, path) is { } constraint)
         {
             return constraint;
         }
@@ -492,9 +549,13 @@ internal static class QualifiedCall
             return null;
         }
 
-        var substitution = TypeSubstitution.ForReceiver(construction);
-        return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
-            !entry.Explicit && entry.CalledFrom is null && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+        return Restatement(structure, TypeSubstitution.ForReceiver(construction), method, closing);
+    }
+
+    private static RestatedDefault? Restatement(ConcreteType type, TypeSubstitution substitution, Method method, IMistType closing, bool selfRun = false)
+    {
+        return DefaultMemberDuplication.For(type, type.MethodsList).Find(entry =>
+            (!entry.Explicit || (selfRun && entry.SelfName is not null)) && entry.CalledFrom is null && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)
@@ -602,7 +663,8 @@ internal static class QualifiedCall
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
     }
 
-    private sealed record Constrained(MemberType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer);
+    private sealed record Constrained(MemberType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer,
+        string? Restated = null, bool Hidden = false);
 
     private sealed class Scope(Action restore) : IDisposable
     {

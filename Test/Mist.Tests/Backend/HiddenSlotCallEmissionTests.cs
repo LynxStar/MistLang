@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -97,6 +98,50 @@ public sealed class HiddenSlotCallEmissionTests
         Assert.Equal("((IParent)held).Add", Rendered(new FunctionReferenceExpression(HandBuiltModel.Node(), Held(Bounded()), selected, function)));
     }
 
+    // abstract ISource<V> { type Item; int Add(int by); }   Value<V> : ISource<V> { type Item = V; int Add(int by); int Add(long by); }
+    [Theory]
+    [InlineData(false, "((Probe.ISource<int, int>)held).Add(1)", "")]
+    [InlineData(true, "Hidden_Probe_ISourceInt32Int32.Add0(ref held, 1)", "where Self : Probe.ISource<int, int>, allows ref struct")]
+    public void ACopyReachesTheClosingAtItsArgumentsOwnFillers(bool structure, string call, string bound)
+    {
+        var source = new AbstractType("ISource", "Probe", new Scope(null), null, null);
+        _ = DeclarationFragments.Parameter(source, new Scope(null), "V");
+        source.TypeSlotsList.Add(new TypeSlot("Item", 0, source.Scope, source));
+        var slot = Method(source, "Int32");
+        ConcreteType definition = structure ? HandBuiltModel.Struct("Value") : HandBuiltModel.Class("Value");
+        var own = DeclarationFragments.Parameter(definition, new Scope(null), "V");
+        definition.BaseAbstractTypes.Add(new ConstructedType(source, [own]));
+        definition.NestedTypes.Add(new TypeAlias("Item", "Probe", definition.Scope, definition, null!) { AliasedType = own });
+        _ = Method(definition, "Int32");
+        _ = Method(definition, "Int64");
+        var item = new TypeParameter("T", 0, new Scope(null), declaringType: null);
+        item.ConstraintsList.Add(new TypeConstraint(new ConstructedType(source, [built.Type("Int32")])));
+        using var relaying = HiddenSlotRelays.Enter();
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [new ConstructedType(definition, [built.Type("Int32")])]));
+
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), Held(item), "Add", slot.ReturnType);
+        Assert.Equal(call, Rendered(new InvocationExpression(HandBuiltModel.Node(), access, [Literal()], slot.ReturnType, slot, null)));
+        Assert.Contains(bound, Relays(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopysConditionalCallOnAStructReachesTheClosingOnItsPresentValue()
+    {
+        var argument = HandBuiltModel.Struct("Value");
+        argument.BaseAbstractTypes.Add(child);
+        _ = Method(argument, "Int32");
+        _ = Method(argument, "Int64");
+        var item = Bounded();
+        using var relaying = HiddenSlotRelays.Enter();
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        var held = Held(new UnionType([item, built.Type("Void")]));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), held, "Add", selected.ReturnType, isConditional: true);
+        var rendered = Rendered(new InvocationExpression(HandBuiltModel.Node(), access, [Literal()], new UnionType([selected.ReturnType, built.Type("Void")]), selected, null));
+        Assert.Contains("PresentPayload(ref held)", rendered, StringComparison.Ordinal);
+        Assert.Contains("Hidden_Probe_IParent.Add0(ref __e1[0], 1)", rendered, StringComparison.Ordinal);
+    }
+
     private static string Relays()
     {
         var writer = new CSharpWriter();
@@ -126,7 +171,7 @@ public sealed class HiddenSlotCallEmissionTests
         return parameter;
     }
 
-    private Method Method(AbstractType owner, string parameter)
+    private Method Method(MemberType owner, string parameter)
     {
         var method = new Method("Add", built.Type("Int32"), [new Parameter("by", built.Type(parameter))], Public) { DeclaringType = owner };
         owner.MethodsList.Add(method);

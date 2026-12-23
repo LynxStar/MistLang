@@ -773,7 +773,7 @@ public sealed class AbsorbedAbstractsTests
         else
         {
             var running = Assert.Single(kept, entry => ReferenceEquals(entry.Method, note) && ContextKeys.Same(entry.Closing, second));
-            Assert.Contains(running.GeneratedName ?? running.SelfName!, written, StringComparison.Ordinal);
+            Assert.Contains(running.Explicit ? running.SelfName! : running.GeneratedName!, written, StringComparison.Ordinal);
         }
     }
 

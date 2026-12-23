@@ -174,7 +174,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static bool Tests(Pattern pattern, IMistType? subject)
     {
-        return Parameter(subject) is not null && AsksType(pattern, subject!);
+        return subject is not null && Stored(subject) is not null && AsksType(pattern, subject);
     }
 
     public static bool Decides(Pattern pattern, IMistType subject)

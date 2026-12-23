@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -61,6 +62,11 @@ internal static class SlotLift
             if(slot.TypeParametersList.Count == 0 && names.Add(MistType.StripArity(slot.Name)))
             {
                 lifted.Add(slot);
+            }
+
+            if(SlotOptionals.Lifted(slot) is { } optional && names.Add(optional.Name))
+            {
+                lifted.Add(optional);
             }
         }
     }
@@ -303,6 +309,13 @@ internal static class SlotLift
             .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Select(reached => reached.Substitution);
     }
 
+    public static IReadOnlyList<AssociatedType> AtEachClosing(AssociatedType type)
+    {
+        return type.Arguments.Count > 0 ? [type]
+            : [.. TypeSlots.Through(type.Receiver, interner: null).Where(reached => ReferenceEquals(reached.Slot, type.Slot))
+                .Select(reached => TypeSlots.Reference(type.Receiver, type.Slot, reached.Closing, [], interner: null))];
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)
@@ -314,7 +327,7 @@ internal static class SlotLift
         return Lifted(conformer).FirstOrDefault(own => MistType.StripArity(own.Name) == name);
     }
 
-    public static IMistType? Erased(IMistType type)
+    public static IMistType? Erased(IMistType type, TypeInterner? interner = null)
     {
         if(type is AssociatedType { Arguments.Count: > 0 } associated)
         {
@@ -322,7 +335,43 @@ internal static class SlotLift
                 .FirstOrDefault(constraint => Definition(constraint.ConstraintType) is AbstractType)?.ConstraintType;
         }
 
-        return TypeSlots.Bound(type);
+        return TypeSlots.Bound(type, interner);
+    }
+
+    /// <summary>
+    /// A signature spells an application of a parameterized slot as its bound, so what that bound names has to be interned
+    /// for its carriers and copies to be emitted. A bound names only slots declared before its own, which ends the walk.
+    /// </summary>
+    public static void InternBounds(TypeInterner interner)
+    {
+        var pending = new Queue<ConstructedType>(interner.ConstructedTypes.Where(type => type.Definition is TypeSlot));
+        var seen = new HashSet<ConstructedType>(ReferenceEqualityComparer.Instance);
+        while(pending.TryDequeue(out var application))
+        {
+            if(!seen.Add(application) || Erased(application, interner) is not { } bound)
+            {
+                continue;
+            }
+
+            foreach(var nested in Applications(bound))
+            {
+                pending.Enqueue(nested);
+            }
+        }
+    }
+
+    private static IEnumerable<ConstructedType> Applications(IMistType type)
+    {
+        return type switch
+        {
+            ConstructedType constructed => (constructed.Definition is TypeSlot ? [constructed] : Enumerable.Empty<ConstructedType>())
+                .Concat(constructed.TypeArguments.SelectMany(Applications)),
+            UnionType union => union.Constituents.SelectMany(Applications),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(Applications),
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType).SelectMany(Applications),
+            RefinedType refined => Applications(refined.BaseType),
+            _ => [],
+        };
     }
 
     public static TypeSubstitution? BoundClosing(IMistType type, IMistType declarer)

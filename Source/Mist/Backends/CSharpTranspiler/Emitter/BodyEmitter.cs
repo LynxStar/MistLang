@@ -1377,7 +1377,11 @@ internal static partial class BodyEmitter
                 // parameter reaches one a restated default released converts through `object`, as it does
                 // when it enters implicitly: C# knows no conversion from it to the closed type.
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
-                    () => $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
+                    () =>
+                    {
+                        var (operand, entered) = Converted(cast.Operator, cast.Operand, cast.ParameterType, () => LentOperand(cast.Operator, cast.Operand, diagnostics), diagnostics);
+                        return $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, operand, entered)}))";
+                    }, diagnostics));
                 break;
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
@@ -1386,7 +1390,12 @@ internal static partial class BodyEmitter
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics));
+                {
+                    var (operand, entered) = Converted(conversion.Operator, conversion.Operand, conversion.ParameterType,
+                        () => LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics);
+                    writer.Append(CastLowering.Implicit(conversion, operand, diagnostics, entered));
+                }
+
                 break;
 
             case AsExpression asExpression:

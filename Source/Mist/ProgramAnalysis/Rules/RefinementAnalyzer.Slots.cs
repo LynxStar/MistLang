@@ -122,6 +122,13 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
+            if(read.Conversion is { } conversion && EntersRefined(conversion))
+            {
+                NeedRefinement(
+                    state, conversion.Operand, conversion.ParameterType!, read.Source,
+                    onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
+            }
+
             if(OwesRefinement(read))
             {
                 NeedRefinement(
@@ -132,7 +139,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool OwesElement(ElementRead read)
         {
-            return (read.Conversion is null && SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
+            return (read.Conversion is { } conversion ? EntersRefined(conversion) : SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
         }
 
         private static bool OwesRefinement(ElementRead read)

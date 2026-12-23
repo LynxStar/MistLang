@@ -156,6 +156,59 @@ public sealed class SpelledUnionEntryTests
             Entering(value, target));
     }
 
+    [Fact]
+    public void AConversionsOperandEntersItsParameterAsAnArgumentDoes()
+    {
+        var missing = h.Built.Type("Void");
+        var parameter = Tuple(h.String, Union(small, h.Built.Type("Int64")));
+        var optionals = Union(small, h.Built.Type("Int64"), missing);
+        var stored = HandBuiltRefinements.Local(Tuple(h.String, h.Int), "t");
+        var optional = HandBuiltRefinements.Local(Union(h.Int, missing), "q");
+
+        foreach(var converted in new Expression[] { Converted(stored, parameter), Cast(stored, parameter) })
+        {
+            Assert.Matches(@"\(t is var (\w+) \? \(\1\.Item1, \(Union_Int32_Int64\)\(\(long\)\1\.Item2\)\) : default\)\)+$", Entering(converted, null));
+        }
+
+        foreach(var converted in new Expression[] { Converted(optional, optionals), Cast(optional, optionals) })
+        {
+            Assert.Matches(@"\(q is \{ \} (\w+) \? \(Union_Int32_Int64_Void\)\(\(long\)\1\) : \S+\.Instance\)+$", Entering(converted, null));
+        }
+    }
+
+    [Fact]
+    public void AnElementReadIntoAConversionEntersItsParameter()
+    {
+        var parameter = Union(small, h.Built.Type("Int64"));
+        var read = new ElementReadExpression(HandBuiltModel.Node(), h.Int);
+        refinements.Enter(read, h.Built.Type("Int64"), parameter);
+        var array = new ConstructedType(h.Built.Type("Array<,>"), [h.Int, h.Built.Type("Unknown")]);
+        var loop = new ForEachStatement(
+            new LocalVariable("each", h.String), HandBuiltRefinements.Local(array, "items"), HandBuiltModel.Block(), (ImplicitConversionExpression)Converted(read, parameter));
+        var parts = new TupleDeconstructionStatement(
+            [new LocalVariable("each", h.String), new LocalVariable("n", h.Int)], HandBuiltRefinements.Local(Tuple(h.Int, h.Int), "pair"),
+            [(ImplicitConversionExpression)Converted(read, parameter), null])
+        { HasExplicitTypes = true };
+
+        Assert.Matches(@"string each = \(\(string\)\(\(Union_Int32_Int64\)\(\(\(long\)__element\d+\)\)\)\);", Emitted(loop));
+        Assert.Matches(@"string each = \(\(string\)\(\(Union_Int32_Int64\)\(\(\(long\)__tuple\d+\.Item1\)\)\)\);", Emitted(parts));
+    }
+
+    private CastOperator Declared(IMistType parameter)
+    {
+        return new CastOperator(h.String, new Parameter("r", parameter), isImplicit: true, new MemberModifiers { IsStatic = true });
+    }
+
+    private Expression Converted(Expression value, IMistType parameter)
+    {
+        return new ImplicitConversionExpression(HandBuiltModel.Node(), value, h.String, [new ConversionFunction(Declared(parameter), parameter, h.String)]);
+    }
+
+    private Expression Cast(Expression value, IMistType parameter)
+    {
+        return new CastExpression(HandBuiltModel.Node(), value, h.String, [new ConversionFunction(Declared(parameter), parameter, h.String)], h.String);
+    }
+
     private ITupleType Tuple(params IMistType[] elements)
     {
         return h.Built.Interner.GetOrCreateTupleType(elements);

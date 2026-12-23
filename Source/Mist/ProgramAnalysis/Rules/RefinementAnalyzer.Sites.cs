@@ -45,6 +45,7 @@ internal sealed partial class RefinementAnalyzer
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 { Node: CastExpression cast } => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
                 { Node: AsExpression { Kind: AsConversionKind.Widening } converted } => Refined(converted.TargetType),
+                { Node: ImplicitConversionExpression conversion } => EntersRefined(conversion),
                 { Node: FunctionReferenceExpression { Type: IFunctionType function } reference } => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i), reference.ReceiverPath)).Any(),
                 _ => false,
@@ -258,6 +259,11 @@ internal sealed partial class RefinementAnalyzer
         private static bool Targets(IReadOnlyList<IMistType>? types)
         {
             return types?.Any(Refined) == true;
+        }
+
+        private static bool EntersRefined(ImplicitConversionExpression conversion)
+        {
+            return conversion.Operator is { Modifiers.IsIntrinsic: false } && Refined(conversion.ParameterType);
         }
 
         private static bool Refined(IMistType? type)

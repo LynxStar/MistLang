@@ -154,6 +154,27 @@ public sealed class RecordedUnionEntryTests
     }
 
     [Theory]
+    [InlineData("Int32", "Small, Int64", null, "Int64")]
+    [InlineData("Small", "Small, Int64", null, null)]
+    [InlineData("Int32", "Small, Single, Decimal", "MIST0272", null)]
+    public void AnImplicitConversionsOperandIsProvenAsAnArgumentIs(string operand, string parameter, string? refused, string? expected)
+    {
+        var value = HandBuiltRefinements.Local(Named(operand));
+        var union = Union([.. parameter.Split(", ").Select(Named)]);
+        var read = new ElementReadExpression(HandBuiltModel.Node(), Named(operand));
+        var loop = Loop(Named(operand), h.String, Converted(read, union));
+        var parts = new TupleDeconstructionStatement(
+            [new LocalVariable("a", h.String), new LocalVariable("b", h.Int)], HandBuiltRefinements.Local(Tuple(Named(operand), h.Int), "p"), [Converted(read, union), null])
+        { HasExplicitTypes = true };
+
+        Assert.Equal((refused, expected), Judged(value, Evaluated(Converted(value, union))));
+        foreach(var statement in new Statement[] { loop, parts })
+        {
+            Assert.Equal((refused, expected), Judged(read, new SourceRoot(statement, null, MistAssembly.Synthetic, Member: null)));
+        }
+    }
+
+    [Theory]
     [InlineData("declared")]
     [InlineData("literal")]
     [InlineData("optional")]
@@ -203,10 +224,16 @@ public sealed class RecordedUnionEntryTests
         }, null, MistAssembly.Synthetic, Member: null);
     }
 
-    private ForEachStatement Loop(IMistType element, IMistType variable)
+    private ImplicitConversionExpression Converted(Expression value, IMistType parameter)
+    {
+        var called = new CastOperator(h.String, new Parameter("r", parameter), isImplicit: true, new MemberModifiers { IsStatic = true });
+        return new ImplicitConversionExpression(HandBuiltModel.Node(), value, h.String, [new ConversionFunction(called, parameter, h.String)]);
+    }
+
+    private ForEachStatement Loop(IMistType element, IMistType variable, ImplicitConversionExpression? conversion = null)
     {
         var array = h.Built.Interner.GetOrCreateConstructedType(h.Built.Type("Array<,>"), [element, h.Built.Type("Unknown")]);
-        return new ForEachStatement(new LocalVariable("each", variable), HandBuiltRefinements.Local(array, "items"), HandBuiltModel.Block());
+        return new ForEachStatement(new LocalVariable("each", variable), HandBuiltRefinements.Local(array, "items"), HandBuiltModel.Block(), elementConversion: conversion);
     }
 
     private static AsExpression Widened(Expression value, IMistType target)

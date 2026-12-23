@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -20,22 +21,37 @@ internal static class ExtensionPropertyCalls
             return null;
         }
 
-        var property = access.Property;
-        var getter = new ExtensionGetter(property, access.Type)
-        {
-            BlockClosing = access.BlockClosing ?? TypeSubstitution.Empty,
-            ClosedBlock = access.BlockClosing is null ? null : block,
-            DeclaringBlock = block,
-            DeclaringType = property.DeclaringType,
-            DeclarationNode = property.DeclarationNode,
-        };
+        var getter = Getter(access.Property, block, access.Type, access.BlockClosing);
         var callee = new MemberAccessExpression(access.Node, access.Receiver, getter.Name, access.Type);
 
         return new InvocationExpression(access.Node, callee, [], access.Type, getter, []);
+    }
+
+    public static ExtensionGetter Getter(Property property, ExtensionBlock block, IMistType type, TypeSubstitution? closing)
+    {
+        return new ExtensionGetter(property, type)
+        {
+            BlockClosing = closing ?? TypeSubstitution.Empty,
+            ClosedBlock = closing is null ? null : block,
+            DeclaringBlock = block,
+            DeclaringType = property.DeclaringType,
+            DeclarationNode = property.DeclarationNode,
+            Body = property.Getter?.Body,
+        };
     }
 }
 
 internal sealed class ExtensionGetter(Property property, IMistType type) : Method($"get_{property.Name}", type, [], property.Modifiers)
 {
     public Property Property { get; } = property;
+
+    public override bool Equals(object? obj)
+    {
+        return obj is ExtensionGetter other && ReferenceEquals(Property, other.Property);
+    }
+
+    public override int GetHashCode()
+    {
+        return Property.GetHashCode();
+    }
 }

@@ -206,6 +206,39 @@ public sealed class DependentValueEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("N", "N\u03bbvalue")]
+    [InlineData("M", "N")]
+    public void AStructWhoseBaseHasAMemberNamedLikeItsSlotProjectsTheValueBesideThatMember(string member, string expected)
+    {
+        var integer = built.Type("Int32");
+        var root = HandBuiltModel.Struct("Root");
+        root.FieldsList.Add(new Field(member, integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = root });
+        var box = HandBuiltModel.Struct("Box<>");
+        box.BaseType = root;
+        var size = new TypeParameter("N", 0, box.Scope, box) { IsDependent = true, Domain = integer };
+        box.TypeParametersList.Add(size);
+        TypeParameterDomainResolver.ProjectValues(box);
+        var seven = Seven(box);
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("b", seven));
+        var writer = new CSharpWriter();
+
+        TypeEmitter.EmitTypeBody(box, ConstraintClosureMap.Build(built.Model, new DiagnosticBag()), built.Model.VariadicUses, writer, new DiagnosticBag());
+
+        var lines = writer.ToString().Split('\n').Select(line => line.Trim()).ToList();
+        Assert.Contains("where TN : IConstIntegral", lines);
+        Assert.Contains($"public int {member};", lines);
+        Assert.Contains($"public static int {expected} => ((int)TN.Value);", lines);
+        Assert.All(
+            [
+                Read(seven, box),
+                new PropertyReferenceExpression(HandBuiltModel.Node(), size.ValueProperty!) { BaseConstructions = [seven] },
+                new MemberAccessExpression(HandBuiltModel.Node(), held, "N", integer, member: new TypeResult(size)),
+            ],
+            (Expression read) => Assert.EndsWith($"Box<Const_7>.{expected}", BodyEmitter.Render(read, new DiagnosticBag()), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(5L)]
     [InlineData(7L)]
     public void AUnionSpecializedTypeProjectsTheLiteralOfItsOwnClosing(long value)
@@ -353,12 +386,12 @@ public sealed class DependentValueEmissionTests
             member: new PropertyResult(count.ValueProperty!, alias, [new ConstructedType(alias, [argument])]));
     }
 
-    private ConstructedType Seven(ClassType box)
+    private ConstructedType Seven(ConcreteType box)
     {
         return new ConstructedType(box, [new LiftedType(built.Type("Int32"), 7L)]);
     }
 
-    private MemberAccessExpression Read(IMistType receiver, ClassType box)
+    private MemberAccessExpression Read(IMistType receiver, ConcreteType box)
     {
         return new MemberAccessExpression(
             HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), receiver), "N", built.Type("Int32"),

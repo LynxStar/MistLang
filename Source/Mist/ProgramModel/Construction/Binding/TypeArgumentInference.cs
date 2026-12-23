@@ -550,9 +550,7 @@ internal static class TypeArgumentInference
         {
             var current = pending.Dequeue();
 
-            if(current is ConstructedType constructed
-                && string.Equals(
-                    constructed.Definition.FullyQualifiedName, definition.FullyQualifiedName, StringComparison.Ordinal))
+            if(current is ConstructedType constructed && NamesOneType(constructed.Definition, definition))
             {
                 return constructed;
             }
@@ -564,6 +562,13 @@ internal static class TypeArgumentInference
         }
 
         return null;
+    }
+
+    private static bool NamesOneType(IMistType left, IMistType right)
+    {
+        return left is DeclaredType declared && right is DeclaredType other
+            ? DistinctDeclarations.NamesOneType(declared, other)
+            : string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal);
     }
 
     private static List<IMistType>[] NewBounds(int count)

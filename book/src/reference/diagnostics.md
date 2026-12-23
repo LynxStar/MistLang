@@ -57,6 +57,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0676 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
 | MIST0688 | Duplicate anonymous type member | Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '. | Error | Fixed | name: Name | None |
 | MIST0700 | Nested type named like type parameter | A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter. | Error | Fixed | name: Name, parent: Type | None |
+| MIST0724 | Member named like type parameter | A field, property or method repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the member or the type parameter. | Error | Fixed | parameter: Name, type: Type | None |
 
 ## TYP
 

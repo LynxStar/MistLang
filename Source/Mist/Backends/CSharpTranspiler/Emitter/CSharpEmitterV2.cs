@@ -148,6 +148,7 @@ internal sealed partial class CSharpEmitterV2
         CapturedReceivers.Reset();
         UnknownClosings.Reset();
         BodyEmitter.ResetTemporaries();
+        using var namedDefaults = NamedDefaults.Enter(SourceBodies.Of((ProgramModel.Model.ProgramModel)programModel));
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);

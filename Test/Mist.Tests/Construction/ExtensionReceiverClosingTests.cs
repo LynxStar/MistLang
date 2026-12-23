@@ -52,6 +52,23 @@ public sealed class ExtensionReceiverClosingTests
         Assert.Equal(found, result is MethodGroupResult);
     }
 
+    [Theory]
+    [InlineData("System.Collections.Generic.List`1", true)]
+    [InlineData("System.Collections.Generic.Queue`1", false)]
+    public void AReceiverDeclaredTwiceForOneRuntimeTypeClosesTheBlock(string runtimeType, bool found)
+    {
+        list.ClrMetadataName = "System.Collections.Generic.List`1";
+        var projected = new ClassType("List<>", "System.Collections.Generic", new Scope(null), null, null) { ClrMetadataName = runtimeType };
+        projected.TypeParametersList.Add(new TypeParameter("T", 0, projected.Scope, projected));
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        _ = f.Method(f.Block("", Of(list, parameter), "Extensions", parameter), "Size");
+
+        var result = ExtensionLookup.Find(
+            Of(projected, HandBuiltModel.Struct("Coin")), "Size", MemberVisibility.InstanceOnly, new Scope(null), allowProperties: false, f.Binding.Built.Model);
+
+        Assert.Equal(found, result is MethodGroupResult);
+    }
+
     private IMistType Of(MemberType definition, IMistType argument)
     {
         return f.Binding.Built.Interner.GetOrCreateConstructedType(definition, [argument]);

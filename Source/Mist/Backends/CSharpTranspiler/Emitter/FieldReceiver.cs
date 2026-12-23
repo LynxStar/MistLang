@@ -31,7 +31,7 @@ internal static class FieldReceiver
     {
         if((ReceiverSpelling.Carries && !ReceiverSpelling.HasCell) || field.DeclaringType is not { } declaring)
         {
-            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic);
+            return ReceiverSpelling.Qualifier(field.DeclaringType, field.Modifiers.IsStatic, field.Name);
         }
 
         return (field.Modifiers.IsStatic ? Holder(declaring, field) : ReceiverSpelling.This) + ".";

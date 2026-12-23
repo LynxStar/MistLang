@@ -51,7 +51,7 @@ internal static partial class TypeEmitter
         var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
         var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type,
-            isAssemblyOnly: instance is not null && UnionSpecialization.IsAssemblyOnly(instance));
+            isAssemblyOnly: UnionSpecialization.IsAssemblyOnly((IMistType?)instance ?? type));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -450,7 +450,7 @@ internal static partial class TypeEmitter
                         else
                         {
                             var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? UnionSpecialization.Copied(generated, arguments)
-                                : inherited is { Explicit: false, GeneratedName: null } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
+                                : inherited is { Explicit: false, GeneratedName: null } && MemberAccessibility.Widest(inherited.Method, type) != Accessibility.Public
                                     ? AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method) : null;
                             if(forwarded is not null)
                             {
@@ -470,10 +470,10 @@ internal static partial class TypeEmitter
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
+                UnknownLocationRelays.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 if(concrete is ClassType conformer)
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
-                    UnknownLocationRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownAccessorRelays.Emit(conformer, writer, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
@@ -593,7 +593,7 @@ internal static partial class TypeEmitter
             return;
         }
 
-        var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
+        var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? MemberAccessibility.Widest(method, owner) : Accessibility.Public);
         if(generatedName is not null && GeneratedAccessibility(method) is { } access)
         {
             accessibility = MemberModifierEmitter.Spell(access);
@@ -606,19 +606,13 @@ internal static partial class TypeEmitter
             : $"{interfaceName}.{AtWidths(method, OverloadNames.Spelled(method))}";
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
         EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
-            abstractSignature: explicitClosing is not null || routedName is not null);
+            abstractSignature: explicitClosing is not null || routedName is not null, stored: explicitClosing is null ? StoredDefaults.Restated(method, owner) : null);
     }
 
     private static Accessibility? GeneratedAccessibility(Method method)
     {
         return UnionSpecialization.CopyOf(method) is null
             && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access ? access : null;
-    }
-
-    private static Accessibility RestatedAccessibility(Method method, MemberType owner)
-    {
-        return new[] { Accessibility.Public, Accessibility.Internal }.Where(access =>
-            MethodEmitter.SignatureTypes(method).All(type => UnionSpecialization.Admits(type, access, owner))).DefaultIfEmpty(Accessibility.Private).First();
     }
 
     /// <summary>

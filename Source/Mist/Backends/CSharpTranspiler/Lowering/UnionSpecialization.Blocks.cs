@@ -24,6 +24,11 @@ internal sealed partial class UnionSpecialization
         return active?.blocks.CopiedParameters(method.SourceDeclaration ?? method);
     }
 
+    internal static object SourceMember(Method method)
+    {
+        return (method as ExtensionGetter)?.Property ?? (object)method;
+    }
+
     public static TypeSubstitution Closing(Method method, IReadOnlyList<IMistType> arguments)
     {
         return TypeSubstitution.ForParameters(ParametersOf(method), arguments);
@@ -60,6 +65,12 @@ internal sealed partial class UnionSpecialization
         public IReadOnlyList<TypeParameter>? CopiedParameters(Method method)
         {
             return copied.GetValueOrDefault(method);
+        }
+
+        public bool IsOnlyInAnother(IHasTypeParameters owner, object part)
+        {
+            return owner is Method method && copied.ContainsKey(method) && candidates.Exists(candidate => candidate.Holds(part, this))
+                && !candidates.Exists(candidate => candidate.Method.Equals(method) && candidate.Holds(part, this));
         }
 
         public IReadOnlyList<TypeParameter> ParametersOf(IHasTypeParameters declaration)
@@ -149,6 +160,13 @@ internal sealed partial class UnionSpecialization
             public List<MethodUse> Calls { get; }
 
             public List<IMistType> Written { get; }
+
+            public bool Holds(object part, BlockMethods blocks)
+            {
+                return part is MethodUse use
+                    ? Calls.Exists(call => call.Method.Equals(use.Slot ?? use.Method) && blocks.Arguments(call).SequenceEqual(use.Arguments))
+                    : Written.Contains(part);
+            }
 
             private static IEnumerable<IMistType> Parts(IMistType type)
             {

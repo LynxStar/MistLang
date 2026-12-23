@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConformanceEmitter
 {
-    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, VariadicUseRegistry? uses = null)
     {
         foreach(var mapping in Written(type))
         {
@@ -23,10 +23,14 @@ internal static class ConformanceEmitter
             switch(mapping)
             {
                 case MethodMapping method:
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                    foreach(var width in TypeEmitter.RestatedWidths(method.Target, uses, type))
                     {
-                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitMethod(type, method, arguments, interfaceName, writer, diagnostics);
+                        using var specialized = width?.Enter();
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                        {
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            EmitMethod(type, method, arguments, interfaceName, writer, diagnostics);
+                        }
                     }
 
                     break;
@@ -61,11 +65,11 @@ internal static class ConformanceEmitter
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
         using var copy = TypeEmitter.Copying(contract, mapping.Source, copied);
         var typeParams = MethodEmitter.ForwardingTypeArguments(contract, mapping.Source);
-        var name = $"{interfaceName}.{(copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
+        var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
-            $"{MappedDefaultCall.Name(type, mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
+            $"{TypeEmitter.AtWidths(slot, MappedDefaultCall.Name(type, mapping.Source))}{typeParams}", arguments, mapping.Dispatch);
     }
 
     internal static bool IsDeclared(MethodMapping mapping)

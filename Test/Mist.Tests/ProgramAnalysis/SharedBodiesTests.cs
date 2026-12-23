@@ -24,9 +24,11 @@ public sealed class SharedBodiesTests
     [InlineData("a-union", false)]
     [InlineData("a-union-or-nothing", false)]
     [InlineData("a-parameter-closed-with-a-union", false)]
+    [InlineData("a-stand-in-for-a-parameter-closed-with-a-union", false)]
     [InlineData("a-parameter-closed-with-a-plain-type", true)]
     [InlineData("an-associated-type", false)]
     [InlineData("a-union-written-over-it", false)]
+    [InlineData("a-union-written-over-its-stand-in", false)]
     [InlineData("a-union-written-over-its-neighbour", false)]
     [InlineData("an-optional-written-over-it", false)]
     [InlineData("a-copied-declaration-closed-over-it", false)]
@@ -47,6 +49,7 @@ public sealed class SharedBodiesTests
             "a-union" => [(parameter, h.Int), (parameter, union)],
             "a-union-or-nothing" => [(parameter, new UnionType([h.Int, h.String, h.Built.Type("Void")]))],
             "a-parameter-closed-with-a-union" => [(parameter, caller), (caller, union)],
+            "a-stand-in-for-a-parameter-closed-with-a-union" => [(parameter, caller.Settled), (caller, union)],
             "a-parameter-closed-with-a-plain-type" => [(parameter, caller), (caller, h.Int)],
             "an-associated-type" => [(parameter, new AssociatedType(caller, Contract(hasSlot: true, isInherited: false).TypeSlotsList[0], h.Int, []))],
             "a-copied-declaration-closed-over-it" => [(caller, parameter)],
@@ -56,13 +59,17 @@ public sealed class SharedBodiesTests
         UnionType[] unions = closing switch
         {
             "a-union-written-over-it" => [new UnionType([parameter, h.String])],
+            "a-union-written-over-its-stand-in" => [new UnionType([parameter.Settled, h.String])],
             "a-union-written-over-its-neighbour" => [new UnionType([neighbour, h.String])],
             "an-optional-written-over-it" => [new UnionType([parameter, h.Built.Type("Void")])],
             "a-copied-declaration-closed-over-it" => [new UnionType([caller, h.String])],
             _ => [union, optional],
         };
 
-        Assert.Equal(isShared, new SharedBodies(new SharedBodies.Uses(fills, unions)).Holds(parameter));
+        var shared = new SharedBodies(new SharedBodies.Uses(fills, unions));
+
+        Assert.Equal(isShared, shared.Holds(parameter));
+        Assert.Equal(isShared, shared.Holds(parameter.Settled));
     }
 
     [Theory]

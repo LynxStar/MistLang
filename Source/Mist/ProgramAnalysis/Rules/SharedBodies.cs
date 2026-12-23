@@ -75,6 +75,11 @@ internal sealed class SharedBodies
 
     public bool Holds(TypeParameter parameter)
     {
+        if(parameter is SettledParameter settled)
+        {
+            return Holds(settled.Written);
+        }
+
         return parameter is { IsPack: false, EnclosingParameter: null } and not (PackElementType or AssociatedType)
             && !guarded.Contains(parameter)
             && !IsCopied(parameter)
@@ -134,6 +139,7 @@ internal sealed class SharedBodies
         {
             AssociatedType slot => Source(slot.Receiver),
             PackElementType element => element.Pack,
+            SettledParameter settled => Source(settled.Written),
             { EnclosingParameter: { } enclosing } => Source(enclosing),
             _ => parameter,
         };
@@ -173,6 +179,7 @@ internal sealed class SharedBodies
             UnionType union => OptionalUnion.InnerType(union) is not { } present || IsGuarded(present),
             IQualifiedType qualified => IsGuarded(qualified.ReferentType),
             AssociatedType or TypeSlot => true,
+            SettledParameter settled => IsGuarded(settled.Written),
             TypeParameter parameter => parameter.IsPack || parameter is PackElementType || guarded.Contains(parameter),
             LiftedType { Value: TypePackValue } or SpreadType => true,
             _ => IsClosedOverAValue(argument),

@@ -113,7 +113,7 @@ internal static class ChainOperands
 
     public static IEnumerable<(Parameter Parameter, LifetimeRelease Release)> Released(Constructor constructor, LifetimePlan? plan, bool mayThrow)
     {
-        return DropInsertion.ReleasedParameters(constructor, constructor.Body, plan ?? LifetimePlan.Empty)
+        return DropInsertion.ReleasedAheadOf(constructor, plan ?? LifetimePlan.Empty)
             .Where(owed => !ConstructionLowering.Carries(owed.Parameter.Type) && !TaskResult.Awaits(owed.Parameter.Type)
                 && (mayThrow || LocalLifetimes.IsTracked(owed.Parameter.Type)));
     }

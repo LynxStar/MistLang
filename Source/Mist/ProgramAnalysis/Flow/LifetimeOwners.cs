@@ -28,6 +28,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selections = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Parameter> aliasable = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private HashSet<object>? homeNodes;
 
@@ -59,7 +60,7 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
-    public IEnumerable<object> Followed => homes.Keys.Where(owner => owner is LocalVariable local ? FollowsInherited(local) : owner is Parameter parameter && FollowsInherited(parameter));
+    public IEnumerable<object> Followed => homes.Keys.Where(owner => owner is LocalVariable local ? FollowsInherited(local) : owner is Parameter parameter && (aliasable.Contains(parameter) || FollowsInherited(parameter)));
 
     public List<PatternLifetime> Patterns { get; } = [];
 
@@ -96,6 +97,12 @@ internal sealed class LifetimeOwners
             foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
                 || (!chained.Contains(parameter) && owners.FollowsInherited(parameter))))
             {
+                owners.Enter(parameter, root);
+            }
+
+            foreach(var parameter in method.ParametersList.Where(parameter => RelevantHandoffs.Follows(parameter, root)))
+            {
+                _ = owners.aliasable.Add(parameter);
                 owners.Enter(parameter, root);
             }
 
@@ -197,6 +204,12 @@ internal sealed class LifetimeOwners
                         owners.homes[parameter] = function.Body;
                     }
 
+                    foreach(var parameter in function.Function.ParametersList.Where(parameter => RelevantHandoffs.Follows(parameter, function.Body)))
+                    {
+                        _ = owners.aliasable.Add(parameter);
+                        owners.homes[parameter] = function.Body;
+                    }
+
                     break;
 
                 default:
@@ -211,6 +224,16 @@ internal sealed class LifetimeOwners
     public bool Owns(object owner)
     {
         return homes.ContainsKey(owner);
+    }
+
+    public Parameter? AliasableAt(Expression operand)
+    {
+        return RelevantHandoffs.ParameterAt(operand) is { } parameter && aliasable.Contains(parameter) ? parameter : null;
+    }
+
+    public bool IsAliasable(object owner)
+    {
+        return owner is Parameter parameter && aliasable.Contains(parameter);
     }
 
     public bool IsHome(object owner, object node)
@@ -261,7 +284,7 @@ internal sealed class LifetimeOwners
             _ when heldOperands.Contains(expression) => expression,
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             ThisExpression => Receiver,
             _ => FieldOf(expression),
         };
@@ -280,7 +303,7 @@ internal sealed class LifetimeOwners
         {
             LocalReferenceExpression { Local: var local } when references.TryGetValue(local, out var storage) => TargetOf(storage),
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
-            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) && !aliasable.Contains(parameter) => parameter,
             _ => FieldOf(target),
         };
     }

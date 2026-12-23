@@ -198,7 +198,7 @@ internal sealed class ChainGuards : IDisposable
         return (ChainCalls.Of(constructor) is { } call && LentValues.Of(call).Any())
             || constructor.ParametersList.Exists(parameter => LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
                 ? LifetimeOwners.AutomaticallyDrops(parameter) && held?.GetValueOrDefault(parameter, Holding.Owned) != Holding.Unowned
-                : DropInsertion.ReleasedParameters(constructor, constructor.Body, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter)));
+                : DropInsertion.ReleasedAheadOf(constructor, LifetimePlan.Empty).Exists(released => ReferenceEquals(released.Parameter, parameter)));
     }
 
     private static bool CanGuard(Constructor constructor)

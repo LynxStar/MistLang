@@ -137,6 +137,11 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return approximated is LifetimeRelease.AtExit && followed.Contains(owner) ? Owing(owner) : approximated;
     }
 
+    public bool Follows(object owner)
+    {
+        return followed.Contains(owner);
+    }
+
     public bool FlagsOnlyReplacement(object owner)
     {
         return followed.Contains(owner) && replacementFlags.Contains(owner);

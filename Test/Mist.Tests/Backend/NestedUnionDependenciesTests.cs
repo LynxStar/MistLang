@@ -37,7 +37,7 @@ public sealed class NestedUnionDependenciesTests
         var nested = !taking.EndsWith("outside", StringComparison.Ordinal);
         if(taking.StartsWith("a class", StringComparison.Ordinal))
         {
-            copy.ClassTakingTheDefault(nested);
+            _ = copy.ClassTakingTheDefault(nested);
         }
         else
         {
@@ -46,6 +46,38 @@ public sealed class NestedUnionDependenciesTests
             {
                 copy.StructDerivingFrom(type);
             }
+        }
+
+        using var specialization = UnionSpecialization.Enter(copy.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(copy.Inner));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private, "a class inside the outer type", false)]
+    [InlineData(Accessibility.Private, "a class outside", true)]
+    [InlineData(Accessibility.Protected, "a class outside", true)]
+    [InlineData(Accessibility.Private, "a struct outside", true)]
+    [InlineData(Accessibility.Private, "a struct outside deriving from one inside", true)]
+    [InlineData(Accessibility.Private, "a class outside with its own answer", false)]
+    public void ADefaultThatIsNotGenericIsGrantedTheRestrictedTypeItsBodyNames_OnlyWhereItIsWrittenOutOfReach(Accessibility access, string taking, bool granted)
+    {
+        var copy = new RestatedDefaultCopy(access, isGeneric: false);
+        if(taking.EndsWith("own answer", StringComparison.Ordinal))
+        {
+            copy.ClassAnsweringTheSlot();
+        }
+        else if(taking.StartsWith("a class", StringComparison.Ordinal))
+        {
+            _ = copy.ClassTakingTheDefault(nested: !taking.EndsWith("outside", StringComparison.Ordinal));
+        }
+        else if(taking.Contains("deriving", StringComparison.Ordinal))
+        {
+            copy.StructDerivingFrom(copy.StructTakingTheDefault(nested: true));
+        }
+        else
+        {
+            _ = copy.StructTakingTheDefault(nested: false);
         }
 
         using var specialization = UnionSpecialization.Enter(copy.Built.Model, new DiagnosticBag());

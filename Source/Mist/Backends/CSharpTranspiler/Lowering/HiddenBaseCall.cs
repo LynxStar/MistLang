@@ -104,9 +104,19 @@ internal static class HiddenBaseCall
 
         return closings is [var only] && reached.Exists(nearer => nearer.Abstract.Assembly?.Kind != MistAssemblyKind.Ambient
             && nearer.Abstract.MethodsList.Exists(own => own.Name == slot.Name && !own.Modifiers.IsStatic && !ReferenceEquals(own, slot)
-                && ValuePack.AcceptsCount(own.ParametersList, slot.ParametersList.Count))
+                && SharesCount(own.ParametersList, slot.ParametersList))
             && AbstractInheritance.Reached(nearer.Abstract.BaseAbstractTypes, interner: null).Any(inherited => ReferenceEquals(inherited.Definition, owner)))
                 ? TypeNameEmitter.Closed(only.Type) : null;
+    }
+
+    /// <summary>
+    /// Whether some number of arguments suits both signatures. A <c>params</c> slot takes more counts than it declares
+    /// parameters, and a call on an implicit <c>this</c> does not hand over how many it passes, so every count is weighed.
+    /// </summary>
+    private static bool SharesCount(List<Parameter> own, List<Parameter> slot)
+    {
+        return Enumerable.Range(0, Math.Max(own.Count, slot.Count) + 1)
+            .Any(count => ValuePack.AcceptsCount(own, count) && ValuePack.AcceptsCount(slot, count));
     }
 
     private static IMistType Definition(IMistType type)

@@ -79,9 +79,20 @@ public sealed class HeldUnionTests
     [InlineData("String", "IHold", true)]
     [InlineData("Dog", "IHold", false)]
     [InlineData("T", "Animal", false)]
+    [InlineData("Number", "IGet<Int32>", true)]
+    [InlineData("String", "IGet<Int32>", true)]
+    [InlineData("Holder", "IGet<String>", true)]
+    [InlineData("Holder", "IGet<Int32>", false)]
+    [InlineData("Dog", "IGet<Int32>", false)]
     public void ATestAClosingMakesImpossible_AsksTheBoxedValue(string closing, string tested, bool boxed)
     {
         var animal = HandBuiltModel.Class("Animal");
+        var slots = new HandBuiltSlots();
+        var get = new DeclarationFragments().Abstract("IGet");
+        get.TypeParametersList.Add(new TypeParameter("A", 0, get.Scope, get));
+        var holder = HandBuiltModel.Struct("Holder");
+        var ofInteger = slots.Closed(get, model.Type("Int32"));
+        holder.BaseAbstractTypes.Add(ofInteger);
         var types = new Dictionary<string, IMistType>
         {
             ["Animal"] = animal,
@@ -91,6 +102,10 @@ public sealed class HeldUnionTests
             ["String"] = model.Type("String"),
             ["IHold"] = new DeclarationFragments().Abstract("IHold"),
             ["T"] = open,
+            ["Holder"] = holder,
+            ["Number"] = HandBuiltModel.Struct("Number"),
+            ["IGet<Int32>"] = ofInteger,
+            ["IGet<String>"] = slots.Closed(get, model.Type("String")),
         };
         using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [types[closing]]));
 

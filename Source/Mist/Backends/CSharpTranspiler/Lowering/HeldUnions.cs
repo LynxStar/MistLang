@@ -286,7 +286,7 @@ internal sealed class HeldUnions : IDisposable
         var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject));
         var present = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(held) ?? held)));
         var tested = ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)));
-        return IsConcrete(present) && (IsConcrete(tested) || tested is AbstractType { DeclarationNode: not null })
+        return IsConcrete(present) && (IsConcrete(tested) || IsDeclaredAbstract(tested))
             && !(present is ITupleType && tested is ITupleType)
             && tested.FullyQualifiedName is not ("System.ValueType" or "System.Enum")
             && (IsSealedText(present, tested) || !PatternAnalyzer.HeldValueMightMatch(present, tested))
@@ -295,7 +295,12 @@ internal sealed class HeldUnions : IDisposable
 
     private static bool IsSealedText(IMistType present, IMistType tested)
     {
-        return present.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && tested is AbstractType { DeclarationNode: not null } && !ConversionRelation.Inherits(present, tested);
+        return present.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && IsDeclaredAbstract(tested) && !ConversionRelation.Inherits(present, tested);
+    }
+
+    private static bool IsDeclaredAbstract(IMistType type)
+    {
+        return type is AbstractType { DeclarationNode: not null } or ConstructedType { Definition: AbstractType { DeclarationNode: not null } };
     }
 
     private static bool IsConcrete(IMistType type)

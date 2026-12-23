@@ -71,7 +71,7 @@ internal static class StorageStamping
             return (helper, null);
         }
 
-        if(DefaultSynthesis.Expression(closed) is not { } value)
+        if(Declared(closed) is not { } value)
         {
             return null;
         }
@@ -233,7 +233,7 @@ internal static class StorageStamping
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"return {Value(type)};");
+                    writer.WriteLine($"return {(BodyEmitter.Unaliased(type) is ITupleType ? $"({TypeNameEmitter.Emit(type)})" : "")}{Value(type)};");
                 }
 
                 writer.WriteBlankLine();
@@ -253,7 +253,12 @@ internal static class StorageStamping
     private static string? Value(IMistType type)
     {
         return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
-            : DefaultSynthesis.Expression(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+            : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    internal static string? Declared(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is ITupleType ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
     }
 
     private static bool HoldsRouted(IMistType type)

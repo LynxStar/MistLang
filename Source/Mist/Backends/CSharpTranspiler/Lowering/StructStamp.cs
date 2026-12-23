@@ -161,10 +161,15 @@ internal static class StructStamp
     {
         return type switch
         {
-            TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
-            NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
+            ITupleType tuple => Tuple(type, [.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Part(element, diagnostics, use))]),
             _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, use),
         };
+    }
+
+    private static string Tuple(IMistType type, string[] parts)
+    {
+        var elements = string.Join(", ", parts);
+        return parts.Length < 2 ? $"new {TypeNameEmitter.Emit(type)}({elements})" : $"({elements})";
     }
 
     private static string Part(IMistType member, DiagnosticBag diagnostics, Use use)
@@ -176,7 +181,7 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
+        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
             ? Build(closed, diagnostics, use)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }

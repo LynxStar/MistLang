@@ -129,6 +129,38 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void TupleOfANonZeroDefault_IsFilledElementByElementAtAnyNesting()
+    {
+        var (seven, zero) = (Seven(), Zero());
+
+        Assert.Equal(
+            "MistStamp.Array(new (Zero, (Seven, Zero))[2], (Zero.__CreateDefault(), (Seven.__CreateDefault(), Zero.__CreateDefault())))",
+            Emit(Creation(new TupleType([zero, new TupleType([seven, zero])]))));
+        Assert.Equal(
+            "MistStamp.Span(stackalloc (Seven, Zero)[2], (Seven.__CreateDefault(), Zero.__CreateDefault()))",
+            Emit(Stackalloc(new TupleType([seven, zero]))));
+    }
+
+    [Fact]
+    public void TupleOfZeroDefaults_KeepsThePlainAllocation()
+    {
+        Assert.Equal("new (Zero, Zero)[2]", Emit(Creation(new TupleType([Zero(), Zero()]))));
+    }
+
+    [Fact]
+    public void TupleOfANonZeroDefault_IsRegisteredAsAValueOfItsOwnType()
+    {
+        var (blank, parameter) = StampableMethod("Blank");
+        model.GenericCalls.Record(blank, [new TupleType([Seven(), Zero()])]);
+
+        var (_, runtime) = EmitWithRuntime(Creation(parameter));
+
+        Assert.Contains(
+            "if(type == typeof((Seven, Zero)))\n        {\n            return ((Seven, Zero))(Seven.__CreateDefault(), Zero.__CreateDefault());",
+            runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {
         var (emitted, _) = EmitHiddenBody(hidden => Creation(hidden));

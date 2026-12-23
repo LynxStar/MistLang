@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -16,12 +17,14 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The constraints a .NET extension places on the type parameters its receiver closes. The C# compiler drops an
 /// extension whose constraints fail and calls another of the name that applies, so a failure is refused only where no
-/// other could take the call. A body over an open type parameter can be emitted once per closing, so an open argument is
-/// refused only what no closing of it satisfies.
+/// other it finds could take the call; it also looks in each namespace a dotted one is nested in, which Mist does not.
+/// A body over an open type parameter can be emitted once per closing, so an open argument is refused only what no
+/// closing of it satisfies.
 /// </summary>
 internal static class ProjectedReceiverConstraints
 {
-    public static IReadOnlyList<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Refused(object node, AnalysisModel model)
+    public static IReadOnlyList<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Refused(
+        object node, AnalysisModel model, Scope? callSite)
     {
         var (method, receiver, supplied) = node switch
         {
@@ -36,7 +39,7 @@ internal static class ProjectedReceiverConstraints
         }
 
         var failures = Failures(block, closing, ((Expression)node).Node, model).ToList();
-        return failures.Count > 0 && receiver is not null && HasRival(method, block, receiver, supplied, model) ? [] : failures;
+        return failures.Count > 0 && receiver is not null && HasRival(method, block, receiver, supplied, model, callSite) ? [] : failures;
     }
 
     private static IEnumerable<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Failures(
@@ -58,7 +61,7 @@ internal static class ProjectedReceiverConstraints
         return ConstraintAnalyzer.Closed(constraint, closing.Closing, model.TypeInterner) switch
         {
             TypeConstraint required => !Ancestry(closing.Argument, model).MayBe(required.ConstraintType),
-            ConstructorConstraint => RefinementClosings.NoCreationValue(closing.Argument) is null && IsSettled(closing.Argument, isKind: false, model),
+            ConstructorConstraint => IsSettled(closing.Argument, isKind: false, model),
             { Kind: TypeParameterConstraintKind.Class } => IsSettled(closing.Argument, isKind: true, model),
             _ => true,
         };
@@ -76,14 +79,21 @@ internal static class ProjectedReceiverConstraints
         };
     }
 
-    private static bool HasRival(Method chosen, ExtensionBlock block, Expression receiver, int? supplied, AnalysisModel model)
+    private static bool HasRival(Method chosen, ExtensionBlock block, Expression receiver, int? supplied, AnalysisModel model, Scope? callSite)
     {
+        var imported = callSite is null ? null : ExtensionLookup.VisibleNamespaces(callSite);
+        var enclosing = callSite is null ? [] : ExtensionLookup.EnclosingNamespaces(callSite);
         IReadOnlyList<IMistType> given = OptionalUnion.InnerType(receiver.Type) is { } inner ? [receiver.Type, inner] : [receiver.Type];
         var candidates = given.Select(type => (Type: type, Ancestry: Ancestry(type, model))).ToList();
 
-        return model.Extensions.Any(other => !ReferenceEquals(other, block) && other.ResolvedReceiverType is { } taken
+        return model.Extensions.Any(other => !ReferenceEquals(other, block) && other.ResolvedReceiverType is { } taken && isVisible(other.NamespaceName)
             && other.MethodsList.Exists(method => method.Name == chosen.Name && Takes(method, supplied))
             && candidates.Exists(candidate => MayExtend(other, taken, candidate.Type, candidate.Ancestry, receiver.Node, model)));
+
+        bool isVisible(string declaring)
+        {
+            return imported?.Contains(declaring) != false || enclosing.Any(name => name.StartsWith($"{declaring}.", StringComparison.Ordinal));
+        }
     }
 
     private static bool Takes(Method method, int? supplied)

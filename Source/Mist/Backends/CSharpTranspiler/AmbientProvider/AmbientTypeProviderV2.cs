@@ -78,7 +78,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         resolver = new AmbientTypeResolver(
             shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
         ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
-        BuiltInBases.Attach(wellKnownTypes, FindClrType, resolver);
+        BuiltInBases.Attach(wellKnownTypes.Concat(NamedIntrinsics(programModel)), FindClrType, resolver);
 
         // Well-known types are absent from 'shells': they are declared in Mist source and keep the standard
         // library assembly they were registered with.
@@ -149,13 +149,16 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
     private static void NameIntrinsicRuntimeTypes(ProgramModelType programModel)
     {
-        foreach(var mistName in ClrSpelling.MistNames)
+        foreach(var (clrName, type) in NamedIntrinsics(programModel))
         {
-            if(programModel.TypesByFQN.TryGetValue(mistName, out var type) && type is DeclaredType declared)
-            {
-                declared.ClrMetadataName = ClrSpelling.MetadataName(declared);
-            }
+            ((DeclaredType)type).ClrMetadataName = clrName;
         }
+    }
+
+    private static IEnumerable<KeyValuePair<string, IMistType>> NamedIntrinsics(ProgramModelType programModel)
+    {
+        return ClrSpelling.MistNames.Select(name => programModel.TypesByFQN.GetValueOrDefault(name)).OfType<DeclaredType>()
+            .Select(declared => KeyValuePair.Create(ClrSpelling.MetadataName(declared)!, (IMistType)declared));
     }
 
     // An entry generic on either side is left out: the CLR and Mist arities differ for some families (a

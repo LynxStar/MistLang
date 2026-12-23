@@ -15,6 +15,7 @@ namespace Mist.ProgramAnalysis;
 internal sealed class ClrAncestry
 {
     private const int ClosingsOfOneDefinition = 4;
+    private const int TupleSlots = 8;
 
     private readonly List<IMistType> reached = [];
     private readonly TypeInterner interner;
@@ -46,6 +47,11 @@ internal sealed class ClrAncestry
             {
                 pending.Push(above);
             }
+
+            if(EmittedType.IsValue(current) && declared.TryGetValue("System.ValueType", out var boxed))
+            {
+                pending.Push(boxed);
+            }
         }
     }
 
@@ -66,10 +72,24 @@ internal sealed class ClrAncestry
         return ReferenceEquals(EmittedType.Definition(left), EmittedType.Definition(right));
     }
 
-    private static bool ArgumentsMayAgree(IMistType type, IMistType required)
+    private bool ArgumentsMayAgree(IMistType type, IMistType required)
     {
-        return ContextKeys.IsOpen(type) || ContextKeys.IsOpen(required) || type is not ConstructedType || required is not ConstructedType { Definition: MemberType { Assembly.Kind: MistAssemblyKind.Ambient } definition }
-            || definition.TypeParametersList.Exists(parameter => parameter.ClrDeclaresOut || parameter.ClrDeclaresIn);
+        if(ContextKeys.IsOpen(type) || ContextKeys.IsOpen(required) || type is not ConstructedType given
+            || required is not ConstructedType { Definition: MemberType definition } taken)
+        {
+            return true;
+        }
+
+        var count = Math.Min(given.TypeArguments.Count, taken.TypeArguments.Count);
+        return definition.TypeParametersList.Where(parameter => !parameter.IsDependent && parameter.Ordinal < count)
+            .All(parameter => MayAgree(given.TypeArguments[parameter.Ordinal], taken.TypeArguments[parameter.Ordinal], parameter, definition));
+    }
+
+    private bool MayAgree(IMistType given, IMistType taken, TypeParameter parameter, MemberType definition)
+    {
+        return given is ErrorType or NotProjectedType || taken is ErrorType or NotProjectedType || EmittedType.IsSame(given, taken, interner)
+            || ((definition.Assembly.Kind != MistAssemblyKind.Ambient || parameter.ClrDeclaresOut || parameter.ClrDeclaresIn)
+                && !EmittedType.IsValue(given) && !EmittedType.IsValue(taken));
     }
 
     private IReadOnlyList<IMistType> Above(IMistType type)
@@ -77,7 +97,7 @@ internal sealed class ClrAncestry
         switch(type)
         {
             case UnknownType:
-            case UnionType union when OptionalUnion.IsOptional(union):
+            case UnionType union when OptionalUnion.IsOptional(union) || !ContextKeys.IsOpen(union):
                 return [];
 
             case EnumType { Assembly.Kind: MistAssemblyKind.Ambient }:
@@ -87,8 +107,8 @@ internal sealed class ClrAncestry
             case EnumType:
                 return [.. Declared("System.IEquatable<>").Select(equality => new ConstructedType(equality, [type]))];
 
-            case ITupleType { ElementTypes: { Count: > 1 and < 8 } elements }:
-                return Known(Declared($"System.ValueTuple<{new string(',', elements.Count - 1)}>").SelectMany(tuple => ConversionRelation.Bases(new ConstructedType(tuple, elements))));
+            case ITupleType { ElementTypes: { Count: > 1 } elements }:
+                return Known(Tuple(elements).SelectMany(ConversionRelation.Bases));
 
             case IFunctionType:
                 return Declared("System.MulticastDelegate");
@@ -104,10 +124,21 @@ internal sealed class ClrAncestry
 
     private List<IMistType> AboveMember(IMistType type, MemberType definition)
     {
-        isComplete &= definition.ClrBases is not null || definition.Assembly.Kind != MistAssemblyKind.Standard
-            || definition is AbstractType { ClrMetadataName: null };
-        isComplete &= definition is not (ConcreteType { BaseUnresolved: true } or ConcreteType { CloneSource: not null });
-        return Known(ConversionRelation.Bases(type).Concat(definition.ClrBases?.Value ?? []));
+        isComplete &= definition.ClrBases is not null || definition is not ConcreteType { IsIntrinsic: true, Assembly.Kind: MistAssemblyKind.Standard };
+        isComplete &= definition is not ConcreteType { BaseUnresolved: true };
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        return Known(ConversionRelation.Bases(type).Concat((definition.ClrBases?.Value ?? []).Select(above => closing.Apply(above, interner))));
+    }
+
+    private IEnumerable<IMistType> Tuple(IReadOnlyList<IMistType> elements)
+    {
+        if(elements.Count < TupleSlots)
+        {
+            return Declared($"System.ValueTuple<{new string(',', elements.Count - 1)}>").Select(tuple => new ConstructedType(tuple, elements));
+        }
+
+        return Tuple([.. elements.Skip(TupleSlots - 1)]).SelectMany(rest => Declared($"System.ValueTuple<{new string(',', TupleSlots - 1)}>")
+            .Select(tuple => new ConstructedType(tuple, [.. elements.Take(TupleSlots - 1), rest])));
     }
 
     private IReadOnlyList<IMistType> Declared(string name)

@@ -9,13 +9,13 @@ internal static class BuiltInBases
     private static readonly string[] VectorInterfaces =
         ["IList`1", "ICollection`1", "IEnumerable`1", "IReadOnlyList`1", "IReadOnlyCollection`1"];
 
-    public static void Attach(IReadOnlyDictionary<string, IMistType> wellKnownTypes, Func<string, Type?> find, AmbientTypeResolver resolver)
+    public static void Attach(IEnumerable<KeyValuePair<string, IMistType>> builtIns, Func<string, Type?> find, AmbientTypeResolver resolver)
     {
-        foreach(var (clrName, type) in wellKnownTypes)
+        foreach(var (clrName, type) in builtIns)
         {
             if(type is MemberType builtIn && clrName != "System.Void")
             {
-                builtIn.ClrBases = new Lazy<IReadOnlyList<IMistType>>(() => find(clrName) is { } clrType ? Of(clrType, builtIn, find, resolver) : [ErrorType.Instance]);
+                builtIn.ClrBases ??= new Lazy<IReadOnlyList<IMistType>>(() => find(clrName) is { } clrType ? Of(clrType, builtIn, find, resolver) : [ErrorType.Instance]);
             }
         }
     }
@@ -34,7 +34,13 @@ internal static class BuiltInBases
             bases.AddRange(VectorInterfaces.Select(name => find($"System.Collections.Generic.{name}")).OfType<Type>());
         }
 
-        return bases.ConvertAll(IMistType (each) => resolver.Resolve(
-            each is { IsGenericType: true, ContainsGenericParameters: true } ? each.GetGenericTypeDefinition() : each, builtIn.Scope));
+        var declared = clrType.GetGenericArguments();
+        var closing = declared.Length == builtIn.TypeParametersList.Count
+            ? declared.Zip(builtIn.TypeParametersList).ToDictionary(pair => pair.First, MistType (pair) => pair.Second)
+            : null;
+
+        return bases.ConvertAll(IMistType (each) => closing is null && each is { IsGenericType: true, ContainsGenericParameters: true }
+            ? resolver.Resolve(each.GetGenericTypeDefinition(), builtIn.Scope)
+            : resolver.Resolve(each, builtIn.Scope, closing));
     }
 }

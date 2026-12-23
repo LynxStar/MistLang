@@ -24,6 +24,23 @@ public sealed class BuiltInBasesTests
     [InlineData(typeof(Array), typeof(IStructuralEquatable), true)]
     public void ABuiltInKeepsTheBasesOfItsClrType(Type builtIn, Type expected, bool held)
     {
+        var (declared, resolver) = Attached(builtIn);
+
+        Assert.Equal(held, declared.ClrBases!.Value.Contains(resolver.Resolve(expected, declared.Scope)));
+    }
+
+    [Fact]
+    public void AGenericBuiltInsBasesAreClosedOverItsOwnParameters()
+    {
+        var (declared, resolver) = Attached(typeof(List<>), "TElement");
+
+        var closed = Assert.Single(declared.ClrBases!.Value.OfType<ConstructedType>(),
+            above => ReferenceEquals(above.Definition, resolver.Resolve(typeof(IList<>), declared.Scope)));
+        Assert.Same(declared.TypeParametersList[0], Assert.Single(closed.TypeArguments));
+    }
+
+    private static (StructType Declared, AmbientTypeResolver Resolver) Attached(Type builtIn, params string[] parameters)
+    {
         var shells = Shelled.ToDictionary(AmbientTypeResolver.BuildFQN, type => TypeProjector.CreateShell(type, type.Namespace!));
         foreach(var type in Shelled.Where(type => type.IsGenericTypeDefinition))
         {
@@ -31,11 +48,11 @@ public sealed class BuiltInBasesTests
         }
 
         var declared = new StructType(builtIn.Name, "Standard", new Scope(null), null, null);
+        declared.TypeParametersList.AddRange(parameters.Select((name, index) => new TypeParameter(name, index, declared.Scope, declared)));
         var wellKnown = new Dictionary<string, IMistType> { [builtIn.FullName!] = declared };
         var resolver = new AmbientTypeResolver(shells, wellKnown, new TypeInterner(), new DiagnosticBag());
 
         BuiltInBases.Attach(wellKnown, name => typeof(object).Assembly.GetType(name), resolver);
-
-        Assert.Equal(held, declared.ClrBases!.Value.Contains(resolver.Resolve(expected, declared.Scope)));
+        return (declared, resolver);
     }
 }

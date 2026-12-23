@@ -54,7 +54,7 @@ internal abstract class MemberType : DeclaredType, IMemberType, IHasTypeParamete
 
     /// <summary>
     /// What the CLR type behind a built-in derives from and implements, which its Mist declaration leaves out and Mist does
-    /// not convert it to. A base naming the type's own parameters is held as its bare definition.
+    /// not convert it to. A base over parameters the declaration does not share is held as its bare definition.
     /// </summary>
     internal Lazy<IReadOnlyList<IMistType>>? ClrBases { get; set; }
 

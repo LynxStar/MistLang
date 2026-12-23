@@ -13,13 +13,13 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-[Trait("Tier", "1")]
 public sealed class ProjectedReceiverConstraintTests
 {
     private readonly HandBuiltModel built = new();
     private readonly AbstractType mark = new("IMark", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("struct", "enum", true)]
     [InlineData("struct", "struct", false)]
     [InlineData("none", "enum", false)]
@@ -38,6 +38,12 @@ public sealed class ProjectedReceiverConstraintTests
     [InlineData("new", "open", false)]
     [InlineData("type", "open", false)]
     [InlineData("type", "open struct", false)]
+    [InlineData("type", "standard", true)]
+    [InlineData("type", "newtype", true)]
+    [InlineData("type", "marked newtype", false)]
+    [InlineData("type", "union", true)]
+    [InlineData("type", "open union", false)]
+    [InlineData("new", "array", true)]
     public void AClrExtensionsReceiverMustSatisfyItsBlocksConstraintsAtSomeClosing(string constraint, string given, bool refused)
     {
         var receiver = Given(given);
@@ -49,6 +55,7 @@ public sealed class ProjectedReceiverConstraintTests
     }
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData("none", 0, false)]
     [InlineData("struct", 0, false)]
     [InlineData("type", 0, true)]
@@ -56,18 +63,88 @@ public sealed class ProjectedReceiverConstraintTests
     public void AFailedConstraintStandsWhereNoOtherExtensionOfTheNameApplies(string sibling, int parameters, bool refused)
     {
         var receiver = Given("struct");
-        var other = Extension(sibling, receiver, parameters).ClosedBlock!;
-        built.Model.GetOrAddNamespace("Probe").Extensions.Add(other.ResolvedReceiverType!, [other]);
+        Declare(Extension(sibling, receiver, parameters));
 
         Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("class", receiver), HandBuiltModel.Literal(receiver), 0)));
     }
 
-    private bool IsRefused(Expression use)
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("App", "Other", false)]
+    [InlineData("App", "Unseen", true)]
+    [InlineData("App", "App", false)]
+    [InlineData("App.Inner", "App", false)]
+    [InlineData("Apple", "App", true)]
+    [InlineData("App", "Other.Inner", true)]
+    public void OnlyAnExtensionTheCallCanSeeTakesItOver(string enclosing, string declaring, bool refused)
     {
-        return ProjectedReceiverConstraints.Refused(use, built.Context(new ConstraintAnalyzer(), new DiagnosticBag(), use).Model).Count > 0;
+        var file = new FileScope(new ProgramScope(built.Model), built.Model, new DiagnosticBag());
+        file.DeclareImport("Other");
+        var receiver = Given("struct");
+        Declare(Extension("none", receiver, declaring: declaring));
+        var use = FrameFragments.Call(Extension("class", receiver), HandBuiltModel.Literal(receiver), 0);
+
+        Assert.Equal(refused, IsRefused(use, new NamespaceScope(file, enclosing, built.Model)));
     }
 
-    private Method Extension(string constraint, IMistType given, int parameters = 0)
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("struct", false)]
+    [InlineData("union", false)]
+    [InlineData("class", true)]
+    public void AnExtensionOfTheClrValueTypeTakesEveryValue(string given, bool refused)
+    {
+        var boxed = new ClassType("ValueType", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        Assert.True(built.Model.RegisterType(boxed));
+        var receiver = Given(given);
+        var other = Extension("none", receiver).ClosedBlock!;
+        other.TypeParametersList.Clear();
+        other.ResolvedReceiverType = boxed;
+        Declare(other.MethodsList[0]);
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("type", receiver), HandBuiltModel.Literal(receiver), 0)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32", "Int32", true, false)]
+    [InlineData("Int32", "Text", true, true)]
+    [InlineData("Text", "Other", true, false)]
+    [InlineData("Text", "Other", false, true)]
+    public void ABaseClosedOverAnotherValueIsAnotherType(string held, string required, bool covariant, bool refused)
+    {
+        var sequence = new AbstractType("ISeq<>", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence) { ClrDeclaresOut = covariant });
+        var receiver = HandBuiltModel.Class("Row");
+        receiver.BaseAbstractTypes.Add(new ConstructedType(sequence, [built.Type(held)]));
+        var method = Extension("none", receiver);
+        method.ClosedBlock!.TypeParametersList[0].ConstraintsList.Add(new TypeConstraint(new ConstructedType(sequence, [built.Type(required)])));
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(method, HandBuiltModel.Literal(receiver), 0)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnArrayIsReportedAsHavingNoValueToCreate()
+    {
+        var receiver = Given("array");
+        var use = FrameFragments.Call(Extension("new", receiver), HandBuiltModel.Literal(receiver), 0);
+
+        Assert.Equal(ProgramModelDiagnostics.ClosingHasNoValue.Number, Assert.Single(built.Analyze(new ConstraintAnalyzer(), use)).Number);
+    }
+
+    private bool IsRefused(Expression use, Scope? callSite = null)
+    {
+        return ProjectedReceiverConstraints.Refused(use, built.Context(new ConstraintAnalyzer(), new DiagnosticBag(), use).Model, callSite).Count > 0;
+    }
+
+    private void Declare(Method extension)
+    {
+        var block = extension.ClosedBlock!;
+        built.Model.GetOrAddNamespace(block.NamespaceName).Extensions.Add(block.ResolvedReceiverType!, [block]);
+    }
+
+    private Method Extension(string constraint, IMistType given, int parameters = 0, string declaring = "Probe")
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
         parameter.ConstraintsList.AddRange(constraint switch
@@ -79,7 +156,7 @@ public sealed class ProjectedReceiverConstraintTests
             _ => Array.Empty<TypeParameterConstraint>(),
         });
 
-        var block = new ExtensionBlock("c", "Probe", new Scope(null), null) { ResolvedReceiverType = parameter };
+        var block = new ExtensionBlock("c", declaring, new Scope(null), null) { ResolvedReceiverType = parameter };
         block.TypeParametersList.Add(parameter);
         var taken = Enumerable.Range(0, parameters).Select(index => new Parameter($"p{index}", built.Type("Int32"))).ToList();
         var method = new Method("Size", built.Type("Int32"), taken, new MemberModifiers { IsClrProjected = true })
@@ -108,6 +185,22 @@ public sealed class ProjectedReceiverConstraintTests
                 open.ConstraintsList.AddRange(given == "open" ? [] : [new KeywordConstraint(TypeParameterConstraintKind.Struct)]);
                 return open;
 
+            case "union" or "open union":
+                return new UnionType([built.Type("Int32"), given == "union" ? built.Type("String") : new TypeParameter("U", 0, new Scope(null), null)]);
+
+            case "newtype" or "marked newtype":
+                var renamed = HandBuiltModel.Struct("Renamed");
+                renamed.CloneSource = HandBuiltModel.Struct("Point");
+                renamed.BaseAbstractTypes.AddRange(given == "newtype" ? [] : [mark]);
+                return renamed;
+
+            case "array":
+                var array = new ClassType("Array<,>", "Standard", new Scope(null), null, null);
+                array.ConstructorsList.Add(new Constructor("Array", array, [new Parameter("size", built.Type("Int32"))], new MemberModifiers()) { DeclaringType = array });
+                array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
+                array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
+                return new ConstructedType(array, [built.Type("Int32"), new UnknownValueType(built.Type("Int32"))]);
+
             case "struct" or "marked struct":
                 var cell = HandBuiltModel.Struct("Cell");
                 cell.BaseAbstractTypes.AddRange(given == "struct" ? [] : [mark]);
@@ -117,7 +210,8 @@ public sealed class ProjectedReceiverConstraintTests
                 return new StructType("Number", "Standard", new Scope(null), null, null)
                 {
                     Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard),
-                    ClrBases = given == "built-in of unknown bases" ? null : new Lazy<IReadOnlyList<IMistType>>(() => given == "built-in" ? [] : [mark]),
+                    Modifiers = new MemberModifiers { IsIntrinsic = given != "standard" },
+                    ClrBases = given is "standard" or "built-in of unknown bases" ? null : new Lazy<IReadOnlyList<IMistType>>(() => given == "built-in" ? [] : [mark]),
                 };
         }
     }

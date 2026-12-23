@@ -7,6 +7,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -53,8 +54,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                     {
                         if((refusedProducts ??= new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).Add(argument))
                         {
-                            context.Report(ProgramModelDiagnostics.ClosingHasNoValue, closing.Node, [], DiagnosticSnapshot.Type(argument),
-                                new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
+                            ReportNoValue(context, closing.Node, argument, slot);
                         }
 
                         continue;
@@ -67,8 +67,15 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            foreach(var (closing, constraint) in ProjectedReceiverConstraints.Refused(node, context.Model).Where(refused => context.IsInSource(refused.Closing.Node)))
+            foreach(var (closing, constraint) in ProjectedReceiverConstraints.Refused(node, context.Model, context.ScopeOf(node))
+                .Where(refused => context.IsInSource(refused.Closing.Node)))
             {
+                if(constraint is ConstructorConstraint && RefinementClosings.NoCreationValue(closing.Argument) is { } slot)
+                {
+                    ReportNoValue(context, closing.Node, closing.Argument, slot);
+                    continue;
+                }
+
                 Judge(context, closing, constraint);
             }
         }
@@ -312,6 +319,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
                 new NameValue(closing.Parameter.Name));
         }
+    }
+
+    private static void ReportNoValue(AnalysisContext context, SyntaxNode node, IMistType argument, TypeParameter slot)
+    {
+        context.Report(ProgramModelDiagnostics.ClosingHasNoValue, node, [], DiagnosticSnapshot.Type(argument),
+            new NameValue(slot.Name), new OptionalValue(SlotKind.Name, null));
     }
 
     private static void ReportConstructor(AnalysisContext context, TypeArgumentClosing closing, MistDiagnostic descriptor, IReadOnlyList<IMistType> signature)

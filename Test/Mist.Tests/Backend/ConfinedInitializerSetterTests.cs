@@ -29,9 +29,9 @@ public sealed class ConfinedInitializerSetterTests
         var built = new HandBuiltModel();
         var self = built.Model.AddSelfAssembly("probe");
         var node = HandBuiltModel.Node();
-        var outer = Register(new ClassType("Outer", "Probe", new Scope(null), null, null), Accessibility.Public);
-        var created = Register(new ClassType("Inner", "Probe", new Scope(outer.Scope), outer, null), owner);
-        var held = Register(new ClassType("Held", "Probe", new Scope(outer.Scope), outer, null), value);
+        var outer = register(new ClassType("Outer", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var created = register(new ClassType("Inner", "Probe", new Scope(outer.Scope), outer, null), owner);
+        var held = register(new ClassType("Held", "Probe", new Scope(outer.Scope), outer, null), value);
         outer.NestedTypes.AddRange([created, held]);
         var property = new Property("N", held, Modifiers(value)) { DeclaringType = created, Setter = new PropertyAccessor { IsInit = true } };
         created.PropertiesList.Add(property);
@@ -52,7 +52,7 @@ public sealed class ConfinedInitializerSetterTests
             InitializerAccessors.Entry(creation, entry, property, "made", "held"));
         Assert.Empty(diagnostics.ToImmutableArray());
 
-        T Register<T>(T type, Accessibility access) where T : MemberType
+        T register<T>(T type, Accessibility access) where T : MemberType
         {
             type.Assembly = self;
             type.Modifiers = Modifiers(access);

@@ -24,11 +24,11 @@ public sealed class SpecializedStampReachTests
         var built = source.Built;
         var integer = built.Type("Int32");
         var text = built.Type("String");
-        var bank = Declare("Bank<>");
-        Store(bank, "T");
-        var cell = Declare("Cell<>", bank, access);
-        Store(cell, "U");
-        var kid = Declare("Kid");
+        var bank = declare("Bank<>");
+        store(bank, "T");
+        var cell = declare("Cell<>", bank, access);
+        store(cell, "U");
+        var kid = declare("Kid");
         var unit = new CompilationUnit { SourcePath = "bank.mist" };
         unit.Types.AddRange([bank, kid]);
         built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
@@ -41,30 +41,30 @@ public sealed class SpecializedStampReachTests
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
 
         Assert.False(StampVisibility.Nameable(own));
-        Assert.Equal((false, derivedReaches), (Registers(kid, own), Registers(kid, other)));
+        Assert.Equal((false, derivedReaches), (registers(kid, own), registers(kid, other)));
         using(UnionSpecialization.For(ofInteger))
         {
-            Assert.Equal((true, false), (Registers(bank, own), Registers(bank, other)));
+            Assert.Equal((true, false), (registers(bank, own), registers(bank, other)));
         }
 
         using(UnionSpecialization.For(ofBoolean))
         {
-            Assert.Equal((false, true), (Registers(bank, own), Registers(bank, other)));
+            Assert.Equal((false, true), (registers(bank, own), registers(bank, other)));
         }
 
-        bool Registers(ClassType owner, IMistType type)
+        bool registers(ClassType owner, IMistType type)
         {
             return StampVisibility.Registers(HandBuiltModel.Block(), [cell], owner, type);
         }
 
-        ClassType Declare(string name, ClassType? declaring = null, Accessibility level = Accessibility.Public)
+        ClassType declare(string name, ClassType? declaring = null, Accessibility level = Accessibility.Public)
         {
             var type = source.Class(name, declaring, level);
             _ = built.Model.RegisterType(type);
             return type;
         }
 
-        void Store(ClassType owner, string name)
+        void store(ClassType owner, string name)
         {
             var parameter = new TypeParameter(name, 0, owner.Scope, owner);
             owner.TypeParametersList.Add(parameter);

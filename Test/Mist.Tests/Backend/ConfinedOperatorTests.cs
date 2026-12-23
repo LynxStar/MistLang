@@ -84,9 +84,9 @@ public sealed class ConfinedOperatorTests
         }
 
         var closed = built.Interner.GetOrCreateConstructedType(box, [id]);
-        return (Binary(OperatorKind.Slash, closed), Binary(OperatorKind.Plus, id));
+        return (binary(OperatorKind.Slash, closed), binary(OperatorKind.Plus, id));
 
-        Operator Binary(OperatorKind kind, IMistType returns)
+        Operator binary(OperatorKind kind, IMistType returns)
         {
             var op = new Operator(kind, returns, [new Parameter("a", id), new Parameter("b", id)], Public with { IsStatic = true, IsIntrinsic = intrinsic })
             {

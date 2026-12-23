@@ -29,7 +29,7 @@ public sealed class ConfinedRestatedDefaultTests
         var built = new HandBuiltModel();
         var self = built.Model.AddSelfAssembly("probe");
         var integer = built.Type("Int32");
-        var sink = Register(new AbstractType("ISink<>", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var sink = register(new AbstractType("ISink<>", "Probe", new Scope(null), null, null), Accessibility.Public);
         var parameter = new TypeParameter("E", 0, sink.Scope, sink);
         sink.TypeParametersList.Add(parameter);
         sink.MethodsList.Add(new Method("Observe", integer, [new Parameter("item", parameter)], Modifiers(Accessibility.Public))
@@ -37,9 +37,9 @@ public sealed class ConfinedRestatedDefaultTests
             DeclaringType = sink,
             Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1L)),
         });
-        var outer = Register(new ClassType("Outer", "Probe", new Scope(null), null, null), Accessibility.Public);
-        var hidden = Register(new ClassType("Secret", "Probe", new Scope(outer.Scope), outer, null), secret);
-        var conformer = Register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null), one);
+        var outer = register(new ClassType("Outer", "Probe", new Scope(null), null, null), Accessibility.Public);
+        var hidden = register(new ClassType("Secret", "Probe", new Scope(outer.Scope), outer, null), secret);
+        var conformer = register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null), one);
         conformer.BaseAbstractTypes.Add(new ConstructedType(sink, [hidden]));
         outer.NestedTypes.AddRange([hidden, conformer]);
         var unit = new CompilationUnit { SourcePath = "outer.mist" };
@@ -56,7 +56,7 @@ public sealed class ConfinedRestatedDefaultTests
         Assert.Equal(written != "public", code.Contains("int Probe.ISink<Probe.Outer.Secret>.Observe(Probe.Outer.Secret item) => this.Observe(item);", StringComparison.Ordinal));
         Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(hidden));
 
-        T Register<T>(T type, Accessibility access) where T : MemberType
+        T register<T>(T type, Accessibility access) where T : MemberType
         {
             type.Assembly = self;
             type.Modifiers = Modifiers(access);

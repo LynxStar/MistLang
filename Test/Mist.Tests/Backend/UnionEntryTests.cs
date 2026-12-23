@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -240,7 +241,7 @@ public sealed class UnionEntryTests
         var h = new HandBuiltRefinements();
         var (small, big) = Refinements();
         var value = h.Literal(constant, IntegerType);
-        var selected = UnionEntry.Refinements(value, new UnionType([small, big])).Where(refinement => UnionEntry.Satisfies(value, refinement.Constituent));
+        var selected = UnionEntry.Refinements(value, new UnionType([small, big])).Where(refinement => RefinementDecision.Satisfies(value, refinement.Constituent));
 
         Assert.Equal([$"Union_Int32_Big_Gt100_Int32_Small_Lt10.{factory}"], selected.Select(refinement => refinement.Entry));
     }
@@ -254,8 +255,8 @@ public sealed class UnionEntryTests
         var refinements = UnionEntry.Refinements(value, new UnionType([small, big]));
 
         Assert.Equal(2, refinements.Count);
-        Assert.DoesNotContain(refinements, refinement => UnionEntry.Satisfies(value, refinement.Constituent));
-        Assert.True(UnionEntry.Satisfies(CloneFragments.Ref(new LocalVariable("s", h.Refine(IntegerType, ComparisonKind.LessThan, 5L, "Less"))), small));
+        Assert.DoesNotContain(refinements, refinement => RefinementDecision.Satisfies(value, refinement.Constituent));
+        Assert.True(RefinementDecision.Satisfies(CloneFragments.Ref(new LocalVariable("s", h.Refine(IntegerType, ComparisonKind.LessThan, 5L, "Less"))), small));
     }
 
     [Fact]

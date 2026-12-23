@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -22,6 +23,9 @@ internal static partial class TypeNameEmitter
 
     [ThreadStatic]
     private static bool readingBase;
+
+    [ThreadStatic]
+    private static bool unnamed;
 
     [ThreadStatic]
     private static bool spellingCase;
@@ -134,10 +138,16 @@ internal static partial class TypeNameEmitter
     public static string Emit(IMistType type)
     {
         var abstractSignature = substituting?.AbstractSignature == true;
-        if(abstractSignature && type is AssociatedType applied && AppliedSlotLifts.Erased(applied) is { } declared)
+        if(abstractSignature && type is AssociatedType applied && !UnionSpecialization.Closes(applied) && AppliedSlotLifts.Erased(applied) is { } declared)
         {
             // The interface declares the bound however the receiver is closed.
             return Emit(declared);
+        }
+
+        if(abstractSignature && OptionalUnion.InnerType(type) is AssociatedType inner && !UnionSpecialization.Closes(inner)
+            && AppliedSlotLifts.Erased(inner, optional: true) is { } bound)
+        {
+            return EmitOptional(bound);
         }
 
         using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type));
@@ -159,13 +169,13 @@ internal static partial class TypeNameEmitter
             CapturedValue captured => Emit(captured.Domain),
             UnionType union when erasing => Unerased(() => EmitUnion(union)),
             UnionType union => EmitUnion(union),
-            NamedTupleType named => EmitTuple(named.ElementTypes, keying ? null : named.ElementNames),
+            NamedTupleType named => EmitTuple(named.ElementTypes, keying || unnamed ? null : named.ElementNames),
             TupleType tuple => EmitTuple(tuple.ElementTypes, elementNames: null),
             FunctionType function => EmitFunction(function),
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
             PackElementType element => Emit(Specialized(element)),
-            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } bound => Emit(bound),
+            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } erased => Emit(erased),
             TypeParameter typeParameter => EmitParameter(typeParameter),
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),
@@ -247,6 +257,25 @@ internal static partial class TypeNameEmitter
         finally
         {
             keying = outer;
+        }
+    }
+
+    /// <summary>
+    /// A type without its tuple element names. C# lets one member implement interface members whose tuples are named
+    /// differently only when its own signature names no element (CS8141).
+    /// </summary>
+    public static string EmitUnnamed(IMistType type)
+    {
+        var outer = unnamed;
+        unnamed = true;
+
+        try
+        {
+            return Emit(type);
+        }
+        finally
+        {
+            unnamed = outer;
         }
     }
 
@@ -364,7 +393,7 @@ internal static partial class TypeNameEmitter
     {
         var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var name = MistType.StripArity(type.Name);
-        var parameters = carried.Count > 0 ? $"<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>" : "";
+        var parameters = carried.Count > 0 ? $"<{string.Join(", ", carried.Concat(SlotLift.Synthesized(carried)).Select(DependentCarrierNames.Parameter))}>" : "";
 
         if(type.DeclaringType is DeclaredType declaring)
         {

@@ -58,7 +58,7 @@ internal static class QualifiedCall
         {
             return within switch
             {
-                { Qualified: true } => HiddenName(within.Member),
+                { Qualified: true } => CallName(within.Member),
                 { Member: Method { DeclaringType: not AbstractType } } => MappedName(within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => IdentifierSpelling.Of(mapped.Name),
                 _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
@@ -78,7 +78,7 @@ internal static class QualifiedCall
         return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
             ? only switch
             {
-                { Qualified: true } => HiddenName(only.Member),
+                { Qualified: true } => CallName(only.Member),
                 { Member: Method { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
                 { Member: Property { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
                 _ => InheritedDefaultName(type, selected),
@@ -125,17 +125,17 @@ internal static class QualifiedCall
     public static Method? Callee(Method? selected, Expression? target, IMistType? selectedClosing, IMistType? enclosing = null)
     {
         if(QualifiedAnswers.SlotOwner(selected) is null || (OnSelf(target) && restating is not null)
-            || (target?.Type ?? enclosing ?? BodyEmitter.EnclosingType) is not { } held)
+            || (target?.Type ?? enclosing ?? BodyEmitter.ImplicitReceiver) is not { } held)
         {
             return selected;
         }
 
         var receiver = OptionalUnion.InnerType(held) ?? held;
-        var writer = target is null ? BodyEmitter.BodyWriter : null;
+        var writer = target is null ? BodyEmitter.ImplicitWriter : null;
         var answer = Definition(receiver) is not StructType ? null
             : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
             : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;
-        return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) ? qualified : selected;
+        return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) && !AsyncPromotion.IsPromoted(qualified) ? qualified : selected;
     }
 
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
@@ -241,7 +241,7 @@ internal static class QualifiedCall
     {
         return receiver is not null && selected is not null
             && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
-            ? HiddenName(answer.Member) : null;
+            ? CallName(answer.Member) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
@@ -298,6 +298,20 @@ internal static class QualifiedCall
     public static bool IsHidden(string name, Method method)
     {
         return name.StartsWith($"__{method.Name}_", StringComparison.Ordinal) || InheritedDefaultBridges.IsRelay(name);
+    }
+
+    /// <summary>
+    /// A call by name sees the slot, whose result is no task, so where the member was promoted to async the call names a form
+    /// that completes it, as the explicit implementation of the closing does.
+    /// </summary>
+    private static string CallName(object member)
+    {
+        return member is Method method && AsyncPromotion.IsPromoted(method) ? CompletedName(method) : HiddenName(member);
+    }
+
+    public static string CompletedName(Method method)
+    {
+        return $"{HiddenName(method)}ǀCompleted";
     }
 
     public static string HiddenName(object member)

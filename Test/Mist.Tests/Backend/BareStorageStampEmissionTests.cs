@@ -156,6 +156,26 @@ public sealed class BareStorageStampEmissionTests
         Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DeclaredDefaultOfAGenericStruct_IsNotRegisteredForARunTimeValueItsNameSpells(bool isRouted)
+    {
+        var bank = shapes.Type("Bank");
+        var held = Parameter(bank);
+        var cell = shapes.Type("Cell", isStruct: true);
+        cell.TypeParametersList.Add(new TypeParameter("N", 0, cell.Scope, cell) { IsDependent = true, Domain = shapes.Integer });
+        var capture = new SlotCapture("n", shapes.Integer, shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 5L), 0);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [model.TypeInterner.GetOrCreateConstructedType(cell, [capture.Value])]);
+
+        using var routes = SlotRoutes.Enter(isRouted ? cell.TypeParametersList : []);
+        var runtime = RegistrarFor(Construct(Top(), held));
+
+        Assert.Contains("if(type == typeof(Probe.Top<string>))", runtime, StringComparison.Ordinal);
+        Assert.Equal(isRouted, !runtime.Contains("Cell", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {

@@ -43,7 +43,8 @@ internal static class PackTuplePatterns
 
         foreach(var arm in arms)
         {
-            if(unguarded.Exists(earlier => ClosedArmTests.Answers(earlier, arm.Pattern)))
+            if(unguarded.Exists(earlier => ClosedArmTests.Answers(earlier, arm.Pattern))
+                || (arm.Pattern is CatchAllPattern && ClosedArmTests.ExhaustClosedOptional(unguarded)))
             {
                 continue;
             }

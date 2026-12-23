@@ -143,6 +143,23 @@ public sealed class HeldUnionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AVoidTestOverAUnionACopyCollapsesToAnOptional_TestsForNull()
+    {
+        var union = new UnionType([open, model.Type("String"), model.Type("Void")]);
+        var absent = new TypeTestPattern(HandBuiltModel.Node(), model.Type("Void"), null, model.Type("Void")) { UnionInput = union };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", union)), absent, model.Type("Boolean"));
+
+        using(Copy(model.Type("String")))
+        {
+            Assert.Equal("value is null", Emit(test));
+        }
+
+        using var copy = Copy(model.Type("Int32"));
+        Assert.Equal("value.AsVoidOrNull is Void", Emit(test));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ACopyClosedWithAnOptional_BoxesOnlyForATypeItCannotHold()
     {
         using var copy = Copy(new UnionType([model.Type("Int32"), model.Type("Void")]));

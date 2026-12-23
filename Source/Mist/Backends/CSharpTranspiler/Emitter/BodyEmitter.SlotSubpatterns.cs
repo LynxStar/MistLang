@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
         var clauses = PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType)).ToList();
         return (clauses.Exists(clause => InstanceSlotReads.Of(clause).Any()) && clauses.Exists(clause => clause.Subpatterns.Any(RunsGetter)))
             || clauses.Exists(clause => clause.Subpatterns.Any(subpattern => sharedReads?.Of(subpattern) is not null))
-            || (ClosingProperties.Any && !RefStructs.Is(scrutinee) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
+            || (ClosingProperties.Any && (sharedReads is null || !RefStructs.Is(scrutinee)) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
     }
 
     private static bool RunsGetter(PropertySubpattern subpattern)

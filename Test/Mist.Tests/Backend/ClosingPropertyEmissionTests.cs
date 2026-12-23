@@ -379,6 +379,32 @@ public sealed class ClosingPropertyEmissionTests
     }
 
     [Fact]
+    public void AnArmTestedAloneRunsGettersOnTheRefStructItself()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, held) = RefStruct("Holder");
+        var size = Computed(holder, "Size", slots.Int);
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), holder, [sized(2), sized(3)]);
+        var arm = new SwitchArm(HandBuiltModel.Node(), either, null, HandBuiltModel.Literal(slots.Int, 0L));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"), [arm], slots.Int);
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+
+        BodyEmitter.EmitArmTest(arm, choice, new BodyEmitter.PatternStorage("held"), writer, diagnostics, guardLead: " && ");
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Matches(@"^var _ && default\(bool\) is var ", emitted);
+        Assert.Equal(2, emitted.Split(" = held.Size : ").Length - 1);
+        Assert.Equal(2, emitted.Split("held.Size").Length - 1);
+
+        PropertyPattern sized(long value)
+        {
+            return Of(holder, (held, Members((count, 1))), (size, Equal(value)));
+        }
+    }
+
+    [Fact]
     public void ADiscardedMemberIsNotRead()
     {
         using var routes = SlotRoutes.Enter([slot]);

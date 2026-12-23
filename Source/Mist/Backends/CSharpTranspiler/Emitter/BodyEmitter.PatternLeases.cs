@@ -334,10 +334,12 @@ internal static partial class BodyEmitter
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
         if(storage is not null && BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
         {
+            var reads = SharedReads.Plan([arm.Pattern], inPlace: true);
+            using var planned = reads?.Enter();
             var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
                 ? sharedReads.RenderForwarded(arm, storage.Location, choice.Scrutinee.Type, diagnostics)
                 : RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
-            writer.Append($"var _{guardLead}{condition}");
+            writer.Append($"var _{guardLead}{(reads is null ? "" : $"{reads.Cells(storage.Location)} && ")}{condition}");
             if(includeGuard && emitGuard is not null && (arm.Guard is not null || forceGuard))
             {
                 emitGuard(" && ");

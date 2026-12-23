@@ -408,11 +408,11 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
+        if(EnteringChain(value.Type, slot) is var (stepped, ended))
         {
-            writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
+            writer.Append(stepped);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            writer.Append(ended);
             return;
         }
 

@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -28,6 +29,7 @@ public sealed class OperatorChainTests
             ["long"] = built.Type("Int64"),
             ["string"] = text,
             ["string?"] = built.Interner.GetOrCreateUnionType([text, built.Type("Void")]),
+            ["int?"] = built.Interner.GetOrCreateUnionType([integer, built.Type("Void")]),
             ["int|string"] = built.Interner.GetOrCreateUnionType([integer, text]),
             ["Word"] = word,
             ["Plain"] = plain,
@@ -82,6 +84,49 @@ public sealed class OperatorChainTests
 
         Assert.Contains("string text = ((Probe.Word)value);", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words", "string", "((string)((Probe.Word)value))")]
+    [InlineData("Nested", "int", "((int)((Probe.Plain)value))")]
+    [InlineData("Nested", "long", "((long)((Probe.Plain)value))")]
+    [InlineData("Plain", "int", "value")]
+    [InlineData("Words", "Word", "value")]
+    public void AnOperandReachesTheOperatorsParameterThroughEachStep(string from, string parameter, string expected)
+    {
+        var binary = new BinaryExpression(HandBuiltModel.Node(), Value(from), BinaryOperatorKind.LessThan, Value(from), built.Type("Boolean"))
+        {
+            ParameterTypes = [types[parameter], types[parameter]],
+        };
+
+        Assert.Equal($"{expected} < {expected}", Render(binary));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("string?", "Words", "string", "held ?? ((Probe.Word)value)")]
+    [InlineData("int?", "Nested", "int", "held ?? ((Probe.Plain)value)")]
+    [InlineData("int?", "Plain", "int", "held ?? value")]
+    public void AFallbackReachesTheOptionalsValueThroughEachStep(string left, string right, string type, string expected)
+    {
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", types[left]));
+
+        Assert.Equal(expected, Render(new CoalesceExpression(HandBuiltModel.Node(), held, Value(right), types[type])));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words")]
+    [InlineData("Plain")]
+    public void TextIsJoinedWithTheEnumItself(string from)
+    {
+        var text = types["string"];
+        var joins = new Operator(OperatorKind.Plus, text, [new Parameter("a", text), new Parameter("b", text)], new MemberModifiers { IsStatic = true, IsIntrinsic = true });
+        var left = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("text", text));
+
+        Assert.Equal("text + value", Render(
+            new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, Value(from), text) { Operator = joins, ParameterTypes = [text, text] }));
     }
 
     private LocalReferenceExpression Value(string type)

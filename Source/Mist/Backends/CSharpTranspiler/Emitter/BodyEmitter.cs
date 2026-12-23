@@ -632,10 +632,23 @@ internal static partial class BodyEmitter
     private static void EmitOperand(
         Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
-            && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
-                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+        var parameter = declared is not null && position < declared.ParametersList.Count ? declared.ParametersList[position] : null;
+        var slot = closed?.ElementAtOrDefault(position) ?? parameter?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false } && parameter is not null
+            ? OverloadPinning.CastFor(operand, parameter, slot!, declared)
+                ?? InheritedStructOperands.Conversion(operand.Type, slot!)
+                ?? ClrEnumNumber.Cast(operand.Type, slot)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
+        {
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"{closing})");
+            return;
+        }
+
+        if(pinned is not null)
         {
             writer.Append($"(({pinned})");
             EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);

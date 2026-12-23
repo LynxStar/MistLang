@@ -36,9 +36,9 @@ internal static class UnknownClosingRelays
     {
         var enclosing = called;
         var nodes = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
-            .Where(node => node is InvocationExpression or FunctionReferenceExpression).ToList();
+            .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression or MemberAccessExpression).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing, UnknownLocationRelays.Enter(nodes));
+        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownAccessorRelays.Enter(nodes)]);
     }
 
     private static string? Called(object node)
@@ -114,12 +114,12 @@ internal static class UnknownClosingRelays
 
         foreach(var (method, closing, name) in Of(type).Where(relay => names.Contains(relay.Name)))
         {
-            EmitCopies(method, closing, type, name, [], writer, diagnostics, ref anyEmitted);
+            EmitCopies(method, closing, type, name, [], UnknownReturn.Declared, writer, diagnostics, ref anyEmitted);
         }
     }
 
     internal static void EmitCopies(
-        Method method, IMistType? closing, ClassType type, string name, IReadOnlyList<Parameter> lent,
+        Method method, IMistType? closing, ClassType type, string name, IReadOnlyList<LentParameter> lent, UnknownReturn returned,
         CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var target = closing is null ? "this" : $"(({TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)})this)";
@@ -135,28 +135,29 @@ internal static class UnknownClosingRelays
                 ? $"(({TypeNameEmitter.Dynamic})this).{AbstractDispatch.RestatedCallName(method, type) ?? DefaultMemberDuplication.ClosingCallName(method, type) ?? member}"
                 : $"{target}.{member}";
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            EmitRelay(method, UnionSpecialization.Copied(name, arguments), called, lent, writer, diagnostics);
+            EmitRelay(method, UnionSpecialization.Copied(name, arguments), called, lent, returned, writer, diagnostics);
         }
     }
 
     private static void EmitRelay(
-        Method method, string name, string target, IReadOnlyList<Parameter> lent, CSharpWriter writer, DiagnosticBag diagnostics)
+        Method method, string name, string target, IReadOnlyList<LentParameter> entering, UnknownReturn returned, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var access = MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
+        var lent = entering.ToDictionary(each => each.Parameter);
         var restricted = method.ParametersList.FindAll(parameter =>
-            !lent.Contains(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
-        var reference = GenericReadonlyLoan.RefPrefix(method);
-        var erasure = new SignatureErasure(restricted.Concat(lent).ToDictionary(parameter => parameter, _ => "object"),
-            Returned: reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType) ? "object" : null);
+            !lent.ContainsKey(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
+        var reference = returned == UnknownReturn.Declared ? GenericReadonlyLoan.RefPrefix(method) : "";
+        var erasure = new SignatureErasure(restricted.Concat(entering.Select(each => each.Parameter)).ToDictionary(parameter => parameter, _ => "object"),
+            Returned: returned != UnknownReturn.Declared || (reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType)) ? "object" : null);
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
-            lent.Contains(parameter) ? Lend(parameter, method)
+            lent.TryGetValue(parameter, out var entered) ? Lend(entered, method)
                 : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
-        var located = lent.Where(parameter => parameter.Modifier.IsRef).ToList();
+        var located = entering.Select(each => each.Parameter).Where(parameter => parameter.Modifier.IsRef).ToList();
         var asynchronous = located.Count > 0 && AsyncPromotion.EmitsAsync(method);
         var declaration = $"{MemberModifierEmitter.Spell(access)}{(asynchronous ? "async " : "")}{signature}{constraints}";
-        var call = $"{reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});";
+        var call = $"{reference}{UnknownReturns.Answer(returned, method.ReturnType, $"{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded})")};";
         if(located.Count == 0)
         {
             writer.WriteLine($"{declaration} => {call}");
@@ -169,7 +170,7 @@ internal static class UnknownClosingRelays
         {
             foreach(var parameter in located)
             {
-                writer.WriteLine($"var {Held(parameter)} = {(asynchronous ? HeldCell(parameter) : Entering(parameter, IdentifierSpelling.Of(parameter.Name)))};");
+                writer.WriteLine($"var {Held(parameter)} = {(asynchronous ? HeldCell(parameter) : UnknownEntries.Cast(IdentifierSpelling.Of(parameter.Name), parameter.Type))};");
                 writer.WriteLine($"object {Entered(parameter)} = {HeldValue(parameter, asynchronous)};");
             }
 
@@ -194,11 +195,14 @@ internal static class UnknownClosingRelays
         }
     }
 
-    private static string Lend(Parameter parameter, Method method)
+    private static string Lend(LentParameter lent, Method method)
     {
+        var parameter = lent.Parameter;
         if(!parameter.Modifier.IsRef)
         {
-            return Entering(parameter, IdentifierSpelling.Of(parameter.Name));
+            var value = IdentifierSpelling.Of(parameter.Name);
+            return lent.IsCollected ? UnknownEntries.Collect(value, lent.Viewed, parameter.Type)
+                : parameter.IsFlattened ? UnknownEntries.EnterWhole(value, lent.Viewed, parameter.Type) : UnknownEntries.Enter(value, lent.Viewed, parameter.Type);
         }
 
         return AsyncPromotion.EmitsAsync(method) ? Held(parameter)
@@ -208,13 +212,7 @@ internal static class UnknownClosingRelays
     private static string HeldCell(Parameter parameter)
     {
         var (cell, location) = (AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type)), IdentifierSpelling.Of(parameter.Name));
-        return $"{IsObject(parameter)} ? ({cell})(object){location} : new {cell}({Entering(parameter, $"{location}.Value")})";
-    }
-
-    private static string Entering(Parameter parameter, string value)
-    {
-        var type = TypeNameEmitter.Emit(parameter.Type);
-        return HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({value})" : $"({type}){value}";
+        return $"{IsObject(parameter)} ? ({cell})(object){location} : new {cell}({UnknownEntries.Cast($"{location}.Value", parameter.Type)})";
     }
 
     private static string IsObject(Parameter parameter)
@@ -237,16 +235,20 @@ internal static class UnknownClosingRelays
         return IdentifierSpelling.Generated("__entered", parameter.Name);
     }
 
-    private static bool Restricted(IMistType exposed)
+    internal static bool Restricted(IMistType exposed)
     {
         return Declarations.Effective(TypeNameEmitter.Closed(exposed)) is not (Accessibility.Public or Accessibility.Internal);
     }
 
-    private sealed class CalledScope(HashSet<string>? enclosing, IDisposable locations) : IDisposable
+    private sealed class CalledScope(HashSet<string>? enclosing, IReadOnlyList<IDisposable> relays) : IDisposable
     {
         public void Dispose()
         {
-            locations.Dispose();
+            foreach(var each in relays)
+            {
+                each.Dispose();
+            }
+
             called = enclosing;
         }
     }

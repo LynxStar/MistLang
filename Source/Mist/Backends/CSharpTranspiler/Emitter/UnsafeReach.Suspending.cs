@@ -21,7 +21,7 @@ internal sealed partial class UnsafeReach
             Indexer indexer => (indexer.DeclaringType, indexer.Modifiers),
             _ => (null, default),
         };
-        if(current is not { absorbs: true } reach || declaring is null)
+        if(current is not { } reach || declaring is null)
         {
             return null;
         }
@@ -34,14 +34,14 @@ internal sealed partial class UnsafeReach
         }
 
         var name = reach.accessors.Suspending(AsyncAccessors.Member(target)!, accessor, Owner(declaring, modifiers.IsStatic, receiverType, reach.result));
-        return $"{name}({(held is null || modifiers.IsStatic || declaring is StructType ? Leading(declaring, isStatic: true, null) : render(held))}";
+        return $"{name}({Leading(declaring, modifiers.IsStatic || declaring is StructType, held is null ? null : () => render(held))}";
     }
 
-    public static string? Factory(NewExpression creation)
+    public static string? Factory(NewExpression creation, bool hasArguments)
     {
-        return current is { absorbs: true } reach && creation.Constructor is { DeclaringType: ConcreteType owner } constructor
+        return current is { } reach && creation.Constructor is { DeclaringType: ConcreteType owner } constructor
             && !reach.Reaches(constructor.Modifiers.Accessibility, isStatic: true, owner, null)
-            ? $"{reach.accessors.Factory(constructor, owner, creation.Type)}({Leading(owner, isStatic: true, null)}, "
+            ? $"{reach.accessors.Factory(constructor, owner, creation.Type)}({Leading(owner, isStatic: true, null)}{(hasArguments ? ", " : "")}"
             : null;
     }
 

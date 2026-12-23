@@ -50,7 +50,7 @@ internal sealed class HeldUnions : IDisposable
 
     public static bool Reenters => bound is { Count: > 0 };
 
-    public static bool Enters => UnknownLocationRelays.Lent.Any(IsFilled);
+    public static bool Enters => UnknownLocationRelays.Lent.Concat(UnknownAccessorRelays.Lent).Any(IsFilled);
 
     public static string Contract => TypeNames.Of($"{Runtime}.ICarrier");
 

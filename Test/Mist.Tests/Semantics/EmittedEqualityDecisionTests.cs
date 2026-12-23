@@ -78,14 +78,95 @@ public sealed class EmittedEqualityDecisionTests
         Assert.True(EmittedEquality.Exists(newtype, color, built.Interner));
     }
 
-    [Fact]
-    public void AnEqualityOverTwoValueTypesIsNotLiftedSoItCountsForNeitherForm()
+    [Theory]
+    [InlineData("Int32", "Int32", true)]
+    [InlineData("Int64", "Int32", true)]
+    [InlineData("Boolean", "Boolean", true)]
+    [InlineData("Boolean", "Int32", false)]
+    public void AConversionToAnOptionalNumberReachesTheLiftedOperator(string target, string underlying, bool exists)
     {
-        var newtype = HandBuiltModel.Struct("Wrapped");
-        newtype.Assembly = Source;
-        DeclareEquality(newtype, built.Type("Int32"));
+        var (reference, value) = (Class("Wrapped"), Struct("Packed"));
+        _ = HandBuiltModel.Conversion(reference, reference, Optional(built.Type(target)));
+        _ = HandBuiltModel.Conversion(value, value, Optional(built.Type(target)));
+        var color = Enum("Color", built.Type(underlying));
 
-        Assert.False(EmittedEquality.Exists(newtype, Enum("Color", built.Type("Int32")), built.Interner));
+        Assert.Equal(exists, EmittedEquality.Exists(reference, color, built.Interner));
+        Assert.Equal(exists, EmittedEquality.Exists(Optional(reference), color, built.Interner));
+        Assert.Equal(exists, EmittedEquality.Exists(value, color, built.Interner));
+        Assert.Equal(exists, EmittedEquality.Exists(Optional(value), color, built.Interner));
+    }
+
+    [Fact]
+    public void AConversionToAnOptionalClrEnumMeetsItsVariant()
+    {
+        var newtype = Class("Wrapped");
+        var color = Enum("Color", built.Type("Int32"));
+        color.Assembly = MistAssembly.Ambient;
+        _ = HandBuiltModel.Conversion(newtype, newtype, Optional(color));
+
+        Assert.True(EmittedEquality.Exists(newtype, color, built.Interner));
+    }
+
+    [Theory]
+    [InlineData("self,number", false)]
+    [InlineData("self,enum", false)]
+    [InlineData("self,text", false)]
+    [InlineData("self,enum self,number", false)]
+    [InlineData("self,self", true)]
+    [InlineData("self?,number", true)]
+    [InlineData("self?,number?", true)]
+    [InlineData("self?,self? self,self", true)]
+    public void AStructsOptionalMeetsAVariantOnlyWhereItsEqualityIsLiftedOrTakesTheOptional(string declared, bool optional)
+    {
+        var newtype = Struct("Wrapped");
+        var color = Enum("Color", declared.Contains("text", StringComparison.Ordinal) ? built.Type("String")
+            : declared.EndsWith("self", StringComparison.Ordinal) ? newtype : built.Type("Int32"));
+
+        foreach(var pair in declared.Split(' '))
+        {
+            var sides = pair.Split(',');
+            DeclareEquality(newtype, side(sides[1]), side(sides[0]));
+        }
+
+        Assert.True(EmittedEquality.Exists(newtype, color, built.Interner));
+        Assert.Equal(optional, EmittedEquality.Exists(Optional(newtype), color, built.Interner));
+
+        IMistType side(string name)
+        {
+            IMistType type = name.TrimEnd('?') switch
+            {
+                "self" => newtype,
+                "enum" => color,
+                "text" => built.Type("String"),
+                _ => built.Type("Int32"),
+            };
+
+            return name.EndsWith('?') ? Optional(type) : type;
+        }
+    }
+
+    [Fact]
+    public void AStructThatAlsoConvertsToTheEnumMeetsItsVariantInBothForms()
+    {
+        var newtype = Struct("Wrapped");
+        var color = Enum("Color", built.Type("Int32"));
+        _ = HandBuiltModel.Conversion(newtype, newtype, color);
+        DeclareEquality(newtype, color);
+
+        Assert.True(EmittedEquality.Exists(newtype, color, built.Interner));
+        Assert.True(EmittedEquality.Exists(Optional(newtype), color, built.Interner));
+    }
+
+    private UnionType Optional(IMistType type)
+    {
+        return new UnionType([type, built.Type("Void")]);
+    }
+
+    private static StructType Struct(string name)
+    {
+        var type = HandBuiltModel.Struct(name);
+        type.Assembly = Source;
+        return type;
     }
 
     private static ClassType Class(string name)
@@ -102,10 +183,10 @@ public sealed class EmittedEqualityDecisionTests
         return type;
     }
 
-    private void DeclareEquality(ConcreteType owner, IMistType right)
+    private void DeclareEquality(ConcreteType owner, IMistType right, IMistType? left = null)
     {
         owner.OperatorsList.Add(new Operator(
-            OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", owner), new Parameter("right", right)], new MemberModifiers { IsStatic = true })
+            OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", left ?? owner), new Parameter("right", right)], new MemberModifiers { IsStatic = true })
         {
             DeclaringType = owner,
         });

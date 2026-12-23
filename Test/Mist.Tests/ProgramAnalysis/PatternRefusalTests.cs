@@ -127,6 +127,7 @@ public sealed class PatternRefusalTests
     [Trait("Tier", "1")]
     [InlineData("mist-enum-over-int", null)]
     [InlineData("mist-enum-over-widening-class", null)]
+    [InlineData("mist-enum-over-comparing-struct", null)]
     [InlineData("mist-enum-over-string", "MIST0197")]
     [InlineData("mist-enum-over-class", "MIST0197")]
     [InlineData("clr-enum-over-int", "MIST0197")]
@@ -140,7 +141,7 @@ public sealed class PatternRefusalTests
         integral.Modifiers = integral.Modifiers with { IsIntrinsic = true };
         var constant = HandBuiltModel.Enum("Color", integral);
         constant.Assembly = shape.StartsWith("mist", StringComparison.Ordinal) ? new MistAssembly("Probe", MistAssemblyKind.Self) : MistAssembly.Ambient;
-        var newtype = shape[(shape.LastIndexOf("over-", StringComparison.Ordinal) + 5)..] switch
+        ConcreteType newtype = shape[(shape.LastIndexOf("over-", StringComparison.Ordinal) + 5)..] switch
         {
             "int" => Wrapping(integral),
             "string" => Wrapping(h.Built.Type("String")),
@@ -148,6 +149,7 @@ public sealed class PatternRefusalTests
             "class" => Wrapping(HandBuiltModel.Class("Point")),
             "widening-class" => Converting(Wrapping(HandBuiltModel.Class("Point")), h.Built.Type("Int64")),
             "converting-class" => Converting(Wrapping(HandBuiltModel.Class("Point")), constant),
+            "comparing-struct" => h.Built.NewtypeComparedWith(constant),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var bound = EnumRefinementModel.Member(constant, "Red", null);

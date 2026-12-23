@@ -302,7 +302,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(comparison.Kind == ComparisonKind.Equal)
         {
             var holds = isNewtype
-                ? comparison.Bound.Type is EnumType constant && EmittedEquality.Exists(Requirement.Unrefined(held), constant, interner)
+                ? comparison.Bound.Type is EnumType constant
+                    && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
                 : Comparability.HoldsConstant(held, comparison.Bound, interner);
 
             return holds

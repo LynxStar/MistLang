@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -36,6 +37,49 @@ internal static class DelegateLowering
             && DelegateShape.SameShape(held, taken)
                 ? nominal
                 : null;
+    }
+
+    public static IMistType? Entered(Expression value, IMistType? slot)
+    {
+        if(slot is null || value is LambdaExpression or FunctionReferenceExpression)
+        {
+            return null;
+        }
+
+        var held = TypeNameEmitter.Closed(value.Type);
+        var target = Unaliased(TypeNameEmitter.Closed(slot));
+
+        if(target is not UnionType union)
+        {
+            return Crosses(held, target) ? target : null;
+        }
+
+        var crossed = union.Constituents.Where(constituent => Crosses(held, Unaliased(constituent))).ToList();
+        return crossed.Count == 1 && !union.Constituents.Any(constituent => Holds(held, Unaliased(constituent))) ? crossed[0] : null;
+    }
+
+    private static bool Crosses(IMistType held, IMistType target)
+    {
+        return NeedsConstruction(held, target) && !Projects(held, target) && !Projects(target, held);
+    }
+
+    private static bool Projects(IMistType function, IMistType nominal)
+    {
+        return function is FunctionType { ClrDelegateType: { } projected } && projected.FullyQualifiedName == nominal.FullyQualifiedName;
+    }
+
+    private static bool Holds(IMistType held, IMistType constituent)
+    {
+        return IsNominal(held) == IsNominal(constituent)
+            && DelegateShape.Of(held) is { } from
+            && DelegateShape.Of(constituent) is { } to
+            && (IsNominal(held) ? held.FullyQualifiedName == constituent.FullyQualifiedName : DelegateShape.SameShape(from, to))
+            ;
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
     }
 
     private static bool IsNominal(IMistType type)

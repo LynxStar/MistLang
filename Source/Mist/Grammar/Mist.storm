@@ -528,11 +528,8 @@ rule Statement
     | exchange:ExchangeStatement                          as ExchangeStatement
     ;
 
-// A local function is tried FIRST because no other statement has the shape
-// `Modifier* TypeReference IDENTIFIER (`: a declaration puts `=` or `;` after its name, an
-// expression statement never follows a type-shaped prefix with an identifier, and every other
-// statement opens with a keyword that is not a modifier. Ordered choice therefore takes this
-// alternative for a local function alone and backtracks for everything else.
+// Tried FIRST because no other statement matches this whole rule: a declaration follows its name with
+// `=`, `:=` or `;`, and a cast of a call, `(T)F();`, ends without a block.
 rule LocalFunctionDeclaration : HasModifiers
     = modifiers:Modifier* returnType:TypeReference name:IDENTIFIER typeParams:TypeParameterList?
       LEFT_PARENTHESIS parameters:ParameterList? RIGHT_PARENTHESIS

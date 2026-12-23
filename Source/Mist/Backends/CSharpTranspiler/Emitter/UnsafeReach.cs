@@ -556,7 +556,8 @@ internal sealed partial class UnsafeReach : IDisposable
 
             for(var skipped = home.DeclaringType; skipped is not null && skipped != relocatedTo; skipped = skipped.DeclaringType)
             {
-                if(ReferenceEquals(skipped, declaring))
+                if(ReferenceEquals(skipped, declaring)
+                    || (accessibility == Accessibility.Protected && declaring is not null && DerivesFrom(skipped, declaring) && !Inherits(declaring, isStatic, receiverType)))
                 {
                     return false;
                 }
@@ -611,7 +612,9 @@ internal sealed partial class UnsafeReach : IDisposable
             && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
                 start => Definition(start) is StructType && DerivesFrom(start, declaring)) is { } holder
             ? holder
-            : ClosedOwner(declaring, starts);
+            : ClosedOwner(declaring, starts) is var owner && ReferenceEquals(owner, declaring) && current?.relocatedTo is not null && IsWithinGeneric(declaring)
+                ? NestedUnionPlacement.SkippedOwner(declaring) ?? owner
+                : owner;
     }
 
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)

@@ -1,10 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -17,8 +19,10 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// Whether the bodies that reach a base mean the same once it is copied. In the copy a value typed by the base's parameter
     /// is <c>dynamic</c>: C# then finds no extension method on it, gives a lambda beside it no type, infers a type argument
-    /// from the object, and picks an overload by the object's own class. The parameter is <c>object</c> as a C# type argument, so
-    /// what the copy creates or names over it, or runs closed with it, has another type at run time than the generic gives it.
+    /// from the object, and picks an overload, an operator or a conversion by the object's own class. A body may therefore move such
+    /// a value, test its type or read a class's stored member through it, and an operation not known to mean the same keeps the
+    /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
+    /// closed with it, has another type at run time than the generic gives it.
     /// </summary>
     private sealed class CopiedBodies(ProgramModelClass model, IReadOnlyDictionary<MemberType, List<ConstructedType>> copied)
     {
@@ -80,68 +84,85 @@ internal sealed partial class UnionSpecialization
             return holds();
         }
 
-        private static bool Rebinds(object node, Func<Expression, bool> isDynamic)
+        private bool Rebinds(object node, Func<Expression, bool> isDynamic)
+        {
+            return BodyWalker.ChildrenOf(node).OfType<Expression>().Any(value => isBound(value) && !IsMoved(node, value, isBound)) || node switch
+            {
+                InvocationExpression call => call.Arguments.Any(isBound) && IsRebound(call.Method, call.Arguments, call.ParameterTypes, isBound),
+                NewExpression creation => creation.Arguments.Any(isBound) && IsRebound(creation.Constructor, creation.Arguments, creation.ParameterTypes, isBound),
+                ObjectInitializerAssignment { Add: { } add } entry => isBound(entry.Value) && IsRivalled(add, [entry.Value], isBound),
+                _ => false,
+            };
+
+            bool isBound(Expression value)
+            {
+                return value is not (ThisExpression or TypeReferenceExpression or MethodReferenceExpression) && isDynamic(value);
+            }
+        }
+
+        private static bool IsMoved(object node, Expression value, Func<Expression, bool> isBound)
         {
             return node switch
             {
-                InvocationExpression call => Rebinds(call.Method, call.Arguments, call.ParameterTypes, Operands.ReceiverOf(call), isDynamic),
-                NewExpression creation => Rebinds(creation.Constructor, creation.Arguments, creation.ParameterTypes, receiver: null, isDynamic),
-                IndexExpression { Indexer: { } indexer } index => isDynamic(index.Index) && IsRivalled(indexer, [index.Index], isDynamic),
-                ObjectInitializerAssignment { Add: { } add } entry => IsRivalled(add, [entry.Value], isDynamic),
-                BinaryExpression { Operator: { } op } binary => IsRivalled(op, [binary.Left, binary.Right], isDynamic),
+                InvocationExpression call => call.Arguments.Contains(value) || (value is MemberAccessExpression callee && !isBound(callee.Receiver)),
+                MemberAccessExpression { IsConditional: false, Member: FieldResult or PropertyResult } access => access.Receiver.Type is not TypeParameter && Member(access)?.Owner is ConcreteType,
+                NewExpression creation => creation.Arguments.Contains(value),
+                AssignmentExpression assignment => ReferenceEquals(value, assignment.Value) || assignment.Target switch
+                {
+                    MemberAccessExpression access => !isBound(access.Receiver),
+                    IndexExpression => false,
+                    _ => true,
+                },
+                BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => true,
+                BinaryExpression binary => OperatorAdmissibility.IsNumeric(binary.Left.Type) && OperatorAdmissibility.IsNumeric(binary.Right.Type),
+                UnaryExpression unary => OperatorAdmissibility.IsNumeric(unary.Operand.Type),
+                CastExpression cast => cast is { Operator: null, AmbiguousOperators: [], Captures: [] },
+                IsPatternExpression test => IsTypeTest(test.Pattern),
+                SwitchExpression choice => choice.Arms.All(arm => IsTypeTest(arm.Pattern)),
+                LocalDeclarationStatement declaration => !declaration.Local.IsRef,
+                ReturnStatement returned => !returned.IsRef,
+                ImplicitConversionExpression { Operator: null } or TupleLiteralExpression or CoalesceExpression or LambdaExpression or SwitchArm or InterpolatedStringHole or ObjectInitializerAssignment
+                    or ExpressionStatement or IfStatement or WhileStatement or ForStatement => true,
                 _ => false,
             };
         }
 
-        private static bool Rebinds(
-            Method? method, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? targets, Expression? receiver, Func<Expression, bool> isDynamic)
+        private static bool IsTypeTest(Pattern pattern)
         {
-            var isReached = receiver is not null && isDynamic(receiver);
-            var isHanded = arguments.Any(isDynamic);
-
-            return (isReached || isHanded)
-                && (method?.ClrReceiver is not null
-                    || arguments.Any(argument => OverloadPinning.LacksType(argument) || (isReached && argument.Type is IFunctionType))
-                    || (isHanded && method is { TypeParametersList.Count: > 0 })
-                    || (method is not null && IsRivalled(method, arguments, isDynamic))
-                    || arguments.Zip(targets ?? []).Any(passed => isDynamic(passed.First) && IsAbstractView(passed.Second)));
+            return BodyWalker.DescendantsAndSelf(pattern).All(each => each is CatchAllPattern or TypeTestPattern or NegatedPattern or ConjunctionPattern or DisjunctionPattern);
         }
 
-        private static bool IsRivalled(IOverload selected, IReadOnlyList<Expression> arguments, Func<Expression, bool> isDynamic)
+        private bool IsRebound(Method? method, IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? targets, Func<Expression, bool> isBound)
         {
-            selected = selected is Method { ReceiverBlock: not null, SourceDeclaration: { } source } ? source : selected;
+            return arguments.Any(argument => OverloadPinning.LacksType(argument) || RefStructs.Is(argument.Type))
+                || (method is not null && (method is { ClrReceiver: not null } or { ReceiverBlock: not null } or { TypeParametersList.Count: > 0 } or { Modifiers.IsRef: true }
+                    || method.ParametersList.Exists(parameter => parameter.Modifier.IsRef) || RefStructs.Is(method.ReturnType)
+                    || (EmittedType.IsForeign(method.DeclaringType) && arguments.Any(argument => isBound(argument) && Converts(argument.Type)))
+                    || IsRivalled(method, arguments, isBound)))
+                || arguments.Zip(targets ?? []).Any(passed => isBound(passed.First) && IsAbstractView(passed.Second));
+        }
+
+        private bool IsRivalled(Method selected, IReadOnlyList<Expression> arguments, Func<Expression, bool> isBound)
+        {
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
-                && rival.ParametersList.Zip(arguments).Index().Any(each => isDynamic(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
+                && rival.ParametersList.Zip(arguments).Index().Any(each => isBound(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
                     && (each.Index >= selected.ParametersList.Count || !ConversionRelation.IsIdentity(each.Item.First.Type, selected.ParametersList[each.Index].Type))));
         }
 
-        private static IEnumerable<IOverload> Rivals(IOverload selected)
+        private IEnumerable<Method> Rivals(Method selected)
         {
-            foreach(var extending in (selected as Method)?.ReceiverBlock?.MethodsList.Where(each => each.Name == ((Method)selected).Name) ?? [])
+            if(selected is Constructor)
             {
-                yield return extending;
+                return (selected.DeclaringType as ConcreteType)?.ConstructorsList ?? [];
             }
 
+            var related = selected.DeclaringType is { } declaring ? Deriving(declaring, model) : [];
             for(var type = selected.DeclaringType; type is not null; type = Definition(BaseOf(type)))
             {
-                IEnumerable<IOverload> declared = selected switch
-                {
-                    Constructor => (type as ConcreteType)?.ConstructorsList ?? [],
-                    Operator op => type.OperatorsList.Where(each => each.Kind == op.Kind),
-                    Method method => type.MethodsList.Where(each => each.Name == method.Name),
-                    _ => type.IndexersList,
-                };
-
-                foreach(var rival in declared)
-                {
-                    yield return rival;
-                }
-
-                if(selected is Constructor)
-                {
-                    yield break;
-                }
+                related = related.Append(type);
             }
+
+            return related.SelectMany(type => type.MethodsList).Where(each => each.Name == selected.Name);
         }
 
         private static MemberType? Definition(IMistType? type)
@@ -159,10 +180,15 @@ internal sealed partial class UnionSpecialization
             return closed is EnumType || Definition(closed) is StructType or ClassType { IsSealed: true };
         }
 
-        private static bool MayTake(IMistType parameter, IMistType handed)
+        private bool MayTake(IMistType parameter, IMistType handed)
         {
-            return Definition(Present(parameter)) is not { Assembly.Kind: MistAssemblyKind.Ambient } declared || declared is AbstractType
-                || ReferenceEquals(declared, Definition(Present(TypeNameEmitter.Closed(handed))));
+            return Definition(Present(parameter)) is not { } declared || !EmittedType.IsForeign(declared) || !IsExact(declared) || Converts(handed);
+        }
+
+        private bool Converts(IMistType handed)
+        {
+            return !IsExact(handed) && Definition(Present(TypeNameEmitter.Closed(handed))) is { } declared
+                && Deriving(declared, model).Prepend(declared).OfType<ConcreteType>().Any(type => type.CastOperatorsList.Exists(cast => cast.IsImplicit));
         }
 
         private bool IsReadFromCopy(Expression expression)

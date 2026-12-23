@@ -85,7 +85,8 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData("adds its parameter to a list", true)]
+    [InlineData("hands its parameter to itself", true)]
+    [InlineData("adds its parameter to a list", false)]
     [InlineData("calls an extension on a list", false)]
     [InlineData("hands its parameter beside a lambda", false)]
     [InlineData("infers a type argument from its parameter", false)]
@@ -107,6 +108,7 @@ public sealed class ConvertedViewCopyTests
 
         Runs(parent, body switch
         {
+            "hands its parameter to itself" => Call(null, Method(parent, "Take", element), held),
             "adds its parameter to a list" => Call(list, Method(shelf, "Add", shelf.TypeParametersList[0]), held),
             "calls an extension on a list" => Call(list, new Method("Count", slots.Int, [], default) { DeclaringType = tool, ClrReceiver = default(ParameterModifier) }),
             "hands its parameter beside a lambda" => Call(null, Method(parent, "Run", element, new FunctionType([], slots.Int)), held, Lambda(HandBuiltModel.Literal(slots.Int, 1L), null)),
@@ -156,7 +158,7 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData("converts to its own class", true)]
+    [InlineData("converts to its own class", false)]
     [InlineData("converts to another class", false)]
     [InlineData("casts to another class", false)]
     [InlineData("calls an extension of a number", true)]
@@ -203,6 +205,86 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("reads a field", true)]
+    [InlineData("compares a field", true)]
+    [InlineData("tests a type", true)]
+    [InlineData("writes it in text", true)]
+    [InlineData("reads a field of its parameter", false)]
+    [InlineData("reads a member of an abstract", false)]
+    [InlineData("writes a field", false)]
+    [InlineData("tests a field", false)]
+    [InlineData("calls a method", false)]
+    [InlineData("reads an element", false)]
+    [InlineData("walks it", false)]
+    [InlineData("joins it to text", false)]
+    [InlineData("appends it to text", false)]
+    [InlineData("applies an operator", false)]
+    [InlineData("lends it", false)]
+    public void ABaseStaysGenericWhereCSharpWouldBindAnOperationByTheObjectsOwnClass(string body, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var held = HandBuiltRefinements.Local(element, "k");
+        var part = HandBuiltRefinements.Local(slots.Closed(box, element), "b");
+        var count = new Field("N", slots.Int, default, default) { DeclaringType = box };
+        var one = HandBuiltModel.Literal(slots.Int, 1L);
+
+        Runs(parent, body switch
+        {
+            "reads a field" => Read(part, count),
+            "compares a field" => new BinaryExpression(HandBuiltModel.Node(), Read(part, count), BinaryOperatorKind.LessThan, one, slots.Int),
+            "tests a type" => new IsPatternExpression(HandBuiltModel.Node(), held, PatternFragments.Test(HandBuiltModel.Class("Y", view)), slots.Int),
+            "writes it in text" => new InterpolatedStringExpression(HandBuiltModel.Node(), [new InterpolatedStringHole(held)], slots.Refinements.String),
+            "reads a field of its parameter" => Read(held, count),
+            "reads a member of an abstract" => Read(part, new Field("N", slots.Int, default, default) { DeclaringType = Sight() }),
+            "writes a field" => HandBuiltRefinements.Assign(Read(part, count), one),
+            "tests a field" => new IsPatternExpression(HandBuiltModel.Node(), part, PatternFragments.Members(part.Type, null, PatternFragments.On(count, part.Type, PatternFragments.Any(slots.Int))), slots.Int),
+            "calls a method" => Call(part, Method(box, "Go")),
+            "reads an element" => new IndexExpression(HandBuiltModel.Node(), part, one, slots.Int),
+            "joins it to text" => new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(slots.Refinements.String, "a"), BinaryOperatorKind.Add, held, slots.Refinements.String),
+            "appends it to text" => new CompoundAssignmentExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Refinements.String, "r"), BinaryOperatorKind.Add, held, slots.Refinements.String, @operator: null, IncrementForm.None),
+            "applies an operator" => new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, held, slots.Int),
+            "lends it" => Call(null, Lending(element), held),
+            _ => one,
+        });
+
+        if(body == "walks it")
+        {
+            Does(parent, new ForEachStatement(new LocalVariable("each", slots.Int), part, HandBuiltModel.Block()));
+        }
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("an overload of its own", false)]
+    [InlineData("a conversion", false)]
+    public void ABaseStaysGenericWhereADerivedClassOffersTheBinderAnotherOverload(string offered, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var own = Named("Y", view);
+        var text = HandBuiltModel.Class("Text");
+        (text.Assembly, text.Modifiers) = (new MistAssembly("System.Runtime", MistAssemblyKind.Ambient), new MemberModifiers { IsSealed = true });
+
+        if(offered == "a conversion")
+        {
+            own.CastOperatorsList.Add(HandBuiltModel.Conversion(own, own, text));
+        }
+
+        Runs(parent, Call(null, Overloaded(parent, parent.TypeParametersList[0], text), HandBuiltRefinements.Local(parent.TypeParametersList[0], "k")));
+
+        if(offered == "an overload of its own")
+        {
+            _ = Method(derived, "Pick", own);
+        }
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData("its parameter", true)]
     [InlineData("a reference to its parameter", false)]
     [InlineData("a tuple", false)]
@@ -230,7 +312,7 @@ public sealed class ConvertedViewCopyTests
         var closed = written is TypeParameter ? element : handed == "a tuple as unknown" ? written : pair;
 
         Runs(parent, new InvocationExpression(HandBuiltModel.Node(),
-            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(owner, element), "l"), "Put", slots.Int), [value], slots.Int, method, [closed]));
+            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(HandBuiltModel.Class("Held", slots.Closed(owner, element)), "l"), "Put", slots.Int), [value], slots.Int, method, [closed]));
 
         Assert.Equal(copied, Copied(parent));
     }
@@ -258,7 +340,7 @@ public sealed class ConvertedViewCopyTests
         var method = new Method("Give", type, [], default) { DeclaringType = shelf };
 
         Runs(parent, new InvocationExpression(HandBuiltModel.Node(),
-            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(shelf, element), "l"), "Give", type), [], type, method, []));
+            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(HandBuiltModel.Class("Held", slots.Closed(shelf, element)), "l"), "Give", type), [], type, method, []));
 
         Assert.Equal(copied, Copied(parent));
     }
@@ -317,7 +399,10 @@ public sealed class ConvertedViewCopyTests
 
     [Theory]
     [InlineData("a value", true)]
+    [InlineData("a field of a value", true)]
     [InlineData("a value handed beside an overload", false)]
+    [InlineData("a method of a value", false)]
+    [InlineData("a value joined to text", false)]
     [InlineData("a list", false)]
     [InlineData("a tuple", false)]
     public void ABaseStaysGenericWhereCodeOutsideItWouldMeanAnotherThing(string read, bool copied)
@@ -330,7 +415,14 @@ public sealed class ConvertedViewCopyTests
         parent.FieldsList.Add(field);
         var value = new FieldReferenceExpression(HandBuiltModel.Node(), field, TypeSubstitution.ForReceiver(slots.Closed(parent, view)).Apply(type, interner: null));
 
-        Runs(derived, read == "a value handed beside an overload" ? Call(null, Overloaded(derived, view, HandBuiltModel.Class("Y", view)), value) : value);
+        Runs(derived, read switch
+        {
+            "a field of a value" => Read(value, new Field("N", slots.Int, default, default) { DeclaringType = box }),
+            "a value handed beside an overload" => Call(null, Overloaded(derived, view, HandBuiltModel.Class("Y", view)), value),
+            "a method of a value" => Call(value, Method(box, "Go")),
+            "a value joined to text" => new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(slots.Refinements.String, "a"), BinaryOperatorKind.Add, value, slots.Refinements.String),
+            _ => value,
+        });
 
         Assert.Equal(copied, Copied(parent));
     }
@@ -491,7 +583,22 @@ public sealed class ConvertedViewCopyTests
 
     private static void Runs(ClassType owner, Expression value)
     {
-        owner.MethodsList.Add(new Method($"Go{owner.MethodsList.Count}", UnknownType.Instance, [], default) { DeclaringType = owner, Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(value)) });
+        Does(owner, HandBuiltRefinements.Evaluate(value));
+    }
+
+    private static void Does(ClassType owner, Statement statement)
+    {
+        owner.MethodsList.Add(new Method($"Go{owner.MethodsList.Count}", UnknownType.Instance, [], default) { DeclaringType = owner, Body = HandBuiltModel.Block(statement) });
+    }
+
+    private static MemberAccessExpression Read(Expression receiver, Field field)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
+    }
+
+    private Method Lending(IMistType type)
+    {
+        return new Method("Lend", slots.Int, [new Parameter("k", type, new ParameterModifier(false, true, default, ByRefDirection.Ref))], default) { DeclaringType = parent };
     }
 
     private static InvocationExpression Call(Expression? receiver, Method method, params Expression[] arguments)
@@ -578,7 +685,12 @@ public sealed class ConvertedViewCopyTests
 
     private ClassType Derived(ClassType owner)
     {
-        var derived = HandBuiltModel.Class($"H{owner.Name[..^2]}", slots.Closed(owner, view));
+        return Named($"H{owner.Name[..^2]}", slots.Closed(owner, view));
+    }
+
+    private ClassType Named(string name, ConstructedType over)
+    {
+        var derived = HandBuiltModel.Class(name, over);
         unit.Types.Add(derived);
         _ = slots.Refinements.Built.Model.RegisterType(derived);
         return derived;

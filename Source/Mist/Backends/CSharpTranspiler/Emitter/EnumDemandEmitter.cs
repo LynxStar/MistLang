@@ -17,14 +17,14 @@ internal static class EnumDemandEmitter
 {
     public static string Call(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{Maker(member)}()";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{Maker(member)}()";
     }
 
     public static void Emit(
         EnumType type, EnumMember member, IReadOnlySet<MemberAccessExpression> inlined, EnumMemberDemand demand, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = IdentifierSpelling.Of(type.Name);
-        var field = $"{TypeNameEmitter.Emit(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
+        var field = $"{TypeNameEmitter.EmitNamed(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
         var busy = IdentifierSpelling.Generated(member.Name, "Busy");
         var isRepeatable = demand.IsRepeatable(member);
 

@@ -119,7 +119,7 @@ internal static class EnumEmitter
 
     private static string Q(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
     }
 
     private static IEnumerable<EnumMember> Declared(EnumType type)

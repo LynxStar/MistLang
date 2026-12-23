@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -100,6 +101,24 @@ public sealed class ConvertedViewCopyTests
         var negate = new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", parent)], default) { DeclaringType = parent };
 
         Assert.StartsWith("Probe.Base<object>.", OperatorMethods.Call(negate, slots.Closed(parent, UnknownType.Instance), ["held"], diagnostics: null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnEnumNestedInACopyClosedWithUnknownNamesTheClassForItsMembers()
+    {
+        var kind = new EnumType("Kind", "Probe", null, parent, null) { UnderlyingType = slots.Int, Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) };
+        kind.MembersList.Add(new EnumMember("A", isDefault: true, HandBuiltModel.Literal(slots.Int, 1L)));
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        var instance = Assert.Single(UnionSpecialization.InstancesOf(parent));
+        using var copy = UnionSpecialization.For(instance);
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
+        var writer = new CSharpWriter();
+
+        EnumEmitter.Emit(kind, writer, new DiagnosticBag());
+
+        Assert.Contains($"ReferenceEquals(this, Probe.{UnionSpecialization.NameOf(slots.Closed(parent, view))}.Kind.A)", writer.ToString(), StringComparison.Ordinal);
     }
 
     private void Hold(string holding, ClassType derived)

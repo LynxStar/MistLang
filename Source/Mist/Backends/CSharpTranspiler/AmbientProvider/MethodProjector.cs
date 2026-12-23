@@ -102,6 +102,7 @@ internal static class MethodProjector
             IsClrStaticInterfaceSlot = IsStaticInterfaceSlot(method),
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method, nativeOverride is not null),
+            ClrHidesAttribute = ClrAttributes.AnyUnreadable(method.GetCustomAttributesData()),
         };
 
         projected.TypeParametersList.AddRange(typeParameters);

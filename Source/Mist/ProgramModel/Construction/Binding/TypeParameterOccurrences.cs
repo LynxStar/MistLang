@@ -124,6 +124,24 @@ internal static class TypeParameterOccurrences
         };
     }
 
+    public static bool BearsCapture(IMistType type)
+    {
+        return type switch
+        {
+            CapturedValue => true,
+            ConstructedType constructed => constructed.TypeArguments.Any(BearsCapture)
+                || (constructed.Enclosing is { } enclosing && BearsCapture(enclosing)),
+            UnionType union => union.Constituents.Any(BearsCapture),
+            NamedTupleType named => named.ElementTypes.Any(BearsCapture),
+            TupleType tuple => tuple.ElementTypes.Any(BearsCapture),
+            FunctionType function => function.ParameterTypes.Any(BearsCapture) || BearsCapture(function.ReturnType),
+            RefinedType refined => BearsCapture(refined.BaseType),
+            LiftedType { Value: TypePackValue pack } => pack.Elements.Any(BearsCapture),
+            TypeAlias { AliasedType: { } aliased } => BearsCapture(aliased),
+            _ => false,
+        };
+    }
+
     private static bool BearsUnknownArgument(ConstructedType constructed)
     {
         var parameters = (constructed.Definition as IHasTypeParameters)?.TypeParametersList;

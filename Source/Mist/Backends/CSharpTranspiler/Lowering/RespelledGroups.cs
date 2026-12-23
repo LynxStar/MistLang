@@ -80,6 +80,11 @@ internal static class RespelledGroups
             receiverType = OpenOwner(restated);
         }
 
+        if(reference.Receiver is ThisExpression && BodyEmitter.EnclosingType is StructType host && AbstractDispatch.RouteName(method, reference.Receiver) is not null)
+        {
+            receiverType = OpenOwner(host);
+        }
+
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
         if(absorbing is not null)
         {

@@ -278,8 +278,9 @@ internal static class QualifiedCall
         var type = restating!.Value.Type;
 
         // A subclass can reimplement this closing after the restated body is emitted.
-        var dispatchesDefault = throughDefault && type is ClassType && selected is Method method
-            && (method.SourceDeclaration ?? method).Body is not null;
+        var dispatchesDefault = throughDefault && selected is Method method && (method.SourceDeclaration ?? method).Body is not null
+            && (type is ClassType || (AbstractDispatch.Dispatched(method) && QualifiedAnswers.At(type, closing, method) is { Member: Method { DeclaringType: AbstractType } }
+                && Plain(type, method, substitution) is null or { DeclaringType: AbstractType }));
 
         return dispatchesDefault || QualifiedAnswers.Splits(type, QualifiedAnswers.SlotOwner(selected)!)
             || DefaultSlots.CompetingClosings(OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1

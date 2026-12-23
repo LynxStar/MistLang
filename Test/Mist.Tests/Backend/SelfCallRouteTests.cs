@@ -90,6 +90,46 @@ public sealed class SelfCallRouteTests
         Assert.Equal($"SizeǀRestatedǀProbe_ISized_Const_{picked}", QualifiedCall.Name(both, size, At(picked)));
     }
 
+    [Theory]
+    [InlineData(false, 1, "((Probe.ISized)this).Size(1)")]
+    [InlineData(true, 1, "((Probe.ISized)__receiver).Size(1)")]
+    [InlineData(false, 2, "return Size(r);")]
+    public void AStructsRestatedDefaultCastsOnlyWhereTheDefaultAnswersItsClosing(bool group, long at, string call)
+    {
+        var ring = Ring(slots, out var capacity);
+        size.ParametersList.Add(new Parameter("r", slots.Closed(ring, n)));
+        var both = HandBuiltModel.Struct("Both");
+        both.Modifiers = Public;
+        foreach(var value in new long[] { 2, 1 })
+        {
+            var taken = slots.Closed(ring, slots.Literal(value));
+            var child = new AbstractType($"IAt{value}", "Probe", new Scope(null), null, null) { Modifiers = Public };
+            child.BaseAbstractTypes.Add(At(value));
+            _ = Declare(child, $"Run{value}", group ? new FunctionReferenceExpression(HandBuiltModel.Node(), null, size, new FunctionType([taken], slots.Int))
+                : Call(size, [], [HandBuiltRefinements.Local(taken, "r")], [taken]));
+            both.BaseAbstractTypes.Add(child);
+        }
+
+        Declare(both, "Size", HandBuiltModel.Literal(slots.Int, 3L)).ParametersList.Add(new Parameter("r", slots.Closed(ring, slots.Literal(2))));
+        using var routes = SlotRoutes.Enter([n, capacity]);
+
+        var lines = Body(both);
+
+        Assert.Contains(lines, line => line.Contains(call.Replace($"({at})", $"({at}, {(group ? "__arg0" : "r")})", StringComparison.Ordinal), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AStructsCopyOfADefaultCallsItsParentsSlotAtTheValueItWasGiven()
+    {
+        var (parent, k, foo) = Sized("IBase<>", "Foo");
+        sized.BaseAbstractTypes.Add(slots.Closed(parent, n));
+        _ = Declare(sized, "Twice", Call(foo, [], [], []));
+        var both = Reaching(HandBuiltModel.Struct("Both"), HandBuiltModel.Literal(slots.Int, 1L));
+        using var routes = SlotRoutes.Enter([n, k]);
+
+        Assert.Contains("return FooǀDispatchǀProbe_IBase(__N);", Body(both));
+    }
+
     private (AbstractType Type, TypeParameter Slot, Method Member) Sized(string name, string member)
     {
         var type = (AbstractType)HandBuiltSlots.Generic(new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public }, "N", slots.Int);

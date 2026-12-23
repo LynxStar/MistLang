@@ -53,7 +53,7 @@ internal static partial class AbstractDispatch
 
         if(RouteName(method, receiver) is not null)
         {
-            return new ConstructedType(definition, definition.TypeParametersList);
+            return StructRoute(method, receiver)?.Reached ?? new ConstructedType(definition, definition.TypeParametersList);
         }
 
         if(AbstractClosingEmitter.Closing(selected) is { } chosen)
@@ -93,9 +93,10 @@ internal static partial class AbstractDispatch
         }
 
         var read = bound ?? (receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag()));
-        var kept = route is null || routing is not { } routes ? [] : routes.Kept[method.SourceDeclaration ?? method];
-        var factories = routing is { } routed ? KeptFactories(kept, routed.Closing) : [];
-        return [.. kept.Select(parameter => $"default({TypeNameEmitter.Emit(parameter)})!"), .. ConstructorWitnesses.Arguments(factories, closing),
+        var routes = route is null ? null : StructRoute(method, receiver)?.Routes ?? routing;
+        var kept = routes?.Kept[method.SourceDeclaration ?? method] ?? [];
+        var factories = routes is null ? [] : KeptFactories(kept, routes.Closing);
+        return [.. kept.Select(parameter => $"default({TypeNameEmitter.Emit(SlotRoutes.Argument(closing, parameter) ?? parameter)})!"), .. ConstructorWitnesses.Arguments(factories, closing),
             .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => ReadSlot(closing, slot, Held(receiver, enclosing), read, diagnostics))];
     }
 
@@ -303,15 +304,10 @@ internal static partial class AbstractDispatch
         foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete, typeRouted: true))
         {
             var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
-            var members = definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
-                .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
-                    concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
-                .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing, member) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
-                .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
-            var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) : members.Exists(each => each.Shadowed);
+            var members = Members(concrete, definition, closings, fillers);
+            var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) || DispatchedFromCopy(concrete, members) : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
-            var routes = hosted ? new Routes(spelled, closings[0], KeptByRoute(emitted, closings[0])) : null;
+            var routes = hosted ? new Routes(concrete, spelled, closings[0], KeptByRoute(emitted, closings[0])) : null;
 
             foreach(var each in emitted)
             {
@@ -452,7 +448,7 @@ internal static partial class AbstractDispatch
 
         return routing is { } routes && receiver is null or ThisExpression && declared is not null && routes.Kept.ContainsKey(declared)
             ? RouteName(declared, routes.Spelled)
-            : null;
+            : StructRoute(method, receiver) is { } sibling ? RouteName(declared!, sibling.Routes.Spelled) : null;
     }
 
     public static string? CopiedSlot(IMistType type, DiagnosticBag diagnostics)
@@ -651,13 +647,15 @@ internal static partial class AbstractDispatch
         return string.Join("_", new string(letters).Split('_', StringSplitOptions.RemoveEmptyEntries));
     }
 
-    private sealed record Routes(string Spelled, ConstructedType Closing, Dictionary<Method, List<TypeParameter>> Kept);
+    private sealed record Routes(ConcreteType Owner, string Spelled, ConstructedType Closing, Dictionary<Method, List<TypeParameter>> Kept);
 
     private sealed record Answering(Method Member, List<(ConstructedType Closing, Method? Answer)> Answers, bool Shadowed)
     {
         public bool AllDefault => Answers.TrueForAll(each => Defaults(Member, each.Answer));
 
         public bool SomeDefault => Answers.Exists(each => Defaults(Member, each.Answer));
+
+        public bool Uniform => !SomeDefault && Answers.TrueForAll(each => ReferenceEquals(each.Answer, Answers[0].Answer));
 
         public bool NeedsHostedDefault(ConcreteType owner)
         {

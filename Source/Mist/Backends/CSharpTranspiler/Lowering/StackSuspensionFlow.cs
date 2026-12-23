@@ -20,6 +20,8 @@ internal sealed class StackSuspensionFlow(
 
     private readonly object[] all = [.. slots.All, .. locals.Where(local => slots.Required(new LocalStoragePath(local)).Count == 0)];
 
+    private readonly Dictionary<LocalDeclarationStatement, IReadOnlyList<Expression>> owed = new(ReferenceEqualityComparer.Instance);
+
     public static State Entry => new(Nothing, Nothing, Nothing);
 
     public State Join(State left, State right)
@@ -52,6 +54,11 @@ internal sealed class StackSuspensionFlow(
         if(Holds(step))
         {
             state = state with { Held = state.Held.Add(step.Node), Lost = state.Lost.Remove(step.Node) };
+        }
+
+        if(Owed(step) is { Count: > 0 } released)
+        {
+            state = state with { Held = state.Held.Except(released), Lost = state.Lost.Except(released) };
         }
 
         var written = Written(step).ToList();
@@ -89,6 +96,27 @@ internal sealed class StackSuspensionFlow(
         return step is { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop }
             ? Iterates(loop) && state.Lost.Contains(loop) ? [loop.Collection] : []
             : Operands(step).Where(state.Lost.Contains);
+    }
+
+    /// <summary>
+    /// The stack-only temporaries a declaration releases once its initializer has been evaluated.
+    /// </summary>
+    public IReadOnlyList<Expression> Owed(FlowStep step)
+    {
+        if(step is not { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Initializer: { } initializer } declaration }
+            || !ReferenceEquals(step.Variable, declaration.Local))
+        {
+            return [];
+        }
+
+        if(!owed.TryGetValue(declaration, out var temporaries))
+        {
+            temporaries = [.. LentValues.InitializerReceivers(initializer).Concat(LentValues.ArgumentTemporaries(initializer).Select(lent => lent.Value))
+                .Where(value => RefStructs.Is(value.Type))];
+            owed.Add(declaration, temporaries);
+        }
+
+        return temporaries;
     }
 
     private static bool Holds(FlowStep step)

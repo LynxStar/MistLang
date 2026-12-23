@@ -232,6 +232,19 @@ internal static class StackSuspensions
                     step.Node is ForEachStatement ? "the loop that iterates it awaits" : "it is evaluated before the await and used after it");
             }
 
+            foreach(var temporary in flow.Owed(step).Where(state.Lost.Contains))
+            {
+                record(temporary, temporary.Node, EscapeAnalyzer.Describe(temporary), "the declaration that makes it releases it after the await");
+            }
+
+            if(step is { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declared } && ReferenceEquals(step.Variable, declared.Local))
+            {
+                foreach(var argument in BodyEmitter.StackOnlyArguments(declared, kept: true))
+                {
+                    record(argument, argument.Node, EscapeAnalyzer.Describe(argument), $"'{declared.Local.Name}' may keep it until its scope ends");
+                }
+            }
+
             if(step is { Kind: FlowStepKind.Leave, Node: Block block })
             {
                 foreach(var declaration in Released(block, state, step, flow))

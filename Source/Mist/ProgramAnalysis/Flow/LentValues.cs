@@ -168,6 +168,12 @@ internal static class LentValues
             .Select(lent => lent.Value);
     }
 
+    public static IEnumerable<(Expression Value, Expression Taker)> ArgumentTemporaries(Expression initializer)
+    {
+        return Nodes([initializer]).OfType<Expression>().SelectMany(taker => Of(taker)
+            .Where(lent => PatternBindings.Temporary(lent.Value)).Select(lent => (lent.Value, taker)));
+    }
+
     public static List<Expression> Initializing(Expression initializer)
     {
         var kept = Kept(initializer);

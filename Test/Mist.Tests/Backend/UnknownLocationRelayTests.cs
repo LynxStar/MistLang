@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -195,6 +196,35 @@ public sealed class UnknownLocationRelayTests
 
         Assert.StartsWith($"view.{UnknownLocationRelays.Of(call)?.Name}(held", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
         Assert.EndsWith($"(object item) => (({TypeNameEmitter.Emit(closing)})this).Pick(({element.Name})item);", Emit(two), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AParamsCollectionTheRuntimeBinderCannotExpandIsBuiltInsideTheClass()
+    {
+        var box = Box(out _, out _);
+        var list = new AbstractType("IReadOnlyList<>", "System.Collections.Generic", new Scope(null), null, null);
+        var count = DeclarationFragments.Method(box, "Count", shape.Integer);
+        count.ParametersList.Add(new Parameter("items", new ConstructedType(list, [shape.Integer])) { IsFlattened = true });
+        var call = Call(View(box), count, [HandBuiltModel.Literal(shape.Integer), HandBuiltModel.Literal(shape.Integer)]);
+        var none = Call(View(box), count, []);
+        using var relays = UnknownLocationRelays.Enter([call, none]);
+        var (name, integer) = (UnknownLocationRelays.Of(call)?.Name, TypeNameEmitter.Emit(shape.Integer));
+
+        Assert.NotNull(name);
+        Assert.StartsWith($"view.{name}(({integer}[])[", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Equal($"view.{name}(({integer}[])[])", BodyEmitter.Render(none, new DiagnosticBag()));
+        Assert.EndsWith($"{name}(object items) => this.Count([.. (System.Array.ConvertAll(({integer}[])items, __part0 => __part0))]);", Emit(box), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AParamsArrayTheClosingDoesNotTypeIsLeftToTheRuntimeBinder()
+    {
+        var box = Box(out _, out _);
+        var count = DeclarationFragments.Method(box, "Count", shape.Integer);
+        count.ParametersList.Add(new Parameter("items", SizedSequenceTypes.ArrayOf(shape.Integer, null)) { IsFlattened = true });
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), count, [HandBuiltModel.Literal(shape.Integer)])]);
+
+        Assert.Empty(Emit(box));
     }
 
     [Theory]

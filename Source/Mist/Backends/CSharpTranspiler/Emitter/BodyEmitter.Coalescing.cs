@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
         var fallback = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type))) ?? coalesce.Type;
         using var viewed = ThroughAncestor(coalesce.Right, fallback);
 
-        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
+        if(EmitDelegateEntry(coalesce.Right, fallback, writer, diagnostics) || EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
         {
             return;
         }

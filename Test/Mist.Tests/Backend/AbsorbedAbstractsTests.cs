@@ -452,12 +452,14 @@ public sealed class AbsorbedAbstractsTests
     public void ADefaultThatMayWriteItsStruct_AnswersItsClosingOnTheStructItself(bool competing, bool isReadonly, bool isReadonlyDefault, bool answers)
     {
         var (say, tag) = (Abstract("ISay"), Abstract("ITag"));
-        var next = new Method("Next", model.Type("Int32"), [], DeclarationFragments.Public with { IsReadonly = isReadonlyDefault })
+        var step = new Method("Step", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = say };
+        var next = new Method("Next", step.ReturnType, [], DeclarationFragments.Public with { IsReadonly = isReadonlyDefault })
         {
             DeclaringType = say,
-            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), step), [], step.ReturnType, step, []), step.ReturnType)),
         };
-        say.MethodsList.Add(next);
+        say.MethodsList.AddRange([next, step]);
         _ = Default(tag, "Next");
         var type = new StructType("Leaf", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsReadonly = isReadonly } };
         if(competing)

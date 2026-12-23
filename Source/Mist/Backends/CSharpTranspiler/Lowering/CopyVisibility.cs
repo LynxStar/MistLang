@@ -16,7 +16,7 @@ internal static class CopyVisibility
     {
         var closing = TypeSubstitution.ForMethod(method, arguments);
 
-        return arguments.All(argument => Sites(argument).All(site => IsEmitted(site) || Names(declaring, site)))
+        return arguments.All(argument => Sites(argument).All(site => IsEmitted(site) || Names(declaring, site.Access, site.Owner)))
             && method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
                 .All(type => Admits(declaring, closing.Apply(type, interner: null)));
     }
@@ -44,12 +44,17 @@ internal static class CopyVisibility
         };
     }
 
-    private static bool Names(MemberType declaring, Site site)
+    public static bool Names(MemberType declaring, IMistType type)
     {
-        return site.Access switch
+        return Sites(type).All(site => Names(declaring, site.Access, site.Owner));
+    }
+
+    public static bool Names(MemberType declaring, Accessibility access, IMistType? owner)
+    {
+        return access switch
         {
-            Accessibility.Private => Levels(declaring).Any(level => ReferenceEquals(level.Type, site.Owner)),
-            Accessibility.Protected => Inherits(declaring, site.Owner),
+            Accessibility.Private => Levels(declaring).Any(level => ReferenceEquals(level.Type, owner)),
+            Accessibility.Protected => Inherits(declaring, owner),
             _ => true,
         };
     }

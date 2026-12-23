@@ -333,7 +333,7 @@ public sealed class ClosingPropertyEmissionTests
         var subject = guarded ? CopyOf("a", emitted) : "a";
         Assert.NotEqual(number, subject);
         Assert.Contains($"{number} == 0 ? ref n0 : ref ({number} == 1 ? ref n1 : ref (", emitted, StringComparison.Ordinal);
-        Assert.Single(Regex.Matches(emitted, @"(__e\d+) = \w+\.Size : \1").Select(read => read.Value).Distinct());
+        _ = Assert.Single(Regex.Matches(emitted, @"(__e\d+) = \w+\.Size : \1").Select(read => read.Value).Distinct());
         Assert.Equal(2, emitted.Split($" = {subject}.Size : ").Length - 1);
     }
 

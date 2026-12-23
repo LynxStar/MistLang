@@ -184,6 +184,27 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Theory]
+    [InlineData(10, false, 1)]
+    [InlineData(30, true, 0)]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredHoweverDeepAFiniteChainGoesWhileItsNameIsHeldInSize(int links, bool doubles, int registered)
+    {
+        var link = shapes.Type("Link");
+        var held = Parameter(link);
+        Write(link, shapes.String);
+
+        foreach(var ordinal in Enumerable.Range(0, links))
+        {
+            var next = shapes.Type($"Link{ordinal}");
+            Write(next, new TupleType([held, doubles ? held : shapes.Integer]));
+            held = Parameter(next);
+        }
+
+        var runtime = RegistrarFor(Construct(Top(), held));
+
+        Assert.Equal(registered, runtime.Split("if(type == typeof(").Length - 1);
+    }
+
+    [Theory]
     [InlineData(17, 17)]
     [InlineData(300, 1)]
     public void DeclaredDefaultOfAGenericStruct_IsRegisteredForEveryPairNoCallTies(int types, int calls)

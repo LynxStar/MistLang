@@ -15,14 +15,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// arguments of one closing are followed together with those of the declarations around it
 /// (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once per call
 /// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. A
-/// generic that nests itself has no finite list of closings, so the ones reached by nesting are followed shallowest first
-/// up to <see cref="Limit"/> for each declaration, and to <see cref="Nesting"/> levels, or as deep as the source writes
-/// one, because a type's name can double with each level. Where no generic nests itself the list is finite and only its
-/// size is held, to <see cref="Paired"/> before that limit applies. The model also holds types that analysis derived from
-/// these, and following the written ones reaches those again, which then counts as reached from them, so only the
-/// <see cref="Derived"/> shallowest open ones are read. A type no single declaration closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The
-/// program may never form such a pair, so one that breaks a constraint between its arguments is dropped: C# refuses to
-/// name it. A captured value a C# name would spell is not followed, since only the capturing body can name it.
+/// generic that nests itself has no finite list of closings, so the ones reached by nesting are followed shallowest
+/// first up to <see cref="Limit"/> for each declaration, and to <see cref="Nesting"/> levels, or as deep as the source
+/// writes one. Where no generic nests itself the list is finite and is followed however deep it goes. Only its size is
+/// held: to <see cref="Paired"/> pairs and as many nestings before those limits apply, and past <see cref="Nesting"/>
+/// levels to <see cref="Spelled"/> parts in all, because a type's name can double with each level. The model also holds
+/// types that analysis derived from these, and following the written ones reaches those again, which then counts as
+/// reached from them, so only the <see cref="Derived"/> shallowest open ones are read. A type no single declaration
+/// closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The program may never form such a
+/// pair, so one that breaks a constraint between its arguments is dropped: C# refuses to name it. A captured value a C#
+/// name would spell is not followed, since only the capturing body can name it.
 /// </summary>
 internal sealed class DefaultClosings
 {
@@ -31,6 +33,8 @@ internal sealed class DefaultClosings
     private const int Paired = 16 * Limit;
 
     private const int Nesting = 6;
+
+    private const int Spelled = 64 * Paired;
 
     private const int Derived = 16;
 
@@ -44,6 +48,7 @@ internal sealed class DefaultClosings
     private readonly Dictionary<ConstructedType, bool> admitted = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, int[]> shallower = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<IMistType, int> depths = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IMistType, int> sizes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(IMistType, TypeSubstitution), string?> read = [];
     private readonly Dictionary<(IMistType, bool), string> names = [];
     private readonly TypeInterner interner = new();
@@ -51,6 +56,7 @@ internal sealed class DefaultClosings
     private int nesting = Nesting;
     private int paired;
     private int nested;
+    private int spelled;
     private int queued;
 
     private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
@@ -173,7 +179,7 @@ internal sealed class DefaultClosings
 
         nesting = closed.Where(fill => fill.IsWritten).SelectMany(fill => fill.Arguments).Select(Depth).Append(nesting).Max();
 
-        foreach(var fill in closed.OrderByDescending(fill => fill.IsWritten).Where(fill => IsKept(fill.Owner, fill.Arguments.Max(Depth), fill.IsWritten)))
+        foreach(var fill in closed.OrderByDescending(fill => fill.IsWritten).Where(fill => IsKept(fill.Owner, fill.Arguments, fill.IsWritten)))
         {
             Enqueue(fill, fill.Arguments, fill.IsWritten);
         }
@@ -214,16 +220,20 @@ internal sealed class DefaultClosings
     {
         var arguments = fill.Arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 
-        if(IsKept(fill.Owner, arguments.Max(Depth), isBounded) && arguments.TrueForAll(IsAdmitted)
+        if(IsKept(fill.Owner, arguments, isBounded) && arguments.TrueForAll(IsAdmitted)
             && Holds(fill.Own, TypeSubstitution.ForParameters(fill.Parameters, arguments)))
         {
             Enqueue(fill, arguments, isBounded);
         }
     }
 
-    private bool IsKept(TypeParameter owner, int depth, bool isBounded)
+    private bool IsKept(TypeParameter owner, IReadOnlyList<IMistType> arguments, bool isBounded)
     {
-        return depth <= nesting && (isBounded || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit);
+        var depth = arguments.Max(Depth);
+
+        return depth > nesting
+            ? isBounded && spelled + arguments.Sum(argument => (long)Size(argument)) <= Spelled
+            : isBounded || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit;
     }
 
     private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isBounded)
@@ -242,6 +252,10 @@ internal sealed class DefaultClosings
             {
                 _ = shallower.TryAdd(fill.Owner, new int[nesting + 1]);
                 shallower[fill.Owner][depth]++;
+            }
+            else if(depth > nesting)
+            {
+                spelled += arguments.Sum(Size);
             }
         }
     }
@@ -366,12 +380,28 @@ internal sealed class DefaultClosings
     {
         if(!depths.TryGetValue(type, out var depth))
         {
-            IEnumerable<IMistType> enclosing = type is ConstructedType { Enclosing: { } around } ? [around] : [];
-            depth = 1 + CarrierVisibility.Parts(type).Concat(enclosing).Select(Depth).DefaultIfEmpty().Max();
+            depth = 1 + Parts(type).Select(Depth).DefaultIfEmpty().Max();
             depths[type] = depth;
         }
 
         return depth;
+    }
+
+    private int Size(IMistType type)
+    {
+        if(!sizes.TryGetValue(type, out var size))
+        {
+            size = (int)Math.Min(1 + Parts(type).Sum(part => (long)Size(part)), Spelled + 1);
+            sizes[type] = size;
+        }
+
+        return size;
+    }
+
+    private static IEnumerable<IMistType> Parts(IMistType type)
+    {
+        IEnumerable<IMistType> enclosing = type is ConstructedType { Enclosing: { } around } ? [around] : [];
+        return CarrierVisibility.Parts(type).Concat(enclosing);
     }
 
     private sealed record Closing(TypeParameter Owner, string Name, TypeSubstitution Arguments, bool IsBounded);

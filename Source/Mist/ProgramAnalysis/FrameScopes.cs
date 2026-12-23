@@ -29,7 +29,7 @@ internal static class FrameScopes
                 => Held(access.Receiver, locals),
             ExtensionPropertyAccessExpression extension => Held(extension.Receiver, locals),
             InvocationExpression call when RefStructs.Is(call.Type)
-                => Narrowest([Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             NewExpression creation when RefStructs.Is(creation.Type)
                 => Narrowest([.. Lent(creation.Arguments, creation.Constructor?.ParametersList, locals),
                     .. creation.Initializer.Select(entry => Held(entry.Value, locals))]),
@@ -101,7 +101,7 @@ internal static class FrameScopes
 
     private static string? LentReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
-        return call.Signature is { ClrReceiver.IsRef: true } && Operands.ReceiverOf(call) is { } receiver
+        return call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } } && Operands.ReceiverOf(call) is { } receiver
             ? ReferenceReceivers.Temporary(call) ?? Referent(receiver, locals)
             : null;
     }

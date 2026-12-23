@@ -66,6 +66,8 @@ internal sealed partial class LifetimePlan
 
     public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites).OfType<PatternHandoff>();
 
+    public IEnumerable<RelevantPatternLifetime> ReleasedCallResults => bound.Values.SelectMany(sites => sites).OfType<RelevantPatternLifetime>();
+
     public IReadOnlyList<PatternLifetime> Bound(object scope)
     {
         return bound.TryGetValue(scope, out var sites) ? sites : [];

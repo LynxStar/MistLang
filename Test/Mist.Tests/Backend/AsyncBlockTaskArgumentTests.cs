@@ -49,6 +49,19 @@ public sealed class AsyncBlockTaskArgumentTests
         Assert.StartsWith("System.Threading.Tasks.Task.Run<System.Threading.Tasks.Task<int>>(() =>", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ALiftThatProducesAnOptionalTaskKeepsTheTaskItProduces()
+    {
+        var held = Produced("optional task");
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(
+            new AsyncExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(new LocalVariable("held", held)), Task(held), isLift: true), writer, new DiagnosticBag());
+
+        Assert.Equal("System.Threading.Tasks.Task.Run<System.Threading.Tasks.Task<int>?>(() => held)", writer.ToString());
+    }
+
     private ConstructedType Task(IMistType held)
     {
         return new ConstructedType(built.Type("Task<>"), [held]);

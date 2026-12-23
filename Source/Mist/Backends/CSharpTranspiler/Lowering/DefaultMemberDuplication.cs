@@ -105,11 +105,22 @@ internal static class DefaultMemberDuplication
                 if(mappings.Exists(mapping => mapping.TargetName == method.Name && ContextKeys.Same(mapping.Declarer, closing)
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
-                    if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                    if(!throughWith && !split && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
+                        && AncestorsCalling((StructType)type, closing, method) is { } callers)
                     {
-                        restated.Add(new RestatedDefault(method, path, closing,
-                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
+                        if(!AbstractDispatch.Dispatched(method))
+                        {
+                            var yields = HidesObjectMember(method, substitution);
+                            if(!yields || callers.Count > 0)
+                            {
+                                restated.Add(new RestatedDefault(method, path, closing,
+                                    GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers, YieldsByName: yields));
+                            }
+                        }
+                        else if(first && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(each => each.FullyQualifiedName, StringComparer.Ordinal).Count() <= 1)
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing, CalledFrom: callers));
+                        }
                     }
 
                     continue;
@@ -278,17 +289,18 @@ internal static class DefaultMemberDuplication
     }
 
     /// <summary>
-    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves. Struct
-    /// inheritance overrides nothing, so those bodies keep the default where the struct's closing runs the mapped member.
+    /// The ancestors above every <c>with</c> block that maps the slot whose bodies call its default on themselves, or null
+    /// where none of them has the default as a member. Struct inheritance overrides nothing and a mapping answers only its
+    /// closing, so those bodies, and a call by name on the struct, keep the default where the closing runs the mapped member.
     /// </summary>
-    private static List<StructType> AncestorsCalling(StructType derived, IMistType closing, Method slot)
+    private static List<StructType>? AncestorsCalling(StructType derived, IMistType closing, Method slot)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(derived).ToList();
         var mapper = chain.FindLastIndex(link => link.Type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
             mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing))));
         var lister = chain.FindLastIndex(link => QualifiedAnswers.Lists(link.Type, link.Substitution, closing));
 
-        return [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
+        return lister <= mapper ? null : [.. chain.Take(lister + 1).Skip(mapper + 1).Select(link => link.Type).OfType<StructType>()
             .Where(ancestor => SourceBodies.OfMembers(ancestor).Any(body => BodyWalker.DescendantsAndSelf(body.Root).Any(node => CallsOnSelf(node, slot))))];
     }
 
@@ -523,4 +535,4 @@ internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
     bool AnswersClosing = false, bool Forwarded = false,
-    IReadOnlyList<StructType>? CalledFrom = null);
+    IReadOnlyList<StructType>? CalledFrom = null, bool YieldsByName = false);

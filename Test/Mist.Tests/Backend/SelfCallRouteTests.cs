@@ -154,6 +154,24 @@ public sealed class SelfCallRouteTests
     }
 
     [Fact]
+    public void ARoutedDefaultADerivedStructsWithBlockMaps_StaysCallableByName()
+    {
+        var root = Conforming(HandBuiltModel.Struct("Root"), 2);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = Public;
+        leaf.BaseType = root;
+        var own = Declare(leaf, "Own", HandBuiltModel.Literal(slots.Int, 3L));
+        leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, At(2), "Probe", [new MethodMapping(own, size, At(2))], [], HandBuiltModel.Node()));
+        using var routes = SlotRoutes.Enter([n]);
+
+        var kept = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
+
+        Assert.Empty(kept.CalledFrom!);
+        Assert.Contains($"public int {AbstractDispatch.RestatedCallName(size, leaf)}(int __N)", Body(leaf));
+        Assert.Contains("return this.Own();", Body(leaf));
+    }
+
+    [Fact]
     public void AStructsCopyOfADefaultCallsItsParentsSlotAtTheValueItWasGiven()
     {
         var (parent, k, foo) = Sized("IBase<>", "Foo");

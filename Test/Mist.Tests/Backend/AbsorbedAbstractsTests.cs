@@ -601,7 +601,7 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ADefaultNoBodyOfTheBaseCalls_IsNotCarriedWhereTheDerivedStructsWithBlockMapsIt()
+    public void ACallByNameOnAStructWhoseWithBlockMapsAnInheritedDefault_RunsTheDefault()
     {
         var hold = Contract("IHold", answered: true);
         var root = Struct("Root", null, hold);
@@ -609,7 +609,22 @@ public sealed class AbsorbedAbstractsTests
         _ = Map(middle, hold);
         Calls(middle, hold);
 
-        Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+        var kept = Assert.Single(DefaultMemberDuplication.For(middle, middle.MethodsList));
+
+        Assert.Empty(kept.CalledFrom!);
+        Assert.Equal(kept.GeneratedName, QualifiedCall.Name(middle, hold.MethodsList[0]));
+        Assert.Contains($"int {kept.GeneratedName}()", Emit(middle), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultNoBaseStructHasAsAMember_IsNotCarriedWhereAWithBlockMapsIt()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null);
+        _ = Map(root, hold);
+        var leaf = Struct("Leaf", root);
+
+        Assert.Empty(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)

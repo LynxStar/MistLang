@@ -16,6 +16,11 @@ internal sealed class OptionalApplicationRegistry
 
     public IReadOnlyList<OptionalApplication> Applications => applications;
 
+    public void Absorb(OptionalApplicationRegistry attempted)
+    {
+        applications.AddRange(attempted.applications);
+    }
+
     public void Record(IMistType inner, SyntaxNode node, Scope? boundIn = null)
     {
         applications.Add(new OptionalApplication(inner, node, boundIn));

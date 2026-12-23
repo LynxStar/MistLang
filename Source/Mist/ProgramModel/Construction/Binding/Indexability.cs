@@ -238,7 +238,7 @@ internal static class Indexability
 
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
-        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths)
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays = false)
     {
         var isRange = IsRange(index.Type);
         var constructed = Unwrapped(receiverType) as ConstructedType;
@@ -248,7 +248,7 @@ internal static class Indexability
             && index is TupleLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
             ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
                 new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
-            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
+            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType, retypesArrays: retypesArrays);
 
         if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
         {

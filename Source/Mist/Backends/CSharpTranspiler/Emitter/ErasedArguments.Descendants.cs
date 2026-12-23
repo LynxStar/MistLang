@@ -22,7 +22,7 @@ internal static partial class ErasedArguments
     private static bool CouldPass(IMistType held, IMistType tested)
     {
         return held is UnknownType or TypeParameter || Overlaps(held, tested) || Meets(held, tested) || Meets(tested, held)
-            || (known?.Types ?? []).Any(type => Joins(type, held, tested)) || MayJoinUnseen(held, tested);
+            || (known?.Descending(held, tested) ?? []).Any(type => Joins(type, held, tested)) || MayJoinUnseen(held, tested);
     }
 
     private static bool Meets(IMistType type, IMistType ancestor)
@@ -158,6 +158,51 @@ internal static partial class ErasedArguments
 
     private sealed record Known(IReadOnlyList<MistType> Types, IReadOnlyList<AbstractType> ArrayAbstracts, Known? Previous) : IDisposable
     {
+        private readonly Dictionary<IMistType, HashSet<MistType>> descendants = new(ReferenceEqualityComparer.Instance);
+
+        // Keyed by declaration because the closings Ancestors finds depend on the substitution in force, which Joins has to read at each test.
+        private Dictionary<IMistType, List<MistType>>? reaching;
+
+        public IEnumerable<MistType> Descending(IMistType held, IMistType tested)
+        {
+            return Of(Declaration(held)).Where(Of(Declaration(tested)).Contains);
+        }
+
+        private HashSet<MistType> Of(IMistType declaration)
+        {
+            if(!descendants.TryGetValue(declaration, out var found))
+            {
+                reaching ??= Reaching();
+                found = new HashSet<MistType>(
+                    reaching.Where(reached => ConversionRelation.IsIdentity(reached.Key, declaration)).SelectMany(reached => reached.Value),
+                    ReferenceEqualityComparer.Instance);
+                descendants.Add(declaration, found);
+            }
+
+            return found;
+        }
+
+        private Dictionary<IMistType, List<MistType>> Reaching()
+        {
+            var types = new Dictionary<IMistType, List<MistType>>(ReferenceEqualityComparer.Instance);
+
+            foreach(var type in Types)
+            {
+                foreach(var declaration in Ancestors(type).Select(Declaration).Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>())
+                {
+                    if(!types.TryGetValue(declaration, out var descending))
+                    {
+                        descending = [];
+                        types.Add(declaration, descending);
+                    }
+
+                    descending.Add(type);
+                }
+            }
+
+            return types;
+        }
+
         public void Dispose()
         {
             known = Previous;

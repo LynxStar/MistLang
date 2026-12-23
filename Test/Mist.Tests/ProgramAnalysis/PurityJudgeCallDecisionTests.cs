@@ -1,17 +1,11 @@
-// Tier 2 (Functional): call decisions of PurityJudge.Calls over hand-built bodies, judged through PurityAnalyzer.
+// PurityJudge.ChainedOf names the Implicit_Constructor of a base that declares no constructor by the base type itself.
+// A defaultable base's Field_Initializers are pure expressions (defaultability Requirement 6.1), so a pure constructor
+// may chain to it. Nothing holds those of a base over an intrinsic base pure (defaultability Requirement 9.8), so one
+// that keeps no pure promise makes the chain a refused call.
 //
-// A pure constructor that declares no chain, over a base class that declares no constructor, chains to the base's
-// Implicit_Constructor (defaultability Requirement 4.1), which PurityJudge.ChainedOf names by the base type itself.
-// A base over a Mist base is defaultable (defaultability Requirement 3.2), so its Field_Initializers are pure
-// expressions (defaultability Requirement 6.1) and the chain runs nothing a pure scope may not call (purity
-// Requirement 6.3). A base over an intrinsic base is a valid Non_Defaultable_Type (defaultability Requirement 9.8):
-// nothing holds its Field_Initializers pure, the chain runs them, and an unmarked one makes the chain a call the pure
-// constructor may not make, refused naming the base it chains to (purity Requirements 10.1 and 10.2).
-//
-// A method that is pure only while its receiver is frozen keeps the promise of a local readonly member: the judge
-// table admits it on an Own or Frozen receiver in a pure scope, and only on an Own one in a local or local readonly
-// scope, where a frozen input's state may not be read (purity Requirement 5.2). Requirement 10.2 has the refusal say
-// what the call would need, so a local scope is never told that a frozen receiver would do.
+// A method that is pure only while its receiver is frozen is admitted on a frozen receiver in a pure scope but not in a
+// local one, which may not read a frozen input's state (purity Requirement 5.2). The refusal says what the call would
+// need (purity Requirement 10.2), so it never tells a local scope that a frozen receiver would do.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;

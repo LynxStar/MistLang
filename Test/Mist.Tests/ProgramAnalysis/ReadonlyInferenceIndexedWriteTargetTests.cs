@@ -9,12 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// <see cref="ReadonlyInference.IndexedWriteTargetName"/> names the storage that an indexed write in a readonly
-/// context is rooted in. The readonly rule reports that name in MIST0256 ("Cannot write through an index into
-/// '{receiver}'"). The name is the field, or <c>this</c>, at the root of the receiver chain, followed through
-/// property reads, extension-property reads and nested indexing, because that is the storage the write reaches
-/// (purity Requirement 11.1 counts a write through anything the context does not own). A chain rooted in neither
-/// one has no name.
+/// MIST0256 names the storage an indexed write reaches (purity Requirement 11.1), so the name is followed through
+/// property reads, extension-property reads and nested indexing to the root of the receiver chain.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ReadonlyInferenceIndexedWriteTargetTests

@@ -13,13 +13,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="ReadonlyInference"/> infers for an unmarked member from the members an initializer
-/// block, an allocation with no constructor, a slice, a foreach, a user unary operator, an extension
-/// property and a from-end index call on its behalf, and from a write through an indexer, an extension
-/// property or a ref a call returns: readonly-contexts Requirements 10.8 and 11.5 judge each call by its
-/// status, a readonly context calls no setter and writes nothing it does not own, and purity Requirement
-/// 11.1 admits a local member on what the member owns while counting an initializer's setter and a store
-/// into an owned slot. Asked without a purity oracle, as the emitter asks before spelling C# <c>readonly</c>.
+/// Readonly-contexts Requirements 10.8 and 11.5 judge each call made on the member's behalf by its status, and a readonly
+/// context calls no setter and writes nothing it does not own. Purity Requirement 11.1 admits a local member on what the
+/// member owns, but still counts an initializer's setter and a store into an owned slot. Inference is asked without a
+/// purity oracle, as the emitter asks it before spelling C# <c>readonly</c>.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyInferenceReachTests

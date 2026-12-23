@@ -152,10 +152,9 @@ public sealed class ResourceTransferDecisionTests
     }
 
     /// <summary>
-    /// Extracting a Result keeps its active payload's cleanup obligation (specs/exceptions design), and
-    /// propagation transfers ownership as the matching early return would (exceptions Requirement 3.4). So the
-    /// statement holds a fresh Result it propagates or inspects, exactly once. A named Result stays with its
-    /// local, and one with nothing to release is not held.
+    /// Extracting a Result keeps its active payload's cleanup obligation (specs/exceptions design), and propagation
+    /// transfers ownership as the matching early return would (exceptions Requirement 3.4). A named Result stays with
+    /// its local, and one with nothing to release is not held.
     /// </summary>
     [Fact]
     public void AFreshResultCarrierIsHeldOnceByTheStatementThatPropagatesOrInspectsIt()

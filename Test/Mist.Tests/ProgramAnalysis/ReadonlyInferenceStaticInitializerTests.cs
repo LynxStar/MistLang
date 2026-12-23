@@ -11,11 +11,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="ReadonlyInference"/> infers for an unmarked member whose operations run another
-/// type's static initializers: the purity design's <c>TypeInitializer</c> counts a type's static
-/// initializers as one member that reading a static field runs, and that any use runs once the type
-/// declares a static constructor; readonly-contexts Requirement 10.8 then judges it by its status.
-/// A member of the type itself has already run that constructor for its own instantiation.
+/// Readonly-contexts Requirement 10.8 judges the static initializers <see cref="TypeInitializer"/> counts as one member
+/// by their status. A member of the type itself has already run its static constructor for its own instantiation.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyInferenceStaticInitializerTests

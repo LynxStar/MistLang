@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="UnseenWrites"/> puts outside a body's flow: storage a closure writes that is not its own, and
-/// storage a call, construction or ref local reaches that the flow cannot name. <see cref="FactHolderDecisionTests"/>
-/// holds the named-argument, ref-local alias and returned-ref cases; these are the remaining arms.
+/// <see cref="FactHolderDecisionTests"/> holds the named-argument, ref-local alias and returned-ref cases of
+/// <see cref="UnseenWrites"/>; these are the remaining arms.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class UnseenWriteDecisionTests

@@ -9,9 +9,8 @@ using static Mist.Tests.Helpers.PatternFragments;
 namespace Mist.Tests.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// Where a moving pattern in a switch arm makes its move (ownership-v3 Requirement 10.3 and 10.6): at the
-/// scrutinee, unless its arm has a guard that can fail after the match, when the move is the arm's, through
-/// every combinator between the pattern and the arm.
+/// A guard can fail after its pattern matches, so a guarded arm's moving pattern makes its move at the arm and not at
+/// the scrutinee (ownership-v3 Requirement 10.3 and 10.6).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class UsesTableGuardedMovingPatternTests

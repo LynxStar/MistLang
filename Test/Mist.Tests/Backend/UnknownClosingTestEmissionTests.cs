@@ -72,6 +72,7 @@ public sealed class UnknownClosingTestEmissionTests
     {
         var ring = UnknownViewDecisionTests.Generic("Ring<>", null, "N");
         ring.TypeParametersList[0].IsDependent = true;
+        ring.TypeParametersList[0].Domain = model.Type("Int32");
 
         Assert.Null(UnknownClosings.Of(new ConstructedType(ring, [UnknownType.Instance])));
         Assert.NotNull(UnknownClosings.Of(Asked));

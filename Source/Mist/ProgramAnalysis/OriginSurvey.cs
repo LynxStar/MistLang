@@ -17,6 +17,7 @@ internal sealed class OriginSurvey
 {
     private readonly HashSet<LocalVariable> aliased = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> assigned = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> elementsWritten = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> escaped = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, List<Expression>> refTargets = new(ReferenceEqualityComparer.Instance);
@@ -46,6 +47,8 @@ internal sealed class OriginSurvey
     public IReadOnlySet<LocalVariable> Aliased => aliased;
 
     public IReadOnlySet<LocalVariable> Assigned => assigned;
+
+    public IReadOnlySet<LocalVariable> ElementsWritten => elementsWritten;
 
     public IReadOnlySet<LocalVariable> Escaped => escaped;
 
@@ -324,7 +327,7 @@ internal sealed class OriginSurvey
         if(pattern?.Binding is { } binding)
         {
             var level = hops.Count == 0 ? scrutinee.Type : hops[^1].Field.Type;
-            bound[binding] = new Bound(scrutinee, hops, OwnedTypes.IsValue(level), Origins.Narrows(level, binding.Type));
+            bound[binding] = new Bound(scrutinee, hops, Origins.Narrows(level, binding.Type));
         }
 
         switch(pattern)
@@ -394,11 +397,15 @@ internal sealed class OriginSurvey
         if(argument is LocalReferenceExpression reference)
         {
             _ = aliased.Add(reference.Local);
+            return;
         }
-        else if(StructRoot(argument) is { } root)
+
+        if(Root(argument, OwnedTypes.IsValue) is { } root)
         {
             _ = aliased.Add(root);
         }
+
+        MarkElementsWritten(argument);
     }
 
     private void MarkHanded(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
@@ -456,19 +463,34 @@ internal sealed class OriginSurvey
 
     private void MarkStructAssigned(Expression? receiver)
     {
-        if(receiver is not null && StructRoot(receiver) is { } root)
+        if(receiver is null)
+        {
+            return;
+        }
+
+        if(Root(receiver, OwnedTypes.IsValue) is { } root)
         {
             _ = assigned.Add(root);
         }
+
+        MarkElementsWritten(receiver);
     }
 
-    private static LocalVariable? StructRoot(Expression expression)
+    private void MarkElementsWritten(Expression place)
     {
-        return expression switch
+        if(Root(place, OwnedTypes.IsValueHolder) is { } root)
         {
-            LocalReferenceExpression reference when OwnedTypes.IsValue(reference.Local.Type) => reference.Local,
-            MemberAccessExpression { Member: FieldResult } access when OwnedTypes.IsValue(access.Receiver.Type) => StructRoot(access.Receiver),
-            IndexExpression { Indexer: null } index when OwnedTypes.IsValue(index.Receiver.Type) => StructRoot(index.Receiver),
+            _ = elementsWritten.Add(root);
+        }
+    }
+
+    private static LocalVariable? Root(Expression place, Func<IMistType, bool> isHeldByValue)
+    {
+        return place switch
+        {
+            LocalReferenceExpression reference when isHeldByValue(reference.Local.Type) => reference.Local,
+            MemberAccessExpression { Member: FieldResult } access when isHeldByValue(access.Receiver.Type) => Root(access.Receiver, isHeldByValue),
+            IndexExpression { Indexer: null } index when isHeldByValue(index.Receiver.Type) => Root(index.Receiver, isHeldByValue),
             _ => null,
         };
     }
@@ -485,6 +507,6 @@ internal sealed class OriginSurvey
     }
 }
 
-internal sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool OfValue, bool Narrowed);
+internal sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool Narrowed);
 
 internal readonly record struct Hop(Field Field, IMistType HolderType);

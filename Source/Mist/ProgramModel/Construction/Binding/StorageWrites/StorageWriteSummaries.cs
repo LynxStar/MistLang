@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -173,6 +174,7 @@ internal sealed class StorageWriteSummaries
             pair => pair.Key,
             pair => new HashSet<TypeParameter>(pair.Value.Direct.Where(scopes[pair.Key].Contains), ReferenceEqualityComparer.Instance));
 
+        CloseDefaults(effects, reader, interner);
         var changed = true;
 
         while(changed)
@@ -201,5 +203,43 @@ internal sealed class StorageWriteSummaries
         }
 
         return writes;
+    }
+
+    /// <summary>
+    /// Gives a caller the default its type argument chooses in a callee that takes the default of a parameter. It ends:
+    /// a parameter's default adds an edge only for a construction the argument spells, and that edge's own arguments are
+    /// parts of that construction.
+    /// </summary>
+    private static void CloseDefaults(Dictionary<(object, StorageAccess), StorageEffect> effects, StorageEffects reader, TypeInterner interner)
+    {
+        var closed = new HashSet<(StorageEffect Caller, int Edge, TypeParameter Defaulted)>();
+        var changed = true;
+
+        while(changed)
+        {
+            changed = false;
+
+            foreach(var effect in effects.Values)
+            {
+                for(var i = 0; i < effect.Edges.Count; i++)
+                {
+                    var edge = effect.Edges[i];
+
+                    if(!effects.TryGetValue((Canonical(edge.Callee), edge.Side), out var callee))
+                    {
+                        continue;
+                    }
+
+                    foreach(var parameter in callee.Defaulted.ToList())
+                    {
+                        if(closed.Add((effect, i, parameter)))
+                        {
+                            reader.DefaultOf(edge.Substitution.Apply(parameter, interner), effect);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
     }
 }

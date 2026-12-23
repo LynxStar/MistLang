@@ -70,6 +70,43 @@ public sealed class AbsorbedStaticReachTests
     [InlineData("String", "String")]
     public void APrivateStaticOfAGenericWrittenOncePerClosing_IsReachedInTheClosingTheBodyNames(string? named, string reached)
     {
+        DeclareHidden(named);
+        var far = HandBuiltModel.Struct("Far");
+        far.BaseType = new ConstructedType(basis, [], built.Interner.GetOrCreateConstructedType(outer, [built.Type("Char")]));
+
+        using var copies = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        var emitted = Emit(far);
+
+        Assert.All(["kept", "get_Size", "Hide"], member => Assert.Contains($"__Absorbed_Probe_Outer{reached}_{member}(Probe.Outer__Standard_{reached}? __target)", emitted, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ANewtypeOverAnotherClosing_ReachesThatClosingInTheBodyItAbsorbs()
+    {
+        DeclareHidden(null);
+        var integer = built.Type("Int32");
+        var own = new Field("own", integer, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = basis };
+        basis.FieldsList.Add(own);
+        var node = HandBuiltModel.Node();
+        Declare("Owned", new MemberAccessExpression(node, new DefaultExpression(node, basis), "own", integer, member: new FieldResult(own, basis, [])));
+        var source = built.Interner.GetOrCreateConstructedType(outer, [built.Type("String")]);
+        var copy = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Boolean")]);
+        var kin = Nested("Kin");
+        var scope = new CloneScope(outer.Scope, kin, outer.Scope) { Enclosing = source };
+        var far = new StructType("Far", "Probe", scope, outer, null) { CloneSource = kin, BaseType = new ConstructedType(basis, [], source) };
+        scope.Clone = far;
+        outer.NestedTypes.Add(far);
+
+        using var copies = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        using var specializing = TypeEmitter.Specializing(copy);
+        var emitted = Emit(far);
+
+        Assert.All(["kept", "Size", "Hide()"], member => Assert.Contains($"return Probe.Outer__Standard_String.{member};", emitted, StringComparison.Ordinal));
+        Assert.Contains("return __Absorbed_Probe_OuterString_Basis_own(", emitted, StringComparison.Ordinal);
+    }
+
+    private void DeclareHidden(string? named)
+    {
         var integer = built.Type("Int32");
         var hidden = new MemberModifiers { Accessibility = Accessibility.Private, IsStatic = true };
         var kept = new Field("kept", integer, OwnershipKind.Unrestricted, hidden) { DeclaringType = outer };
@@ -84,13 +121,6 @@ public sealed class AbsorbedStaticReachTests
         Declare("Kept", other is null ? new FieldReferenceExpression(node, kept) : new MemberAccessExpression(node, other, "kept", integer, member: new FieldResult(kept, outer, [])));
         Declare("Sized", other is null ? new PropertyReferenceExpression(node, size) : new MemberAccessExpression(node, other, "Size", integer, member: new PropertyResult(size, outer, [])));
         Declare("Hid", new InvocationExpression(node, other is null ? new MethodReferenceExpression(node, hide) : new MemberAccessExpression(node, other, "Hide", integer), [], integer, hide, []));
-        var far = HandBuiltModel.Struct("Far");
-        far.BaseType = new ConstructedType(basis, [], built.Interner.GetOrCreateConstructedType(outer, [built.Type("Char")]));
-
-        using var copies = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
-        var emitted = Emit(far);
-
-        Assert.All(["kept", "get_Size", "Hide"], member => Assert.Contains($"__Absorbed_Probe_Outer{reached}_{member}(Probe.Outer__Standard_{reached}? __target)", emitted, StringComparison.Ordinal));
     }
 
     private void AssertReads(StructType absorbing, string field, string call)

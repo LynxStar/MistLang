@@ -24,7 +24,7 @@ internal sealed partial class UnsafeReach
         var scope = new AbsorbingScope(absorber, hiding);
         absorber = null;
         hiding = Hiding(type, diagnostics);
-        if(current is null && type is StructType { BaseType: not null } home)
+        if(current is null or { isApart: true } && type is StructType { BaseType: not null } home)
         {
             IMistType itself = home.TypeParametersList.Count == 0 ? home : new ConstructedType(home, home.TypeParametersList);
             absorber = new UnsafeReach(home, itself, itself, "Absorbed", diagnostics, absorbs: true);
@@ -45,14 +45,14 @@ internal sealed partial class UnsafeReach
     /// </summary>
     public static IDisposable? Within(MemberType? declaring, params IEnumerable<object?> bodies)
     {
-        if(current is not null || absorber is not { } reach || declaring is null || ReferenceEquals(declaring, reach.home))
+        if(current is { isApart: false } || absorber is not { } reach || declaring is null || ReferenceEquals(declaring, reach.home))
         {
             return null;
         }
 
-        var scope = new WrittenScope(writer);
+        var scope = new WrittenScope(writer, current);
         writer = declaring;
-        current = bodies.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf).Any(reach.IsRefused) ? reach : null;
+        current = bodies.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf).Any(reach.IsRefused) ? reach : current;
         return scope;
     }
 
@@ -215,12 +215,12 @@ internal sealed partial class UnsafeReach
         return absorbs ? Narrowest(reads ? indexer.Getter : null, writes ? indexer.Setter : null, indexer.Modifiers.Accessibility) : Narrowest(indexer);
     }
 
-    private sealed class WrittenScope(MemberType? outer) : IDisposable
+    private sealed class WrittenScope(MemberType? outer, UnsafeReach? entered) : IDisposable
     {
         public void Dispose()
         {
             writer = outer;
-            current = null;
+            current = entered;
         }
     }
 

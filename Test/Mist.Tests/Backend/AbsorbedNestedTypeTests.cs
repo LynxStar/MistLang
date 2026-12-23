@@ -80,6 +80,8 @@ public sealed class AbsorbedNestedTypeTests
     [Trait("Tier", "2")]
     [InlineData(Accessibility.Private, "conversion", "return ((Probe.Outer.Root)this);")]
     [InlineData(Accessibility.Public, "conversion", "return this;")]
+    [InlineData(Accessibility.Private, "coalescing", "return other ?? ((Probe.Outer.Root)this);")]
+    [InlineData(Accessibility.Public, "coalescing", "return other ?? this;")]
     [InlineData(Accessibility.Private, "pattern", "return ((Probe.Outer.Root)this) is ")]
     [InlineData(Accessibility.Public, "pattern", "return this is ")]
     public void ThisEntersAnAbstractThroughTheBaseOnlyWhereTheDerivedStructCannotListIt(Accessibility access, string use, string expected)
@@ -105,6 +107,7 @@ public sealed class AbsorbedNestedTypeTests
         {
             "pattern" => (built.Type("Boolean"), new IsPatternExpression(node, new ThisExpression(node, owner), PatternFragments.Test(named), built.Type("Boolean"))),
             "conversion" => (named, new ThisExpression(node, owner)),
+            "coalescing" => (named, new CoalesceExpression(node, new LocalReferenceExpression(node, new LocalVariable("other", named)), new ThisExpression(node, owner), named)),
             "signature" => (named, new DefaultExpression(node, named)),
             "body" or "redeclared" => (integer, new TypeLiteralExpression(node, named, integer)),
             _ => ((IMistType)integer, (Expression)HandBuiltModel.Literal(integer, 4L)),

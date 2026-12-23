@@ -1,8 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;

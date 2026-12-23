@@ -206,7 +206,7 @@ internal static class StatementBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner)!, keyType, interner, (ctx.Scope, context));
+        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner, (ctx.Scope, context))!, keyType, interner, (ctx.Scope, context));
     }
 
     private static Statement BindWithBlock(
@@ -473,7 +473,7 @@ internal static class StatementBinder
 
         if(!ctx.InLambda)
         {
-            value = NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!;
+            value = NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context))!;
         }
 
         value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));

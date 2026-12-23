@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -70,7 +69,7 @@ internal static class AccessorEmitter
             var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
             if(returnsRef || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
                 || BodyEmitter.StampRegistrations(expression).Count > 0
-                || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
+                || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LifetimeLowering.Lends(expression))
             {
                 writer.WriteLine(header);
 

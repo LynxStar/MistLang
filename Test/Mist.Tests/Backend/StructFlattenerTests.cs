@@ -82,6 +82,25 @@ public sealed class StructFlattenerTests
     }
 
     [Fact]
+    public void AnInheritedMethod_IsReadThroughTheBaseClause_WhereBothSpellAParameterOfOneName()
+    {
+        var pair = Struct("Pair<>");
+        _ = AddTypeParameter(pair, "Item");
+        var root = Struct("Root<>");
+        var element = AddTypeParameter(root, "T");
+        var kept = AddMethod(root, "Take", Int32, new Parameter("held", new ConstructedType(pair, [element])));
+        var repeated = AddMethod(root, "Same", Int32, new Parameter("held", new ConstructedType(pair, [element])));
+        var leaf = Struct("Leaf<>", new ConstructedType(root, [Int32]));
+        var own = AddMethod(leaf, "Take", Int32, new Parameter("held", new ConstructedType(pair, [AddTypeParameter(leaf, "T")])));
+        var again = AddMethod(leaf, "Same", Int32, new Parameter("held", new ConstructedType(pair, [Int32])));
+
+        var flattened = Flatten(leaf);
+
+        Assert.Equal<Method>([kept, own, again], flattened.Methods);
+        Assert.DoesNotContain(repeated, flattened.Methods);
+    }
+
+    [Fact]
     public void AnInheritedProperty_IsDroppedWhereverTheDescendantRedeclaresItsName()
     {
         var root = Struct("Root");
@@ -177,6 +196,32 @@ public sealed class StructFlattenerTests
             var item = new TypeParameter("T", 0, new Scope(null), null);
             item.ConstraintsList.Add(new TypeConstraint(bound));
             var method = DeclarationFragments.Method(owner, "Take", Int32, new TupleType([Int32, item]));
+            method.TypeParametersList.Add(item);
+            return method;
+        }
+    }
+
+    [Fact]
+    public void AnInheritedOverloadsConstraint_IsReadThroughTheBaseClause_WhereBothSpellAParameterOfOneName()
+    {
+        var pair = Struct("Pair<>");
+        _ = AddTypeParameter(pair, "Item");
+        var root = Struct("Root<>");
+        var element = AddTypeParameter(root, "T");
+        var leaf = Struct("Leaf<>", new ConstructedType(root, [Int32]));
+        var own = AddTypeParameter(leaf, "T");
+        var inherited = declare(root, "Take", element);
+        var declared = declare(leaf, "Take", own);
+        _ = declare(root, "Same", element);
+        var again = declare(leaf, "Same", Int32);
+
+        Assert.Equal<Method>([inherited, declared, again], Flatten(leaf).Methods);
+
+        Method declare(StructType owner, string name, IMistType argument)
+        {
+            var item = new TypeParameter("U", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(new ConstructedType(pair, [argument])));
+            var method = DeclarationFragments.Method(owner, name, Int32, item);
             method.TypeParametersList.Add(item);
             return method;
         }

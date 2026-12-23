@@ -287,6 +287,12 @@ internal static class SlotLift
         return new ConstructedType(Definition(abstractRef), arguments);
     }
 
+    public static TypeSubstitution? Filling(AbstractType definition, ConcreteType conformer)
+    {
+        return Lifted(definition).Count == 0 ? null
+            : TypeSlots.Closing(conformer, AbstractInheritance.Reached([definition], interner: null).Select(reached => reached.Definition));
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)

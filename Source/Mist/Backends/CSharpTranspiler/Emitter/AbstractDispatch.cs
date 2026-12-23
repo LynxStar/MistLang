@@ -302,6 +302,7 @@ internal static partial class AbstractDispatch
 
         foreach(var (spelled, definition, closings) in AbstractClosingEmitter.Answered(concrete, typeRouted: true))
         {
+            using var filled = SlotLift.Filling(definition, concrete) is { } fill ? TypeNameEmitter.Substituting(fill) : null;
             var valueRouted = AbstractClosingEmitter.Slots(definition).Count > 0;
             var members = definition.MethodsList.Where(member => valueRouted ? Dispatched(member) : member is { Modifiers.IsStatic: false, TypeParametersList.Count: 0 })
                 .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
@@ -361,7 +362,7 @@ internal static partial class AbstractDispatch
             foreach(var closing in closings)
             {
                 var substitution = closing is ConstructedType constructed ? TypeSubstitution.ForReceiver(constructed) : TypeSubstitution.Empty;
-                var spelled = TypeNameEmitter.Emit(closing);
+                var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, concrete) ?? closing);
 
                 foreach(var member in members.Where(member => AnsweredBy(member, closing, fillers, concrete, renamed)))
                 {

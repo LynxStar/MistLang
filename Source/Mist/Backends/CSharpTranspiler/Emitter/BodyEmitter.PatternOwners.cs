@@ -276,7 +276,8 @@ internal static partial class BodyEmitter
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator), () => EmitSequenced(iterator, null, writer, diagnostics), writer);
+        EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator),
+            () => EmitApart(iterator, () => EmitSequenced(iterator, null, writer, diagnostics), writer, diagnostics), writer);
     }
 
     private static string? EmitPatternValue(

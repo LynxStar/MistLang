@@ -21,6 +21,7 @@ internal static partial class BodyEmitter
     /// </summary>
     internal static IEnumerable<(Expression Root, List<Expression> Owed)> RegionsApart(Statement statement)
     {
+        var awaits = ContainsAwait(statement);
         var roots = statement switch
         {
             IfStatement branch => ConditionsApart(branch),
@@ -34,11 +35,13 @@ internal static partial class BodyEmitter
         };
 
         var evaluated = roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
-            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement)));
+            .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement, awaits)));
         var whole = statement switch
         {
             ExpressionStatement { Expression: var expression } => RegionsApart(expression, DropInsertion.IsDiscardedTask(expression)),
             ReturnStatement { Value: { } value } => RegionsApart(value),
+            ForStatement { Iterator: { } step } when awaits && LifetimeLowering.Active.Bound(step).Count == 0
+                => [(step, StackOnlyWithin(step, isCondition: true, awaits))],
             _ => [],
         };
 
@@ -61,9 +64,9 @@ internal static partial class BodyEmitter
             .Where(operand => RefStructs.Is(operand.Type) && LifetimeLowering.Active.HoldsOperand(operand));
     }
 
-    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition)
+    private static List<Expression> StackOnlyWithin(Expression root, bool isCondition, bool awaits)
     {
-        var receivers = (isCondition ? LentValues.Receivers(root) : LentValues.InitializerReceivers(root))
+        var receivers = (isCondition ? LentValues.Receivers(root).Concat(awaits ? LentValues.Arguments(root) : []) : LentValues.InitializerReceivers(root))
             .Where(receiver => RefStructs.Is(receiver.Type));
         return [.. receivers.Concat(StackOnlyOperands(root)).Distinct<Expression>(ReferenceEqualityComparer.Instance)];
     }

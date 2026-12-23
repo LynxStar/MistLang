@@ -151,6 +151,11 @@ internal static class LentValues
         return [.. Within(root).Where(value => !lent.Contains(value))];
     }
 
+    public static IEnumerable<Expression> Arguments(Expression root)
+    {
+        return Nodes([root]).SelectMany(Of).Select(lent => lent.Value);
+    }
+
     public static IEnumerable<Expression> Receivers(Statement statement)
     {
         return HoldsReceivers(statement) ? Roots(statement).SelectMany(Receivers) : [];

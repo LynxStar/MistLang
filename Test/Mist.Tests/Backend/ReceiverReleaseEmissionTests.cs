@@ -256,6 +256,46 @@ public sealed class ReceiverReleaseEmissionTests
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 
+    [Theory]
+    [InlineData("if", true)]
+    [InlineData("while", true)]
+    [InlineData("for", true)]
+    [InlineData("if", false)]
+    public void AStackOnlyArgumentLentToAConditionEndsBeforeABodyThatAwaits(string statement, bool awaits)
+    {
+        var frozen = new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen);
+        var look = new Method("Look", f.Boolean, [new Parameter("l", f.Lease, frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var condition = f.Call(look, f.Call(new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }));
+        var body = awaits ? HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))) : Branch("body");
+
+        var emitted = EmitSuspending(statement switch
+        {
+            "if" => new IfStatement(condition, body, null),
+            "while" => new WhileStatement(condition, body),
+            _ => new ForStatement(null, condition, null, body),
+        });
+
+        string[] order = awaits ? ["Sink.MakeLease()", ".Drop();", "await pending"] : ["Sink.MakeLease()", "Sink.Take(body);", ".Drop();"];
+        AssertInOrder(emitted, order);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStackOnlyReceiverOfAForStepEndsWithTheStepWhereTheBodyAwaits(bool awaits)
+    {
+        var body = awaits ? HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))) : Branch("body");
+
+        var emitted = EmitSuspending(new ForStatement(null, HandBuiltModel.Literal(f.Boolean, true), LeaseReady(), body));
+
+        string[] order = awaits
+            ? ["while (true)", "await pending", "Sink.MakeLease()", ".Drop();"]
+            : ["__e1 = default!;", "for (; true; ", "Sink.MakeLease()", ".Drop();", "Sink.Take(body);"];
+        AssertInOrder(emitted, order);
+        Assert.Equal(awaits, !emitted.Contains("__e1 = default!;\nvar __e2 = false;\ntry\n{\nfor", StringComparison.Ordinal));
+    }
+
     private TupleLiteralExpression Paired(Expression first, bool typed)
     {
         var pair = f.Tuple(first, HandBuiltModel.Literal(f.Int32, 2));

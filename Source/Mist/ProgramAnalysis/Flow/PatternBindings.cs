@@ -199,6 +199,11 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             && EndedValues.IsTemporary(Operands.Unwrapped(scrutinee));
     }
 
+    internal static bool HoldsPropagated(Expression scrutinee)
+    {
+        return Operands.Unwrapped(scrutinee) is ResultPropagationExpression && Temporary(scrutinee);
+    }
+
     internal bool HoldsScrutinee(SwitchExpression choice)
     {
         return Temporary(choice.Scrutinee) || HoldsSelectedScrutinee(choice) || GuardedTemporaryCustody(choice).LastTest >= 0;

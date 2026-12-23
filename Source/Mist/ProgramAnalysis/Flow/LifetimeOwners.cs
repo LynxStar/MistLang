@@ -175,7 +175,7 @@ internal sealed class LifetimeOwners
                     break;
 
                 case SwitchExpression choice:
-                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice))
+                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice) || PatternBindings.HoldsPropagated(choice.Scrutinee))
                     {
                         owners.TransferSelection(choice.Scrutinee);
                     }
@@ -479,7 +479,8 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        if(site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        if((site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+            || (site.Test is SwitchArm && PatternBindings.HoldsPropagated(site.Scrutinee)))
         {
             holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
         }

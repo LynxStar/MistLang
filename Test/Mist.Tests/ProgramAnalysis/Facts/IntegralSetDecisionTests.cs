@@ -2,8 +2,7 @@ using Mist.ProgramAnalysis.Facts;
 
 namespace Mist.Tests.ProgramAnalysis.Facts;
 
-// An IntegralSet is a set of integers kept as sorted, merged ranges, so a union is the same set whatever order its sides
-// come in. The intersection endpoints and the merging of finite ranges are pinned through Bag and the refinement flows.
+// The intersection endpoints and the merging of finite ranges are pinned through Bag and the refinement flows.
 [Trait("Tier", "1")]
 public sealed class IntegralSetDecisionTests
 {

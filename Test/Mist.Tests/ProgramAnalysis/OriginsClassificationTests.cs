@@ -13,11 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// Where <see cref="Origins"/> says a value comes from when it is reached through a property pattern's field
-/// bindings, or from inside a closure, as the purity design's Origins section defines it. A field hop is the
-/// scope's own only through an owned field of an owning reference; a pure closure's captures, <c>this</c>
-/// included, are External inputs (purity Requirement 16.4), a local closure's are its Own_Instance
-/// (Requirement 5.4), and where a closure is called its captures answer the enclosing scope's origins.
+/// The purity design's Origins section: a pure closure's captures, <c>this</c> included, are External inputs
+/// (purity Requirement 16.4), a local closure's are its Own_Instance (Requirement 5.4), and where a closure is
+/// called its captures answer the enclosing scope's origins.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OriginsClassificationTests

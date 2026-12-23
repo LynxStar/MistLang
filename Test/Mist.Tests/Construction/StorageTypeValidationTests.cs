@@ -7,8 +7,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Construction;
 
 /// <summary>
-/// A ref struct may hold a field whose type is a ref struct (ref-structs Requirement 3.4). The alias <c>Span&lt;T&gt;</c>
-/// writes its length as <c>unknown</c>, which names no storage: only the element decides whether a span stores one.
+/// A ref struct may hold a field whose type is a ref struct (ref-structs Requirement 3.4). The span aliases write
+/// their length as <c>unknown</c>, which names no storage, so only the element decides whether a span stores one.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class StorageTypeValidationTests

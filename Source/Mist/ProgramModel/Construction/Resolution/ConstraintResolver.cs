@@ -382,10 +382,6 @@ internal sealed class ConstraintResolver
         return null;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Validation
-    // ═══════════════════════════════════════════════════════════════════════
-
     private int ValidateConstraints(TypeParameter typeParam, SyntaxNode? declaration, int firstConstraint = 0, int? count = null)
     {
         var keywords = new HashSet<TypeParameterConstraintKind>();

@@ -10,7 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: RefinementAnalyzer over a hand-built call to `Take(<slot>, Adult tail)`, where Adult is
+// RefinementAnalyzer over a hand-built call to `Take(<slot>, Adult tail)`, where Adult is
 // `int >= 18` and the slot is a `params` parameter. An argument is written as the integer it is, or
 // `...` for a spread the binder kept; each sits at column 10 times its position plus one.
 [Trait("Tier", "2")]

@@ -6,10 +6,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
-/// <summary>
-/// The program model builder over the exchange operators: what the parser yields for each form binds to the swap, take
-/// or replace the model carries, with its operands as locations.
-/// </summary>
 [Trait("Tier", "3")]
 public sealed class ExchangeBindingTests : ProgramModelProbe
 {

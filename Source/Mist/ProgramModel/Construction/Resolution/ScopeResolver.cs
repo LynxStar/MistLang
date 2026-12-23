@@ -481,9 +481,9 @@ internal sealed partial class ScopeResolver
     /// A construction of <c>Standard.Func</c> collapsed into the structural function type it means.
     /// Null for anything else.
     /// <para>
-    /// The only place the two spellings can meet: Func is nominal and <c>func</c> is structural, so
-    /// without this a lambda assigned to a Func has no parameter types to read, and a Func-typed value
-    /// cannot be invoked as a function. Collapsing needs the pack already bound.
+    /// The only place the two spellings can meet: Func is nominal and <c>func</c> is structural, and
+    /// only the structural type gives a lambda its parameter types and lets a value be invoked as a
+    /// function. Collapsing needs the pack already bound.
     /// </para>
     /// </summary>
     public IMistType? AsFunctionType(IMistType definition, IReadOnlyList<IMistType> typeArgs)

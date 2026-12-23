@@ -8,10 +8,6 @@ using static Mist.Tests.Helpers.DeclarationTierFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// An operator or a user-declared cast is a call whose operands fill its parameters, and a parameter the declaration
-/// rules refuse is filled by nothing any other rule judges.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class CallArgumentsTests
 {

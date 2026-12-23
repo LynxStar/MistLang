@@ -50,8 +50,8 @@ public sealed class AssemblyNameUniquenessTests
     }
 
     /// <summary>
-    /// The standard library is source-bearing, so a project named after it collides with it. It is
-    /// registered after the compiled project and has no manifest, so the finding has nowhere to point.
+    /// The standard library is registered after the compiled project and has no manifest, so the finding has
+    /// nowhere to point.
     /// </summary>
     [Fact]
     [Trait("Tier", "1")]
@@ -67,8 +67,7 @@ public sealed class AssemblyNameUniquenessTests
     }
 
     /// <summary>
-    /// Control for the cases above: a project is identified by its canonical manifest path, so one
-    /// project recorded twice is one assembly, and distinct names never collide.
+    /// A project is identified by its canonical manifest path, so one project recorded twice is one assembly.
     /// </summary>
     [Fact]
     [Trait("Tier", "2")]

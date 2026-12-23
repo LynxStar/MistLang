@@ -104,7 +104,7 @@ internal static partial class BodyEmitter
 
         var value = TemporaryName();
         writer.Append($"var {value}");
-        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Is({value})"));
+        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Is({UnknownUnions.WithVoid(value, matchedSubject, parameter)})"));
         return true;
     }
 

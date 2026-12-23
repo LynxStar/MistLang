@@ -56,8 +56,9 @@ internal static partial class UnionCarrierEmitter
     public static (string Opening, string Closing)? Entering(
         UnionType narrow, UnionCarriers.Carrier source, UnionType wide, UnionCarriers.Carrier destination)
     {
-        if(Widening(narrow, wide, destination) is not { } stated
-            || (Widening(source, destination) is { } declared && declared.ConvertsAs(stated)))
+        if(source.Name == destination.Name
+            ? KeepsTags(narrow, wide, destination)
+            : Widening(narrow, wide, destination) is not { } stated || (Widening(source, destination) is { } declared && declared.ConvertsAs(stated)))
         {
             return null;
         }
@@ -66,6 +67,18 @@ internal static partial class UnionCarrierEmitter
         return ReachingArms(narrow, wide, Entries(destination, wide), destination, held) is { } arms
             ? ("(", $" is var {held} ? {Joined(arms, held)} : default)")
             : null;
+    }
+
+    private static bool KeepsTags(UnionType narrow, UnionType wide, UnionCarriers.Carrier shared)
+    {
+        if(ReferenceEquals(narrow, wide) || UnionTypeKey.Of(narrow) == UnionTypeKey.Of(wide))
+        {
+            return true;
+        }
+
+        var slots = Entries(shared, wide);
+        return Entries(shared, narrow).All(entry =>
+            entry.Constituents.All(member => Reached(member, slots, cast: false) is not { } reached || reached.Tag == entry.Tag));
     }
 
     private static IReadOnlyList<UnionStorage.Entry> Entries(UnionCarriers.Carrier carrier, UnionType spelled)

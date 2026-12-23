@@ -235,6 +235,81 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.DoesNotContain("throw", runtime, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ProductHoldingALocalsValue_IsRefusedByTheRegistryThatCannotReadTheLocal()
+    {
+        var supplied = SuppliedForCaptured(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", shapes.Integer)));
+
+        Assert.Contains("(() => throw new System.InvalidOperationException(", supplied, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, ">.__CreateDefault(Settings.Size)));")]
+    [InlineData(Accessibility.Private, "=> throw new System.InvalidOperationException(")]
+    public void ProductHoldingAStaticFieldsValue_IsBuiltWhereTheRegistryCanReadTheField(Accessibility accessibility, string expected)
+    {
+        var size = new Field("Size", shapes.Integer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true, Accessibility = accessibility })
+        {
+            DeclaringType = shapes.Type("Settings"),
+        };
+
+        Assert.Contains(expected, SuppliedForCaptured(new FieldReferenceExpression(HandBuiltModel.Node(), size)), StringComparison.Ordinal);
+    }
+
+    private string SuppliedForCaptured(Expression initializer)
+    {
+        var parameter = Maker();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        var capture = new SlotCapture("N", shapes.Integer, shapes.Integer, initializer, 0);
+        _ = Close(parameter, Holding(Construct(ring, capture.Value)));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var (_, runtime) = EmitWithRuntime(Creation(parameter));
+
+        return Assert.Single(runtime.Split('\n'), line => line.Contains("return (System.Func<", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GenericTypeDefaultingInItsOwnStaticStorage_AsksTheRegistryInsteadOfAnInstance()
+    {
+        var registry = shapes.Type("Registry");
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", registry, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = SelfCreation(parameter),
+        });
+        _ = Close(parameter, shapes.String);
+        const string supplied = "(MistStaticDefaultFactory<System.Func<T>>.Supplied ?? (() => default(T) ?? throw ";
+
+        var (forwarded, runtime) = EmitInStaticStorage(SelfCreation(parameter));
+        var (defaulted, _) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.StartsWith($"new Probe.Registry<T>({supplied}", forwarded, StringComparison.Ordinal);
+        Assert.StartsWith(supplied, defaulted, StringComparison.Ordinal);
+        Assert.EndsWith("))()", defaulted, StringComparison.Ordinal);
+        Assert.Contains("return (System.Func<string>)(() => \"\");", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticDefaultsTheRuntimeTypeDoesNotTellApart_AreLeftToWhatCSharpSupplies()
+    {
+        var registry = shapes.Type("Registry");
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", parameter, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = new DefaultExpression(HandBuiltModel.Node(), parameter),
+        });
+        _ = Close(parameter, shapes.String);
+        _ = Close(parameter, new UnionType([shapes.String, new StructType("Void", "Standard", new Scope(null), null, null)]));
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.Contains("class MistStaticDefaultFactory", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(System.Func<", runtime, StringComparison.Ordinal);
+    }
+
     private TypeParameter SelfBuilding()
     {
         var registry = shapes.Type("Registry");

@@ -150,7 +150,7 @@ internal static class ParameterProjector
     internal static bool IsScopedRef(ParameterInfo parameter)
     {
         return parameter.ParameterType.IsByRef
-            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.ScopedRefAttribute");
+            && ClrAttributes.Contain(parameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.ScopedRefAttribute");
     }
 
     private static bool HasPointerType(Type type)

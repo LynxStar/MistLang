@@ -85,6 +85,64 @@ public sealed class ExposureDecisionTests
         Expect(Exposures.Of(alias), refused ? "constraint type" : null, alias.Name);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Protected, "a nested class", Accessibility.Protected, true)]
+    [InlineData(Accessibility.Protected, "a nested class", Accessibility.Private, false)]
+    [InlineData(Accessibility.Protected, "a private nested class", Accessibility.Protected, false)]
+    [InlineData(Accessibility.Protected, "a protected nested class", Accessibility.Public, false)]
+    [InlineData(Accessibility.Protected, "a nested derivation", Accessibility.Protected, false)]
+    [InlineData(Accessibility.Protected, "a nested struct", Accessibility.Protected, false)]
+    [InlineData(Accessibility.Protected, "the declaring class", Accessibility.Protected, false)]
+    [InlineData(Accessibility.Private, "a private nested class", Accessibility.Public, false)]
+    [InlineData(Accessibility.Private, "the declaring class", Accessibility.Private, false)]
+    public void AMemberIsJudgedByTheClassItsProtectedLevelBelongsTo(Accessibility exposed, string holder, Accessibility member, bool refused)
+    {
+        var fragments = new DeclarationFragments();
+        var bank = fragments.Class("Bank");
+        var note = fragments.Class("Note", bank, exposed);
+        ConcreteType account = holder switch
+        {
+            "the declaring class" => bank,
+            "a nested struct" => new StructType("Account", "Refusal", new Scope(null), bank, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            {
+                Modifiers = DeclarationFragments.Public,
+            },
+            _ => fragments.Class("Account", bank, holder switch
+            {
+                "a private nested class" => Accessibility.Private,
+                "a protected nested class" => Accessibility.Protected,
+                _ => Accessibility.Public,
+            }),
+        };
+
+        if(holder == "a nested derivation")
+        {
+            account.BaseType = bank;
+        }
+
+        account.FieldsList.Add(new Field("held", note, OwnershipKind.Unrestricted, DeclarationFragments.Public with { Accessibility = member })
+        {
+            DeclaringType = account,
+            DeclarationNode = HandBuiltModel.Node(20),
+        });
+
+        Expect(Exposures.Of(account), refused ? "field type" : null, "held");
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void APrivateClassExposesAPrivateTypeOnlyWhereBothBelongToOneClass(bool siblings, bool refused)
+    {
+        var fragments = new DeclarationFragments();
+        var bank = fragments.Class("Bank");
+        var account = fragments.Class("Account", bank, Accessibility.Private);
+        var note = fragments.Class("Note", siblings ? bank : account, Accessibility.Private);
+        _ = DeclarationFragments.Method(account, "Read", note);
+
+        Expect(Exposures.Of(account), refused ? "return type" : null, "Read");
+    }
+
     private static ClassType Hidden(Accessibility access)
     {
         var hidden = HandBuiltModel.Class("Hidden");

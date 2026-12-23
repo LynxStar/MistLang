@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -140,9 +141,12 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var rest = operands.Skip(lead is PropertyPattern ? at : at + 1).ToArray();
-            var tested = rest.Length == 1 ? rest[0] : new ConjunctionPattern(lead.Node, lead.NarrowedType, rest);
-            return PatternTypeTest(lead) is { Refinement: not null } or { TestsAbsence: true } or { MovesScrutinee: true }
+            var refinement = (lead as TypeTestPattern)?.Refinement;
+            var rest = operands.Skip(lead is PropertyPattern ? at : at + 1).ToList();
+            rest.InsertRange(0, refinement is null ? [] : Conjuncts(refinement));
+            var tested = rest is [var only] ? only : new ConjunctionPattern(lead.Node, lead.NarrowedType, rest);
+            return PatternTypeTest(lead) is { TestsAbsence: true } or { MovesScrutinee: true }
+                || (PatternTypeTest(lead) is { Refinement: not null } && !WritesTestedCopy(tested))
                 || (lead is TypeTestPattern { Binding: { } binding } && (LocalNames.PatternLocation(binding) is not null
                     || ConstructionLowering.TracksStructFields(TypeNameEmitter.Closed(binding.Type))))
                 || !RunsStructGetterBesideSlot(tested, lead.NarrowedType)
@@ -170,7 +174,7 @@ internal static partial class BodyEmitter
         var lead = operands[at];
         if(PatternTypeTest(lead) is { } test)
         {
-            var unbound = new TypeTestPattern(test.Node, test.NarrowedType, binding: null, test.Constituent)
+            var unbound = new TypeTestPattern(test.Node, test.Refinement is null ? test.NarrowedType : Requirement.Unrefined(test.NarrowedType), binding: null, test.Constituent)
             {
                 UnionInput = test.UnionInput,
                 Captures = test.Captures,
@@ -191,7 +195,7 @@ internal static partial class BodyEmitter
         hoisted.Add(new HoistedTest(RenderLocatedPattern(tested, held, lead.NarrowedType, diagnostics), ReadsSlot: true));
         if(lead is TypeTestPattern { Binding: { } binding })
         {
-            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}"));
+            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}", Binds: true));
         }
 
         return true;
@@ -233,7 +237,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            if(InstanceSlotReads.Through(property, subpattern) is not null || keyed || (hoisted is not null && (SlotTested(hoisted) || sharedReads?.Of(subpattern) is not null)))
+            if(InstanceSlotReads.Through(property, subpattern) is not null || keyed || (hoisted is not null && (SlotTested(hoisted) || sharedReads?.Of(subpattern) is not null || WaitsForTest(hoisted, subpattern))))
             {
                 break;
             }

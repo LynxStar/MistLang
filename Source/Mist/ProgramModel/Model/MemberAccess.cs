@@ -77,7 +77,7 @@ internal static class MemberAccess
         return false;
     }
 
-    private static bool IsOrDerivesFrom(IMistType receiver, MistType ancestor)
+    public static bool IsOrDerivesFrom(IMistType receiver, MistType ancestor)
     {
         if(receiver is TypeParameter parameter && ancestor is ClassType classType)
         {

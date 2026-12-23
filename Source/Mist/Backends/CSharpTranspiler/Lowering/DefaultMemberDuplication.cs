@@ -110,7 +110,8 @@ internal static class DefaultMemberDuplication
 
                 if(AnsweredByMember(type, closing, method, substitution, fillers) || AnsweredByMapping(mappings, closing, method, substitution))
                 {
-                    if(!throughWith && listed is not null && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers)
+                    if(!throughWith && listed is not null && AncestorsCalling((StructType)type, closing, method) is { Count: > 0 } callers
+                        && !((split || AnsweredPlainly(type, method, substitution, fillers)) && KeptDefaults.Refused((StructType)type, method, closing)))
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
@@ -317,7 +318,7 @@ internal static class DefaultMemberDuplication
         return called;
     }
 
-    private static Method? NamedOnThis(object node)
+    internal static Method? NamedOnThis(object node)
     {
         var named = node switch
         {
@@ -359,9 +360,13 @@ internal static class DefaultMemberDuplication
     private static bool AnsweredByMember(
         ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        return (ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
-                && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot))
-            || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+        return AnsweredPlainly(type, slot, substitution, fillers) || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+    }
+
+    private static bool AnsweredPlainly(ConcreteType type, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
+    {
+        return ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
+            && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot);
     }
 
     private static bool AnsweredByMapping(IEnumerable<MemberMapping> mappings, IMistType closing, Method slot, TypeSubstitution substitution)

@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -43,9 +42,7 @@ internal static class MethodEmitter
         var copy = UnionSpecialization.CopyOf(method);
         var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
-        if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
-            && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
-                ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method))))
+        if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncStructReceiver.HasInstanceForm(method, structure))
         {
             EmitSlotReceiver(method, receiver, hidden, writer, diagnostics);
         }

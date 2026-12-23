@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -25,6 +26,12 @@ internal static class AsyncStructReceiver
         return AsyncLentLocations.AsyncBody(method) is { DeclaringType: StructType { IsRef: false } receiver, Modifiers.IsStatic: false } declaration
             && !RequiresLocation(declaration) && AsyncReceiverSignatures.WritesThroughRebind(declaration, receiver)
             && !ConstructionLowering.TracksCall(declaration);
+    }
+
+    public static bool HasInstanceForm(Method method, StructType owner)
+    {
+        return AsyncPromotion.Interner is { } interner && ConformanceAnalyzer.ReceiverChain(owner).Any(link =>
+            ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)));
     }
 
     public static bool AcceptsStorage(Method? method)

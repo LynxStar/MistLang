@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -57,6 +58,28 @@ public sealed class RestatedDefaultClosingEmissionTests
 
         Assert.Equal("return ((Probe.ISized)this).Size(2);", Returned(lines, "Twice"));
         Assert.Equal("return ((Probe.ISized)this).Size(1);", Returned(lines, "Thrice"));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(1, 2)]
+    public void AMethodGroupOfASlotAClassAnswersWithItsOwnMemberPassesTheValueOfTheClosing(params int[] answered)
+    {
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "N", slots.Int);
+        var tick = Method(sized, "Tick", new LiteralBody(0L), new Parameter("v", slots.Closed(ring, sized.TypeParametersList[0])));
+        _ = Method(atTwo, "TwiceGroup", new GroupBody(tick, atTwo, slots.Closed(ring, slots.Literal(2))));
+        _ = Method(atOne, "ThriceGroup", new GroupBody(tick, atOne, slots.Closed(ring, slots.Literal(1))));
+        var conformer = Conformer(structure: false, reversed: false);
+        foreach(var value in answered)
+        {
+            _ = Method(conformer, "Tick", new LiteralBody(1L), new Parameter("v", slots.Closed(ring, slots.Literal(value))));
+        }
+
+        var lines = Routed(conformer, ring);
+
+        Assert.Contains("__receiver.Tick(2, __arg0)", Returned(lines, "TwiceGroup"), StringComparison.Ordinal);
+        Assert.Contains("__receiver.Tick(1, __arg0)", Returned(lines, "ThriceGroup"), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -169,14 +192,17 @@ public sealed class RestatedDefaultClosingEmissionTests
             {
                 DefaultClosing = closing
             },
+            GroupBody { Slot: var slot, Self: var self, Argument: var argument } => new FunctionReferenceExpression(
+                HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), self), slot, new FunctionType([argument], slots.Int)),
             LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
             _ => null,
         };
-        var method = new Method(name, slots.Int, [.. parameters], Public())
+        var type = returned?.Type ?? slots.Int;
+        var method = new Method(name, type, [.. parameters], Public())
         {
             DeclaringType = owner,
             Scope = owner.Scope,
-            Body = returned is null ? null : HandBuiltModel.Block(new ReturnStatement(returned, slots.Int)),
+            Body = returned is null ? null : HandBuiltModel.Block(new ReturnStatement(returned, type)),
         };
         owner.MethodsList.Add(method);
         return method;
@@ -206,7 +232,7 @@ public sealed class RestatedDefaultClosingEmissionTests
 
     private static string Returned(List<string> lines, string method)
     {
-        var declared = Assert.Single(Enumerable.Range(0, lines.Count), index => lines[index].Contains($"public int {method}(", StringComparison.Ordinal));
+        var declared = Assert.Single(Enumerable.Range(0, lines.Count), index => lines[index].StartsWith("public ", StringComparison.Ordinal) && lines[index].Contains($" {method}(", StringComparison.Ordinal));
         return lines[declared + 2];
     }
 
@@ -223,6 +249,8 @@ public sealed class RestatedDefaultClosingEmissionTests
     private abstract record MethodBody;
 
     private sealed record LiteralBody(long Value) : MethodBody;
+
+    private sealed record GroupBody(Method Slot, AbstractType Self, IMistType Argument) : MethodBody;
 
     private sealed record CallBody(Method Callee, Parameter? On = null, params Parameter[] Arguments) : MethodBody
     {

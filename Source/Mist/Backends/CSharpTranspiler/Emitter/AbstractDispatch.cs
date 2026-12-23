@@ -84,9 +84,7 @@ internal static partial class AbstractDispatch
     public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
     {
         var route = RouteName(method, receiver);
-        var held = Held(receiver, enclosing);
-        if(Closing(method, receiver, enclosing) is not { } closing
-            || (route is null && Answer(method, held, receiver) is not null && (!QualifiedCall.OnSelf(receiver) || QualifiedCall.Through(held, method, receiver) is null)))
+        if(Closing(method, receiver, enclosing) is not { } closing || (route is null && Answer(method, Held(receiver, enclosing), receiver) is not null))
         {
             return [];
         }
@@ -176,6 +174,11 @@ internal static partial class AbstractDispatch
         }
 
         var onSelf = QualifiedCall.OnSelf(receiver);
+        if(onSelf && QualifiedCall.Through(held, member, receiver) is not null)
+        {
+            return null;
+        }
+
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
         var only = closings.Count == 1 ? SlotReads.Closing(receiving, definition) : null;

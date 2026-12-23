@@ -9,7 +9,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Whether the .NET type a primitive stands for lacks an abstract type. Its Mist declaration cannot answer: it lists
 /// <c>IClonable</c>, which the .NET type does not implement, and leaves out every interface that type does implement.
 /// The string is a sealed class, so the interfaces listed here are all it will ever have. A closing that names a type
-/// parameter is left alone, because C# decides that test when the program runs.
+/// parameter is left alone, because C# decides that test when the program runs. An optional string closes an interface
+/// as the string does, since C# erases the annotation.
 /// </summary>
 internal static class SuppliedInterfaces
 {
@@ -51,7 +52,13 @@ internal static class SuppliedInterfaces
     {
         return OfText.TryGetValue(contract.FullyQualifiedName, out var closedWith)
             && (closedWith is null || (tested is ConstructedType { TypeArguments: [var argument] }
-                && ConversionRelation.Unrefined(argument).FullyQualifiedName == closedWith.FullyQualifiedName));
+                && Named(argument, closedWith) == closedWith.FullyQualifiedName));
+    }
+
+    private static string Named(IMistType argument, WellKnownType closedWith)
+    {
+        var written = ConversionRelation.Unrefined(argument);
+        return ConversionRelation.Unrefined(closedWith == WellKnownTypes.String ? OptionalUnion.InnerType(written) ?? written : written).FullyQualifiedName;
     }
 
     private static IMistType Definition(IMistType type)

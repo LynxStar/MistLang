@@ -695,6 +695,10 @@ public sealed class PatternRefusalTests
     [InlineData("String", "System.IComparable<>", "String", null)]
     [InlineData("String", "System.IEquatable<>", "String", null)]
     [InlineData("String", "System.Collections.Generic.IEnumerable<>", "Char", null)]
+    [InlineData("String", "System.IComparable<>", "String?", null)]
+    [InlineData("String", "System.IEquatable<>", "String?", null)]
+    [InlineData("String", "System.IComparable<>", "Int32?", "MIST0193")]
+    [InlineData("String", "System.Collections.Generic.IEnumerable<>", "Char?", "MIST0193")]
     [InlineData("String", "System.IComparable<>", "T", null)]
     [InlineData("String", "Standard.IClonable<>", "T", null)]
     [InlineData("Dog", "Standard.IClonable<>", "Dog", null)]
@@ -713,6 +717,7 @@ public sealed class PatternRefusalTests
             {
                 "T" => new TypeParameter("T", 0, new Scope(null), null),
                 "Dog" => input,
+                _ when closedWith.EndsWith('?') => new UnionType([model.Type(closedWith[..^1]), model.Type("Void")]),
                 _ => model.Type(closedWith),
             }]);
         }

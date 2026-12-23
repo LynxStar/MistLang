@@ -52,7 +52,8 @@ internal static partial class TypeEmitter
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        if(method.Body is not null && (AbstractDispatch.Dispatched(method) || DefaultMemberDuplication.KeepsBody(method)))
+        var closes = SlotOptionals.Closes(method);
+        if(method.Body is not null && !closes && (AbstractDispatch.Dispatched(method) || DefaultMemberDuplication.KeepsBody(method)))
         {
             var signature = MethodEmitter.EmitSignature(method, diagnostics);
             WriteHeader(prefix + signature, MethodEmitter.ConstraintLines(method), writer);
@@ -66,12 +67,13 @@ internal static partial class TypeEmitter
             return;
         }
 
-        EmitSlot(method, writer, diagnostics, prefix);
+        EmitSlot(method, writer, diagnostics, prefix, stated: !closes);
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false, bool stated = true)
     {
+        stated &= method.Body is not null;
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
         List<string> lines;
@@ -81,17 +83,17 @@ internal static partial class TypeEmitter
             lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
         }
 
-        var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
-        var end = method.Body is null && lines.Count == 0 ? ";" : "";
+        var asynchronous = stated && method.Modifiers.IsAsync ? "async " : "";
+        var end = !stated && lines.Count == 0 ? ";" : "";
         writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");
         writer.Indent();
         for(var i = 0; i < lines.Count; i++)
         {
-            writer.WriteLine(method.Body is null && i == lines.Count - 1 ? $"{lines[i]};" : lines[i]);
+            writer.WriteLine(!stated && i == lines.Count - 1 ? $"{lines[i]};" : lines[i]);
         }
 
         writer.Dedent();
-        if(method.Body is null)
+        if(!stated)
         {
             return;
         }

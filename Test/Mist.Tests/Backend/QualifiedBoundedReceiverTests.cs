@@ -123,6 +123,36 @@ public sealed class QualifiedBoundedReceiverTests
         Assert.Equal(("sink.Pick()", "sink.Count", "sink[^1]"), (Render(call), Render(count), Render(last)));
     }
 
+    [Theory]
+    [InlineData("class", "sink.Pick()")]
+    [InlineData("two closings", "((Refusal.IG<int>)sink).Pick()")]
+    [InlineData("with block", "((Refusal.IG<int>)sink).Pick()")]
+    [InlineData("struct with block", "((Refusal.IG<int>)sink).Pick()")]
+    [InlineData("struct inheriting", "sink.__mistDefaultλ0()")]
+    public void ACopyReachesADefaultItsArgumentHasOnlyThroughTheClosing(string form, string expected)
+    {
+        var shape = form == "two closings" ? new QualifiedFixture(withDefault: true) : Shape();
+        ConcreteType argument = form.StartsWith("struct", StringComparison.Ordinal) ? HandBuiltModel.Struct("Value") : shape.Concrete;
+        if(form.EndsWith("with block", StringComparison.Ordinal))
+        {
+            argument.BaseAbstractTypes.Clear();
+            argument.ConformancesList.Add(new ConformanceDeclaration(argument, shape.OfInt, "Refusal", [], [], HandBuiltModel.Node()));
+        }
+        else if(form == "struct inheriting")
+        {
+            var parent = HandBuiltModel.Struct("Parent");
+            parent.BaseAbstractTypes.Add(shape.OfInt);
+            argument.BaseType = parent;
+        }
+
+        var item = Bounded("W", shape.OfInt);
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, Local(item), "Pick", shape.Integer), [], shape.Integer, shape.Slot, []);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        Assert.Equal(expected, Render(call));
+    }
+
     private static Property Count(QualifiedFixture shape)
     {
         var slot = new Property("Count", shape.Integer, DeclarationFragments.Public) { DeclaringType = shape.Contract, Getter = new PropertyAccessor() };

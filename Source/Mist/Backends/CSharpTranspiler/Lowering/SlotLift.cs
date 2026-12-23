@@ -63,6 +63,11 @@ internal static class SlotLift
             {
                 lifted.Add(slot);
             }
+
+            if(SlotOptionals.Lifted(slot) is { } optional && names.Add(optional.Name))
+            {
+                lifted.Add(optional);
+            }
         }
     }
 

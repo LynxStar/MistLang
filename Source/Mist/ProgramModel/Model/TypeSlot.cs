@@ -24,5 +24,12 @@ internal sealed class TypeSlot : TypeParameter, ITypeSlot, IHasTypeParameters
 
     public List<TypeParameter> TypeParametersList { get; } = [];
 
+    /// <summary>
+    /// Set on a slot no abstract declares, which stands for this optional of a declared one and is filled by the optional of what fills that.
+    /// </summary>
+    public UnionType? Optional { get; init; }
+
+    public TypeSlot Declared => Optional is { } optional && OptionalUnion.InnerType(optional) is TypeSlot declared ? declared : this;
+
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
 }

@@ -55,9 +55,9 @@ internal static class TypeSlots
         {
             foreach(var (slot, closing) in Through(parameter, interner))
             {
-                if(ReferenceEquals(slot, type.Slot))
+                if(ReferenceEquals(slot, type.Slot.Declared))
                 {
-                    return Reference(parameter, slot, closing, arguments, interner);
+                    return Reference(parameter, type.Slot, closing, arguments, interner);
                 }
             }
 
@@ -69,6 +69,11 @@ internal static class TypeSlots
 
     public static IMistType? Close(TypeSlot slot, IMistType receiver, IReadOnlyList<IMistType> arguments, TypeInterner? interner)
     {
+        if(slot.Optional is { } optional)
+        {
+            return Close(slot.Declared, receiver, arguments, interner) is { } present ? Optional(slot, optional, present, interner) : null;
+        }
+
         foreach(var (concrete, constructed, substitution) in Chain(receiver, interner))
         {
             if(DeclaredFiller(slot, concrete) is { } filler)
@@ -88,6 +93,11 @@ internal static class TypeSlots
 
     public static IMistType? Filler(TypeSlot slot, MemberType conformer)
     {
+        if(slot.Optional is { } optional)
+        {
+            return Filler(slot.Declared, conformer) is { } present ? Optional(slot, optional, present, interner: null) : null;
+        }
+
         foreach(var (concrete, _, substitution) in Chain(conformer, interner: null))
         {
             if(DeclaredFiller(slot, concrete) is { } filler)
@@ -102,6 +112,11 @@ internal static class TypeSlots
         }
 
         return null;
+    }
+
+    private static IMistType Optional(TypeSlot slot, UnionType optional, IMistType present, TypeInterner? interner)
+    {
+        return TypeSubstitution.ForParameters([slot.Declared], [present]).Apply(optional, interner);
     }
 
     private static IEnumerable<(ConcreteType Type, ConstructedType? Constructed, TypeSubstitution Substitution)> Chain(IMistType receiver, TypeInterner? interner)

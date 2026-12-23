@@ -165,6 +165,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var viewAccess = UnknownViewAccess.Enter(model);
         using var binding = RuntimeBinding.Enter(model);
+        using var slotOptionals = SlotOptionals.Enter(model);
         using var specialization = SpecializeUnions(model);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
@@ -173,7 +174,6 @@ internal sealed partial class CSharpEmitterV2
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var heldUnions = HeldUnions.Enter(model);
-        using var emptySlots = EmptySlotOptionals.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);

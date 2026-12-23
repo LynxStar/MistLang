@@ -16,7 +16,7 @@ internal sealed partial class CSharpEmitterV2
 
     private IDisposable SpecializeUnions(ProgramModelClass model)
     {
-        var specialization = UnionSpecialization.Enter(model, diagnostics);
+        var specialization = SpecializeSlotOptionals(model) ?? UnionSpecialization.Enter(model, diagnostics);
 
         while(!diagnostics.HasErrors && SlotRoutes.Widen(model, UnionSpecialization.UnspelledInCopies(SourceBodies.Of(model))))
         {
@@ -25,6 +25,25 @@ internal sealed partial class CSharpEmitterV2
             specialization = UnionSpecialization.Enter(model, diagnostics);
         }
 
+        return specialization;
+    }
+
+    /// <summary>
+    /// An endless family has no copies to emit, but C# runs the generic itself where nothing in it is empty.
+    /// </summary>
+    private IDisposable? SpecializeSlotOptionals(ProgramModelClass model)
+    {
+        IDisposable? specialization = null;
+        var withheld = diagnostics.Withhold(() => specialization = UnionSpecialization.Enter(model, diagnostics));
+
+        if(withheld.Occurrences.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number) && SlotOptionals.Withdraw(model))
+        {
+            withheld.Discard();
+            specialization?.Dispose();
+            return null;
+        }
+
+        withheld.Commit();
         return specialization;
     }
 

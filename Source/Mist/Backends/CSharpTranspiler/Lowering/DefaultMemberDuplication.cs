@@ -101,7 +101,7 @@ internal static class DefaultMemberDuplication
             foreach(var method in abstractType.MethodsList)
             {
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
-                    || (throughWith && type is StructType && !isRefStruct && !YieldsToObject(method, substitution))
+                    || (throughWith && type is StructType && !isRefStruct && !YieldsToObject(method, substitution) && !SlotOptionals.Closes(method))
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
                         && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
                     || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
@@ -161,6 +161,14 @@ internal static class DefaultMemberDuplication
                 var selectedClosing = type is StructType ? closing : null;
                 if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
+                    if(type is StructType && SlotOptionals.Closes(method) && !(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type)))
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
+                            AnswersClosing: !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                        continue;
+                    }
+
                     if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)
                             || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
                         && !QualifiedAnswers.AnsweredByWith(type, closing))
@@ -198,7 +206,7 @@ internal static class DefaultMemberDuplication
                             !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
+                        if(inheritedConflict || SlotOptionals.Closes(method) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }

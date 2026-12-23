@@ -527,7 +527,7 @@ internal sealed partial class UnionSpecialization
                 {
                     _ = requiredTypes.Add(owner);
                 }
-                else if(methodOwners.TryGetValue(declared, out var method)
+                else if(methodOwners.TryGetValue(SlotOptionals.Closing(declared), out var method)
                     && (fromCall || (ofExtensions && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);

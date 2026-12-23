@@ -77,13 +77,13 @@ internal static class BooleanPatternConditions
     public static string OfItsOwnType(ComparisonPattern comparison, string value, Func<Expression, string> expression)
     {
         var bound = expression(comparison.Bound);
-        if(comparison.Bound.Type is not EnumType variant)
+        if(EnumClosings.Declared(comparison.Bound.Type) is null)
         {
             return $"(object){value} is {(comparison.Kind == ComparisonKind.Equal ? "" : $"{Symbol(comparison.Kind)} ")}{bound}";
         }
 
         var held = BodyEmitter.TemporaryName();
-        return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(variant)} {held} && {held} == {bound}";
+        return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(comparison.Bound.Type)} {held} && {held} == {bound}";
     }
 
     private static bool PromotesSingle(ComparisonPattern comparison)

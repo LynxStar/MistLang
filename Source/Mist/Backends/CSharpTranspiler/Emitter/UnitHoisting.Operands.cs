@@ -25,6 +25,8 @@ internal static partial class UnitHoisting
             MemberAccessExpression access when IsLocationReading(reading) && BodyEmitter.HeldSelection(access) is not null => [new Operand(access.Receiver, Reading: reading)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index when BodyEmitter.ReplaysPayload(index.Receiver, [index.Index]) => [new Operand(index.Receiver, Reading: Reading.Location), IndexArgument(index)],
+            IndexExpression index when BodyEmitter.HoldsElementFieldAcrossAwait(index)
+                => [new Operand(index.Receiver, Reading: Reading.Location, HoldsReceiver: true), IndexArgument(index)],
             IndexExpression index => [ElementReceiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],

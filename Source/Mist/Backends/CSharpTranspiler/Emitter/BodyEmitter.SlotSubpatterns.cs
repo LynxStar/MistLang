@@ -35,10 +35,10 @@ internal static partial class BodyEmitter
         };
     }
 
-    // C# matches a list pattern against a type whose count and indexer it finds by name, which `dynamic` does not offer.
+    // C# matches a list pattern against a type whose count and indexer it finds by name, which neither `dynamic` nor a nominal base offers.
     private static bool HasNoListShape(ListPattern list)
     {
-        return DynamicOperands.Spells(list.NarrowedType);
+        return DynamicOperands.Spells(list.NarrowedType) || BaseMembers.PatternReads(list).Any();
     }
 
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)

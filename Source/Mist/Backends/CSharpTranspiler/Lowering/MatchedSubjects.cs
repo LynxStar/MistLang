@@ -115,6 +115,11 @@ internal sealed class MatchedSubjects(Dictionary<Pattern, IMistType> matched, Ha
                 break;
 
             case ListPattern list:
+                if(subject is not null)
+                {
+                    matched[list] = subject;
+                }
+
                 foreach(var element in list.Elements)
                 {
                     if(element is { Subpattern: { } nested, ScrutineeType: { } elementType })

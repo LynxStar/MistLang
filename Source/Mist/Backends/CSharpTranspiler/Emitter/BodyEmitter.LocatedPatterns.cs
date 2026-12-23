@@ -256,8 +256,9 @@ internal static partial class BodyEmitter
 
     private static string CountName(ListPattern list)
     {
-        return (PatternCalls.CountOf(list) ?? Indexability.Count(OptionalPatternSubject(list.NarrowedType) ?? list.NarrowedType, scope: null)?.Property) is { } count
-            ? IdentifierSpelling.Of(count.Name) : "Length";
+        return list.CountMember is { } member && BaseMembers.PatternForwarder(SlotBases.Matched(list), member) is { } forwarder ? forwarder
+            : (PatternCalls.CountOf(list) ?? Indexability.Count(OptionalPatternSubject(list.NarrowedType) ?? list.NarrowedType, scope: null)?.Property) is { } count
+                ? IdentifierSpelling.Of(count.Name) : "Length";
     }
 
     private static int FixedSize(ListPattern list)
@@ -311,7 +312,7 @@ internal static partial class BodyEmitter
     private static string RenderLocatedSlice(ListPattern list, string location, string size, int start, int suffix)
     {
         return list.Slice?.Method is { } method
-            ? $"{location}.{IdentifierSpelling.Of(method.Name)}({start}, {size} - {start + suffix})"
+            ? $"{location}.{BaseMembers.PatternForwarder(list, method) ?? IdentifierSpelling.Of(method.Name)}({start}, {size} - {start + suffix})"
             : $"{location}[{start}..^{suffix}]";
     }
 }

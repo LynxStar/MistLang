@@ -753,6 +753,9 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   reference (`ref readonly` for a readonly field), a property, an indexer.
   An inherited member is reached on the type the closing fixes, and an
   extension over the closing takes the base. Nothing goes through `dynamic`.
+- A list pattern on the base reads the forwarders of the count, the indexer
+  and a slice's range indexer. C# finds a count by its name, which the base's
+  is not, so the length and the elements are tested beside the pattern.
 - A struct binding, a local or parameter typed with a struct closing the base
   answers, and an array element typed with one hold the struct boxed as the
   base, and each is read as a copy wherever it is not a location: the

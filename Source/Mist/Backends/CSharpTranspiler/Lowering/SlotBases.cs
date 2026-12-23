@@ -178,7 +178,7 @@ internal sealed partial class SlotBases : IDisposable
         return Has(type) && current!.forwarded.TryGetValue(type, out var found) ? found : [];
     }
 
-    public static IMistType Matched(PropertyPattern pattern)
+    public static IMistType Matched(Pattern pattern)
     {
         return NarrowedSubject(pattern) ?? pattern.NarrowedType;
     }

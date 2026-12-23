@@ -66,8 +66,8 @@ public sealed class UnknownUnionPositionTests
 
         const string read = "(pair is var __e1 ? ((__e1.Item1).Payload, __e1.Item2) : default)";
         Assert.Equal($"(object, int) w = {read};", Emit(new LocalDeclarationStatement(new LocalVariable("w", wide), pair)));
-        Assert.Equal(read, Emit(new CastExpression(HandBuiltModel.Node(), pair, wide, [], wide)));
-        Assert.Equal(read, Emit(new AsExpression(HandBuiltModel.Node(), pair, wide, AsConversionKind.Widening, null, wide)));
+        Assert.Equal($"(((object, int)){read})", Emit(new CastExpression(HandBuiltModel.Node(), pair, wide, [], wide)));
+        Assert.Equal($"(((object, int)){read})", Emit(new AsExpression(HandBuiltModel.Node(), pair, wide, AsConversionKind.Widening, null, wide)));
         Assert.EndsWith("= (nested is var __e1 ? (((__e1.Item1.Item1).Payload, __e1.Item1.Item2), __e1.Item2) : default);",
             Emit(new LocalDeclarationStatement(new LocalVariable("w", new TupleType([wide, integer])), nested)));
     }

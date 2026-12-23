@@ -54,42 +54,83 @@ internal static class UnionEntry
 
     public static string? Decomposed(IMistType from, IMistType? slot, string bound)
     {
-        if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots
-            || TypeNameEmitter.TupleSlots(from) is not { } elements
-            || elements.Count != slots.Count)
+        var present = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from)));
+
+        if(slot is null || TypeNameEmitter.TupleSlots(present ?? from) is not { } elements)
         {
             return null;
         }
 
-        var parts = new string[elements.Count];
-        var entered = false;
-
-        for(var i = 0; i < elements.Count; i++)
+        if(present is not null)
         {
-            var read = $"{bound}.Item{i + 1}";
-
-            if(Factory(elements[i], slots[i]) is { } factory)
-            {
-                parts[i] = $"{factory}({read})";
-                entered = true;
-            }
-            else if(Decomposed(elements[i], slots[i], read) is { } nested)
-            {
-                parts[i] = nested;
-                entered = true;
-            }
-            else if((BodyEmitter.EnteringBase(elements[i], slots[i]) ?? UnknownUnions.Reading(elements[i], slots[i])) is var (opening, closing))
-            {
-                parts[i] = $"{opening}{read}{closing}";
-                entered = true;
-            }
-            else
-            {
-                parts[i] = read;
-            }
+            return Lifted(present, slot, bound);
         }
 
-        return entered ? $"({string.Join(", ", parts)})" : null;
+        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot))) is { } wanted)
+        {
+            return Decomposed(from, wanted, bound);
+        }
+
+        if(Arm(from, slot) is var (constituent, entry))
+        {
+            return Decomposed(from, constituent, bound) is { } entering ? $"{entry}({entering})" : null;
+        }
+
+        if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots || elements.Count != slots.Count)
+        {
+            return null;
+        }
+
+        var parts = elements.Select((element, i) => Element(element, slots[i], $"{bound}.Item{i + 1}")).ToList();
+        return parts.Exists(part => part is not null)
+            ? $"({string.Join(", ", parts.Select((part, i) => part ?? $"{bound}.Item{i + 1}"))})"
+            : null;
+    }
+
+    private static string? Element(IMistType from, IMistType slot, string read)
+    {
+        if(Decomposed(from, slot, read) is { } nested)
+        {
+            return nested;
+        }
+
+        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present && Lifted(present, slot, read) is { } lifted)
+        {
+            return lifted;
+        }
+
+        return Factory(from, slot) is { } factory ? $"{factory}({read})"
+            : (BodyEmitter.EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing) ? $"{opening}{read}{closing}"
+            : null;
+    }
+
+    private static string? Lifted(IMistType present, IMistType slot, string read)
+    {
+        var wanted = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot)));
+
+        if((wanted is null && TaggedOptional.VoidArm(slot) is null) || held(read) is null)
+        {
+            return null;
+        }
+
+        var bound = BodyEmitter.TemporaryName();
+        var absent = wanted is null ? DefaultSynthesis.Expression(slot) : $"default({TypeNameEmitter.Emit(slot)})";
+        return $"({read} is {{ }} {bound} ? {held(bound)} : {absent})";
+
+        string? held(string value)
+        {
+            return wanted is null ? Entering(present, slot, value) : Decomposed(present, wanted, value);
+        }
+    }
+
+    public static string? Entering(IMistType from, IMistType? slot, string value)
+    {
+        return Arm(from, slot) is var (constituent, entry) ? $"{entry}({Decomposed(from, constituent, value) ?? value})" : null;
+    }
+
+    public static (IMistType Tuple, string Entry) Literal(IMistType from, IMistType slot)
+    {
+        return OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot))) is { } wanted ? Literal(from, wanted) : Arm(from, slot) ?? (slot, "");
     }
 
     public static (IMistType Constituent, string Entry)? Arm(IMistType from, IMistType? slot)

@@ -61,6 +61,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(IsDecomposed(coalesce.Right, fallback))
+        {
+            writer.Append(RenderDecomposed(coalesce.Right, fallback, diagnostics));
+            return;
+        }
+
         EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
     }
 }

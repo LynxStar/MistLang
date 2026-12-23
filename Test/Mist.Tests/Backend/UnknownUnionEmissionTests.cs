@@ -66,6 +66,22 @@ public sealed class UnknownUnionEmissionTests
         Assert.Equal("object? x = ((o) is { IsVoid: false } __e1 ? __e1.Payload : null);", Statement(new LocalDeclarationStatement(slot, Local("o", tagged))));
     }
 
+    [Fact]
+    public void AUnionReadThroughAnOptional_EntersAnOptionalOfItAsThatCarrier()
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var tagged = new UnionType([.. union.Constituents, model.Type("Void")]);
+        var wider = new UnionType([.. tagged.Constituents, model.Type("Boolean")]);
+
+        Assert.Equal("Union_Int32_String_Void x = (box?.Value is { } __e1 ? (Union_Int32_String_Void)__e1 : Standard.Void.Instance);", declared(tagged));
+        Assert.Equal("Union_Boolean_Int32_String_Void x = (box?.Value is { } __e1 ? (Union_Boolean_Int32_String_Void)__e1 : Standard.Void.Instance);", declared(wider));
+
+        string declared(UnionType slot)
+        {
+            return Statement(new LocalDeclarationStatement(new LocalVariable("x", slot), ThroughAnOptional(union, tagged)));
+        }
+    }
+
     [Theory]
     [InlineData(false, "(box?.Value)?.Payload")]
     [InlineData(true, "((box?.Value) is { IsVoid: false } __e1 ? __e1.Payload : null)")]

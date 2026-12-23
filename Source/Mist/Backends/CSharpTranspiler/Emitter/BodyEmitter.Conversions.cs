@@ -397,6 +397,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitNullableCarrierEntry(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
         if(UnknownUnions.Reading(value, slot) is { } payload)
         {
             writer.Append($"{payload.Opening}{Render(value, diagnostics)}{payload.Closing}");
@@ -562,6 +567,26 @@ internal static partial class BodyEmitter
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
         writer.Append($" is {{ }} {present} ? {UnionEntry.Entering(payload, carrier, present)} : ");
         EmitEntering(absence, carrier, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static bool EmitNullableCarrierEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var read = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;
+        if(target is null || UnknownUnions.Carrier(target) is not { } carrier
+            || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
+            || NullableCarriers.Of(read) is not { } selected)
+        {
+            return false;
+        }
+
+        var present = TemporaryName();
+        var entered = EnteringBase(selected, carrier) is var (opening, closing) ? $"{opening}{present}{closing}" : present;
+        writer.Append("(");
+        EmitSubExpression(read, RelationalPrecedence, writer, diagnostics);
+        writer.Append($" is {{ }} {present} ? ({TypeNameEmitter.Emit(carrier)}){entered} : ");
+        EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
         writer.Append(")");
         return true;
     }

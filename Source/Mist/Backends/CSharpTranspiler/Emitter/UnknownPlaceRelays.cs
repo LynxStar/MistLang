@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -137,7 +138,7 @@ internal static class UnknownPlaceRelays
             return;
         }
 
-        if(viewed is ClassType && !ReferenceEquals(declaring, viewed) && Named(view, declaring) is { } inherited)
+        if(viewed is ClassType && !ReferenceEquals(declaring, viewed) && outer.Modifiers.Accessibility != Accessibility.Protected && Named(view, declaring) is { } inherited)
         {
             _ = routes!.TryAdd(fields[0], new UnknownPlaceRoute(root, inherited, null));
             return;

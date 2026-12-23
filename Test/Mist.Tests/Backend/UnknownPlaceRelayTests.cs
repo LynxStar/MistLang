@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -44,6 +45,25 @@ public sealed class UnknownPlaceRelayTests
         Assert.Equal([name], UnknownPlaceRelays.Bases(box));
         Assert.Empty(UnknownPlaceRelays.Bases(point));
         Assert.Contains($"ref {TypeNameEmitter.Emit(point)} {name}.At => ref this.At;", Answers(box), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, false)]
+    [InlineData(Accessibility.Internal, false)]
+    [InlineData(Accessibility.Protected, true)]
+    public void AFieldOfANamedBaseIsWrittenThroughTheBaseUnlessOnlyItsHeirsMayNameIt(Accessibility accessibility, bool relayed)
+    {
+        var root = shape.Fragment.Class("Root");
+        root.Assembly = Source;
+        box.BaseType = root;
+        var held = new Field("Held", point, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = accessibility }) { DeclaringType = root };
+        root.FieldsList.Add(held);
+        var write = Write(View(box), held);
+        using var relays = UnknownPlaceRelays.Enter([write]);
+
+        var place = relayed ? $"(({TypeNames.Of("MistǀPlace0")}<{TypeNameEmitter.Emit(point)}>)(object)view).At" : $"(({TypeNameEmitter.Emit(root)})(object)view).Held";
+        Assert.StartsWith($"{place}.X = ", Render(write), StringComparison.Ordinal);
+        Assert.Equal(relayed, UnknownPlaceRelays.Bases(root).Any());
     }
 
     [Fact]

@@ -27,7 +27,7 @@ internal sealed class UnionCarriers
             var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
-            carriers[name] = new Carrier(name, union, site);
+            carriers[name] = new Carrier(name, union, site) { Spelled = [.. carriers.GetValueOrDefault(name)?.Spelled ?? [], union] };
         }
 
         byOwner = carriers.Values.ToLookup(carrier => carrier.Site?.Owner);
@@ -108,6 +108,8 @@ internal sealed class UnionCarriers
 
     internal sealed record Carrier(string Name, UnionType Union, CarrierVisibility.Site? Site)
     {
+        public IReadOnlyList<UnionType> Spelled { get; init; } = [Union];
+
         public string Reference()
         {
             return Site is null ? TypeNames.Of("", Name) : $"{TypeNameEmitter.Emit((IMistType?)Site.Construction ?? Site.Owner)}.{Name}";

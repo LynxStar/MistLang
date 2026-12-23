@@ -8,7 +8,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal static class UnionCarrierEmitter
+internal static partial class UnionCarrierEmitter
 {
     public static void Emit(
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
@@ -90,8 +90,7 @@ internal static class UnionCarrierEmitter
             // admits; the carrier is where C# can be told so once, rather than at each use site.
             foreach(var source in carriers)
             {
-                var narrow = source.Union;
-                if(source.Name == name || WideningArms(name, narrow, union, entries) is not { } arms)
+                if(source.Name == name || Widening(source, carrier) is not var (narrow, wide, arms))
                 {
                     continue;
                 }
@@ -101,10 +100,10 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
                 writer.WriteLine($"    => {string.Join(" : ", arms)};");
 
-                if(narrow.Constituents.Count == union.Constituents.Count - 1
-                    && OptionalUnion.ContainsVoid(union) && !OptionalUnion.ContainsVoid(narrow))
+                if(narrow.Constituents.Count == wide.Constituents.Count - 1
+                    && OptionalUnion.ContainsVoid(wide) && !OptionalUnion.ContainsVoid(narrow))
                 {
-                    EmitWithoutVoid(union, narrow, narrowName, writer);
+                    EmitWithoutVoid(wide, Entries(carrier, wide), narrow, Entries(source, narrow), narrowName, writer);
                 }
             }
         }
@@ -180,7 +179,8 @@ internal static class UnionCarrierEmitter
         }
     }
 
-    private static void EmitWithoutVoid(UnionType wide, UnionType narrow, string name, CSharpWriter writer)
+    private static void EmitWithoutVoid(
+        UnionType wide, IReadOnlyList<UnionStorage.Entry> wideEntries, UnionType narrow, IReadOnlyList<UnionStorage.Entry> narrowEntries, string name, CSharpWriter writer)
     {
         var present = wide.Constituents.Where(part => !OptionalUnion.IsVoid(part))
             .Select(part => UnionTypeKey.Of(part, keepsRoutedSlots: true)).ToHashSet(StringComparer.Ordinal);
@@ -195,8 +195,7 @@ internal static class UnionCarrierEmitter
         {
             writer.WriteLine("switch (_tag)");
             using var cases = writer.Block();
-            var wideEntries = UnionStorage.Members(wide);
-            foreach(var destination in UnionStorage.Members(narrow))
+            foreach(var destination in narrowEntries)
             {
                 var part = destination.Member;
                 var key = UnionTypeKey.Of(part);

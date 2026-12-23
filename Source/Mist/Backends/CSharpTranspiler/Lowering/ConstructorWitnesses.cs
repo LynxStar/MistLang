@@ -14,24 +14,22 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static partial class ConstructorWitnesses
 {
     [ThreadStatic]
-    private static bool native;
-
-    [ThreadStatic]
     private static IReadOnlyList<ConstructorFactoryWitness>? suppliedAbstractFactories;
 
-    public static bool InNativeScope => native;
+    [field: ThreadStatic]
+    public static bool InNativeScope { get; private set; }
 
     public static IDisposable NativeScope()
     {
-        var enclosing = native;
-        native = true;
+        var enclosing = InNativeScope;
+        InNativeScope = true;
         return new Scope(enclosing);
     }
 
     internal static IDisposable DeclaredScope()
     {
-        var enclosing = new DeclarationScope(native, suppliedAbstractFactories);
-        native = false;
+        var enclosing = new DeclarationScope(InNativeScope, suppliedAbstractFactories);
+        InNativeScope = false;
         suppliedAbstractFactories = null;
         return enclosing;
     }
@@ -213,7 +211,7 @@ internal static partial class ConstructorWitnesses
 
     public static string? InStaticStorage(ConstructorFactoryWitness witness)
     {
-        return native && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
+        return InNativeScope && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
             ? FromConstraint(witness) : null;
     }
 
@@ -282,7 +280,7 @@ internal static partial class ConstructorWitnesses
 
     private static bool UsesNativeConstraint(TypeParameter parameter)
     {
-        return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter) && !ZeroedFactories.SuppliesStatic(parameter));
+        return IsNativeAbstractParameter(parameter) || (InNativeScope && !ClosingWitnesses.IsFactored(parameter) && !ZeroedFactories.SuppliesStatic(parameter));
     }
 
     private static bool IsNativeAbstractParameter(TypeParameter parameter)
@@ -433,7 +431,7 @@ internal static partial class ConstructorWitnesses
     {
         public void Dispose()
         {
-            native = enclosing;
+            InNativeScope = enclosing;
         }
     }
 
@@ -441,7 +439,7 @@ internal static partial class ConstructorWitnesses
     {
         public void Dispose()
         {
-            native = enclosing;
+            InNativeScope = enclosing;
             suppliedAbstractFactories = supplied;
         }
     }

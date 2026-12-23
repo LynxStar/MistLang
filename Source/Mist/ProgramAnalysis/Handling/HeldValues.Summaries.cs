@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
@@ -32,7 +33,7 @@ internal sealed partial class HeldValues
     private readonly Stack<Summary> deferred = new();
     private readonly HashSet<object> captured = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> shared = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<object, (HashSet<object> Names, HashSet<object> Functions)> readsOf = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Reach> reachOf = new(ReferenceEqualityComparer.Instance);
     private bool isAwaited;
     private bool isSettling;
     private int round;
@@ -41,12 +42,18 @@ internal sealed partial class HeldValues
 
     private void SolveInRounds(FlowGraph graph)
     {
+        var settled = judged;
+
         do
         {
             isSettling = isAwaited && !grew;
-            (grew, isAwaited) = (false, false);
+            (grew, isAwaited, isLive) = (false, false, true);
+            judged = new Reads(settled);
+            starts.Clear();
+            enteredThisRound.ForEach(call => entering.Remove(call));
+            enteredThisRound.Clear();
             round++;
-            Solve(graph, entered);
+            Solve(graph, entered, Leave);
 
             while(deferred.TryPop(out var summary))
             {
@@ -54,6 +61,8 @@ internal sealed partial class HeldValues
             }
         }
         while(grew || isAwaited);
+
+        enteredThisRound.Clear();
     }
 
     private bool IsAwaited(Holdings state)
@@ -84,8 +93,13 @@ internal sealed partial class HeldValues
         var names = inside.OfType<LocalReferenceExpression>().Select(reference => Named(reference.Local)).ToHashSet(ReferenceEqualityComparer.Instance);
         captured.UnionWith(names.Where(name => !own.Contains(name)));
 
-        var calls = inside.SelectMany(node => CalledMember.ClosedAt(node, enclosing)).Select(called => called.LocalFunction).OfType<object>();
-        readsOf[function] = (names, calls.ToHashSet(ReferenceEqualityComparer.Instance));
+        var calls = inside.SelectMany(node => CalledMember.ClosedAt(node, enclosing)).ToList();
+        var places = inside.OfType<Expression>().Where(IsOwnPlace).ToList();
+        var receivers = places.OfType<MemberAccessExpression>().Select(access => access.Receiver).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        var isWhole = calls.Exists(called => called.RunsOnInstance && called.Receiver is null)
+            || inside.Exists(node => (node is ThisExpression && !receivers.Contains(node)) || node is BackingFieldReferenceExpression or FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false });
+
+        reachOf[function] = new Reach(names, own, calls.Select(called => called.LocalFunction).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance), isWhole ? null : [.. places.Select(PlaceOf)]);
     }
 
     private Holdings SeenBy(object function, Holdings entry)
@@ -93,23 +107,36 @@ internal sealed partial class HeldValues
         var names = new HashSet<object>(shared, ReferenceEqualityComparer.Instance);
         var functions = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Stack<object>([function, .. HeldBy(entry, HandedOver).Select(held => held.Source), .. shared.SelectMany(heldBy)]);
+        var places = new HashSet<string>(StringComparer.Ordinal);
+        var isWhole = pending.Contains(Held.Anything);
 
         while(pending.TryPop(out var next))
         {
-            if(next is FunctionReferenceExpression group && CalledMember.ClosedAt(group, null).First().LocalFunction is { } local)
+            if(next is FunctionReferenceExpression group)
             {
-                pending.Push(local);
+                if(CalledMember.ClosedAt(group, null).First().LocalFunction is { } local)
+                {
+                    pending.Push(local);
+                }
+                else
+                {
+                    isWhole |= !group.Method.Modifiers.IsStatic;
+                }
             }
-            else if(functions.Add(next) && readsOf.TryGetValue(next, out var reads))
+            else if(functions.Add(next) && reachOf.TryGetValue(next, out var reach))
             {
-                foreach(var found in reads.Functions.Concat(reads.Names.Where(names.Add).SelectMany(heldBy)))
+                isWhole |= reach.Places is null;
+                places.UnionWith(reach.Places ?? []);
+
+                foreach(var found in reach.Functions.Concat(reach.Names.Where(names.Add).SelectMany(heldBy)))
                 {
                     pending.Push(found);
                 }
             }
         }
 
-        return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver) && !names.Contains(local is FunctionSlot slot ? slot.Named : Named(local))));
+        return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver)
+            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name) : names.Contains(local is FunctionSlot slot ? slot.Named : Named(local)))));
 
         IEnumerable<object> heldBy(object name)
         {
@@ -119,36 +146,54 @@ internal sealed partial class HeldValues
 
     private Holdings Seen(Holdings state)
     {
-        var bare = isRunningOthers ? WithoutFields(state).Remove(HandedOver) : WithoutFields(state);
+        var bare = isRunningOthers ? state.Remove(HandedOver) : state;
 
-        return bare.RemoveRange(bare.Where(entry => !IsSeen(entry.Key) || HeldBy(bare, entry.Key).SetEquals(HeldBy(Holdings.Empty, entry.Key))).Select(entry => entry.Key));
+        return bare.RemoveRange(bare.Where(entry => !IsSeen(entry.Key) || entry.Value.SetEquals(HeldBy(Holdings.Empty, entry.Key))).Select(entry => entry.Key));
     }
 
     private bool IsSeen(LocalVariable local)
     {
         var name = local is FunctionSlot slot ? slot.Named : Named(local);
 
-        return ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
+        return local is FieldSlot || ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
     }
 
-    private Holdings Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
+    private Outcome Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
     {
         if(IsAwaited(state) || !written.ContainsKey(function))
         {
-            return state;
+            return new Outcome(state, null);
         }
 
-        if(LeftBy(new FunctionRun(function, isLive && (run is not null || function is AsyncBlockExpression), isRunningOthers, run), Known(entry)) is not { } left)
+        if(!isRunningOthers)
         {
-            return Awaited;
+            grew |= followedRuns.Add(function) && starts.ContainsKey(function);
         }
 
-        state = LetGoOf(Moved(state, left.Moves, called), left.LetGo);
+        var isLiveRun = isLive && !isRunningOthers && (run is not null || function is AsyncBlockExpression);
 
-        return left.LetGo.Contains(new Held(OthersRan)) ? MayRun(state) : state;
+        if(SolvedBy(new FunctionRun(function, isLiveRun, isRunningOthers, run), Known(entry)) is not { } summary)
+        {
+            return new Outcome(Awaited, null);
+        }
+
+        foreach(var (local, held) in summary.Exit ?? Holdings.Empty)
+        {
+            state = ReferenceEquals(local, HandedOver) ? LetGoOf(state, held)
+                : HeldBy(state, local).SetEquals(held) ? local is FieldSlot ? state.SetItem(local, held) : state
+                : local is FieldSlot ? state.SetItem(local, Brought(called, held))
+                : Set(state, local, Brought(called, held), mayKeep: false);
+        }
+
+        return new Outcome(state, Brought(called, summary.Returned));
     }
 
-    private Leaving? LeftBy(FunctionRun run, Holdings entry)
+    private ImmutableHashSet<Held> Brought(CalledMember called, ImmutableHashSet<Held> held)
+    {
+        return called.LocalFunction is null ? held : [.. held.SelectMany(value => value.Source is InstancePart ? [value] : Mapped(called, value.Source, value.OnlyIf))];
+    }
+
+    private Summary? SolvedBy(FunctionRun run, Holdings entry)
     {
         var summary = SummaryOf(run, entry);
 
@@ -168,7 +213,12 @@ internal sealed partial class HeldValues
             return null;
         }
 
-        return summary.Left ?? LeavingAt(Holdings.Empty);
+        return summary;
+    }
+
+    private Leaving? LeftBy(FunctionRun run, Holdings entry)
+    {
+        return SolvedBy(run, entry) is not { } summary ? null : summary.Left ?? LeavingAt(Holdings.Empty);
     }
 
     private Leaving LeavingAt(Holdings exit)
@@ -183,32 +233,45 @@ internal sealed partial class HeldValues
             return;
         }
 
-        var outer = (running, here, isLive, isRunningOthers);
-        (running, here, isLive, isRunningOthers) = (written[summary.Of.Function], summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers);
+        var outer = (here, isLive, isRunningOthers, isUnfollowed);
+        (here, isLive, isRunningOthers, isUnfollowed) = (summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers, false);
         (summary.Round, summary.IsRunning) = (round, true);
         depth++;
-        var solution = FlowSolution<Holdings>.Solve(running, this, summary.Entry);
+        Solve(written[summary.Of.Function], summary.Entry, solution => Settle(summary, solution));
         depth--;
-        (running, here, isLive, isRunningOthers) = outer;
-        Settle(summary, solution.ReachesExit ? solution.AtExit : Holdings.Empty);
+        (here, isLive, isRunningOthers, isUnfollowed) = outer;
+    }
+
+    private void Settle(Summary summary, FlowSolution<Holdings> solution)
+    {
+        var exit = solution.ReachesExit ? solution.AtExit : Holdings.Empty;
+
+        if(!IsAwaited(exit))
+        {
+            var own = reachOf[summary.Of.Function].Own;
+            exit = exit.RemoveRange(exit.Keys.Where(local => local is FunctionSlot || (IsValue(local) && own.Contains(Named(local)))));
+            var joined = summary.Exit is { } known ? Join(known, exit) : exit;
+            var returned = summary.Returned.Union(ReturnedFrom(summary.Of.Function));
+
+            if(summary.Exit is null || !Same(summary.Exit, joined) || returned.Count != summary.Returned.Count)
+            {
+                (summary.Exit, summary.Left, summary.Returned) = (joined, LeavingAt(joined), returned);
+                grew |= summary.IsAssumed;
+            }
+        }
+
         (summary.IsRunning, summary.IsAssumed) = (false, false);
     }
 
-    private void Settle(Summary summary, Holdings exit)
+    private ImmutableHashSet<Held> ReturnedFrom(object function)
     {
-        if(IsAwaited(exit))
+        return function switch
         {
-            return;
-        }
-
-        exit = exit.RemoveRange(exit.Keys.Where(slot => slot is not FieldSlot && !ReferenceEquals(slot, HandedOver)));
-        var joined = summary.Exit is { } known ? Join(known, exit) : exit;
-
-        if(summary.Exit is null || !Same(summary.Exit, joined))
-        {
-            (summary.Exit, summary.Left) = (joined, LeavingAt(joined));
-            grew |= summary.IsAssumed;
-        }
+            Method { Body: { } body } => ReturnedBy(body),
+            LambdaExpression lambda when ((object?)lambda.Body ?? lambda.Result) is { } result => ReturnedBy(result),
+            AsyncBlockExpression block => ReturnedBy(block.Body),
+            _ => Held.Nothing,
+        };
     }
 
     private Holdings Known(Holdings entry)
@@ -260,6 +323,8 @@ internal sealed partial class HeldValues
 
     private sealed record FunctionRun(object Function, bool IsLive, bool IsRunningOthers, RunAt? Run);
 
+    private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places);
+
     private sealed record Leaving(Moves Moves, ImmutableHashSet<Held> LetGo);
 
     private sealed class Summary(FunctionRun of, Holdings entry)
@@ -271,6 +336,8 @@ internal sealed partial class HeldValues
         public Holdings? Exit { get; set; }
 
         public Leaving? Left { get; set; }
+
+        public ImmutableHashSet<Held> Returned { get; set; } = Held.Nothing;
 
         public int Round { get; set; }
 

@@ -60,7 +60,7 @@ internal sealed partial class HeldValues
             if(bodyOf?.Invoke(chained) is { } building)
             {
                 var taking = InContext(chained, constructor);
-                entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building);
+                entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building.LetGo);
             }
         }
 
@@ -162,7 +162,10 @@ internal sealed partial class HeldValues
         switch(expression)
         {
             case LocalReferenceExpression local:
-                return observed.GetValueOrDefault(local, Held.Nothing);
+                return ReadAt(local) ?? Held.Nothing;
+
+            case InvocationExpression or AsyncBlockExpression when ReadAt(expression) is { } returned:
+                return returned;
 
             case ThisExpression or BackingFieldReferenceExpression:
                 return Instance;

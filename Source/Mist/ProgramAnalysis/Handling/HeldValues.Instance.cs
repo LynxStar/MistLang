@@ -87,7 +87,7 @@ internal sealed partial class HeldValues
     {
         if(bodyOf is not null)
         {
-            return found.GetValueOrDefault(read, Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing));
+            return (ReadAt(read) ?? Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing));
         }
 
         var place = PlaceOf(read);
@@ -120,6 +120,11 @@ internal sealed partial class HeldValues
             }
         }
 
+        if(called.LocalFunction is not null)
+        {
+            return IsOrdered ? state : KeepByPlace(state, called);
+        }
+
         if(HomeOf(called).Contains(Held.This))
         {
             state = Move(state, called);
@@ -130,6 +135,18 @@ internal sealed partial class HeldValues
         state = StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
 
         return RunOthers(state, called);
+    }
+
+    private Holdings KeepByPlace(Holdings state, CalledMember function)
+    {
+        Link(function);
+
+        foreach(var (place, held) in signatureOf(function)?.Stored.Where(placed => placed.Held.Source is not InstancePart) ?? [])
+        {
+            Keep(place, Mapped(function, held.Source, held.OnlyIf));
+        }
+
+        return state;
     }
 
     private void Link(CalledMember called)
@@ -179,6 +196,11 @@ internal sealed partial class HeldValues
     private void Grow<TKey>(Dictionary<TKey, ImmutableHashSet<Held>> into, TKey key, ImmutableHashSet<Held> held)
         where TKey : notnull
     {
+        if(isRunningOthers)
+        {
+            return;
+        }
+
         var known = into.GetValueOrDefault(key, Held.Nothing);
         var joined = known.Union(held);
         grew |= joined.Count != known.Count;

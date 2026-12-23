@@ -117,7 +117,7 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
         foreach(var function in body.Functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. returnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
+            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Union(inOrder is null || !isContextual ? [] : inOrder.ReturnedBy(function.Body).Where(held => held.Source is ContextBinding or AmbientValue)).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;

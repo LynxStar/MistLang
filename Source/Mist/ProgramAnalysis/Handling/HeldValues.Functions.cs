@@ -23,10 +23,11 @@ internal sealed partial class HeldValues
     private static readonly CalledMember InPlace = new(null, "", TypeSubstitution.Empty, []);
     private static readonly LocalVariable HandedOver = new("", ErrorType.Instance);
     private static readonly object OthersRan = new();
-    private static readonly IReadOnlyList<IMistType>[] Outside = [[]];
+    private static readonly (IReadOnlyList<IMistType> Under, Leaving? Before)[] Outside = [([], null)];
 
     private readonly Dictionary<object, FlowGraph> written = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<RunAt>> ranAt = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<(RunAt Run, Holdings State)>> ranIn = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, FunctionSlot> functions = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> renamed = new(ReferenceEqualityComparer.Instance);
@@ -35,9 +36,9 @@ internal sealed partial class HeldValues
     private bool isLive;
     private bool isRunningOthers;
 
-    public IEnumerable<IReadOnlyList<IMistType>> RunsOf(object function)
+    private IEnumerable<(IReadOnlyList<IMistType> Under, Leaving? Before)> RunsOf(object function)
     {
-        return ranAt.GetValueOrDefault(function, []).Select(run => run.Offered().ToList());
+        return ranIn.GetValueOrDefault(function, []).Select(ran => (Under: (IReadOnlyList<IMistType>)[.. ran.Run.Offered()], Before: (Leaving?)LeavingAt(ran.State)));
     }
 
     private Holdings Name(Holdings state, LocalVariable local, Expression value, bool mayKeep = false)
@@ -68,37 +69,59 @@ internal sealed partial class HeldValues
         return target is LocalReferenceExpression { Local: { IsRef: false } local } ? Name(state, local, value, assignment.IsCoalescing) : state;
     }
 
+    /// <summary>
+    /// The runs a callee makes of the functions it is handed, each from what the fields hold where the callee makes it. Other
+    /// functions may run around it, so only the locals it writes are taken from here: <see cref="MayRun"/> counts its fields.
+    /// </summary>
+    private Holdings RunHanded(Holdings state, Expression evaluated)
+    {
+        var after = state;
+
+        foreach(var called in IsOrdered ? CallsAt(evaluated) : [])
+        {
+            foreach(var (function, under, before) in RunBy(state, called))
+            {
+                after = WithLocals(after, Ran(before, function, InPlace, [], RunAt.In(ambientAt.GetValueOrDefault(evaluated), under, here)).State);
+            }
+        }
+
+        return after;
+    }
+
     private Holdings RunFunctions(Holdings state, Expression evaluated)
     {
-        if(!IsOrdered)
+        if(!IsOrdered || evaluated is not InvocationExpression invoked)
         {
             return state;
         }
 
-        var at = ambientAt.GetValueOrDefault(evaluated);
-        var run = RunAt.In(at, [], here);
+        var run = RunAt.In(ambientAt.GetValueOrDefault(evaluated), [], here);
 
         foreach(var called in CallsAt(evaluated))
         {
-            foreach(var (function, under) in RunBy(state, called))
+            var ran = called.LocalFunction is { } local ? Ran(state, local, called, called.Arguments.Where(argument => argument.Parameter is not null).Select(argument => (argument.Parameter!, argument.Value)), run)
+                : called.Member is null ? Run(state, invoked, run)
+                : new Outcome(state, null);
+
+            if(ran.Returned is { } returned && !IsAwaited(ran.State))
             {
-                _ = Ran(state, function, InPlace, [], RunAt.In(at, under, here));
+                Read(evaluated, returned);
             }
 
-            state = called.LocalFunction is { } local ? Ran(state, local, called, called.Arguments.Where(argument => argument.Parameter is not null).Select(argument => (argument.Parameter!, argument.Value)), run)
-                : called.Member is null && evaluated is InvocationExpression invoked ? Run(state, invoked, run)
-                : state;
+            state = ran.State;
         }
 
         return state;
     }
 
-    private Holdings Run(Holdings state, InvocationExpression invoked, RunAt run)
+    private Outcome Run(Holdings state, InvocationExpression invoked, RunAt run)
     {
         var known = FunctionsOf(state, invoked.Receiver).ToList();
         var ran = known.Select(held => held.Source is Expression function ? Ran(state, function, InPlace, Given(function, invoked.Arguments), run) : RanElsewhere(state, held.Source, run)).ToList();
+        var after = ran.Select(outcome => outcome.State);
 
-        return known.Exists(held => ReferenceEquals(held.Source, Held.Anything)) ? ran.Aggregate(Either) : ran.Aggregate(Join);
+        return new Outcome(known.Exists(held => !IsKnown(held)) ? after.Aggregate(Either) : after.Aggregate(Join),
+            ran.TrueForAll(outcome => outcome.Returned is not null) ? ran.Aggregate(Union(invoked.Arguments), (held, outcome) => held.Union(outcome.Returned!)) : null);
     }
 
     private static IEnumerable<(object Parameter, Expression Value)> Given(Expression function, IReadOnlyList<Expression> arguments)
@@ -111,7 +134,7 @@ internal sealed partial class HeldValues
         };
     }
 
-    private IEnumerable<(object Function, IReadOnlyList<IMistType> Under)> RunBy(Holdings state, CalledMember called)
+    private IEnumerable<(object Function, IReadOnlyList<IMistType> Under, Holdings Before)> RunBy(Holdings state, CalledMember called)
     {
         foreach(var argument in called.LocalFunction is null && called.Member is not null ? called.Arguments : [])
         {
@@ -124,24 +147,38 @@ internal sealed partial class HeldValues
 
             var runs = called.RunsAtOnce(argument) ? Outside : bodyOf!(called)?.RunsOf(argument.Parameter) ?? [];
 
-            foreach(var under in runs)
+            foreach(var (under, before) in runs)
             {
+                runWhereHanded.UnionWith(Operands.Selected(argument.Value));
+
                 foreach(var function in handed)
                 {
-                    yield return (function.Source, [.. under.Select(key => called.Closing.Apply(key, interner: null))]);
+                    yield return (function.Source, [.. under.Select(key => called.Closing.Apply(key, interner: null))], before is null ? state : Within(state, called, before));
                 }
             }
         }
     }
 
-    private Holdings RanElsewhere(Holdings state, object function, RunAt run)
+    private Holdings Within(Holdings state, CalledMember called, Leaving before)
     {
-        if(function is Parameter)
+        return After(IsOnOwnInstance(called) ? Moved(state, before.Moves, called) : state, before.LetGo);
+    }
+
+    private Outcome RanElsewhere(Holdings state, object function, RunAt run)
+    {
+        if(function is Parameter && IsRecorded(function, run))
         {
-            _ = IsRecorded(function, run);
+            var known = ranIn.TryGetValue(function, out var runs) ? runs : ranIn[function] = [];
+            var seen = state.RemoveRange(state.Keys.Where(slot => slot is not FieldSlot && !ReferenceEquals(slot, HandedOver)));
+
+            if(known.Count < RunsFollowed && !known.Exists(ran => ran.Run.Equals(run) && Same(ran.State, seen)))
+            {
+                known.Add((run, seen));
+                grew = true;
+            }
         }
 
-        return MayRun(state);
+        return new Outcome(MayRun(state), null);
     }
 
     private bool IsRecorded(object function, RunAt run)
@@ -164,7 +201,14 @@ internal sealed partial class HeldValues
 
     private Holdings RunAsync(Holdings state, AsyncBlockExpression block)
     {
-        return Either(state, Within(state, block, InPlace, Seen(state), here));
+        var ran = Within(state, block, InPlace, Seen(state), here);
+
+        if(ran.Returned is { } returned && !IsAwaited(ran.State))
+        {
+            Read(block, returned);
+        }
+
+        return Either(state, ran.State);
     }
 
     private Holdings RunImplied(Holdings state, CalledMember called)
@@ -179,20 +223,23 @@ internal sealed partial class HeldValues
             return state;
         }
 
-        return BodyOnInstance(called) is { } body ? After(state, body) : MayRun(state);
+        return BodyOnInstance(called) is { } body ? After(state, body.LetGo) : MayRun(state);
     }
 
-    private Holdings After(Holdings state, HeldValues body)
+    private Holdings After(Holdings state, ImmutableHashSet<Held> letGo)
     {
-        state = body.LetGo.Any(held => !ReferenceEquals(held.Source, OthersRan)) ? LetGoOf(state, [new Held(Held.Anything)]) : state;
+        state = letGo.Any(held => !ReferenceEquals(held.Source, OthersRan)) ? LetGoOf(state, [new Held(Held.Anything)]) : state;
 
-        return body.LetGo.Contains(new Held(OthersRan)) ? MayRun(state) : state;
+        return letGo.Contains(new Held(OthersRan)) ? MayRun(state) : state;
     }
 
     private Holdings HandOn(Holdings state, IEnumerable<Held> handed)
     {
         var bare = WithoutFields(state);
-        var ran = handed.Where(held => IsKnown(held) && held.Source is Expression).Select(held => (Held: held, After: Ran(bare, held.Source, InPlace, [], run: null))).ToList();
+        var outer = isRunningOthers;
+        isRunningOthers = true;
+        var ran = handed.Where(held => IsKnown(held) && held.Source is Expression).Select(held => (Held: held, After: Ran(bare, held.Source, InPlace, [], run: null).State)).ToList();
+        isRunningOthers = outer;
 
         return ran.Exists(function => IsAwaited(function.After)) ? Awaited
             : LetGoOf(state, ran.Where(function => function.After.Keys.OfType<FieldSlot>().Any()).Select(function => function.Held));
@@ -215,14 +262,21 @@ internal sealed partial class HeldValues
         }
 
         isRunningOthers = true;
-        var seen = Known(Seen(state));
+        var seen = Known(Seen(WithoutFields(state)));
+        Holdings before;
 
-        foreach(var held in HeldBy(state, HandedOver))
+        do
         {
-            state = held.Source is Expression function ? MayLeave(state, function, seen)
-                : ReferenceEquals(held.Source, Held.Anything) ? state.SetItems(state.Keys.OfType<FieldSlot>().Select(slot => KeyValuePair.Create((LocalVariable)slot, Held.Nothing)))
-                : state;
+            before = state;
+
+            foreach(var held in HeldBy(state, HandedOver))
+            {
+                state = held.Source is Expression function ? MayLeave(state, function, seen)
+                    : ReferenceEquals(held.Source, Held.Anything) ? state.SetItems(state.Keys.OfType<FieldSlot>().Select(slot => KeyValuePair.Create((LocalVariable)slot, Held.Nothing)))
+                    : state;
+            }
         }
+        while(!IsAwaited(state) && !Same(before, state));
 
         isRunningOthers = false;
         return state;
@@ -282,15 +336,26 @@ internal sealed partial class HeldValues
             return Awaited;
         }
 
-        return ran.Keys.Where(slot => slot is FieldSlot || ReferenceEquals(slot, HandedOver)).Aggregate(state, (kept, slot) => kept.SetItem(slot, slot is FieldSlot
+        return ran.Keys.Where(slot => slot is FieldSlot || ReferenceEquals(slot, HandedOver)).Aggregate(WithLocals(state, ran), (kept, slot) => kept.SetItem(slot, slot is FieldSlot
             ? HeldBy(kept, slot).Intersect(HeldBy(ran, slot)) : HeldBy(kept, slot).Union(HeldBy(ran, slot))));
+    }
+
+    private Holdings WithLocals(Holdings state, Holdings ran)
+    {
+        return IsAwaited(state) || IsAwaited(ran) ? Awaited
+            : ran.Where(entry => IsValue(entry.Key) && !entry.Value.IsSubsetOf(HeldBy(state, entry.Key))).Aggregate(state, (current, entry) => Set(current, entry.Key, entry.Value, mayKeep: true));
+    }
+
+    private static bool IsValue(LocalVariable local)
+    {
+        return local is not (FieldSlot or FunctionSlot) && !ReferenceEquals(local, HandedOver) && !ReferenceEquals(local, Pending);
     }
 
     /// <summary>
     /// The state after <paramref name="function"/> ran. Where no <paramref name="run"/> of it is known, only what it would leave
     /// is wanted, and what it takes from context counts for nothing.
     /// </summary>
-    private Holdings Ran(Holdings state, object function, CalledMember called, IEnumerable<(object Parameter, Expression Value)> given, RunAt? run)
+    private Outcome Ran(Holdings state, object function, CalledMember called, IEnumerable<(object Parameter, Expression Value)> given, RunAt? run)
     {
         if(function is Parameter && run is not null)
         {
@@ -311,7 +376,7 @@ internal sealed partial class HeldValues
 
             var implied = ImpliedCalls(group).Select(member => run is null ? member with { Context = [] } : InContext(member, key => Offering(run, key))).ToList();
 
-            return implied.Count == 0 ? MayRun(state) : implied.Aggregate(state, RunImplied);
+            return new Outcome(implied.Count == 0 ? MayRun(state) : implied.Aggregate(state, RunImplied), null);
         }
 
         var entry = given.Aggregate(Seen(state), (current, argument) => current.SetItem(SlotOf(argument.Parameter), [.. FunctionsOf(state, argument.Value)]));
@@ -355,6 +420,8 @@ internal sealed partial class HeldValues
     {
         return functions.TryGetValue(named, out var slot) ? slot : functions[named] = new FunctionSlot(named);
     }
+
+    private readonly record struct Outcome(Holdings State, ImmutableHashSet<Held>? Returned);
 
     private sealed record HandedFunction(object Function, CalledMember Called, Leaving? Left);
 

@@ -13,6 +13,7 @@ namespace Mist.ProgramAnalysis.Handling;
 internal sealed partial class HeldValues
 {
     private readonly Dictionary<object, Holdings> entering = new(ReferenceEqualityComparer.Instance);
+    private readonly List<object> enteredThisRound = [];
     private readonly Dictionary<object, Ambient> ambientAt = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ContextBinding> clauses = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initial = new(ReferenceEqualityComparer.Instance);
@@ -54,6 +55,17 @@ internal sealed partial class HeldValues
         return call is null || !entering.TryGetValue(call, out var state) ? Held.Nothing
             : part.Place is not WholeInstance ? HeldBy(state, SlotOf(part.Place))
             : state.Keys.OfType<FieldSlot>().Aggregate(Held.Nothing, (held, slot) => held.Union(HeldBy(state, slot)));
+    }
+
+    private void Enter(object call, Holdings state)
+    {
+        if(isRunningOthers || IsAwaited(state))
+        {
+            return;
+        }
+
+        entering[call] = entering.TryGetValue(call, out var before) ? Join(before, state) : state;
+        enteredThisRound.Add(call);
     }
 
     public ImmutableHashSet<Held> HeldIn(Expression value, InstancePart part)

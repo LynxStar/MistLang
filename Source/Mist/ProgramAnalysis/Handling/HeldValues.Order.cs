@@ -18,7 +18,6 @@ internal sealed partial class HeldValues
 {
     private readonly Func<CalledMember, HeldValues?>? bodyOf;
     private readonly Dictionary<string, FieldSlot> slots = new(StringComparer.Ordinal);
-    private readonly Dictionary<Expression, ImmutableHashSet<Held>> found = new(ReferenceEqualityComparer.Instance);
 
     public bool HasMoves { get; private set; }
 
@@ -56,7 +55,7 @@ internal sealed partial class HeldValues
     {
         if(bodyOf is not null)
         {
-            Grow(found, place, HeldBy(state, SlotOf(PlaceOf(place))));
+            Read(place, HeldBy(state, SlotOf(PlaceOf(place))));
         }
     }
 

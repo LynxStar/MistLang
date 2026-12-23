@@ -373,7 +373,21 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    public static Expression? HeldScrutinee(object node, Statement? scope = null)
+    public static IEnumerable<Expression> HeldScrutinees(IReadOnlyList<object> nodes)
+    {
+        var loops = new Dictionary<object, Statement>(ReferenceEqualityComparer.Instance);
+        foreach(var loop in nodes.OfType<Statement>())
+        {
+            foreach(var test in Nodes(RepeatedRoots(loop)).OfType<IsPatternExpression>())
+            {
+                loops[test] = loop;
+            }
+        }
+
+        return nodes.Select(node => HeldScrutinee(node, loops.GetValueOrDefault(node))).OfType<Expression>();
+    }
+
+    private static Expression? HeldScrutinee(object node, Statement? scope)
     {
         return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
             && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression

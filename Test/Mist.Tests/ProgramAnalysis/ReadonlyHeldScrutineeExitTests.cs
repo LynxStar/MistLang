@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -80,6 +81,30 @@ public sealed class ReadonlyHeldScrutineeExitTests
     }
 
     [Theory]
+    [InlineData("while", "binding", false)]
+    [InlineData("while", "property-binding", false)]
+    [InlineData("while", "type-binding", false)]
+    [InlineData("while-and", "binding", false)]
+    [InlineData("for", "binding", false)]
+    [InlineData("for", "property-binding", false)]
+    [InlineData("while-or", "binding", true)]
+    [InlineData("for-step", "binding", true)]
+    [InlineData("while", "type-test", true)]
+    [InlineData("while", "property", true)]
+    [InlineData("for", "property", true)]
+    public void AReadonlyMemberIsRefusedOnceWhereverItsLoopEndsTheTemporary(string loop, string pattern, bool atScrutinee)
+    {
+        var test = Test("call", pattern);
+        var body = HandBuiltModel.Block(Loop(loop, test));
+
+        var ended = Assert.Single(PurityJudge.ExitDropEffects(body, member: null).Select(exit => exit.At).Distinct());
+
+        Assert.Same(atScrutinee ? test.Scrutinee.Node : test.Pattern.Node, ended);
+        Assert.Equal([Refused], Reported(body, isReadonly: true));
+        Assert.Empty(Reported(body, isReadonly: false));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AnIsTestOfAPropagatedPayloadEndsItOnceWithTheTemporaryResultThatHoldsIt(bool isTemporary)
@@ -103,9 +128,14 @@ public sealed class ReadonlyHeldScrutineeExitTests
 
     private List<string> Reported(Expression returned, bool isReadonly)
     {
+        return Reported(HandBuiltModel.Block(Return(returned)), isReadonly);
+    }
+
+    private List<string> Reported(Block body, bool isReadonly)
+    {
         var peek = new Method("Peek", f.Int32, [], new MemberModifiers { IsReadonly = isReadonly })
         {
-            Body = HandBuiltModel.Block(Return(returned)),
+            Body = body,
             DeclaringType = f.Box,
         };
 
@@ -115,6 +145,24 @@ public sealed class ReadonlyHeldScrutineeExitTests
     private IsPatternExpression Test(string scrutinee, string pattern)
     {
         return new IsPatternExpression(HandBuiltModel.Node(), Matched(scrutinee), Written(pattern), f.Boolean);
+    }
+
+    private Statement Loop(string loop, IsPatternExpression test)
+    {
+        var body = HandBuiltModel.Block();
+        return loop switch
+        {
+            "for" => new ForStatement(null, test, null, body),
+            "for-step" => new ForStatement(null, f.Condition(), test, body),
+            "while-and" => new WhileStatement(joined(BinaryOperatorKind.LogicalAnd), body),
+            "while-or" => new WhileStatement(joined(BinaryOperatorKind.LogicalOr), body),
+            _ => new WhileStatement(test, body),
+        };
+
+        BinaryExpression joined(BinaryOperatorKind kind)
+        {
+            return new BinaryExpression(HandBuiltModel.Node(), test, kind, f.Condition(), f.Boolean);
+        }
     }
 
     private SwitchExpression Choose(string scrutinee, string arm)
@@ -143,6 +191,8 @@ public sealed class ReadonlyHeldScrutineeExitTests
         {
             "discard" => new CatchAllPattern(HandBuiltModel.Node(), f.Token, null),
             "binding" => new CatchAllPattern(HandBuiltModel.Node(), f.Token, f.Local("bound")),
+            "property" => PatternFragments.Members(f.Token, null),
+            "property-binding" => PatternFragments.Members(f.Token, f.Local("bound")),
             "type-binding" => new TypeTestPattern(HandBuiltModel.Node(), f.Token, f.Local("bound")),
             _ => new TypeTestPattern(HandBuiltModel.Node(), f.Token, null),
         };

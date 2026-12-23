@@ -149,10 +149,13 @@ internal static partial class OverloadResolution
 
         var applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
 
-        if(applicable.Count == 0 && erasesLengths && arguments.Any(argument => HasLength(argument.Type, interner)))
+        if(erasesLengths && arguments.Any(argument => HasLength(argument.Type, interner)))
         {
-            closed = closed.ConvertAll(candidate => ErasingLengths(candidate, arguments, interner));
-            applicable = closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask));
+            closed = closed.ConvertAll(candidate => applicable.Contains(candidate) || DropsKeptLength(candidate, applicable, arguments, interner)
+                ? candidate
+                : ErasingLengths(candidate, arguments, interner));
+            applicable = closed.FindAll(candidate => applicable.Contains(candidate)
+                || (candidate.ErasesLengths && IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual, constructTask)));
         }
 
         if(applicable.Count == 0)
@@ -559,7 +562,7 @@ internal static partial class OverloadResolution
                 var argument => CompareConversions(argument.Type, leftParameter, rightParameter),
             };
 
-            if(comparison == 0 && left.ErasesLengths)
+            if(comparison == 0 && (left.ErasesLengths || right.ErasesLengths))
             {
                 comparison = CompareErasures(arguments[i].Type, leftParameter, rightParameter, interner);
             }

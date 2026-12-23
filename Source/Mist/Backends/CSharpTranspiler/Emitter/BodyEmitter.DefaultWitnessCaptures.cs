@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
             InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
                 => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments),
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(
-                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallDefaultReads(getter),
             _ => [],
         });
@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
             InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
                 => DefaultWitnesses.CallInputs(method, WitnessReceiver(call), arguments),
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputs(
-                reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType, reference.TypeArguments),
+                reference.Method, WitnessReceiver(reference), reference.TypeArguments),
             _ => [],
         })).Concat(node is ExtensionPropertyAccessExpression property && ExtensionPropertyCalls.Getter(property) is { } getter
             ? PassedDefaults(getter) : []);

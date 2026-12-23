@@ -134,7 +134,7 @@ internal static class RespelledGroups
         {
             target = TypeNameEmitter.Emit(copied);
         }
-        else if(absorbingArguments is not null || BodyEmitter.AbsorbsPlainStatic(method, reference.Receiver))
+        else if(absorbingArguments is not null || BodyEmitter.AbsorbsPlainStatic(method, reference.Receiver) || BodyEmitter.NamesAbsorbedStatic(reference))
         {
             target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
         }
@@ -180,7 +180,7 @@ internal static class RespelledGroups
         var method = reference.Method;
         var packed = PackArguments(reference, arguments);
         return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
-            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? method.DeclaringType, reference.ContextTypes)
+            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? BodyEmitter.BareOwner(method), reference.ContextTypes)
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed.Select((argument, index) => Forward(reference, argument, index)));
     }

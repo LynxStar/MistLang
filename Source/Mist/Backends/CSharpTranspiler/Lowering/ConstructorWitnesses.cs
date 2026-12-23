@@ -19,6 +19,8 @@ internal static partial class ConstructorWitnesses
     [ThreadStatic]
     private static IReadOnlyList<ConstructorFactoryWitness>? suppliedAbstractFactories;
 
+    public static bool InNativeScope => native;
+
     public static IDisposable NativeScope()
     {
         var enclosing = native;

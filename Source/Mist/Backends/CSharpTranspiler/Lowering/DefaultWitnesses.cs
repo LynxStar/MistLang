@@ -172,8 +172,26 @@ internal static partial class DefaultWitnesses
     public static string Callable(TypeParameter parameter)
     {
         var witness = BodyEmitter.ReadDefault(parameter);
-        return ZeroedFactories.DefaultsPossible
+        return ZeroedFactories.DefaultsPossible && InStaticStorage(parameter) is null
             ? $"({witness} ?? {ZeroedFactories.ReadDefault(DefaultConstraintWitness.DelegateType(parameter))}({CompatibilityArgument(parameter)}))" : witness;
+    }
+
+    public static string? InStaticStorage(TypeParameter parameter)
+    {
+        return ConstructorWitnesses.InNativeScope && parameter is { DeclaringMethod: null, DeclaringType: not null } && SlotReach.Default(parameter) is null
+            ? $"({ZeroedFactories.ReadStaticDefault(DefaultConstraintWitness.DelegateType(parameter))}({CompatibilityArgument(parameter)}))" : null;
+    }
+
+    public static bool DefaultsInStaticStorage(ConcreteType declaration)
+    {
+        return ConstructorWitnesses.StaticStorage(declaration).Any(body => BodyEmitter.ReadsStoredDefaults(body, declaration))
+            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Select(ancestor => ancestor.Definition)
+                .Any(ancestor => ConstructorWitnesses.StaticStorage(ancestor).Any(body => BodyEmitter.ReadsStoredDefaults(body, ancestor))));
+    }
+
+    public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
+    {
+        return Supplies(holder).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
     }
 
     public static IEnumerable<FactorySupply> Supplies(IMistType holder)

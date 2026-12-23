@@ -77,6 +77,13 @@ internal static partial class BodyEmitter
         return inputs.Where(input => input.Factory is null).Select(input => input.Parameter);
     }
 
+    internal static bool ReadsStoredDefaults(object body, ConcreteType owner)
+    {
+        using var within = new Enclosing(owner);
+        var stored = DefaultWitnesses.Stored(owner);
+        return stored.Count > 0 && BodyWalker.DescendantsAndSelf(body).SelectMany(PassedDefaults).Any(stored.Contains);
+    }
+
     internal static IDisposable? CaptureDefaults(IReadOnlyList<TypeParameter> parameters, CSharpWriter writer)
     {
         if(parameters.Count == 0)
@@ -98,7 +105,7 @@ internal static partial class BodyEmitter
 
     internal static string ReadDefault(TypeParameter parameter)
     {
-        if(SlotReach.Default(parameter) is { } supplied)
+        if((SlotReach.Default(parameter) ?? DefaultWitnesses.InStaticStorage(parameter)) is { } supplied)
         {
             return supplied;
         }

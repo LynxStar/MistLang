@@ -271,6 +271,45 @@ public sealed class ZeroedFactoryEmissionTests
         return Assert.Single(runtime.Split('\n'), line => line.Contains("return (System.Func<", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void GenericTypeDefaultingInItsOwnStaticStorage_AsksTheRegistryInsteadOfAnInstance()
+    {
+        var registry = shapes.Type("Registry");
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", registry, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = SelfCreation(parameter),
+        });
+        _ = Close(parameter, shapes.String);
+        const string supplied = "(MistStaticDefaultFactory<System.Func<T>>.Supplied ?? (() => default(T) ?? throw ";
+
+        var (forwarded, runtime) = EmitInStaticStorage(SelfCreation(parameter));
+        var (defaulted, _) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.StartsWith($"new Probe.Registry<T>({supplied}", forwarded, StringComparison.Ordinal);
+        Assert.StartsWith(supplied, defaulted, StringComparison.Ordinal);
+        Assert.EndsWith("))()", defaulted, StringComparison.Ordinal);
+        Assert.Contains("return (System.Func<string>)(() => \"\");", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticDefaultsTheRuntimeTypeDoesNotTellApart_AreLeftToWhatCSharpSupplies()
+    {
+        var registry = shapes.Type("Registry");
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", parameter, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = new DefaultExpression(HandBuiltModel.Node(), parameter),
+        });
+        _ = Close(parameter, shapes.String);
+        _ = Close(parameter, new UnionType([shapes.String, new StructType("Void", "Standard", new Scope(null), null, null)]));
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.Contains("class MistStaticDefaultFactory", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(System.Func<", runtime, StringComparison.Ordinal);
+    }
+
     private TypeParameter SelfBuilding()
     {
         var registry = shapes.Type("Registry");

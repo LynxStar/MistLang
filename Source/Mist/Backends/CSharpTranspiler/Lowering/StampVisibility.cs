@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -53,6 +54,12 @@ internal static class StampVisibility
         }
 
         return new HashSet<ConcreteType>(found, ReferenceEqualityComparer.Instance);
+    }
+
+    public static bool Registers(object body, HashSet<ConcreteType> mentioned, IMistType? enclosing, IMistType type)
+    {
+        return Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part))
+            && Spells(enclosing ?? FieldReceiver.Emitting, body, type);
     }
 
     public static bool Spells(IMistType? enclosing, object body, IMistType type)

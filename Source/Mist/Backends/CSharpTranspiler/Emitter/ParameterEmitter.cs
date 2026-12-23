@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,7 +16,7 @@ internal static class ParameterEmitter
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false,
-        IReadOnlyCollection<Parameter>? erased = null)
+        IReadOnlyCollection<Parameter>? erased = null, bool collects = true)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -55,7 +56,7 @@ internal static class ParameterEmitter
                 }
             }
 
-            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)
+            parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter, collects)
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
             {
@@ -97,10 +98,11 @@ internal static class ParameterEmitter
     /// declaration reaching emission has already satisfied it.
     /// </para>
     /// </summary>
-    private static string Collects(Parameter parameter)
+    private static string Collects(Parameter parameter, bool collects)
     {
-        return parameter.IsFlattened && parameter.Type is not (TupleType or NamedTupleType)
-            ? "params "
+        return !parameter.IsFlattened || parameter.Type is TupleType or NamedTupleType ? ""
+            : collects ? "params "
+            : RefStructs.Is(parameter.Type) ? "scoped "
             : "";
     }
 }

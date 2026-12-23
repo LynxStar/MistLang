@@ -72,6 +72,7 @@ internal static class NewtypeEmitter
 
         writer.WriteLine($"{AccessibilityKeyword(type)}{readonlyModifier}{keyword} {IdentifierSpelling.Of(type.Name)}");
         using var holding = FieldReceiver.Holding(source, IdentifierSpelling.Of(type.Name), source.FieldsList);
+        using var initializing = ChainGuards.Initializing(source);
         using(writer.Block())
         {
             var anyEmitted = false;

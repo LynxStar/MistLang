@@ -31,6 +31,11 @@ internal static class StampInstantiations
         return Instances(model, [.. elementTypes], open: null);
     }
 
+    public static IReadOnlyList<IMistType> Closings(ProgramModelClass model, IReadOnlyList<IMistType> types)
+    {
+        return Instances(model, types, open: null, follows: _ => true);
+    }
+
     public static IReadOnlyList<IMistType> Candidates(ProgramModelClass model)
     {
         var parameters = Edges(model).Select(edge => (IMistType)edge.Parameter);
@@ -43,9 +48,10 @@ internal static class StampInstantiations
         return [.. Instances(model, allocated, open: null), .. partly.Where(type => TypeParameterReach.Collect(type).Count > 0)];
     }
 
-    private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open)
+    private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
+        Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)))
@@ -73,10 +79,10 @@ internal static class StampInstantiations
     }
 
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows)
     {
         var edges = Edges(model).ToList();
-        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument))));
+        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
 
         for(var round = 0; round < Rounds; round++)
@@ -134,10 +140,9 @@ internal static class StampInstantiations
         }
     }
 
-    private static List<(TypeParameter Parameter, IMistType Argument)> Factored(ProgramModelClass model, IEnumerable<IMistType> stamped)
+    private static List<(TypeParameter Parameter, IMistType Argument)> Factored(ProgramModelClass model, IEnumerable<IMistType> sources)
     {
-        var pending = new Stack<TypeParameter>(stamped.Where(StampRepresentation.KeepsFactory)
-            .SelectMany(TypeParameterReach.Collect).Where(parameter => !IsStamped(parameter)));
+        var pending = new Stack<TypeParameter>(sources.SelectMany(TypeParameterReach.Collect).Where(parameter => !IsStamped(parameter)));
         var found = new List<(TypeParameter, IMistType)>();
 
         if(pending.Count == 0)

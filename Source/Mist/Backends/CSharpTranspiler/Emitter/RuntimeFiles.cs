@@ -38,6 +38,7 @@ internal static class RuntimeFiles
         using(TypeNameEmitter.Oblivious())
         {
             Write(StorageStamping.Used(), "__Stamping.g.cs", StorageStamping.Emit, outputDir, files);
+            Write(ZeroedFactories.Used, "__Factories.g.cs", ZeroedFactories.Emit, outputDir, files);
             Write(ConstructorConstraintInterfaces.Used(), "__ConstructorConstraints.g.cs", ConstructorConstraintInterfaces.Emit, outputDir, files);
         }
     }

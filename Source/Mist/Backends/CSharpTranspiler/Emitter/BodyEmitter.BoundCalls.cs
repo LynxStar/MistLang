@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
             return carriers;
         }
 
-        if(invocation.Receiver is MemberAccessExpression { Receiver: var dispatched and not TypeReferenceExpression } && AbstractDispatch.ReadsReceiver(method, dispatched))
+        if(invocation.Receiver is MemberAccessExpression { Receiver: var dispatched and not TypeReferenceExpression } && AbstractDispatch.ReadsReceiver(method, dispatched, invocation.DefaultClosing))
         {
             carriers.Add(dispatched);
         }

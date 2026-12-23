@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<object, Mist.ProgramAnalysis.Flow.Holding>;
@@ -119,14 +120,17 @@ internal static class ChainOperands
 
     public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
     {
-        var owed = constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
-                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
-            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
-            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
-            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
-            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)))
-            .Where(owned => !RefStructs.Is(owned.Parameter.Type) && !ConstructionLowering.Carries(owned.Parameter.Type));
-        var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed])
+        return Ends(constructor, captured, OwedAtCall(constructor, held, flags));
+    }
+
+    public static string? EndsAtEntry(Constructor constructor)
+    {
+        return Ends(constructor, [], OwedAtEntry(constructor));
+    }
+
+    private static string? Ends(Constructor constructor, IReadOnlyList<Captured> captured, IEnumerable<Owed> owed)
+    {
+        var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed.Where(Endable)])
             .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
         var guarded = ChainGuards.Guards(constructor);
         if(ends.Count == 0)
@@ -140,6 +144,29 @@ internal static class ChainOperands
         }
 
         return $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+    }
+
+    public static IEnumerable<Owed> OwedAtCall(Constructor constructor, Holdings? held, Dictionary<Parameter, string> flags)
+    {
+        return constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
+                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
+            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
+            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
+            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)));
+    }
+
+    public static IEnumerable<Owed> OwedAtEntry(Constructor constructor)
+    {
+        var moved = DropInsertion.ReleasedParameters(constructor, body: null, LifetimePlan.Empty).Select(released => released.Parameter)
+            .Where(parameter => OwnedTypes.DisciplineOf(parameter.Type) is SubstructuralDiscipline.Linear && !TaskResult.Awaits(parameter.Type));
+        return OwedAtCall(constructor, held: null, []).Concat(moved.Select(parameter => new Owed(parameter, null, Declares: false)))
+            .DistinctBy(owed => owed.Parameter).Where(Endable).OrderBy(owed => constructor.ParametersList.IndexOf(owed.Parameter));
+    }
+
+    public static bool Endable(Owed owed)
+    {
+        return !RefStructs.Is(owed.Parameter.Type) && !ConstructionLowering.Carries(owed.Parameter.Type);
     }
 
     public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit, bool guarded = false)

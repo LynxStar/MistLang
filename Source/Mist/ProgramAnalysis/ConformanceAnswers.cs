@@ -166,6 +166,35 @@ internal static class ConformanceAnswers
         }
     }
 
+    /// <summary>
+    /// Whether the slot's `set` is implemented by something other than <paramref name="answer"/>, whose own accessor is
+    /// `init`. C# matches each accessor on its own, so a mapping or a referenced type's native implementation on the
+    /// base chain still supplies it, and so does a referenced interface's default. A struct has no C# base to supply
+    /// one, but it redeclares an inherited `init` property with a setter its own mapping can write. A qualified member
+    /// is judged where it is declared.
+    /// </summary>
+    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, Property slot, Property answer, ConformanceDeclaration? mappings)
+    {
+        var inherited = !ReferenceEquals(answer.DeclaringType, conformer);
+        if(answer.ImplementedClosing is not null)
+        {
+            return inherited;
+        }
+
+        if(mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true)
+        {
+            return inherited && conformer is StructType { IsReadonly: false };
+        }
+
+        return ConformanceAnalyzer.ReceiverChain(conformer)
+            .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
+            .Any(link => (link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing))
+                || link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
+                    .Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
+            || (slot.DeclaringType is AbstractType owner
+                && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
+    }
+
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
     {
         var declaring = member switch { Method method => method.DeclaringType, Property property => property.DeclaringType, _ => null };

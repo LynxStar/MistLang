@@ -153,6 +153,19 @@ internal static class TypeSlots
         return TypeSubstitution.ForParameters([self], [conformer]).Apply(projected, interner: null);
     }
 
+    public static TypeConstraint? BoundConstraint(TypeSlot slot)
+    {
+        return slot.ConstraintsList.OfType<TypeConstraint>()
+            .FirstOrDefault(constraint => ((constraint.ConstraintType as ConstructedType)?.Definition ?? constraint.ConstraintType) is AbstractType);
+    }
+
+    public static IMistType? Bound(IMistType type)
+    {
+        return type is ConstructedType { Definition: TypeSlot { TypeParametersList: { Count: > 0 } parameters } slot } applied && BoundConstraint(slot) is { } bound
+            ? TypeSubstitution.ForParameters(parameters, applied.TypeArguments).Apply(bound.ConstraintType, interner: null)
+            : null;
+    }
+
     public static TypeSubstitution Closing(MemberType conformer, IEnumerable<AbstractType> reached)
     {
         var slots = new List<TypeParameter>();

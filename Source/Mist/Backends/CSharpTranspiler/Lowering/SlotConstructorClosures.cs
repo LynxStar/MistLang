@@ -46,8 +46,14 @@ internal static class SlotConstructorClosures
 
                 foreach(var signature in ConstraintClosureRegistry.Parameterized(slot))
                 {
-                    yield return new ConstraintClosure(filler, signature, [.. signature.Select(type => TypeSlots.Applied(substitution.Apply(type, interner: null), closing, conformer))], node);
+                    yield return new ConstraintClosure(
+                        filler, signature, [.. signature.Select(filled)], [.. signature.Select(type => filled(TypeSlots.Bound(type) ?? type))], node);
                 }
+            }
+
+            IMistType filled(IMistType type)
+            {
+                return TypeSlots.Applied(substitution.Apply(type, interner: null), closing, conformer);
             }
         }
     }

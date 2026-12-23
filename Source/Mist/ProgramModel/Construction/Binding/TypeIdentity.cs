@@ -72,6 +72,7 @@ internal static class TypeIdentity
             (INamedTupleType named, _) => Same(named.Underlying, right),
             (_, INamedTupleType named) => Same(left, named.Underlying),
             (PackElementType first, PackElementType second) => ReferenceEquals(first.Pack, second.Pack) && first.Index == second.Index,
+            (TypeParameter first, TypeParameter second) => first.IsSameParameter(second),
             (TypeParameter, _) or (_, TypeParameter) => false,
             (UnknownType, UnknownType) => true,
             (ConstructedType first, ConstructedType second) => Same(first.Definition, second.Definition)

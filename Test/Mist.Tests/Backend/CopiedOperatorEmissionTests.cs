@@ -26,6 +26,7 @@ public sealed class CopiedOperatorEmissionTests
 
     [Theory]
     [InlineData(false)]
+    [InlineData(true)]
     public void AnOperatorIsTheMethodACallOutsideTheCopyNames(bool isStruct)
     {
         var (owner, parameter, closed) = Copied(isStruct);
@@ -50,6 +51,7 @@ public sealed class CopiedOperatorEmissionTests
 
     [Theory]
     [InlineData(false)]
+    [InlineData(true)]
     public void AConversionIsTheMethodACastOutsideTheCopyNames(bool isStruct)
     {
         var (owner, _, closed) = Copied(isStruct);

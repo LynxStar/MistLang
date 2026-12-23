@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -126,20 +127,30 @@ internal static class TypeParameterOccurrences
 
     public static bool BearsCapture(IMistType type)
     {
+        return BearsCapture(type, static _ => true);
+    }
+
+    public static bool BearsCapture(IMistType type, Func<SlotCapture, bool> sought)
+    {
         return type switch
         {
-            CapturedValue => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(BearsCapture)
-                || (constructed.Enclosing is { } enclosing && BearsCapture(enclosing)),
-            UnionType union => union.Constituents.Any(BearsCapture),
-            NamedTupleType named => named.ElementTypes.Any(BearsCapture),
-            TupleType tuple => tuple.ElementTypes.Any(BearsCapture),
-            FunctionType function => function.ParameterTypes.Any(BearsCapture) || BearsCapture(function.ReturnType),
-            RefinedType refined => BearsCapture(refined.BaseType),
-            LiftedType { Value: TypePackValue pack } => pack.Elements.Any(BearsCapture),
-            TypeAlias { AliasedType: { } aliased } => BearsCapture(aliased),
+            CapturedValue captured => sought(captured.Capture),
+            ConstructedType constructed => any(constructed.TypeArguments)
+                || (constructed.Enclosing is { } enclosing && BearsCapture(enclosing, sought)),
+            UnionType union => any(union.Constituents),
+            NamedTupleType named => any(named.ElementTypes),
+            TupleType tuple => any(tuple.ElementTypes),
+            FunctionType function => any(function.ParameterTypes) || BearsCapture(function.ReturnType, sought),
+            RefinedType refined => BearsCapture(refined.BaseType, sought),
+            LiftedType { Value: TypePackValue pack } => any(pack.Elements),
+            TypeAlias { AliasedType: { } aliased } => BearsCapture(aliased, sought),
             _ => false,
         };
+
+        bool any(IEnumerable<IMistType> parts)
+        {
+            return parts.Any(part => BearsCapture(part, sought));
+        }
     }
 
     private static bool BearsUnknownArgument(ConstructedType constructed)

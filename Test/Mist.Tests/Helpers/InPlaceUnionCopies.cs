@@ -70,10 +70,10 @@ internal sealed class InPlaceUnionCopies
         _ = Built.Interner.GetOrCreateConstructedType(definition, [argument]);
     }
 
-    public Method Run(ClassType owner, Accessibility access, IMistType argument)
+    public Method Run(MemberType owner, Accessibility access, IMistType argument, bool isStatic = true)
     {
         var integer = Built.Type("Int32");
-        var run = new Method("Run", integer, [], Public with { Accessibility = access, IsStatic = true })
+        var run = new Method("Run", integer, [], Public with { Accessibility = access, IsStatic = isStatic })
         {
             DeclaringType = owner,
             Scope = new Scope(owner.Scope),

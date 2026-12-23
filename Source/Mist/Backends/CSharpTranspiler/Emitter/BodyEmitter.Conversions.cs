@@ -201,6 +201,17 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
+    private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] })
+        {
+            EmitEntering(arm.Result, type, writer, diagnostics);
+            return;
+        }
+
+        writer.Append(RenderExplicitUnionEntry(arm.Result, type, diagnostics));
+    }
+
     private static bool CheckedAtRuntime(AsExpression asExpression)
     {
         if(asExpression.Kind is AsConversionKind.Identity or AsConversionKind.Widening)
@@ -269,6 +280,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case var _ when OverloadPinning.IntegralSwitch(argument) is not null:
+                writer.Append("(");
+                EmitCoerced(argument, target, writer, diagnostics);
+                writer.Append(")");
+                break;
+
             default:
                 EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
                 break;
@@ -332,7 +349,7 @@ internal static partial class BodyEmitter
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(value is TupleLiteralExpression { UnionEntry: not null })
+        if(value is TupleLiteralExpression { UnionEntry: not null } || SlotPredicates.Entering(value, value.Type) is not null)
         {
             EmitExpression(value, writer, diagnostics);
             return;

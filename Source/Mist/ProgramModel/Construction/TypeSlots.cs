@@ -64,17 +64,8 @@ internal static class TypeSlots
             return null;
         }
 
-        var seen = new HashSet<ConcreteType>();
-        var current = receiver;
-        while(current is not null)
+        foreach(var (concrete, constructed, substitution) in Chain(receiver, interner))
         {
-            var constructed = current as ConstructedType;
-            if((constructed?.Definition ?? current) is not ConcreteType concrete || !seen.Add(concrete))
-            {
-                break;
-            }
-
-            var substitution = TypeSubstitution.ForReceiver(constructed);
             if(DeclaredFiller(type.Slot, concrete) is { } filler)
             {
                 return filler switch
@@ -85,8 +76,6 @@ internal static class TypeSlots
                     _ => substitution.Apply(filler, interner),
                 };
             }
-
-            current = concrete.BaseType is { } inherited ? substitution.Apply(inherited, interner) : null;
         }
 
         return null;
@@ -94,13 +83,33 @@ internal static class TypeSlots
 
     public static IMistType? Filler(TypeSlot slot, MemberType conformer)
     {
-        var filler = DeclaredFiller(slot, conformer);
-        if(filler is TypeAlias { TypeParametersList.Count: 0 } alias)
+        foreach(var (concrete, _, substitution) in Chain(conformer, interner: null))
         {
-            return alias.AliasedType;
+            if(DeclaredFiller(slot, concrete) is { } filler)
+            {
+                return filler switch
+                {
+                    _ when slot.TypeParametersList.Count > 0 => filler,
+                    TypeAlias { AliasedType: { } aliased } => substitution.Apply(aliased, interner: null),
+                    _ => substitution.Apply(filler, interner: null),
+                };
+            }
         }
 
-        return filler ?? (conformer is ConcreteType { BaseType: MemberType inherited } ? Filler(slot, inherited) : null);
+        return null;
+    }
+
+    private static IEnumerable<(ConcreteType Type, ConstructedType? Constructed, TypeSubstitution Substitution)> Chain(IMistType receiver, TypeInterner? interner)
+    {
+        var seen = new HashSet<ConcreteType>();
+        for(var current = receiver;
+            current is not null && ((current as ConstructedType)?.Definition ?? current) is ConcreteType concrete && seen.Add(concrete);)
+        {
+            var constructed = current as ConstructedType;
+            var substitution = TypeSubstitution.ForReceiver(constructed);
+            yield return (concrete, constructed, substitution);
+            current = concrete.BaseType is { } inherited ? substitution.Apply(inherited, interner) : null;
+        }
     }
 
     private static IMistType? DeclaredFiller(TypeSlot slot, MemberType conformer)
@@ -125,6 +134,18 @@ internal static class TypeSlots
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// <paramref name="type"/>, written in the abstract <paramref name="closing"/> names, with every slot in it closed as
+    /// <paramref name="conformer"/> fills it. Unlike <see cref="Closing"/> it closes a slot that has type parameters, at any depth.
+    /// </summary>
+    public static IMistType Applied(IMistType type, IMistType closing, ConcreteType conformer)
+    {
+        var self = new TypeParameter("Self", 0, conformer.Scope, conformer);
+        self.ConstraintsList.Add(new TypeConstraint(closing));
+        var projected = TypeSubstitution.Empty.WithAssociatedTypes(self, interner: null).Apply(type, interner: null);
+        return TypeSubstitution.ForParameters([self], [conformer]).Apply(projected, interner: null);
     }
 
     public static TypeSubstitution Closing(MemberType conformer, IEnumerable<AbstractType> reached)

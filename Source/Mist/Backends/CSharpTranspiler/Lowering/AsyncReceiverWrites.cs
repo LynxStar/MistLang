@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -17,13 +18,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal static class AsyncReceiverWrites
 {
-    public static bool Of(StructType receiver, MemberModifiers modifiers, object? body)
+    public static bool Of(StructType receiver, MemberModifiers modifiers, object? body, bool followsRebinds = true)
     {
         return !receiver.IsReadonly && !modifiers.IsStatic && !modifiers.IsReadonly && body is not null
-            && new Writes(null, [], receiver).In(body);
+            && new Writes(null, [], receiver, followsRebinds).In(body);
     }
 
-    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer = null)
+    private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer, bool followsRebinds)
     {
         private readonly HashSet<LocalVariable> aliases = [];
         private readonly HashSet<LocalReferenceExpression> rebound = new(ReferenceEqualityComparer.Instance);
@@ -66,7 +67,7 @@ internal static class AsyncReceiverWrites
 
         private void FindAliases(object root, List<object> nodes)
         {
-            var rebinds = nodes.OfType<RefRebindStatement>().Where(rebind => rebind.Local is { IsReadonly: false }).ToList();
+            var rebinds = nodes.OfType<RefRebindStatement>().Where(rebind => followsRebinds && rebind.Local is { IsReadonly: false }).ToList();
             int known;
             do
             {
@@ -126,7 +127,13 @@ internal static class AsyncReceiverWrites
 
         private bool Through(Expression receiver)
         {
-            return ((receiver is ThisExpression && conformer is not null) || !TypeNameEmitter.IsReferenceKind(receiver.Type)) && Location(receiver);
+            return ((receiver is ThisExpression && conformer is not null) || !IsReference(receiver.Type)) && Location(receiver);
+        }
+
+        private bool IsReference(IMistType type)
+        {
+            // Without rebinds this judges who takes a cell, and a narrower answer there would hand a copy to members that share storage today.
+            return followsRebinds ? TypeNameEmitter.IsHeldByReference(type) : TypeNameEmitter.IsReferenceKind(type);
         }
 
         private bool OnReceiver(InvocationExpression call)
@@ -148,7 +155,7 @@ internal static class AsyncReceiverWrites
 
         private Writes For(StructType? type)
         {
-            return ReferenceEquals(type, conformer) ? this : new Writes(parameter, visited, type);
+            return ReferenceEquals(type, conformer) ? this : new Writes(parameter, visited, type, followsRebinds);
         }
 
         private bool Calls(Method method)
@@ -166,13 +173,13 @@ internal static class AsyncReceiverWrites
             }
 
             return AsyncReceiverSignatures.MayAliasReceiver(declaration) || (!declaration.Modifiers.IsReadonly && declaration.DeclaringType is not StructType { IsReadonly: true }
-                && (declaration.Body is null || new Writes(null, visited, conformer ?? declaration.DeclaringType as StructType).In(declaration.Body)));
+                && (declaration.Body is null || new Writes(null, visited, conformer ?? declaration.DeclaringType as StructType, followsRebinds).In(declaration.Body)));
         }
 
         private TypeSubstitution? Closing(MemberType? owner)
         {
             return conformer is not null && owner is AbstractType
-                ? ConformanceAnalyzer.Reached(conformer.BaseAbstractTypes, AsyncPromotion.Interner, conformer)
+                ? ConformanceAnalyzer.Reached(AbsorbedAbstracts.WithWithheld(conformer), AsyncPromotion.Interner, conformer)
                     .FirstOrDefault(entry => ReferenceEquals(entry.Abstract, owner)).Substitution
                 : null;
         }
@@ -214,7 +221,7 @@ internal static class AsyncReceiverWrites
 
         private bool Accessor(PropertyAccessor? part)
         {
-            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited, conformer).In(root);
+            return (part?.Body ?? (object?)part?.ExpressionBody) is { } root && new Writes(null, visited, conformer, followsRebinds).In(root);
         }
 
         private bool Slice(CountedSlice? slice)
@@ -227,7 +234,7 @@ internal static class AsyncReceiverWrites
             return pattern switch
             {
                 PropertyPattern property => property.Subpatterns.Any(part => (part.Member is PropertyResult found && Reads(found.Property))
-                    || (part.Member is FieldResult && !TypeNameEmitter.IsReferenceKind(part.MemberType) && For(PurityJudge.DefinitionOf(part.MemberType) as StructType).PatternReads(part.Pattern))),
+                    || (part.Member is FieldResult && !IsReference(part.MemberType) && For(PurityJudge.DefinitionOf(part.MemberType) as StructType).PatternReads(part.Pattern))),
                 ListPattern list => Accessor(Answer(list.Count)?.Getter) || Accessor(Answer(list.Indexer)?.Getter) || Slice(list.Slice),
                 _ => BodyWalker.ChildrenOf(pattern).OfType<Pattern>().Any(PatternReads),
             };
@@ -255,7 +262,7 @@ internal static class AsyncReceiverWrites
                 if(!formal.Modifier.IsReadonly && LendingConvention.PassesLocation(formal) && Location(arguments[i]))
                 {
                     var declaration = callee?.SourceDeclaration ?? callee;
-                    if(declaration?.Body is null || new Writes(declaration.ParametersList[i], visited).In(declaration.Body))
+                    if(declaration?.Body is null || new Writes(declaration.ParametersList[i], visited, null, followsRebinds).In(declaration.Body))
                     {
                         return true;
                     }

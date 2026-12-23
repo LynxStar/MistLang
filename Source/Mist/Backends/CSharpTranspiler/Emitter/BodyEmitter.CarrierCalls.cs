@@ -85,7 +85,7 @@ internal static partial class BodyEmitter
         }
 
         var cell = new CSharpWriter();
-        if(EmitAsyncReceiverCell(location, receiver, cell, diagnostics) is not null)
+        if(EmitAsyncReceiverCell(location, receiver, slot, cell, diagnostics) is not null)
         {
             return false;
         }
@@ -120,7 +120,7 @@ internal static partial class BodyEmitter
             LifetimeLowering.Active.Restate(call.Receiver, receiver);
         }
 
-        if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
+        if(EmitAsyncReceiverCell(receiver, type, AsyncPromotion.Declaration(method), writer, diagnostics) is { } reason)
         {
             if(!RefStructs.Is(type))
             {
@@ -136,7 +136,7 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, object member, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
@@ -147,7 +147,7 @@ internal static partial class BodyEmitter
             LifetimeLowering.Close(marks, cell);
             if(unavailable is null)
             {
-                writer.Append(cell.ToString());
+                writer.Append(receiver is ThisExpression && ReceiverSpelling.IsLent ? cell.ToString() : AsReceiverLoan(cell.ToString(), type, member));
             }
 
             if(unavailable is not null && UsesAsyncReceiverLoan(type)
@@ -156,7 +156,7 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            return unavailable;
+            return unavailable is not null && EmitAsyncReceiverLoan(location, type, member, writer, diagnostics) ? null : unavailable;
         }
 
         if(UsesAsyncReceiverLoan(type) && IsSuspendingPlainSelection(receiver)
@@ -170,7 +170,7 @@ internal static partial class BodyEmitter
             return reason;
         }
 
-        writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+        writer.Append(AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(", type, member));
         EmitExpression(receiver, writer, diagnostics);
         writer.Append(")");
         return null;

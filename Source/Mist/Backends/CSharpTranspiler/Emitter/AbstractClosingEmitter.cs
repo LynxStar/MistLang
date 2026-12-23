@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -170,7 +169,7 @@ internal static class AbstractClosingEmitter
     internal static List<AbstractType> Reached(ConcreteType type)
     {
         var found = new List<AbstractType>();
-        var pending = new Queue<IMistType>(TypeSlots.Reached(type));
+        var pending = new Queue<IMistType>(SlotLift.Reached(type));
 
         while(pending.TryDequeue(out var next))
         {

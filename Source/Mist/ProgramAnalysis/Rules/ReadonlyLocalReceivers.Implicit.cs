@@ -36,7 +36,7 @@ internal static partial class ReadonlyLocalReceivers
             return member switch
             {
                 Method { Modifiers.IsStatic: false } method
-                    => MutableMember(receiver, method, methodIsReadonly, method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
+                    => MutableMember(receiver, method, method => KeepsReceiver(receiver, method, methodIsReadonly), method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Property { Getter: not null } property
                     => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Indexer { Getter: not null } indexer
@@ -68,7 +68,7 @@ internal static partial class ReadonlyLocalReceivers
             _ => null,
         };
 
-        if(scrutinee is null || DescribeReceiver(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
+        if(scrutinee is null || HeldBy(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
         {
             yield break;
         }
@@ -77,7 +77,7 @@ internal static partial class ReadonlyLocalReceivers
 
         foreach(var read in patterns.SelectMany(pattern => ReadonlyConstrainedReceivers.ReadsOf(pattern, scrutinee)))
         {
-            var name = read.Members.Select(member => member switch
+            var name = read.Members.Where(ValueWrites.By).Select(member => member switch
             {
                 Property { Getter: not null } property when !propertyIsReadonly(property) => property.Name,
                 Indexer { Getter: not null } indexer when !indexerIsReadonly(indexer) => "this[]",
@@ -95,9 +95,9 @@ internal static partial class ReadonlyLocalReceivers
 
     public static ReadonlyCall? MutableFormatter(Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
     {
-        return DescribeReceiver(receiver) is { } description
-            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !isReadonly(formatter)) is { } mutable
-            ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, description)
+        return HeldBy(receiver) is { } held
+            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !KeepsReceiver(receiver, formatter, isReadonly)) is { } mutable
+            ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, held.Description)
             : null;
     }
 }

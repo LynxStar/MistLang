@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -68,7 +69,9 @@ internal static class SlotLift
 
     public static IEnumerable<IMistType> Reached(MemberType type)
     {
-        return TypeSlots.Reached(type);
+        return type is ConcreteType concrete
+            ? AbsorbedAbstracts.Declared(concrete).Concat(AbsorbedAbstracts.Conformances(concrete).Select(conformance => conformance.AbstractType))
+            : type.BaseAbstractTypes;
     }
 
     public static IReadOnlyList<AssociatedType> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
@@ -293,6 +296,11 @@ internal static class SlotLift
         return TypeSubstitution
             .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
             .Apply(bound, interner: null);
+    }
+
+    public static bool ErasesResult(IMistType type)
+    {
+        return Erased(OptionalUnion.InnerType(type) ?? type) is not null;
     }
 
     /// <summary>

@@ -57,11 +57,27 @@ internal static class UnionCarrierEmitter
             foreach(var entry in entries)
             {
                 EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
+
+                var respelled = entry.Constituents.Where(member => UnionStorage.SpellingIndex(union, member) > 0)
+                    .Select(member => UnionCarrierNames.TestAccessor(member, union)).Distinct(StringComparer.Ordinal);
+                foreach(var accessor in respelled)
+                {
+                    var type = Optional(entry.Member, TypeNameEmitter.EmitErased(entry.Member));
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public {type} {accessor} => {UnionCarrierNames.TestAccessor(entry.Member, union)};");
+                }
             }
 
             foreach(var entry in entries)
             {
                 EmitEntry(name, union, entry.Member, entry.Tag, writer);
+            }
+
+            if(HeldUnions.Enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"object {HeldUnions.Contract}.Enter(object value)");
+                writer.WriteLine($"    => {string.Concat(entries.Select(entry => EnteringArm(name, union, entry)))}value;");
             }
 
             // A union widens into any union holding every constituent of it, as the binder already
@@ -347,6 +363,13 @@ internal static class UnionCarrierEmitter
         writer.WriteLine($"    => new {name}({tag}, value);");
     }
 
+    private static string EnteringArm(string name, UnionType union, UnionStorage.Entry entry)
+    {
+        var test = UnknownClosings.Of(entry.Member) is { } unknown ? UnknownClosings.Test(unknown, "value")
+            : TestsPayload(union, entry.Member) ? $"value is {PayloadPattern(union, entry.Member)}" : null;
+        return test is null ? "" : $"{test} ? new {name}({entry.Tag}, ({TypeNameEmitter.EmitErased(entry.Member)})value) : ";
+    }
+
     private static List<string>? WideningArms(
         string name, UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination)
     {
@@ -418,7 +441,7 @@ internal static class UnionCarrierEmitter
 
         var covered = destination.Where(entry => entry.Constituents.Any(target =>
             sharesEntry ? Covers(source, target) : UnionStorage.CanForgetPurity(source, target))).ToList();
-        if(covered is [var unique])
+        if(UnionEntry.Sole(source, covered, entry => entry.Member) is { } unique)
         {
             return (unique, false);
         }

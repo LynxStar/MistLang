@@ -231,7 +231,7 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics,
         Method? callee, IReadOnlyList<Expression>? arguments = null, int index = 0)
     {
-        if(UnitHoisting.EnteredArgument(argument) is { } entered)
+        if((UnitHoisting.EnteredArgument(argument) ?? UnitHoisting.EnteredArgument(LocationOperand(argument))) is { } entered)
         {
             writer.Append(entered);
             return;
@@ -293,6 +293,12 @@ internal static partial class BodyEmitter
         if(parameter is not null && InvariantCulture.Writes(callee, parameter) && InvariantCulture.WritesText(argument.Type))
         {
             writer.Append(InvariantCulture.Written(RenderAt(argument, PostfixPrecedence, diagnostics), argument.Type));
+            return;
+        }
+
+        if(parameter is not null && OverloadPinning.CastForSwitch(argument, parameter, closedTarget ?? parameter.Type, callee) is { } chosen)
+        {
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, chosen, writer, diagnostics);
             return;
         }
 

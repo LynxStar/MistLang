@@ -59,6 +59,8 @@ internal sealed class OverloadNames : IDisposable
 
     public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null)
     {
+        // C# overloads on no nullable annotation, so string and string? coincide.
+        using var unannotated = TypeNameEmitter.Oblivious();
         var names = new Dictionary<Method, string>(ReferenceEqualityComparer.Instance);
         var markers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
 
@@ -155,7 +157,7 @@ internal sealed class OverloadNames : IDisposable
         return [.. members.Where(member => parameters(member).Exists(parameter => ErasedSlots.Erases(parameter.Type))).Union<T>(coinciding, ReferenceEqualityComparer.Instance)];
     }
 
-    private static string ParameterKey(Parameter parameter)
+    internal static string ParameterKey(Parameter parameter)
     {
         return RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly) + ParameterEmitter.SpelledType(parameter, NativeSlotNullability.Declares(parameter));
     }

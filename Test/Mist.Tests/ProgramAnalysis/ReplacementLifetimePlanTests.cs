@@ -35,6 +35,83 @@ public sealed class ReplacementLifetimePlanTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AssignmentEndsAValueWhoseDropIsInherited(bool isStruct)
+    {
+        var type = f.Inheriting(isStruct);
+        var local = f.Local("slot", type);
+        var assignment = Assign(local, Made(type));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, Made(type)), Run(assignment)));
+
+        Assert.True(plan.Replaces(assignment, out var owner));
+        Assert.Same(local, owner);
+        Assert.False(plan.FlagsOnlyReplacement(local));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInheritedDropRunsOnlyWhereTheReplacedValueIsStillHeld(bool everyPath)
+    {
+        var type = f.Inheriting(isStruct: true);
+        var local = f.Local("slot", type);
+        var assignment = Assign(local, Made(type));
+        var taken = Run(f.Call(new Method("Take", f.Void, [new Parameter("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, Ref(local)));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+            Declare(local, Made(type)), everyPath ? taken : f.If(HandBuiltModel.Block(taken)), Run(assignment)));
+
+        Assert.Equal(!everyPath, plan.Replaces(assignment, out _));
+        Assert.Equal(!everyPath, plan.FlagsOnlyReplacement(local));
+    }
+
+    [Theory]
+    [InlineData(false, "AtExit")]
+    [InlineData(true, "Guarded")]
+    public void AScopeExitKeepsNoInheritedDropAReplacementMayHaveRun(bool replaced, string release)
+    {
+        var type = f.Inheriting(isStruct: true);
+        var source = f.Local("source", type);
+        var slot = f.Local("slot", type);
+        List<Statement> statements = [Declare(source, Made(type)), Declare(slot, f.Selected("switch", Ref(source), Made(type)))];
+        if(replaced)
+        {
+            statements.Add(Run(Assign(slot, Made(type))));
+        }
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block([.. statements]));
+
+        Assert.Equal(release, plan.Narrowed(source, LifetimeRelease.AtExit).ToString());
+        Assert.Equal(LifetimeRelease.None, plan.Narrowed(source, LifetimeRelease.None));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParameterAChainClauseNamesIsNotEndedByItsReplacement(bool chained)
+    {
+        var type = f.Inheriting(isStruct: true);
+        var parameter = Owned("t", type);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), Ref(parameter), Made(type), type);
+        var constructor = new Constructor("Holder", f.Holder, [parameter], default)
+        {
+            DeclaringType = f.Holder,
+            Body = HandBuiltModel.Block(Run(assignment)),
+            ChainKind = chained ? ConstructorChainKind.This : ConstructorChainKind.None,
+        };
+
+        if(chained)
+        {
+            constructor.ChainedConstructor = new Constructor("Holder", f.Holder, [Owned("u", type)], default) { DeclaringType = f.Holder };
+            constructor.ChainArgumentsList.Add(Ref(parameter));
+        }
+
+        var plan = LocalLifetimes.Plan(constructor.Body, constructor);
+
+        Assert.Equal(!chained, plan.Replaces(assignment, out _));
+    }
+
+    [Theory]
     [InlineData("move")]
     [InlineData("drop")]
     [InlineData("empty")]

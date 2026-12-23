@@ -55,10 +55,16 @@ internal static class Assignability
     /// boxing, which ref-structs Requirement 3.11 refuses where the conversion happens. Kept apart from
     /// <see cref="Judge(IMistType, IMistType, TypeInterner, Int128?)"/>, which answers whether a conversion
     /// exists at all and is asked that by overload pairing too. A union is left alone: one holding a ref
-    /// struct is refused where it is written.
+    /// struct is refused where it is written. A derived struct boxed as an abstract its C# form cannot list
+    /// (<see cref="InheritedAbstracts"/>) is refused at the same places.
     /// </summary>
     public static MistDiagnostic? Boxing(IMistType from, IMistType to, TypeInterner interner)
     {
+        if(InheritedAbstracts.Withholds(from, to))
+        {
+            return ProgramAnalysisDiagnostics.NoImplicitConversion;
+        }
+
         return RefStructs.Is(from)
             && !RefStructs.Is(to)
             && Unrefined(to) is not (UnionType or TypeParameter)

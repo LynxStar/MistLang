@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -36,9 +37,16 @@ internal sealed class UnionType : MistType, IUnionType
 
         foreach(var type in flattened)
         {
-            if(!distinct.Exists(seen => ReferenceEquals(seen, type)))
+            var repeated = distinct.FindIndex(seen => TypeIdentity.DiffersAtMostInTupleNames(seen, type));
+
+            if(repeated < 0)
             {
                 distinct.Add(type);
+            }
+            else if(distinct[repeated] is NamedTupleType named
+                && (type is not NamedTupleType other || !named.ElementNames.SequenceEqual(other.ElementNames)))
+            {
+                distinct[repeated] = named.Underlying;
             }
         }
 

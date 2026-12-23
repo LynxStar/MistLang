@@ -32,15 +32,16 @@ public sealed class TupleRefinementFlowTests
     }
 
     [Theory]
-    [InlineData(0, false, "MIST0271")]
-    [InlineData(1, false, null)]
-    [InlineData(0, true, null)]
-    public void AUnionTupleSlotChecksAnyReachableRefinement(int value, bool useShortLocal, string? diagnostic)
+    [InlineData(0, false, "Int16", null)]
+    [InlineData(0, false, "String", "MIST0271")]
+    [InlineData(1, false, "String", null)]
+    [InlineData(0, true, "Int16", null)]
+    public void AUnionTupleSlotChecksAnyReachableRefinement(int value, bool useShortLocal, string plain, string? diagnostic)
     {
         var h = new HandBuiltRefinements();
         var positive = h.Refine(h.Built.Type("Byte"), ComparisonKind.GreaterThan, 0, "PositiveByte");
         var shortType = h.Built.Type("Int16");
-        var union = h.Built.Interner.GetOrCreateUnionType([positive, shortType]);
+        var union = h.Built.Interner.GetOrCreateUnionType([positive, h.Built.Type(plain)]);
         var local = Local(shortType);
         Expression element = useShortLocal ? local : h.Literal(value);
         var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [h.Literal(1), element], [null, null],

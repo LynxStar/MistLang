@@ -44,11 +44,12 @@ internal static class QualifiedCall
         return target is null or ThisExpression;
     }
 
-    public static string? Name(IMistType? receiver, object? selected, IMistType? selectedClosing = null, Expression? target = null)
+    public static string? Name(
+        IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null)
     {
         if(selectedClosing is not null)
         {
-            return SelectedQualified(receiver, selected, selectedClosing)
+            return SelectedQualified(receiver, selected, selectedClosing, writer)
                 ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
@@ -64,7 +65,50 @@ internal static class QualifiedCall
             };
         }
 
-        return CallReceiver(receiver, selected) is { } type && QualifiedAnswers.Call(type, selected) is [{ Qualified: true } only] ? HiddenName(only.Member) : null;
+        if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
+        {
+            return null;
+        }
+
+        if(CallReceiver(receiver, selected) is not { } type)
+        {
+            return null;
+        }
+
+        return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
+            ? only switch
+            {
+                { Qualified: true } => HiddenName(only.Member),
+                { Member: Method { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
+                { Member: Property { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
+                _ => InheritedDefaultName(type, selected),
+            }
+            : InheritedDefaultName(type, selected);
+    }
+
+    private static string? InheritedDefaultName(IMistType receiver, object? selected)
+    {
+        return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
+            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Yields) is [var only]
+            && (ReferenceEquals(restating?.Type, derived) || !only.Overloaded)
+            ? only.GeneratedName : null;
+    }
+
+    private static string? Written(IMistType receiver, ConcreteType? writer, object? selected)
+    {
+        return writer is null || ReferenceEquals(Definition(receiver), writer) ? null : Name(writer, selected);
+    }
+
+    private static bool IsDerivedStruct(IMistType receiver)
+    {
+        return Definition(receiver) is StructType { BaseType: not null };
+    }
+
+    private static IMistType Definition(IMistType receiver)
+    {
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        return (concrete as ConstructedType)?.Definition ?? concrete;
     }
 
     private static IMistType? CallReceiver(IMistType? receiver, object? selected)
@@ -94,17 +138,18 @@ internal static class QualifiedCall
 
     private static string? MappedName(QualifiedAnswers.ClosingAnswer answer)
     {
-        return restating is { Type: StructType type } ? InheritedDefaultBridges.Relay(type, answer.Mapping) : null;
+        return restating is not { Type: StructType type } ? null
+            : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null ? null : OverloadNames.Spelled((Method)answer.Member));
     }
 
-    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing)
+    public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null)
     {
         if(closing is null || receiver is null)
         {
             return closing;
         }
 
-        return SelectedQualified(receiver, method, closing) is not null || UsesStructRestatement(receiver, method, closing)
+        return SelectedQualified(receiver, method, closing, writer) is not null || UsesStructRestatement(receiver, method, closing)
             || UnknownClosingRelays.Name(receiver, method, closing) is not null
             ? null : closing;
     }
@@ -140,14 +185,19 @@ internal static class QualifiedCall
             ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
-    private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing)
+    private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)
     {
         return receiver is not null && selected is not null
-            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected) is { Qualified: true } answer
+            && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
             ? HiddenName(answer.Member) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
+    {
+        return ReachedClosing(receiver, selected, onSelf, throughDefault) is { } closing ? QualifiedAnswers.At(restating!.Value.Type, closing, selected!) : null;
+    }
+
+    private static IMistType? ReachedClosing(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
     {
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
 
@@ -167,9 +217,9 @@ internal static class QualifiedCall
             return null;
         }
 
-        var answer = QualifiedAnswers.At(scope.Type, closing, selected!);
         return dispatchesDefault || QualifiedAnswers.Splits(scope.Type, abstractType) || DefaultSlots.CompetingClosings(start, selected).Count > 1
-            || OnlyMapped(scope.Type, answer, selected, substitution, onSelf) ? answer : null;
+            || (QualifiedAnswers.At(scope.Type, closing, selected!) is { Mapping: not null } answer
+                && (QualifiedAnswers.AnsweredByWith(scope.Type, closing) || OnlyMapped(scope.Type, answer, selected, substitution, onSelf))) ? closing : null;
     }
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution, bool onSelf)

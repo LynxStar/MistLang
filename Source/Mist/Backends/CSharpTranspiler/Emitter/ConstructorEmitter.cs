@@ -70,11 +70,23 @@ internal static class ConstructorEmitter
             parts.Add(parameters);
         }
 
+        var passed = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+
+        var twinned = routed.Count > 0 && ContextKeyWitnesses.Parameters(constructor).Count == 0 && ClosingWitnesses.ConstructsPlain(concrete);
+
+        if(twinned)
+        {
+            UnwitnessedConstructor.Emit(concrete, modifiers, nameOverride ?? TypeEmitter.CleanName(declaringType),
+                new[] { marker is null ? "" : OverloadNames.MarkerParameter(marker), parameters }.Where(part => part.Length > 0), passed, writer, diagnostics,
+                marker is null ? null : OverloadNames.MarkerArgument(marker), constructor.DeclaredAttributesList);
+            modifiers = UnwitnessedConstructor.Hidden(concrete, modifiers);
+        }
+
         if((witnesses.Count > 0 || constructionWitnesses.Count > 0) && concrete is not null)
         {
             var supplied = SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(concrete, factory: false)).ToList();
             supplied.AddRange(ContextKeyWitnesses.Erased(constructor));
-            supplied.AddRange(constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)));
+            supplied.AddRange(passed);
             var compatible = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters).Where(part => part.Length > 0));
 
             if(marker is not null)
@@ -99,11 +111,11 @@ internal static class ConstructorEmitter
         var trackedChain = construction is not null && ConstructionLowering.TracksConstructorChain(constructor);
         var chainConstruction = trackedChain && !loweredToCall
             ? $"{construction}.Chained" : null;
-        AttributeEmitter.EmitLines(constructor.DeclaredAttributesList, writer, diagnostics);
+        AttributeEmitter.EmitLines(twinned ? UnwitnessedConstructor.CompilerRead(constructor.DeclaredAttributesList) : constructor.DeclaredAttributesList, writer, diagnostics);
         if(construction is not null)
         {
             var runtime = ConstructionLowering.Runtime();
-            var supplied = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+            var supplied = passed.ToList();
             if(marker is not null)
             {
                 supplied.Insert(0, OverloadNames.MarkerArgument(marker));
@@ -204,7 +216,7 @@ internal static class ConstructorEmitter
                 var call = new CSharpWriter();
                 if(!hosts && owing is not null)
                 {
-                    StatementHost.EmitTelling(value, owing, call, diagnostics);
+                    StatementHost.EmitTelling(value, owing, constructor, call, diagnostics);
                 }
                 else if(!hosts)
                 {
@@ -216,7 +228,7 @@ internal static class ConstructorEmitter
                     hosted.Add(host);
                 }
 
-                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()));
+                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()), entered: !hosts && owing?.Location is not null);
             }
 
             foreach(var (parameter, flag) in clauseFlags)

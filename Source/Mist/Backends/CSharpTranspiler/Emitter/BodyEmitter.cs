@@ -1765,7 +1765,7 @@ internal static partial class BodyEmitter
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
-                        ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
+                        ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
@@ -2032,7 +2032,7 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
-            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver, invocation.Method)
                 ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
         {
             EmitMemberAccess(hiddenCallee,
@@ -2053,7 +2053,8 @@ internal static partial class BodyEmitter
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression callee
-            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
+            && (callee.TypeArguments is { Count: > 0 } || (invocation.Method is { } extension && UnionSpecialization.BlockCopyParameters(extension) is not null)
+                || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
                 || (lendSelectedReceiver && (awaitFollows || SelectsLocation(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier

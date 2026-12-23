@@ -34,6 +34,17 @@ internal static class AsyncSlotBridgeEmitter
 
                 var source = ConformanceAnswers.Method(slot, substitution, fillers, null, null)?.Member;
 
+                if(source is null && AnswersWithAsyncDrop(type, slot, substitution))
+                {
+                    if(bridged.Add($"void {interfaceName}.Drop()"))
+                    {
+                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                        writer.WriteLine($"void {interfaceName}.Drop() => this.Drop().GetAwaiter().GetResult();");
+                    }
+
+                    continue;
+                }
+
                 if(source is null || AsyncLentLocations.RefusesSlot(slot, source, diagnostics)
                     || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
@@ -48,6 +59,12 @@ internal static class AsyncSlotBridgeEmitter
                 SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
+    }
+
+    private static bool AnswersWithAsyncDrop(ConcreteType type, Method slot, TypeSubstitution substitution)
+    {
+        return AsyncPromotion.Interner is { } interner && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner)
+            && SlotFillers.HasSynthesizedDrop(type) && DropInsertion.TaskOfDrop(type) is not null;
     }
 
     internal static bool IsWithheld(Method slot, IMistType closing)

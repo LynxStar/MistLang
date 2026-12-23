@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -30,5 +31,17 @@ internal static class TaskProjection
         var result = constructed.TypeArguments[0];
 
         return OptionalUnion.IsVoid(result) ? clrName : $"{clrName}<{emit(result)}>";
+    }
+
+    /// <summary>
+    /// <c>Task.Run</c> has an overload that unwraps the task its lambda returns, which C# prefers unless the call says what
+    /// the outer task holds.
+    /// </summary>
+    public static string RunArgument(IMistType task)
+    {
+        return TaskResult.Of(TypeNameEmitter.Closed(task)) is { } held && (OptionalUnion.InnerType(held) ?? held) is var inner
+            && TaskResult.IsTask(inner) && !TaskResult.IsValueTask(inner)
+                ? $"<{TypeNameEmitter.Emit(held)}>"
+                : "";
     }
 }

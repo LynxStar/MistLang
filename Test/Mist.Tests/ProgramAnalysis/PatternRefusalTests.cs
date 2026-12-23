@@ -680,6 +680,55 @@ public sealed class PatternRefusalTests
         Assert.Equal(expected, PatternAnalyzer.TypeFinding(new TypeTestPattern(HandBuiltModel.Node(), tested, null), input, model.Interner)?.Number.Value);
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("String", "System.IDisposable", null, "MIST0193")]
+    [InlineData("String", "Probe.IShape", null, "MIST0193")]
+    [InlineData("String", "System.IComparable<>", "Int32", "MIST0193")]
+    [InlineData("String", "System.Collections.Generic.IReadOnlyList<>", "Char", "MIST0193")]
+    [InlineData("String", "Standard.IClonable<>", "String", "MIST0193")]
+    [InlineData("Int32", "Standard.IClonable<>", "Int32", "MIST0193")]
+    [InlineData("String", "System.IComparable", null, null)]
+    [InlineData("String", "System.IConvertible", null, null)]
+    [InlineData("String", "System.ICloneable", null, null)]
+    [InlineData("String", "System.Collections.IEnumerable", null, null)]
+    [InlineData("String", "System.IComparable<>", "String", null)]
+    [InlineData("String", "System.IEquatable<>", "String", null)]
+    [InlineData("String", "System.Collections.Generic.IEnumerable<>", "Char", null)]
+    [InlineData("String", "System.IComparable<>", "T", null)]
+    [InlineData("String", "Standard.IClonable<>", "T", null)]
+    [InlineData("Dog", "Standard.IClonable<>", "Dog", null)]
+    public void APrimitiveIsOnlyTheInterfacesItsNetTypeHas(string held, string contract, string? closedWith, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var split = contract.LastIndexOf('.');
+        var definition = new AbstractType(contract[(split + 1)..], contract[..split], new Scope(null), null, null);
+        var input = held == "Dog" ? HandBuiltModel.Class("Dog") : model.Type(held);
+        IMistType tested = definition;
+
+        if(closedWith is not null)
+        {
+            _ = DeclarationFragments.Parameter(definition, definition.Scope, "TItem");
+            tested = new ConstructedType(definition, [closedWith switch
+            {
+                "T" => new TypeParameter("T", 0, new Scope(null), null),
+                "Dog" => input,
+                _ => model.Type(closedWith),
+            }]);
+        }
+
+        if(contract == "Standard.IClonable<>" && closedWith != "T")
+        {
+            input.BaseAbstractTypes.Add((MistType)tested);
+        }
+
+        var test = new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+        var optional = new UnionType([input, model.Type("Void")]);
+
+        Assert.All(new IMistType[] { input, optional }, type => Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, type, model.Interner)?.Number.Value));
+        Assert.Null(PatternAnalyzer.TypeFinding(test, input, model.Interner, asksOnly: true));
+    }
+
     private static (IMistType Input, Pattern[] Earlier, Pattern Later, TypeInterner Interner) RelationalArms(string shape)
     {
         var h = new HandBuiltRefinements();

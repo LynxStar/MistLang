@@ -1,0 +1,61 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// Whether the .NET type a primitive stands for lacks an abstract type. Its Mist declaration cannot answer: it lists
+/// <c>IClonable</c>, which the .NET type does not implement, and leaves out every interface that type does implement.
+/// The string is a sealed class, so the interfaces listed here are all it will ever have. A closing that names a type
+/// parameter is left alone, because C# decides that test when the program runs.
+/// </summary>
+internal static class SuppliedInterfaces
+{
+    private static readonly Dictionary<string, WellKnownType?> OfText = new(StringComparer.Ordinal)
+    {
+        ["System.ICloneable"] = null,
+        ["System.IComparable"] = null,
+        ["System.IConvertible"] = null,
+        ["System.Collections.IEnumerable"] = null,
+        ["System.IComparable<>"] = WellKnownTypes.String,
+        ["System.IEquatable<>"] = WellKnownTypes.String,
+        ["System.IParsable<>"] = WellKnownTypes.String,
+        ["System.ISpanParsable<>"] = WellKnownTypes.String,
+        ["System.Collections.Generic.IEnumerable<>"] = WellKnownTypes.Char,
+        [WellKnownTypes.IEnumerable.FullyQualifiedName] = WellKnownTypes.Char,
+    };
+
+    public static bool AreWithout(IMistType held, IMistType tested)
+    {
+        held = ConversionRelation.Unrefined(held);
+        tested = ConversionRelation.Unrefined(tested);
+
+        if(Definition(tested) is not AbstractType contract || CastAnalyzer.TypeParameters(tested).Any())
+        {
+            return false;
+        }
+
+        return contract.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName
+            ? IsPrimitive(held)
+            : held.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName && !IsOfText(contract, tested);
+    }
+
+    private static bool IsPrimitive(IMistType held)
+    {
+        return WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == held.FullyQualifiedName);
+    }
+
+    private static bool IsOfText(AbstractType contract, IMistType tested)
+    {
+        return OfText.TryGetValue(contract.FullyQualifiedName, out var closedWith)
+            && (closedWith is null || (tested is ConstructedType { TypeArguments: [var argument] }
+                && ConversionRelation.Unrefined(argument).FullyQualifiedName == closedWith.FullyQualifiedName));
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
+    }
+}

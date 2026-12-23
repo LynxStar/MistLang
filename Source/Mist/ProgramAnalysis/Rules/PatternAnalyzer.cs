@@ -257,6 +257,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
             || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || (!asksOnly && SuppliedInterfaces.AreWithout(held, tested))
             || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;

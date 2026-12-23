@@ -139,7 +139,7 @@ internal sealed partial class SlotRoutes : IDisposable
         };
     }
 
-    private static IEnumerable<IMistType> Signatures(ProgramModelClass model)
+    internal static IEnumerable<IMistType> Signatures(ProgramModelClass model)
     {
         var methods = new List<Method>();
 

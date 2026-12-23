@@ -21,6 +21,8 @@ internal sealed partial class SlotBases
         var properties = new List<PropertyPattern>();
         var writtenProperties = new HashSet<(MemberType Definition, Property Property)>();
         var sites = new List<(Pattern Pattern, IMistType Held)>();
+        var carriers = new HeldInCarriers(model);
+        asked.UnionWith(carriers.InSignatures());
 
         foreach(var root in SourceBodies.Of(model))
         {
@@ -65,6 +67,8 @@ internal sealed partial class SlotBases
                 {
                     lent[local] = lent.GetValueOrDefault(local) || ObjectLocation(target);
                 }
+
+                asked.UnionWith(carriers.At(node));
 
                 if(Placed(node) is { Definition: MemberType placed })
                 {

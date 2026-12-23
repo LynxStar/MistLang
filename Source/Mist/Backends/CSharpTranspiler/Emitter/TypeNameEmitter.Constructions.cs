@@ -88,22 +88,13 @@ internal static partial class TypeNameEmitter
     private static List<string> Spelled(ConstructedType constructed, bool anchorsOnly = false)
     {
         var spelled = new List<string>();
-        var whole = spellingCase || SlotAnchors.Whole(constructed);
-        spellingCase = false;
+        var whole = TakesWhole(constructed);
 
         for(var ordinal = 0; ordinal < constructed.TypeArguments.Count; ordinal++)
         {
-            if(SlotRoutes.ValueRoutedSlot(constructed.Definition, ordinal) is { } slot)
+            if((!anchorsOnly || IsValueRouted(constructed.Definition, ordinal)) && Spelled(constructed, ordinal, whole) is { } argument)
             {
-                if(SlotRoutes.IsAnchored(slot))
-                {
-                    spelled.Add((asking ? UnknownClosings.StandIn(slot, constructed.TypeArguments[ordinal]) : null)
-                        ?? (whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal])));
-                }
-            }
-            else if(!anchorsOnly)
-            {
-                spelled.Add(EmitArgument(constructed.Definition, ordinal, constructed.TypeArguments[ordinal]));
+                spelled.Add(argument);
             }
         }
 
@@ -113,6 +104,27 @@ internal static partial class TypeNameEmitter
         }
 
         return spelled;
+    }
+
+    internal static bool TakesWhole(ConstructedType constructed)
+    {
+        var whole = spellingCase || SlotAnchors.Whole(constructed);
+        spellingCase = false;
+        return whole;
+    }
+
+    internal static string? Spelled(ConstructedType constructed, int ordinal, bool whole)
+    {
+        var argument = constructed.TypeArguments[ordinal];
+
+        if(SlotRoutes.ValueRoutedSlot(constructed.Definition, ordinal) is not { } slot)
+        {
+            return EmitArgument(constructed.Definition, ordinal, argument);
+        }
+
+        return SlotRoutes.IsAnchored(slot)
+            ? (asking ? UnknownClosings.StandIn(slot, argument) : null) ?? (whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, argument))
+            : null;
     }
 
     internal static IEnumerable<string> Fillers(ConstructedType constructed)
@@ -211,6 +223,11 @@ internal static partial class TypeNameEmitter
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
             return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.Stored);
+        }
+
+        if(MonomorphReference.EmitView(closing, Emit) is { } specialized)
+        {
+            return specialized;
         }
 
         var args = new List<string>();

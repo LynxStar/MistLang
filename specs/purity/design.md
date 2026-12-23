@@ -93,7 +93,7 @@ invariantly, so a value quoted in build output reads the same on every machine.
 
 ## Analysis phase
 
-Three classes under `Source/Mist/ProgramAnalysis/` carry the rule, each split into partial files: `Origins` (`Origins.Survey`), `PurityInference` (`.Roots`, `.Abstract`) and `PurityJudge` (`.Calls`, `.Reads`, `.Exits`). Five helpers each answer one question the three ask about code the program runs without writing it: `TypeInitializer`, `ThisEscapes`, `ElementComparisons`, `ClrCallbacks` and `Deconstructions`. One new analyzer, `PurityAnalyzer`, reports the judge's findings, and the existing rules listed under Amendments change to agree with it.
+Three classes under `Source/Mist/ProgramAnalysis/` carry the rule, the last two split into partial files: `Origins` (which reads an `OriginSurvey`), `PurityInference` (`.Settling`, `.Roots`, `.Abstract`) and `PurityJudge` (`.Calls`, `.Reads`, `.Exits`). Five helpers each answer one question the three ask about code the program runs without writing it: `TypeInitializer`, `ThisEscapes`, `ElementComparisons`, `ClrCallbacks` and `Deconstructions`. One new analyzer, `PurityAnalyzer`, reports the judge's findings, and the existing rules listed under Amendments change to agree with it.
 
 ### `Origins`
 
@@ -112,7 +112,7 @@ A value is frozen when it is a `frozen` parameter or local, or `this` in a metho
 
 Everything else is external: `this` in a pure scope, an unrestricted or `readonly ref` parameter, a static, a `ref` struct (a span is a view over memory the scope does not own, unless it came from `stackalloc`), and any reference-typed field reached from anything -- an owned root included -- unless that field is itself owned (`ThisTiers.IsOwned`) and the holder is an owning reference: through a by-value struct, `this` of a struct's own member included, an owned reference field is shared with every other copy and so external. A field hop through an unowned reference field is external because the object behind it may be shared, whatever holds the reference.
 
-`Origins.Survey` reads the body once, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender.
+`OriginSurvey` reads the body once per compile, before any question: every local's assignments, which decide whether it is fresh at every assignment, and each `frozen` local's lender. It holds only what the body says. Whether a constructor keeps its receiver, what the ownership check found and what a member promises can differ between two questions about one body, so each `Origins` asks for those itself.
 
 ### `PurityInference`
 
@@ -145,7 +145,9 @@ declared promises or the intersection of the published promises of its implement
 conformance lookup for other slots. It does not inspect implementation bodies to take that
 intersection.
 
-A member is pure only when it is also readonly by `ReadonlyInference`, and local readonly only when it is local and readonly by it, so Requirement 2.1 holds by construction rather than by argument. `PurityInference` owns the `ReadonlyInference` it asks, and asks it afresh each round, because Requirement 11's admission of a local call on an owned receiver depends on the round's local answers.
+A member is pure only when it is also readonly by `ReadonlyInference`, and local readonly only when it is local and readonly by it, so Requirement 2.1 holds by construction rather than by argument. `PurityInference` owns the `ReadonlyInference` it asks, and asks it afresh each round, because Requirement 11's admission of a local call on an owned receiver depends on the round's local answers. After the first round it judges again only the members that read an answer which has changed since, in the order a full round would take them, because which promise falls first can decide what is left.
+
+A compile infers three times: to publish the constructors' signatures, for the ownership check, and for the analyzers. The three can answer differently, because the first two run before those signatures or the check's results exist, so they share no promise. They share, through the compile's `FlowGraphs`, each body's `OriginSurvey` and the drops its exits run, and keep the drops found before the check's results exist apart from those found after.
 
 `PurityInference.Roots` decides what the fixpoint judges as one member. A constructor's roots are its body and the instance initializers it runs, which one chaining to a sibling leaves to that one. A type's implicit constructor is a member keyed by the type, whose body is its instance initializers, and an allocation through it is a call to it. `PurityInference.Abstract` finds an abstract member's implementations for the meet; an abstract member the CLR can implement too, a projected interface's or Standard's enumerables', keeps only what it declares, since the meet cannot see those implementers. Reached through a slot, an implementation that reads a context the slot does not declare is neither pure nor local.
 

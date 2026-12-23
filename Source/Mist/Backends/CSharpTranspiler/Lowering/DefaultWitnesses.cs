@@ -96,7 +96,12 @@ internal static partial class DefaultWitnesses
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
-        arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
+        var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
+        var declared = method.TypeParametersList.Zip(typeArguments)
+            .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
+        var parameters = declared.ConvertAll(pair => pair.First);
+        var fillings = declared.ConvertAll(pair => pair.Second);
+        arguments.AddRange(DefaultConstraintWitness.Arguments(parameters, fillings));
         if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
@@ -104,7 +109,7 @@ internal static partial class DefaultWitnesses
 
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(method.TypeParametersList, typeArguments));
+            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings));
         }
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));

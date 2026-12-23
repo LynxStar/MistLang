@@ -10,8 +10,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Reads the names written in the dependent slots of one type as values, and keeps the captures it
-/// made for the node that wrote the type to own.
+/// The node that wrote the type owns the captures made for its dependent slots.
 /// </summary>
 internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context) : ISlotValueBinder
 {

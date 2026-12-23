@@ -36,18 +36,20 @@ internal sealed partial class UnsafeReach : IDisposable
     private readonly UnsafeAccessors accessors;
     private readonly MemberType? relocatedTo;
     private readonly bool absorbs;
+    private readonly bool isApart;
     private readonly UnsafeReach? previous;
     private int initializers;
     private Expression? stored;
 
     private UnsafeReach(
-        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null, bool absorbs = false)
+        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null, bool absorbs = false, bool isApart = false)
     {
         this.home = home;
         this.receiver = receiver;
         this.result = result;
         this.relocatedTo = relocatedTo;
         this.absorbs = absorbs;
+        this.isApart = isApart;
         accessors = new UnsafeAccessors(home, prefix, diagnostics, spellsOpen: absorbs);
         previous = current;
     }
@@ -158,7 +160,7 @@ internal sealed partial class UnsafeReach : IDisposable
             _ => (null, null, []),
         };
 
-        if(receiverType is null || (explicitReceiver is null && reach.Copies(method)) || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType))
+        if(receiverType is null || (explicitReceiver is null && reach.Copies(method)) || reach.Reaches(method, receiverType))
         {
             return null;
         }
@@ -434,7 +436,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
         if(reaching is not { } reach
             || (function.Receiver is null && reach.Copies(method))
-            || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType ?? reach.receiver))
+            || reach.Reaches(method, receiverType ?? reach.receiver))
         {
             return null;
         }
@@ -548,9 +550,9 @@ internal sealed partial class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
-        if(hides)
+        if(isApart || hides)
         {
-            return false;
+            return isApart;
         }
 
         if(relocatedTo is not null)

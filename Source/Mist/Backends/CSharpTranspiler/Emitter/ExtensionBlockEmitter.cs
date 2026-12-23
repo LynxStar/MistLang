@@ -98,7 +98,8 @@ internal static class ExtensionBlockEmitter
         var declared = specialized is not null
             ? method.TypeParametersList.Where(SlotRoutes.IsValueRouted).ToList()
             : Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
-        var typeParameters = block.TypeParametersList.Concat(declared).ToList();
+        var blockCopy = UnionSpecialization.BlockCopyParameters(method);
+        var typeParameters = blockCopy is null ? block.TypeParametersList.Concat(declared).ToList() : blockCopy.Where(SlotRoutes.IsValueRouted).ToList();
         var name = OverloadNames.Spelled(method);
         if(specialized is not null)
         {
@@ -109,7 +110,7 @@ internal static class ExtensionBlockEmitter
             name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
         }
 
-        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters)).ToList();
+        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(blockCopy ?? typeParameters)).ToList();
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
@@ -210,9 +211,9 @@ internal static class ExtensionBlockEmitter
         return string.Join(", ", parts);
     }
 
-    internal static List<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
+    internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method? method, ExtensionBlock block)
     {
-        return [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
+        return (method is null ? null : UnionSpecialization.BlockCopyParameters(method)) ?? [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
     }
 
     private static string TypeParameters(IReadOnlyList<TypeParameter> parameters, bool liftSlots = false)
@@ -234,7 +235,9 @@ internal static class ExtensionBlockEmitter
     {
         if(method is not { ClosedBlock: { } block })
         {
-            return (written, method?.TypeParametersList);
+            return method is { DeclaringBlock: { } declaring } && UnionSpecialization.BlockCopyParameters(method) is { } copied
+                ? ([.. declaring.TypeParametersList, .. written], copied)
+                : (written, method?.TypeParametersList);
         }
 
         var arguments = block.TypeParametersList.ConvertAll(parameter => method.BlockClosing.Apply(parameter, interner: null));

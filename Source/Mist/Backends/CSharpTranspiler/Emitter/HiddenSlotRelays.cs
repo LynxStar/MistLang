@@ -80,7 +80,7 @@ internal sealed class HiddenSlotRelays
         return Reach(slot, captures ? $"{stem}Captured" : stem, closing, (contract, name) =>
         {
             using var copied = specializes ? TypeEmitter.Specializing(slot, arguments)
-                : widths is null ? null : Monomorph.For(slot.TypeParametersList, widths, UnsafeAccessors.HolderParameters(slot.DeclaringType!))?.Enter();
+                : widths is null ? null : Monomorph.For(slot.TypeParametersList, widths, AccessorTarget.Parameters(slot.DeclaringType!, target: null))?.Enter();
             var target = MethodEmitter.EmitSignature(slot, diagnostics, out var called);
             var signature = MethodEmitter.EmitSignature(slot, diagnostics, name,
                 leadingParameter: $"ref {Self} {Receiver}{(captures ? $", {Self} ǀcaptured" : "")}", leadingTypeParameter: Self);
@@ -139,7 +139,7 @@ internal sealed class HiddenSlotRelays
         if(!relays.holders.TryGetValue(key, out var holder))
         {
             holder = new Holder($"ǀHidden_{AccessorHolder.Flat(instance ?? (IMistType)definition)}",
-                instance is null ? [.. UnsafeAccessors.HolderParameters(definition)] : [.. TypeParameterOccurrences.In(instance)], [], []);
+                instance is null ? [.. AccessorTarget.Parameters(definition, target: null)] : [.. TypeParameterOccurrences.In(instance)], [], []);
             relays.holders[key] = holder;
         }
 
@@ -151,7 +151,7 @@ internal sealed class HiddenSlotRelays
             holder.Lines.AddRange(declare(TypeNameEmitter.Emit(instance ?? RespelledGroups.OpenOwner(definition)), name));
         }
 
-        var arguments = holder.Parameters.Count == 0 ? "" : $"<{string.Join(", ", instance is null ? UnsafeAccessors.HolderArguments(definition, construction) : holder.Parameters.Select(TypeNameEmitter.Emit))}>";
+        var arguments = holder.Parameters.Count == 0 ? "" : $"<{string.Join(", ", instance is null ? AccessorTarget.Arguments(definition, construction, target: null) : holder.Parameters.Select(TypeNameEmitter.Emit))}>";
         return $"{holder.Name}{arguments}.{name}";
     }
 

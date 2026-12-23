@@ -437,7 +437,7 @@ internal static partial class PostfixBinder
 
         return new MemberAccessExpression(
             node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
-        { BoundReceiverType = projected };
+        { BoundReceiverType = projected, PresentType = resolved };
     }
 
     private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)

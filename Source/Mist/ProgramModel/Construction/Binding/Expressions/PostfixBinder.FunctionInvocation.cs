@@ -24,7 +24,9 @@ internal static partial class PostfixBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture> captures)
     {
-        if(DelegateShape.Of(receiver.Type) is not { } function)
+        var present = receiver is MemberAccessExpression { IsConditional: true } access ? access.PresentType : null;
+        var callee = present ?? receiver.Type;
+        if(DelegateShape.Of(callee) is not { } function)
         {
             TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
                 ? new TypeResolution(receiver.Type, IsFailed: true)
@@ -51,11 +53,16 @@ internal static partial class PostfixBinder
             }, bound);
         }
 
-        var invoke = DelegateShape.InvokeOf(receiver.Type);
+        var invoke = DelegateShape.InvokeOf(callee);
         var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
         var returnType = ClrInboundLifting.Close(
             invoke?.Modifiers ?? default, function.ReturnType,
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+        var yieldsTask = TaskResult.IsTask(returnType);
+        if(present is not null)
+        {
+            returnType = OptionalLifting.Lift(returnType, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+        }
 
         var invocation = new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
         {
@@ -64,6 +71,6 @@ internal static partial class PostfixBinder
             WrittenRef = writtenRef,
             EmptySpreads = emptySpreads,
         };
-        return TaskResult.IsTask(returnType) ? AutoDrop(invocation, ctx, context) : invocation;
+        return yieldsTask ? AutoDrop(invocation, ctx, context) : invocation;
     }
 }

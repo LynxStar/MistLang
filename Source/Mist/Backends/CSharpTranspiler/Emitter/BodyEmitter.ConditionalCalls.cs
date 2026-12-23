@@ -23,7 +23,7 @@ internal static partial class BodyEmitter
     {
         return call.Receiver is MemberAccessExpression { IsConditional: true, Receiver: var receiver }
             && (TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
-                || LendsConditionalReceiver(call)
+                || LendsConditionalReceiver(call) || (call.Method is null && UnknownUnions.Carrier(call.Type) is not null)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
                 || Unconsumed(call).Any(Evaluates));

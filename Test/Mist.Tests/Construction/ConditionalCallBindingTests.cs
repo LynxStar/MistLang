@@ -28,6 +28,11 @@ public sealed class ConditionalCallBindingTests
         f.Register(definition);
         task = f.Built.Interner.GetOrCreateConstructedType(definition, [integer]);
         _ = BindingFragments.Member(box, "Later", task);
+        foreach(var (name, returned) in new[] { ("Count", integer), ("Start", task) })
+        {
+            box.FieldsList.Add(new Field(name, new FunctionType([], returned), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = box });
+        }
+
         _ = f.Local("maybe", Optional(box));
     }
 
@@ -64,6 +69,20 @@ public sealed class ConditionalCallBindingTests
 
         Assert.Same(Optional(integer), bound.Type);
         Assert.Same(Optional(task), TaskResult.Dropped(bound)?.Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("Count", false)]
+    [InlineData("Start", true)]
+    public void AFunctionFieldCalledThroughAConditionalAccess_YieldsItsOptionalResult(string field, bool awaited)
+    {
+        var bound = Call(field);
+
+        Assert.Same(Optional(integer), bound.Type);
+        Assert.Equal(awaited, TaskResult.Dropped(bound) is not null);
+        var call = Assert.IsType<InvocationExpression>(TaskResult.Dropped(bound) ?? bound);
+        Assert.Null(call.Method);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

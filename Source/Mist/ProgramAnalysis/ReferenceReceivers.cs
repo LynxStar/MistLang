@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -60,6 +61,52 @@ internal static class ReferenceReceivers
     {
         var source = Place(receiver);
         return OwnedTypes.IsValue(Requirement.Unrefined(source.Type)) && IsSelection(source) && Lends(source) && !Mixes(source);
+    }
+
+    public static bool IsLocationOf(Expression argument, IMistType type)
+    {
+        return Passed(argument, type) is { } passed && IsDirect(passed) && !IsCopied(passed);
+    }
+
+    public static bool IsReadOf(Expression argument, IMistType type)
+    {
+        return Passed(argument, type) switch
+        {
+            PropertyReferenceExpression => true,
+            MemberAccessExpression { IsConditional: false, Member: PropertyResult or TypeResult { Type: TypeParameter } } => true,
+            MemberAccessExpression { Member: EnumMemberResult { DeclaringType: var declaring } } => !EmittedType.IsForeign(declaring),
+            IndexExpression read => !Indexability.IsRange(read.Index.Type),
+            _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Whether the read is certain to be emitted as a getter's result. A dependent parameter read through an abstract or a
+    /// type may be emitted as a constant instead.
+    /// </summary>
+    public static bool IsGetterRead(Expression argument, IMistType type)
+    {
+        return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null
+            && Passed(argument, type) is not (PropertyReferenceExpression { Property.ProjectedParameter: not null }
+                or MemberAccessExpression { Member: PropertyResult { Property.ProjectedParameter: not null } or TypeResult { Type: TypeParameter { DeclaringType: AbstractType } } });
+    }
+
+    private static Expression? Passed(Expression argument, IMistType type)
+    {
+        var inner = argument is ImplicitConversionExpression { Operator: null } or AsExpression ? Operands.Unwrapped(argument) : argument;
+        var read = inner is MemberAccessExpression { Member: TypeResult { Type: TypeParameter { Domain: { } domain } } } ? domain : inner.Type;
+        return EmittedType.IsSame(read, type, interner: null) ? inner : EmittedType.IsSame(argument.Type, type, interner: null) ? argument : null;
+    }
+
+    private static bool IsCopied(Expression location)
+    {
+        return location switch
+        {
+            CastExpression => true,
+            ThisExpression self => !OwnedTypes.IsValue(self.Type),
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } => OwnedTypes.IsValueHolder(holder.Type) && IsCopied(holder),
+            _ => false,
+        };
     }
 
     private static string? Transient(Expression location)

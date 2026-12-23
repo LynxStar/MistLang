@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -64,6 +66,12 @@ internal static class ConformanceEmitter
         var name = $"{interfaceName}.{(copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        if(RefStructDefaults.BoxedBy(mapping.Source.DefaultDeclaration ?? mapping.Source, type, mapping.Source.DefaultClosing) is not null)
+        {
+            writer.WriteLine($"{signature} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
+            return;
+        }
+
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
             $"{MappedDefaultCall.Name(type, mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }

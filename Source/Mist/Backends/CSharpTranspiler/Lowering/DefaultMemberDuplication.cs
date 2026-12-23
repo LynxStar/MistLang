@@ -149,7 +149,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(throughWith && isRefStruct)
+                if(isRefStruct && (throughWith || RefStructDefaults.Boxed(type, closing, method) is not null))
                 {
                     restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Unreached: true));
                     continue;

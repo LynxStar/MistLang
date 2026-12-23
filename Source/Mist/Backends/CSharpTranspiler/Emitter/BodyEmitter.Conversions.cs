@@ -303,7 +303,7 @@ internal static partial class BodyEmitter
     internal static void EmitCoerced(
         Expression expression, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? entered = null)
     {
-        if(DelegateLowering.NeedsConstruction(expression.Type, target))
+        if(!DelegateLowering.IsAlready(expression, target) && DelegateLowering.NeedsConstruction(expression.Type, target))
         {
             var source = Render(expression, diagnostics);
             var bare = expression is LambdaExpression { UnionCarrierDelegateType: null }

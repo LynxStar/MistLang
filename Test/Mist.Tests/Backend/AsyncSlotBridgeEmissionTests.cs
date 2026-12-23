@@ -216,6 +216,26 @@ public sealed class AsyncSlotBridgeEmissionTests
         }
     }
 
+    [Fact]
+    public void APlainMemberIsNotBridgedToTheClosingAQualifiedMemberAnswers()
+    {
+        var integer = built.Type("Int32");
+        var contract = Contract("IMaker<>");
+        contract.TypeParametersList.Add(new TypeParameter("T", 0, contract.Scope, contract));
+        _ = Member(contract, "Make", integer);
+        var qualifiedClosing = new ConstructedType(contract, [built.Type("String")]);
+        var maker = HandBuiltModel.Class("Maker");
+        maker.BaseAbstractTypes.AddRange([new ConstructedType(contract, [integer]), qualifiedClosing]);
+        maker.MethodsList.Add(new Method("Make", integer, [], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = maker,
+            ImplementedClosing = qualifiedClosing,
+        });
+        built.Model.TaskDrops.RecordDrop(Member(maker, "Make", integer));
+
+        Assert.Equal("int Probe.IMaker<int>.Make() => this.Make().GetAwaiter().GetResult();", EmitBridge(maker));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -51,12 +51,17 @@ internal static class AsyncSlotBridgeEmitter
                     continue;
                 }
 
-                if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source) || IsWithheld(slot, reached))
+                if(slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source) || IsWithheld(slot, reached)
+                    || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null)
                 {
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+                {
+                    using var copy = TypeEmitter.Copying(slot, source, arguments);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                }
             }
         }
     }

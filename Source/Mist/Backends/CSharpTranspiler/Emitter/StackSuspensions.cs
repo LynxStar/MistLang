@@ -211,7 +211,14 @@ internal static class StackSuspensions
         var flow = new StackSuspensionFlow(locals, new LocalAssignmentSlots(locals, root), awaits, deferred, root as Expression);
         var found = new Dictionary<object, (SyntaxNode At, string Value, string Reason)>(ReferenceEqualityComparer.Instance);
 
-        FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry).Replay((state, step) =>
+        var solution = FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry);
+        var emitted = SuspendedExits.RunningOn(graph, solution, flow);
+        if(!ReferenceEquals(emitted, graph))
+        {
+            solution = FlowSolution<StackSuspensionFlow.State>.Solve(emitted, flow, StackSuspensionFlow.Entry);
+        }
+
+        solution.Replay((state, step) =>
         {
             foreach(var read in flow.LostReads(state, step))
             {
@@ -229,6 +236,14 @@ internal static class StackSuspensions
             {
                 record(temporary, temporary.Node, $"this '{TypeDisplay.Mist(temporary.Type)}'",
                     "it ends with the expression that makes it, after the await; store what it is read for in a local first");
+            }
+
+            if(step is { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declared } && ReferenceEquals(step.Variable, declared.Local))
+            {
+                foreach(var argument in BodyEmitter.StackOnlyArguments(declared, kept: true))
+                {
+                    record(argument, argument.Node, EscapeAnalyzer.Describe(argument), $"'{declared.Local.Name}' may keep it until its scope ends");
+                }
             }
 
             if(step is { Kind: FlowStepKind.Leave, Node: Block block })

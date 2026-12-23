@@ -74,7 +74,8 @@ internal static partial class BodyEmitter
     private static bool CountsByClosing(IndexExpression index)
     {
         return BaseMembers.CountRead(index, index.Receiver) is { Member: PropertyResult count }
-            && (ClosingProperties.IsKeyed(count, index.Receiver.Type) || UnsafeReach.Refuses(count.Property, index.Receiver));
+            && (ClosingProperties.IsKeyed(count, index.Receiver.Type) || UnsafeReach.Refuses(count.Property, index.Receiver)
+                || QualifiedCall.IsConstrainedInCopy(index.Receiver.Type, count.Property));
     }
 
     private static void EmitReachedIndex(IndexExpression index, Reach? reach, CSharpWriter writer, DiagnosticBag diagnostics)

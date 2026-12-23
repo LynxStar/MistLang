@@ -25,6 +25,14 @@ internal static class AttributeEmitter
         }
     }
 
+    public static void RefuseFlags(IReadOnlyList<DeclaredAttribute> attributes, DiagnosticBag diagnostics)
+    {
+        foreach(var attribute in attributes)
+        {
+            RefuseFlags(attribute, onEnum: false, diagnostics);
+        }
+    }
+
     public static string Inline(IReadOnlyList<DeclaredAttribute> attributes, DiagnosticBag diagnostics)
     {
         if(attributes.Count == 0)

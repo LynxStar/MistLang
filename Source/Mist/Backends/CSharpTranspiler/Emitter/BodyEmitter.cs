@@ -1237,7 +1237,8 @@ internal static partial class BodyEmitter
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
-                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess.Receiver), accessed) : null);
+                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess.Receiver), accessed) : null,
+                    QualifiedCall.ThroughConstraint(memberAccess.Receiver.Type, (memberAccess.Member as PropertyResult)?.Property));
                 break;
 
             case ExtensionPropertyAccessExpression closedProperty when ExtensionPropertyCalls.Getter(closedProperty) is { } getter:
@@ -1934,6 +1935,11 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(invocation.Receiver is MemberAccessExpression extended
+            && ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) is { } taken)
+        {
+            EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
+        }
         else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
@@ -2207,7 +2213,7 @@ internal static partial class BodyEmitter
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         writer.Append(" switch { ");
-        EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
+        EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
             EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");

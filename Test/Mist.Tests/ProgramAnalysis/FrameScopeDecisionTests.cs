@@ -169,6 +169,30 @@ public sealed class FrameScopeDecisionTests
     }
 
     [Theory]
+    [InlineData(ByRefDirection.Ref, false, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, false, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, false, "temporary", "the result of 'Make'")]
+    [InlineData(ByRefDirection.Ref, true, "local", null)]
+    [InlineData(ByRefDirection.In, true, "temporary", null)]
+    [InlineData(ByRefDirection.Ref, false, "ref-parameter", null)]
+    [InlineData(ByRefDirection.None, false, "local", null)]
+    public void AClrExtensionsSpanMayReferToAReceiverItTakesByReference(ByRefDirection direction, bool isScoped, string shape, string? expected)
+    {
+        Expression receiver = shape switch
+        {
+            "local" => FrameFragments.Ref(FrameFragments.Local("s", f.Point)),
+            "ref-parameter" => FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true)),
+            _ => FrameFragments.Call(new Method("Make", f.Point, [], new MemberModifiers { IsStatic = true }), null, 0),
+        };
+        var view = new Method("View", f.Span, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = f.ClrExtension(direction).ClrReceiver!.Value with { IsScoped = isScoped },
+        };
+
+        Assert.Equal(expected, FrameScopes.Value(FrameFragments.Call(view, receiver, 0), locals));
+    }
+
+    [Theory]
     [InlineData("heap-local", "local 'heap'")]
     [InlineData("parameter", "parameter 'p'")]
     [InlineData("field-of-this", "field 'Data' of 'this'")]

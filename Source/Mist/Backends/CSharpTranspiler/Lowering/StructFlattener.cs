@@ -152,7 +152,7 @@ internal sealed class StructFlattener
             if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
-                return true;
+                return !AncestorCalls.Keep(declaring, candidate);
             }
         }
 
@@ -263,7 +263,8 @@ internal sealed class StructFlattener
 
         return overloads.Exists(declared => signature == OverloadSignature.Of(declared, TypeSubstitution.Empty, interner: null)
             && OverloadSignature.Conditions(declared).SequenceEqual(OverloadSignature.Conditions(candidate))
-            && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached));
+            && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
+            && !AncestorCalls.Keep(structType, candidate);
     }
 
     private static string? Closing(IMistType? implemented, IReadOnlyList<ConstructedType>? path)

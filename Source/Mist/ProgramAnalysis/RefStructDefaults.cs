@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,6 +13,7 @@ namespace Mist.ProgramAnalysis;
 /// The defaults a ref struct cannot run, because they use <c>this</c> as a value of the abstract, to which a ref struct
 /// does not convert (ref-structs Requirement 3.11). Listing the abstract stays legal (3.12), so a call is what is refused,
 /// and a default nothing calls is answered without its body. A default that calls such a default on <c>this</c> is one too.
+/// An extension takes <c>this</c> as that value, unless the call runs a member of the ref struct (<see cref="RunsOwn"/>).
 /// </summary>
 internal static class RefStructDefaults
 {
@@ -44,7 +46,7 @@ internal static class RefStructDefaults
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
         var confined = nodes.Select(Confined).OfType<ThisExpression>().ToHashSet(ReferenceEqualityComparer.Instance);
 
-        var boxed = nodes.Select(Extended).OfType<ThisExpression>().FirstOrDefault()
+        var boxed = nodes.Where(node => Extended(node) is ThisExpression && !RunsOwn(receiver, closing, node, visited)).Select(Extended).OfType<ThisExpression>().FirstOrDefault()
             ?? nodes.OfType<ThisExpression>().FirstOrDefault(self => !confined.Contains(self));
 
         return boxed is not null ? new Use(boxed, closing)
@@ -74,6 +76,48 @@ internal static class RefStructDefaults
 
         return ConformanceAnswers.Method(slot, substitution, [.. ConformanceAnalyzer.Fillers(receiver)], mappings: null, interner: null, receiver) is { Member: { } answer }
             && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot);
+    }
+
+    /// <summary>
+    /// Whether a call bound to an extension runs a member the ref struct has. An extension with the shape of the object's
+    /// <c>GetHashCode</c> or <c>Equals</c> is called on the instance, where a member of any accessibility comes first.
+    /// </summary>
+    private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<Method> visited)
+    {
+        if(node is not InvocationExpression { Method: { Modifiers.IsStatic: false } extension } call
+            || (extension.Name, extension.ParametersList.Count) is not (("GetHashCode", 0) or ("Equals", 1)))
+        {
+            return false;
+        }
+
+        var chain = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
+        return chain.Exists(link => link.Type.MethodsList.Exists(method => method.ImplementedClosing is null && takes(method, link.Substitution)))
+            || ConformanceAnalyzer.ReachedTypes(chain[0].Type.BaseAbstractTypes.Select(listed => chain[0].Substitution.Apply(listed, interner: null)), interner: null, chain[0].Type, chain[0].Substitution)
+                .Any(listed => listed.Abstract.MethodsList.Exists(method => method.Body is not null && takes(method, listed.Substitution)
+                    && IsCopied(receiver, listed.Type, method) && Boxed(receiver, listed.Type, method, visited) is null));
+
+        bool takes(Method method, TypeSubstitution substitution)
+        {
+            return !method.Modifiers.IsStatic && method.Name == extension.Name && method.ParametersList.Count == extension.ParametersList.Count
+                && (method.TypeParametersList.Count == extension.TypeParametersList.Count || (method.ParametersList.Count == 1 && extension.TypeParametersList.Count == 0))
+                && method.ParametersList.Zip(call.Arguments).All(pair => method.TypeParametersList.Count > 0
+                    || Converts(receiver, closing, pair.Second, substitution.Apply(pair.First.Type, interner: null)));
+        }
+    }
+
+    /// <summary>Whether the ref struct has a member of the default's own name, which is where no other member or default answers it.</summary>
+    private static bool IsCopied(IMistType receiver, IMistType closing, Method slot)
+    {
+        return QualifiedAnswers.At(receiver, closing, slot) is { Mapping: null, Qualified: false }
+            && DefaultSlots.CompetingClosings(receiver, slot, closing).Count <= 1;
+    }
+
+    private static bool Converts(IMistType receiver, IMistType closing, Expression given, IMistType taken)
+    {
+        var substitution = QualifiedAnswers.Reached(receiver).FirstOrDefault(each => ContextKeys.Same(each.Closing, closing)).Substitution ?? TypeSubstitution.Empty;
+
+        return ConversionClassifier.Classify(substitution.Apply(given.Type, interner: null), taken) != ConversionKind.None || ConstantConversion.Fits(given, taken)
+            || (given is ImplicitConversionExpression { Operand: var operand } && Converts(receiver, closing, operand, taken));
     }
 
     private static Expression? Extended(object node)

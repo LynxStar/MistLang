@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -56,6 +57,68 @@ public sealed class RefStructDefaultCallTests
         }
 
         AssertCall(called, type, refused);
+    }
+
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("own", false)]
+    [InlineData("private", false)]
+    [InlineData("inherited", false)]
+    [InlineData("static", true)]
+    [InlineData("parameter", true)]
+    [InlineData("listed default", false)]
+    [InlineData("listed default that boxes", true)]
+    [InlineData("two listed defaults", true)]
+    public void ADefaultHashingThis_IsRefusedUnlessTheRefStructHasTheMemberTheCallRuns(string member, bool refused)
+    {
+        var called = Default("D", Extending("GetHashCode"));
+        var type = Structure(isRef: true);
+        Hash(type, member);
+
+        AssertCall(called, type, refused);
+    }
+
+    [Theory]
+    [InlineData("Int32", "Int32", false)]
+    [InlineData("Int32", "Int64", false)]
+    [InlineData("Int32", "Byte", false)]
+    [InlineData("Int32", "String", true)]
+    public void ADefaultComparingThis_IsRefusedUnlessTheRefStructsEqualsTakesTheArgument(string given, string taken, bool refused)
+    {
+        var called = Default("D", Extending("Equals", HandBuiltModel.Literal(fragment.Built.Type(given), 3)));
+        var type = Structure(isRef: true);
+        _ = DeclarationFragments.Method(type, "Equals", fragment.Built.Type("Boolean"), fragment.Built.Type(taken));
+
+        AssertCall(called, type, refused);
+    }
+
+    [Theory]
+    [InlineData("ToString")]
+    [InlineData("GetType")]
+    [InlineData("Extended")]
+    public void ADefaultCallingAnotherExtensionOnThis_IsRefusedBesideAMemberOfThatNameToo(string name)
+    {
+        var called = Default("D", Extending(name));
+        var type = Structure(isRef: true);
+        _ = DeclarationFragments.Method(type, name, Integer);
+
+        AssertCall(called, type, refused: true);
+    }
+
+    [Theory]
+    [InlineData("own", true)]
+    [InlineData("none", false)]
+    public void ABaseBodyCallingADefaultThatHashesThis_KeepsItsCopyWhereTheRefStructHasTheMember(string member, bool kept)
+    {
+        var called = Default("D", Extending("GetHashCode"));
+        var type = Structure(isRef: true);
+        type.BaseAbstractTypes.Clear();
+        var root = Structure(isRef: false);
+        type.BaseType = root;
+        root.MethodsList.Add(new Method("Go", Integer, [], DeclarationFragments.Public) { DeclaringType = root, Body = Calling(called) });
+        Hash(type, member);
+
+        Assert.Equal(kept, DefaultMemberDuplication.For(type, type.MethodsList).Exists(entry => ReferenceEquals(entry.Method, called) && entry.GeneratedName is not null));
     }
 
     [Fact]
@@ -121,16 +184,76 @@ public sealed class RefStructDefaultCallTests
         Assert.All(diagnostics, diagnostic => Assert.Contains("cannot be converted to 'IDef'", diagnostic.Message, StringComparison.Ordinal));
     }
 
-    private Method Default(string name, Block body)
+    private void Hash(StructType type, string member)
     {
+        switch(member)
+        {
+            case "own":
+                _ = DeclarationFragments.Method(type, "GetHashCode", Integer);
+                break;
+
+            case "private":
+                type.MethodsList.Add(new Method("GetHashCode", Integer, [], new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = type });
+                break;
+
+            case "inherited":
+                var root = Structure(isRef: false);
+                type.BaseType = root;
+                _ = DeclarationFragments.Method(root, "GetHashCode", Integer);
+                break;
+
+            case "static":
+                type.MethodsList.Add(new Method("GetHashCode", Integer, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = type });
+                break;
+
+            case "parameter":
+                _ = DeclarationFragments.Method(type, "GetHashCode", Integer, Integer);
+                break;
+
+            case "listed default":
+                List(type, "IHash", HandBuiltModel.Block());
+                break;
+
+            case "listed default that boxes":
+                List(type, "IHash", Using("stored"));
+                break;
+
+            case "two listed defaults":
+                List(type, "IHash", HandBuiltModel.Block());
+                List(type, "IOther", HandBuiltModel.Block());
+                break;
+        }
+    }
+
+    private void List(StructType type, string name, Block body)
+    {
+        var listed = fragment.Abstract(name);
+        _ = Default("GetHashCode", body, listed);
+        type.BaseAbstractTypes.Add(listed);
+    }
+
+    private Block Extending(string name, params Expression[] arguments)
+    {
+        var node = HandBuiltModel.Node();
+        var extension = new Method(name, Integer, [.. arguments.Select((argument, i) => new Parameter($"p{i}", argument.Type))], DeclarationFragments.Public)
+        {
+            DeclaringBlock = new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = contract },
+        };
+        return HandBuiltModel.Block(LifetimeFragments.Run(
+            new InvocationExpression(node, new MemberAccessExpression(node, This, name, Integer), arguments, Integer, extension, [])));
+    }
+
+    private Method Default(string name, Block body, AbstractType? owner = null)
+    {
+        owner ??= contract;
         var method = new Method(name, Integer, [], DeclarationFragments.Public)
         {
             DeclarationNode = HandBuiltModel.Node(25),
-            DeclaringType = contract,
-            Scope = new MethodScope(contract.Scope),
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
             Body = body,
         };
-        contract.MethodsList.Add(method);
+        owner.MethodsList.Add(method);
         return method;
     }
 

@@ -66,7 +66,7 @@ internal static partial class ConstructionLowering
     {
         return type switch
         {
-            TypeParameter parameter => carriedParameters?.Contains(parameter) == true,
+            TypeParameter parameter => carriedParameters?.Contains(TypeParameterReach.Written(parameter)) == true,
             _ => Tracks(type) || (UnionMembers.Of(type) is { } members
                 && members.OfType<TypeParameter>().Any(Carries)),
         };

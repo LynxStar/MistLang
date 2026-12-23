@@ -58,6 +58,22 @@ public sealed class HeldUnionTests
         Assert.Equal(several, HeldUnions.Filled([(generic, [new UnionType(members)])], []).Count == 1);
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Void", true)]
+    [InlineData("Int32", false)]
+    [InlineData(null, false)]
+    public void AParameterAdmitsVoid_WhereAClosingForwardsVoidToItAndNotUnknown(string? closing, bool expected)
+    {
+        var outer = Generic("Outer");
+        var inner = Generic("Inner");
+        IMistType argument = closing is null ? UnknownType.Instance : model.Type(closing);
+
+        var voidable = HeldUnions.Voidable([(inner, [outer.TypeParametersList[0]]), (outer, [argument])], []);
+
+        Assert.Equal(expected, voidable.Contains(inner.TypeParametersList[0]));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnIsTestOfAFilledParameter_AsksTheHeldObject()
@@ -187,6 +203,23 @@ public sealed class HeldUnionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AVoidTestOverAUnionACopyCollapsesToAnOptional_TestsForNull()
+    {
+        var union = new UnionType([open, model.Type("String"), model.Type("Void")]);
+        var absent = new TypeTestPattern(HandBuiltModel.Node(), model.Type("Void"), null, model.Type("Void")) { UnionInput = union };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", union)), absent, model.Type("Boolean"));
+
+        using(Copy(model.Type("String")))
+        {
+            Assert.Equal("value is null", Emit(test));
+        }
+
+        using var copy = Copy(model.Type("Int32"));
+        Assert.Equal("value.AsVoidOrNull is Void", Emit(test));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ACopyClosedWithAnOptional_BoxesOnlyForATypeItCannotHold()
     {
         using var copy = Copy(new UnionType([model.Type("Int32"), model.Type("Void")]));
@@ -301,6 +334,19 @@ public sealed class HeldUnionTests
         Assert.Equal("(value).Payload", CastLowering.Implicit(ToUnknown(Union()), "value"));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AFilledParameterConvertedToAnOptionalOfUnknown_IsAbsentWhereItsCarrierHoldsVoid()
+    {
+        var optional = new UnionType([UnknownType.Instance, model.Type("Void")]);
+        using var held = HeldUnions.Enter([open], [open]);
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal("(MistUnion.Held(value) is var __e1 && __e1 is Standard.Void ? null : __e1)", UnknownUnions.Widening(open, optional, "value"));
+        Assert.Equal([open], HeldUnions.Boxed(open, optional));
+        Assert.Same(open, HeldUnions.Entered(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), optional));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("Int32")]
@@ -358,6 +404,47 @@ public sealed class HeldUnionTests
         using var held = HeldUnions.Enter([open], [open]);
 
         Assert.Equal($"({entered})", Emit(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbsentOptionalOfUnknown_IsVoidToAParameterWhoseClosingCanHoldIt(bool witnessed)
+    {
+        const string asked = "?? ((object)default(T) is null ? null : (object)Standard.Void.Instance)";
+        var boxed = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("boxed", new UnionType([UnknownType.Instance, model.Type("Void")])));
+        using var witnesses = ClosingWitnesses.Enter(witnessed ? [open] : []);
+        using var held = HeldUnions.Enter([open], witnessed ? [open] : []);
+        var bound = new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open));
+        var unbound = new TypeTestPattern(HandBuiltModel.Node(), open, null);
+
+        Assert.Equal(witnessed ? $"(boxed is var __e1 && __closing_T.Enter(__e1 {asked}) is T t && __closing_T.Is(t))" : $"(boxed is var __e1 && (__e1 {asked}) is T t)", test(bound));
+        Assert.Equal(witnessed ? $"(boxed is var __e1 && __closing_T.Is(__e1 {asked}))" : $"(boxed is var __e1 && (__e1 {asked}) is T)", test(unbound));
+        Assert.Contains($"!((__e1 is var __e2 && {(witnessed ? "__closing_T.Is" : "")}(__e2 {asked})", test(Not(unbound)));
+
+        using var neither = HeldUnions.Enter([]);
+        Assert.DoesNotContain("??", test(bound));
+
+        string test(Pattern pattern)
+        {
+            return Emit(new IsPatternExpression(HandBuiltModel.Node(), boxed, pattern, model.Type("Boolean")));
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "value is object t")]
+    [InlineData(true, "(value is var __e1 && (__e1 ?? (object)Standard.Void.Instance) is object t)")]
+    public void AnAbsentOptional_IsNoValueOfAParameterClosedAsUnknown(bool optional, string expected)
+    {
+        IMistType closing = optional ? new UnionType([UnknownType.Instance, model.Type("Void")]) : UnknownType.Instance;
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", new UnionType([open, model.Type("Void")])));
+        using var held = HeldUnions.Enter([open]);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [closing]));
+
+        Assert.Equal(expected, Emit(new IsPatternExpression(HandBuiltModel.Node(), value,
+            new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), model.Type("Boolean"))));
     }
 
     [Fact]

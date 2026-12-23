@@ -29,7 +29,7 @@ internal static class BooleanPatternConditions
             _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
-            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
@@ -136,7 +136,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
-            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, structural),
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, subject, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when ClosedPatterns.IsOfAnotherType(comparison) => $"({OfItsOwnType(comparison, value, expression)})",
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",

@@ -67,6 +67,7 @@ internal static partial class BodyEmitter
 
     internal static bool ReadsStoredFactories(object body, ConcreteType owner)
     {
+        using var within = new Enclosing(owner);
         var stored = ConstructorWitnesses.Stored(owner);
         return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(body), stored).Count > 0;
     }
@@ -81,6 +82,7 @@ internal static partial class BodyEmitter
             return HiddenKinds.None;
         }
 
+        using var within = method.DeclaringType is { } declaring ? new Enclosing(declaring) : null;
         var factories = ConstructorWitnesses.StaticParameters(method);
         var defaults = DefaultWitnesses.StaticParameters(method).Where(DefaultConstraintWitness.Constrains).ToHashSet(ReferenceEqualityComparer.Instance);
         var nodes = BodyWalker.DescendantsAndSelf(body).Where(node => node is not TypeReferenceExpression).ToList();
@@ -138,7 +140,7 @@ internal static partial class BodyEmitter
             InvocationExpression call when CallTypeArguments(call) is var (arguments, parameters, method)
                 => CallFactoryInputs(method, WitnessReceiver(call), parameters, arguments),
             FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, method)
-                => CallFactoryInputs(method, reference.Receiver?.Type, parameters, arguments),
+                => CallFactoryInputs(method, WitnessReceiver(reference), parameters, arguments),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallFactoryInputs(getter),
             Expression expression when OperatorMethods.HiddenCall(expression) is var (called, owner)
                 => (OperatorMethods.TakesFactories(called) ? CallFactoryInputs(called, owner, [], []) : []).Concat(
@@ -160,7 +162,36 @@ internal static partial class BodyEmitter
 
     private static IMistType? WitnessReceiver(InvocationExpression invocation)
     {
-        return invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : invocation.Method?.DeclaringType;
+        return invocation.Receiver is MemberAccessExpression reached ? reached.Receiver.Type : BareOwner(invocation.Method);
+    }
+
+    private static IMistType? WitnessReceiver(FunctionReferenceExpression reference)
+    {
+        return reference.Receiver?.Type ?? BareOwner(reference.Method);
+    }
+
+    internal static IMistType? BareOwner(Method? method)
+    {
+        if(method is { Modifiers.IsStatic: true, DeclaringType: { } declaring })
+        {
+            var caller = EnclosingType ?? FieldReceiver.Emitting;
+            for(var type = (caller as ConstructedType)?.Definition ?? caller; type is MemberType member && !ReferenceEquals(member, declaring); type = member.DeclaringType)
+            {
+                if(SlotRoutes.ClosingFrom(member, declaring) is { } inherited)
+                {
+                    return inherited;
+                }
+            }
+        }
+
+        return method?.DeclaringType;
+    }
+
+    internal static bool NamesAbsorbedStatic(FunctionReferenceExpression reference)
+    {
+        return reference is { Receiver: null, Method: { DeclaringType: StructType { TypeParametersList: { Count: > 0 } parameters } declaring } method }
+            && !ReferenceEquals(BareOwner(method), declaring)
+            && parameters.TrueForAll(parameter => ReferenceEquals(TypeNameEmitter.Closed(parameter), parameter));
     }
 
     internal static IDisposable? EnterFactoryCaptures(IReadOnlyList<ConstructorFactoryWitness> factories, CSharpWriter writer)

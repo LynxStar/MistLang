@@ -22,8 +22,8 @@ internal enum HeldAt
 /// meets a name written for its refinement (runtime-dependent-values Requirements 1.1, 1.7, 2.3 and 2.5). Both
 /// sides spell the slot with the same name, so the message has to say how they differ.
 /// <see cref="Returned"/> is the side the call's value is on: its result, or the argument its parameter takes.
-/// The fix for an argument changes the declaration of the method that takes it, so it is offered only for one of
-/// the program's own methods.
+/// Where the result is itself passed as an argument, the fix changes the declaration of the method that takes it,
+/// so it is offered only for one of the program's own methods.
 /// </summary>
 internal sealed record NestedHolding(SlotCapture Own, bool Returned, string Element, string Refinement, string? Container)
 {

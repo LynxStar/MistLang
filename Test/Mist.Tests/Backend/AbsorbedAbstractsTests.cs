@@ -246,6 +246,58 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
+    [InlineData("inherits", true)]
+    [InlineData("lists", false)]
+    [InlineData("listsChild", false)]
+    [InlineData("class", true)]
+    public void AMappingOfTheBase_AnswersNothingForAStructThatListsTheClosingAgain(string shape, bool mapped)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        ConcreteType root = shape == "class" ? HandBuiltModel.Class("Root") : Struct("Root");
+        ConcreteType again = shape == "class" ? HandBuiltModel.Class("Again") : Struct("Again");
+        var (held, size) = (new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = root },
+            new Property("Size", model.Type("Int32"), DeclarationFragments.Public) { DeclaringType = root });
+        root.MethodsList.Add(held);
+        root.PropertiesList.Add(size);
+        root.ConformancesList.Add(new ConformanceDeclaration(root, hold, "Probe",
+            [new MethodMapping(held, hold.MethodsList[0], hold), new PropertyMapping(size, hold.PropertiesList[0], hold)], [], HandBuiltModel.Node()));
+        again.BaseType = root;
+        again.BaseAbstractTypes.AddRange(shape switch { "inherits" => [], "listsChild" => [child], _ => (MistType[])[hold] });
+
+        Assert.Equal(mapped, ConformanceAnswers.Mapped(again, hold, hold.MethodsList[0], TypeSubstitution.Empty, held, interner: null) is not null);
+        Assert.Equal(mapped, ConformanceAnswers.Mapped(again, hold, hold.PropertiesList[0], size) is not null);
+    }
+
+    [Fact]
+    public void AStructThatListsTheClosingAgain_BridgesItsOwnPropertyWhoseTupleIsNamedOtherwise()
+    {
+        var hold = Abstract("IHold");
+        var root = Struct("Root");
+        var slot = pair(hold, "Pair", ["a", "b"]);
+        var wide = pair(root, "Wide", ["a", "b"]);
+        _ = pair(root, "Pair", ["p", "q"]);
+        root.ConformancesList.Add(new ConformanceDeclaration(root, hold, "Probe", [new PropertyMapping(wide, slot, hold)], [], HandBuiltModel.Node()));
+
+        var text = Emit(Struct("Again", root, hold));
+
+        Assert.Contains("(int a, int b) IHold.Pair { get => this.Pair; }", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("=> this.Wide", text, StringComparison.Ordinal);
+
+        Property pair(MemberType owner, string name, string[] elements)
+        {
+            var property = new Property(name, new NamedTupleType(new TupleType([model.Type("Int32"), model.Type("Int32")]), elements), DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                Getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
+            };
+            owner.PropertiesList.Add(property);
+            return property;
+        }
+    }
+
+    [Theory]
     [InlineData("listed", "__Held_Root0", "__Size_Root0")]
     [InlineData("mapped", "__Held_Root0", "__Size_Root0")]
     [InlineData("qualified", "__Held_Again0", "__Size_Again0")]

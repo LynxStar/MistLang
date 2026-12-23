@@ -207,8 +207,7 @@ internal static partial class BodyEmitter
 
     private static void EmitAbsentCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(TaggedOptional.VoidArm(((MemberAccessExpression)call.Receiver).Receiver.Type) is not null
-            && UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
+        if(UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
         {
             writer.Append($"({TypeNameEmitter.Emit(call.Type)})");
             EmitEntering(new VoidLiteralExpression(call.Node, VoidReading.Singleton, absent), call.Type, writer, diagnostics);
@@ -216,6 +215,13 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"default({TypeNameEmitter.Emit(call.Type)})");
+    }
+
+    internal static string RenderAbsentCall(InvocationExpression call, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        EmitAbsentCall(call, writer, diagnostics);
+        return writer.ToString();
     }
 
     private static BoundCallScope? BindPresentCall(

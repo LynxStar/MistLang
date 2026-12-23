@@ -138,6 +138,32 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbsentReceiverGivesAUnionResultItsVoidConstituent(bool awaitsArgument)
+    {
+        var built = new HandBuiltModel();
+        var result = new UnionType([built.Type("Int32"), built.Type("String"), built.Type("Void")]);
+        var call = ConditionalBump(built, extension: false, out var next, result);
+        if(awaitsArgument)
+        {
+            built.Model.TaskDrops.RecordDrop(next);
+        }
+
+        call = new InvocationExpression(call.Node, call.Receiver, call.Arguments, result, call.Method, call.ParameterTypes);
+        using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
+        using var promotion = AsyncPromotion.Enter(built.Model);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, "return ", writer, new DiagnosticBag());
+
+        var carrier = TypeNameEmitter.Emit(result);
+        Assert.Contains($"({carrier})Standard.Void.Instance", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("default", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false, "__e2[0].Bump(__e3)")]
     [InlineData(true, "GaugeExtensions.Bump(ref __e2[0], __e3)")]
     public void AConditionalCallReachesTheLocalPayloadAfterAnAwaitingArgument(bool extension, string presentCall)

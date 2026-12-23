@@ -566,13 +566,7 @@ public sealed class AbsorbedAbstractsTests
         var root = Struct("Root", null, hold);
         _ = Size(root);
         Calls(root, hold);
-        var node = HandBuiltModel.Node();
-        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
-        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
-        {
-            DeclaringType = root,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
-        });
+        CallsThroughThis(root, held);
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         var type = below ? Struct("Leaf", middle) : middle;
@@ -586,6 +580,29 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
         Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
         Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABodyOfTheBase_CallsItsQualifiedMemberAheadOfTheDefaultWhereTheDerivedStructsWithBlockMapsTheSlot()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        Calls(root, hold);
+        CallsThroughThis(root, hold.MethodsList[0]);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            var text = Emit(type);
+            Assert.Contains("return __Held_Root0();", text, StringComparison.Ordinal);
+            Assert.Contains("return this.__Held_Root0();", text, StringComparison.Ordinal);
+            Assert.Contains("return __Held_Root0;", text, StringComparison.Ordinal);
+            Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("__mistDefault", text, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -679,6 +696,17 @@ public sealed class AbsorbedAbstractsTests
                 Body = HandBuiltModel.Block(new ReturnStatement(value, value.Type)),
             });
         }
+    }
+
+    private static void CallsThroughThis(StructType owner, Method slot)
+    {
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, owner), slot.Name, slot.ReturnType, []);
+        owner.MethodsList.Add(new Method("Through", slot.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], slot.ReturnType, slot, []), slot.ReturnType)),
+        });
     }
 
     private Method Map(StructType owner, AbstractType contract, string heldName = "Own", string sizeName = "Wide")

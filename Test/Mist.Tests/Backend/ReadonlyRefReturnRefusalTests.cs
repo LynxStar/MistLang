@@ -11,11 +11,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// MIST0009 refuses a method declared both <c>readonly</c> and <c>ref</c>, once, at the type that owns
-/// the declaration. Hand-built because the refusal is the emitter's own decision: compiling a program
-/// to watch it would run every stage for a single-stage invariant.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyRefReturnRefusalTests
 {

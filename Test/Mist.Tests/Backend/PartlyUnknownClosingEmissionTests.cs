@@ -17,14 +17,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A closing that holds <c>unknown</c>, from the route decision to what is emitted (runtime-dependent-values
-/// design, <em>Two routes</em>, Requirements 9.7 and 11.6): a test against it names the declaration's nominal
-/// base and checks a literal slot through the base's getter, a test against an abstract's closing counts the
-/// object's fitting closings, a read through it is that getter, the class and the abstract declare and answer
-/// the base, a member reached through it is reached statically on the base or on the type it is inherited from, a
-/// struct's binding is a copy, a field reached through it and the binding itself are lent by location, and a closing
-/// that is only passed leaves the declaration on the carrier route, spelled as the base, where a struct element is read
-/// as a copy.
+/// A closing that holds <c>unknown</c>, answered through the nominal base <see cref="SlotBases"/> describes.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed partial class PartlyUnknownClosingEmissionTests

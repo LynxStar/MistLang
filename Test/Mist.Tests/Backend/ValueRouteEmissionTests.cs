@@ -20,11 +20,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The value route over hand-built declarations (runtime-dependent-values design, <em>The value
-/// route</em>): where a slot's value lives once it leaves the C# type parameter list, how a read, a
-/// test and a call reach it, the shapes the backend refuses rather than miscompiles, and the places a
-/// bare read of a slot lands away from the owner's own members: an operator, a conversion, a nested type, an
-/// attribute argument and a restated default, and the type positions a value-routed parameter's own name is refused in.
+/// A slot whose value has left the C# type parameter list (runtime-dependent-values design, <em>The value route</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteEmissionTests

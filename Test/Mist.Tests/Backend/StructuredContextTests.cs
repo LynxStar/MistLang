@@ -1,5 +1,3 @@
-// What a `with` clause and the `with` declaration forms bind.
-
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -62,8 +60,8 @@ public sealed class StructuredContextTests : ProgramModelProbe
     }
 
     /// <summary>
-    /// The written key is the value's target as a typed local's type is: a lambda written there takes the
-    /// pure function type it is filed under, and so is judged as one, instead of its natural plain type.
+    /// The written key is the value's target type, as a typed local's type is, so a lambda is judged as the pure
+    /// function it is filed under.
     /// </summary>
     [Fact]
     [Trait("Tier", "3")]

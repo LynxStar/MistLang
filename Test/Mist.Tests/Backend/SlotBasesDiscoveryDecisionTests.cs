@@ -13,14 +13,6 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// What <see cref="SlotBases.Discover"/> collects from hand-built bodies before slot-base lowering runs
-/// (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6): a reach of a value-routed
-/// declaration takes no base, a binding lent to an object location keeps object storage whatever else it is lent to, a property forwarder declares a setter when an assignment or a compound assignment writes through the base
-/// but not when it is only read, a closing a pattern's member read yields has its declaration based, and a type
-/// implementing an abstract based only that way answers its count. Each test walks a body through discovery alone and
-/// asserts on the discovered sets.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotBasesDiscoveryDecisionTests
 {

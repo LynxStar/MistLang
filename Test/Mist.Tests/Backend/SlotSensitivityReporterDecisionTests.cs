@@ -16,12 +16,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Where <see cref="SlotSensitivity"/>'s reporter looks for a closing that fills a slot-sensitive parameter, over
-/// hand-built bodies and declarations (runtime-dependent-values design, <em>Identity by value: a closing as a type
-/// argument</em>): a closing written at a body site that names a type, in a declared type's base, constraint or member
-/// signature, in a source extension block's receiver, or as a written type argument of a call or a method named as a
-/// value, is refused at the place it is written, and one place refuses one parameter once. <see cref="SlotSensitivityRefusalTests"/> holds the reasons and
-/// their wording at a construction and a call.
+/// Where <see cref="SlotSensitivity"/>'s reporter looks for a closing that fills a slot-sensitive parameter.
+/// <see cref="SlotSensitivityRefusalTests"/> holds the reasons and their wording.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotSensitivityReporterDecisionTests

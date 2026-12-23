@@ -14,13 +14,6 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Static storage of a value-routed type over hand-built declarations (runtime-dependent-values design, <em>Identity by
-/// value: static storage</em>): the holder that keeps one storage for each value of the slots and the table that
-/// finds it, how a closing written with a literal, a capture or a dependent parameter reaches it, how the type's own
-/// members reach it by a bare name, and the runtime that builds a holder once for a value. A carrier-routed type keeps
-/// its C# statics.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteStaticStorageEmissionTests
 {

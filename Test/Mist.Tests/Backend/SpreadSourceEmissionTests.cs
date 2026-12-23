@@ -14,8 +14,6 @@ using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.Backend;
 
-// Tier 2: BodyEmitter over hand-built calls whose arguments a spread fills. The tuple is written into the first
-// element's place, kept in a pattern variable, and read by name after it (variadics Requirement 8.2).
 [Trait("Tier", "2")]
 public sealed class SpreadSourceEmissionTests
 {

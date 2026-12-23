@@ -7,9 +7,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// How a holder completes its task (ownership-v3 Requirement 19.1), as <see cref="TaskReleases"/> spells it.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class TaskReleaseEmissionTests
 {

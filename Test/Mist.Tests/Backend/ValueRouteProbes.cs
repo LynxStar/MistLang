@@ -18,10 +18,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The hand-built declarations and nodes the value-route emission tests share: a value-routed class and struct,
-/// an ordinary generic, and the call, test and block shapes a body writes them in.
-/// </summary>
 internal static class ValueRouteProbes
 {
     public static ClassType Ring(HandBuiltSlots slots, out TypeParameter capacity)

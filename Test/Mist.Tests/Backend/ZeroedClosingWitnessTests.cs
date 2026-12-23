@@ -13,10 +13,7 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The witness a struct reads when CLR code zeroed it (runtime-dependent-values design, <em>Identity by value: a closing
-/// as a type argument</em>), over a hand-built program that closes one struct with a value-routed closing and with a plain
-/// type: the plain closing reads the shared witness, and the types that need a witness of their own are marked, so that
-/// the runtime gives a struct closed with one no answer.
+/// The witness a struct reads when CLR code zeroed it, as <see cref="ClosingWitnesses"/> describes.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ZeroedClosingWitnessTests

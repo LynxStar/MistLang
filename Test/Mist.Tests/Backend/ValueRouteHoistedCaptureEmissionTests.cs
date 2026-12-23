@@ -15,8 +15,7 @@ namespace Mist.Tests.Backend;
 /// <summary>
 /// A call owning a capture that the unit hoisting moves ahead of its statement evaluates the capture once, in the
 /// statement it moves to, and the value left in its place evaluates nothing (runtime-dependent-values Requirement 1;
-/// MIST-1369): a call yielding nothing taken as an argument, a tuple element, an assignment's value or an
-/// interpolation hole, and a call stored in a temporary ahead of a later propagation.
+/// MIST-1369).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteHoistedCaptureEmissionTests

@@ -12,12 +12,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Which closings <see cref="SlotBases"/> answers through a declaration's nominal base, when the base needs its
-/// getters, when a test counts an abstract's fitting closings and which types answer that count, whose
-/// binding is a copy or held as an object, and how a member reached through the base is routed and named
-/// (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6), over hand-built declarations.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotBaseDecisionTests
 {

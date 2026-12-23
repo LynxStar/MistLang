@@ -12,12 +12,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Where <see cref="SlotReach"/> says a value-routed slot's bare read lands: the hidden name by default and
-/// inside a nested type, which carries the enclosing slots as its own, an operand's member inside an operator,
-/// the closing's value inside a restated default, and a refusal where nothing carries it; and which declaration
-/// a refusal names as a slot's owner.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotReachDecisionTests
 {

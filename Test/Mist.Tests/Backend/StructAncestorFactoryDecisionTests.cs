@@ -11,12 +11,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The factory's declaration and its two kinds of call site, the ancestor conversion and a stamp, are
-/// written apart and only these decisions keep them matched: the name is free on the struct whichever
-/// kind of member holds the plain one, since C# refuses a duplicate member; the transported state is
-/// every instance field and then every property with storage of its own, the same selection and order whether read as
-/// members or as types; and the call passes each declared parameter in place, then a marker of the
-/// declared marker type.
+/// The factory's declaration and its two kinds of call site, the ancestor conversion and a stamp, are written apart,
+/// and only these decisions keep them matched. The name has to be free on the struct because C# refuses a duplicate
+/// member.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class StructAncestorFactoryDecisionTests

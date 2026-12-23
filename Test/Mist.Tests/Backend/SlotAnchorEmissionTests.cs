@@ -19,13 +19,6 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// A value-routed struct closing's C# type per refinement over hand-built declarations (runtime-dependent-values
-/// design, <em>The refinement meaning</em> and <em>The value route</em>): each refinement is its own carrier, whose
-/// value is the member nearest zero, the slot is stored relative to that anchor, a value entering a place of another
-/// refinement is copied and re-encoded, the statics are one table whichever carrier reaches them, and narrowing a value
-/// that came back from CLR code as <c>T | void</c> checks its slot.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotAnchorEmissionTests
 {

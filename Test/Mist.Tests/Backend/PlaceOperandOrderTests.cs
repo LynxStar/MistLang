@@ -16,9 +16,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// Ownership-v3 Requirement 21.7 at the emitter: a named place of an Owned_Value is read when the call or the
-/// store that takes it runs, calls still run in the order written, and a Copyable_Value is read where it is
-/// reached. A <c>??=</c> value and the arguments of a <c>?.</c> call are ordered on the path that runs them, and
-/// an operand that may be one of several places is each of them.
+/// store that takes it runs, calls still run in the order written, and a Copyable_Value is read where it is reached.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class PlaceOperandOrderTests

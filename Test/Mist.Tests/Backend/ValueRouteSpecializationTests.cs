@@ -14,14 +14,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// What the backend's other whole-declaration rewrites make of a value-routed slot (runtime-dependent-values
-/// design, <em>The value route</em>): a union over the slot alone is one C# spelling and specializes nothing;
-/// a declaration specialized for a carried parameter keeps the slot open in each copy, keyed and named
-/// without it; a copy reads its own slot and refuses a read that reaches it through a substituted argument;
-/// a union carrier names a closing of the type by the slot's domain whatever stands in the
-/// slot; a variadic reference leaves the slot out of its arguments.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteSpecializationTests
 {

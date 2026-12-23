@@ -14,11 +14,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-// Tier 2: UnionSpecialization's discovery chain over a hand-built model. It covers which instances a
-// generic method declared in a specialized type closes, which construction a call through a closed
-// derived receiver is named at, which overload keeps its name because it answers a slot inherited
-// through another abstract or the first of two constructions of one abstract, and where a union over
-// an extension method's pack is refused.
 [Trait("Tier", "2")]
 public sealed class UnionSpecializationAdmissionTests
 {
@@ -271,13 +266,6 @@ public sealed class UnionSpecializationAdmissionTests
         }
     }
 
-    /// <summary>
-    /// <c>Filler&lt;K&gt;</c> conforms to <c>IPair&lt;K, String&gt;</c> and then <c>IPair&lt;Int32, K&gt;</c>,
-    /// whose slot is <c>Take(A)</c>, and declares <c>Take(K)</c> and <c>Take(Int32)</c>. At
-    /// <c>Filler&lt;Int32&gt;</c> both read <c>Take(Int32)</c>; only the first construction of
-    /// <c>IPair</c> is consulted, so <c>Take(K)</c> keeps its name and <c>Take(Int32)</c> is renamed,
-    /// which keeps the two C# declarations distinct.
-    /// </summary>
     [Fact]
     public void OfTwoConstructionsOfOneAbstract_OnlyTheFirstDecidesWhichOverloadKeepsItsName()
     {
@@ -344,13 +332,7 @@ public sealed class UnionSpecializationAdmissionTests
         }
     }
 
-    /// <summary>
-    /// <c>Pair&lt;A, B&gt;</c> writes <c>A | B</c>, <c>Holder&lt;K&gt;</c> writes <c>K | string</c> and declares
-    /// <c>Pick&lt;T&gt;(Pair&lt;T, K&gt;)</c>, and <c>Maker&lt;M&gt;</c> writes <c>M | string</c> and names
-    /// <c>Holder&lt;M&gt;</c>. The program interns <c>Holder&lt;int&gt;</c>, <c>Holder&lt;string&gt;</c> and
-    /// <c>Maker&lt;long&gt;</c> and calls <c>Pick&lt;bool&gt;</c>, so <c>Holder&lt;long&gt;</c> is first reached
-    /// while substituting <c>Maker&lt;long&gt;</c>, after <c>Pick&lt;bool&gt;</c> was admitted.
-    /// </summary>
+    // Holder<long> is first reached while substituting Maker<long>, after Pick<bool> was admitted.
     private (ClassType Pair, Method Pick) MethodInGenericType()
     {
         var pair = Generic("Pair<,>", "A", "B");

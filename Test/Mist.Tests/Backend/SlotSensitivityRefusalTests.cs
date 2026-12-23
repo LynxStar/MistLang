@@ -16,15 +16,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The refusal of a closing of a value-routed type as a slot-sensitive type argument over a hand-built model
-/// (runtime-dependent-values design, <em>Identity by value: a closing as a type argument</em>): a closing a witness
-/// answers for is admitted whether stated or carried by a call, and the three reasons no witness answers are refused
-/// at the closing, a type value, a test that nests the parameter or the argument's closing in a CLR container, and a
-/// CLR generic a struct closing whose slot no C# type argument carries reaches directly or through a declaration; a call through an abstract's method slot,
-/// a declaration that only holds and passes its parameter, and the test exemption written without a slot comparison
-/// in a copy union specialization makes.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotSensitivityRefusalTests
 {

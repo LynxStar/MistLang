@@ -101,6 +101,20 @@ public sealed class QualifiedValueRouteEmissionTests
         Assert.Contains("return ((Root)this).Tick(r);", lines);
     }
 
+    [Theory]
+    [InlineData(1, "1")]
+    [InlineData(2, "2")]
+    public void ACallOnThisPassesTheValueOfTheClosingOverloadResolutionPicked(long picked, string value)
+    {
+        var both = Implementing(1, 2);
+        Map(both, 1, "One");
+        Map(both, 2, "Two");
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Equal([value], AbstractDispatch.Values(sized.MethodsList[0], receiver: null, both, diagnostics: null, selected: At(picked)));
+        Assert.Equal([value], AbstractDispatch.Values(sized.MethodsList[0], new ThisExpression(HandBuiltModel.Node(), both), both, diagnostics: null, selected: At(picked)));
+    }
+
     [Fact]
     public void ACallOnTheTypeThatOneQualifiedMemberAnswersPassesNoSlotValue()
     {

@@ -56,7 +56,7 @@ internal static partial class AbstractDispatch
             return new ConstructedType(definition, definition.TypeParametersList);
         }
 
-        if(!QualifiedCall.OnSelf(receiver) && AbstractClosingEmitter.Closing(selected) is { } chosen)
+        if(AbstractClosingEmitter.Closing(selected) is { } chosen)
         {
             return chosen;
         }

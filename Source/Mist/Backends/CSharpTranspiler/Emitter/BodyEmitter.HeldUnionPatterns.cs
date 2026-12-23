@@ -7,6 +7,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    private static bool AsksHeldUnion(Pattern pattern)
+    {
+        if(pattern is not (NegatedPattern or DisjunctionPattern) || matchedSubject is not { } held)
+        {
+            return false;
+        }
+
+        // Beside a test already made of the held object, the pattern meets that object and not the carrier its type names.
+        return held is UnknownType
+            ? HeldUnions.IsTested(pattern.NarrowedType)
+            : HeldUnions.Decides(pattern, held) && BooleanPatternConditions.Requires(pattern, held, patternSubject);
+    }
+
     private static bool EmitHeldUnionTest(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(hoisted is null || pattern is NegatedPattern or DisjunctionPattern || !HeldUnions.Tests(pattern, matchedSubject))
@@ -29,7 +42,7 @@ internal static partial class BodyEmitter
 
         var bound = TemporaryName();
         writer.Append($"var {bound}");
-        var held = HeldUnions.Held(operands[first], bound);
+        var held = HeldUnions.Held(operands[first], matchedSubject, bound);
         var tested = first == operands.Count - 1 ? operands[first]
             : new ConjunctionPattern(pattern.Node, pattern.NarrowedType, operands[first..]);
         using var subject = Subject(UnknownType.Instance);

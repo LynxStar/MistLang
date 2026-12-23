@@ -4,7 +4,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -36,9 +35,9 @@ public sealed class ClosedOperandDecisionTests
         var argument = HandBuiltModel.Class("Derived", bound);
         using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
 
-        Assert.Equal(expected, ClosedOperands.CastAt(Named(written), Named(slot)));
+        Assert.Equal(expected, ClosedOperands.CastAt(named(written), named(slot)));
 
-        IMistType Named(string name)
+        IMistType named(string name)
         {
             return name switch
             {

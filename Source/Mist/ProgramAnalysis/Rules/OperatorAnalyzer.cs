@@ -82,8 +82,8 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     break;
 
                 case AssignmentExpression { IsCoalescing: true } assignment
-                    when OperatorDecision.Coalescing(assignment.Target.Type, assigns: true) is { } descriptor:
-                    context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(assignment.Target.Type));
+                    when OperatorDecision.Coalescing(StoredType(assignment.Target), assigns: true) is { } descriptor:
+                    context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(StoredType(assignment.Target)));
                     break;
 
                 case MemberAccessExpression { Receiver.Type: UnknownType, Member: null or NotFoundResult, Type: ErrorType } access:
@@ -225,6 +225,11 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             BinaryOperatorKind.LogicalOr => "||",
             _ => kind.ToString(),
         };
+    }
+
+    private static IMistType StoredType(Expression target)
+    {
+        return target is MemberAccessExpression { IsConditional: true, PresentType: { } stored } ? stored : target.Type;
     }
 
     private static string Spelling(UnaryOperatorKind kind)

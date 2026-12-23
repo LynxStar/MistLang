@@ -49,15 +49,17 @@ internal static partial class BodyEmitter
             return read.Type is { } type ? TypeNameEmitter.EmitInferable(type) : "int";
         }
 
-        public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings)
+        public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings, bool opensCarrier = false)
         {
-            return Plan(arm.Pattern, type, bindings);
+            return Plan(arm.Pattern, type, bindings, opensCarrier && TypeNameEmitter.Closed(type) is UnionType ? Within(null, type, "") : null);
         }
 
         private Decision? Plan(Pattern pattern, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input = null)
         {
             return pattern switch
             {
+                TypeTestPattern or PropertyPattern or ComparisonPattern or RegexPattern or ListPattern or TuplePattern
+                    when CarrierOf(input) is { } union => PlanConstituent(pattern, union, bindings, input!),
                 PropertyPattern property => PlanProperty(property, type, bindings, input),
                 ConjunctionPattern conjunction => PlanGroup(conjunction.Operands, type, bindings, input, all: true),
                 DisjunctionPattern disjunction => PlanGroup(disjunction.Operands, type, bindings, input, all: false),
@@ -138,6 +140,10 @@ internal static partial class BodyEmitter
                 }
 
                 parts.Add(part);
+                if(all && CarrierOf(input) is { } union && PatternConstituent(pattern) is { } constituent)
+                {
+                    (type, input) = (constituent, Payload(input!, constituent, union));
+                }
             }
 
             return new Group(parts, all);
@@ -288,6 +294,11 @@ internal static partial class BodyEmitter
         {
             using var receiver = Subject(leaf.Input?.Type ?? leaf.Pattern.NarrowedType);
             var value = Value(leaf.Input, subject);
+            if(CarrierOf(leaf.Input) is { } union)
+            {
+                return RenderPatternCondition(leaf.Pattern, value, diagnostics, union);
+            }
+
             return EnumVariantTested(leaf.Pattern) is { } variant
                 ? $"({VariantTest(value, variant, diagnostics)})"
                 : RenderPatternCondition(leaf.Pattern, value, diagnostics);
@@ -328,7 +339,7 @@ internal static partial class BodyEmitter
 
         private static string Value(Observation? input, string? subject, bool unwrapOptional = false)
         {
-            var value = input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
+            var value = input is { Inline: true } ? Value(input.Receiver, subject) + input.Access : input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
             return unwrapOptional && OptionalPayload(input) is { } payload && TypeNameEmitter.IsValueKind(payload)
                 ? $"{value}.GetValueOrDefault()" : value;
         }
@@ -339,6 +350,8 @@ internal static partial class BodyEmitter
             public string Seen { get; } = TemporaryName();
 
             public string Value { get; } = TemporaryName();
+
+            public bool Inline { get; init; }
         }
 
         public abstract record Decision;

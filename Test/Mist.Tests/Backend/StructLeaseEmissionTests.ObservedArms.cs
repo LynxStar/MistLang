@@ -43,6 +43,10 @@ public sealed partial class StructLeaseEmissionTests
     [Theory]
     [InlineData("", false, ".Held.Next")]
     [InlineData("", true, ".Held.Next")]
+    [InlineData("optional", false, ".Held.GetValueOrDefault().Next")]
+    [InlineData("optional", true, ".Held.GetValueOrDefault().Next")]
+    [InlineData("union", false, ".Held.AsChitOrNull.GetValueOrDefault().Next")]
+    [InlineData("union", true, ".Held.AsChitOrNull.GetValueOrDefault().Next")]
     public void ASwitchOverAClassFieldReadsATestedPropertyOnceForAllItsArms(string carrier, bool located, string read)
     {
         var (structure, next) = Computed(Number(1));

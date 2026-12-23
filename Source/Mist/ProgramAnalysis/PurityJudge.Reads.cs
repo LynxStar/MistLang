@@ -391,7 +391,7 @@ internal static partial class PurityJudge
                     {
                         var element = tuple.Elements[i];
                         var origin = OwnedTypes.IsValue(element.NarrowedType) ? scrutinee.Origin : Origin.External;
-                        var isPart = i < types?.Count && OwnedTypes.IsValueHolder(types[i]);
+                        var isPart = i < types?.Count && (OwnedTypes.IsValueHolder(types[i]) || Origins.HeldInOptional(types[i]));
                         JudgePattern(element, new Held(origin, isPart ? scrutinee.Storage : origin, scrutinee.InValueStorage && isPart), about, level: null);
                     }
 
@@ -443,7 +443,7 @@ internal static partial class PurityJudge
                 return Held.Apart(Origin.External);
             }
 
-            if(level is null || OwnedTypes.IsValue(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
+            if(level is null || OwnedTypes.IsValue(level) || Origins.HeldInOptional(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
             {
                 return scrutinee;
             }
@@ -469,7 +469,8 @@ internal static partial class PurityJudge
                     var holder = field.Modifiers.IsStatic ? Held.Apart(Origin.External) : scrutinee;
                     JudgeFieldRead(field, holder, holderType, subpattern.Node, about, chain: null);
                     return new Held(
-                        Origins.Through(scrutinee.Origin, field, holderType), Origins.ThroughStorage(scrutinee.Storage, field, holderType), OwnedTypes.IsValueHolder(subpattern.MemberType));
+                        Origins.Through(scrutinee.Origin, field, holderType), Origins.ThroughStorage(scrutinee.Storage, field, holderType),
+                        OwnedTypes.IsValueHolder(subpattern.MemberType) || Origins.HeldInOptional(subpattern.MemberType));
 
                 case PropertyResult { Property: var property }:
                     JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee.Storage, subpattern.Node, [about]);

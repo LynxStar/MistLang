@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -167,7 +168,16 @@ internal sealed class Origins
 
     public static bool HoldsElements(IMistType type)
     {
-        return OwnedTypes.Unwrapped(type) is ITupleType;
+        return OwnedTypes.Unwrapped(type) is ITupleType || HeldInOptional(type);
+    }
+
+    /// <summary>
+    /// An optional of a value is that value or nothing, copied whole (optional-types Requirement 7.1), so nothing changes it
+    /// in place. Any other union boxes the value, and a reference to the same box can change it.
+    /// </summary>
+    public static bool HeldInOptional(IMistType type)
+    {
+        return OptionalUnion.InnerType(Requirement.Unrefined(type)) is { } inner && OwnedTypes.IsValueHolder(inner) && !IsView(inner);
     }
 
     private void KeepFresh()

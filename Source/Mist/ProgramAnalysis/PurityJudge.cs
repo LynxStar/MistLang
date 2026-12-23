@@ -94,7 +94,7 @@ internal static partial class PurityJudge
     {
         return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
             or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-            && OwnedTypes.IsValueHolder(expression.Type);
+            && (OwnedTypes.IsValueHolder(expression.Type) || Origins.HeldInOptional(expression.Type));
     }
 
     private sealed partial class Walk(

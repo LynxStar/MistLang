@@ -62,11 +62,11 @@ internal static class QualifiedAnswers
     }
 
     /// <summary>
-    /// A struct that lists the closing again and fills the slot itself answers ahead of an ancestor's qualified member, as
+    /// A type that lists the closing again and fills the slot itself answers ahead of an ancestor's qualified member, as
     /// a C# type that lists an interface again does. One that lists it and fills nothing keeps the ancestor's answer
-    /// (explicit-closing-implementations 5.4 and 8.3). Only a struct is read this way: C# does it for a class. A body an
-    /// ancestor wrote (<paramref name="writer"/>) keeps the answer it has there, so a struct nearer than its writer does not
-    /// answer ahead for it: struct inheritance overrides nothing.
+    /// (explicit-closing-implementations 5.4 and 8.3). A body an ancestor wrote (<paramref name="writer"/>) keeps the
+    /// answer it has there, so a struct nearer than its writer does not answer ahead for it: struct inheritance overrides
+    /// nothing.
     /// </summary>
     private static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
         IMistType receiver, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner, ConcreteType? writer)
@@ -78,7 +78,7 @@ internal static class QualifiedAnswers
         {
             yield return (type, chain);
             written = written || ReferenceEquals(type, writer);
-            listed = listed || (written && type is StructType { BaseType: not null } && Lists(type, chain, closing));
+            listed = listed || (written && type.BaseType is not null && Lists(type, chain, closing));
             if(listed && Fills(type, chain, closing, slot, substitution, interner))
             {
                 yield break;

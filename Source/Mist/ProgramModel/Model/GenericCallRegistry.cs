@@ -39,6 +39,17 @@ internal sealed class GenericCallRegistry
         recorded.Add(typeArguments);
     }
 
+    public void Absorb(GenericCallRegistry attempted)
+    {
+        foreach(var (method, typeArguments) in attempted.All())
+        {
+            Record(method, typeArguments);
+        }
+
+        blockCalls.AddRange(attempted.blockCalls);
+        blockReads.AddRange(attempted.blockReads);
+    }
+
     /// <summary>
     /// The calls of an extension method that declares no type parameter in a block that does. The called method holds
     /// what the receiver closed the block's parameters with.

@@ -415,7 +415,7 @@ internal static partial class TypeNameEmitter
     /// Built segment by segment because <see cref="IMistType.FullyQualifiedName"/> keeps the arity
     /// marker a generic segment is registered under, leaving a nesting path that is not a C# name.
     /// </summary>
-    private static string Qualified(DeclaredType type)
+    internal static string Qualified(DeclaredType type)
     {
         var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
         var name = MistType.StripArity(type.Name);

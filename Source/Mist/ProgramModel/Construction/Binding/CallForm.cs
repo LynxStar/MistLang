@@ -17,7 +17,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal readonly record struct CallForm(bool Expanded, int Collected, int Omitted, IMistType? Collection)
 {
-    public static CallForm Of(IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments, Func<IMistType, IMistType, bool>? isAlsoWhole = null)
+    public static CallForm Of(IReadOnlyList<Parameter> parameters, IReadOnlyList<Expression> arguments, Func<Expression, IMistType, bool>? isAlsoWhole = null)
     {
         var omitted = ValuePack.OmittedDefaults(parameters, arguments.Count);
 
@@ -28,7 +28,7 @@ internal readonly record struct CallForm(bool Expanded, int Collected, int Omitt
 
         var collection = parameters[flattened].Type;
         var expanded = arguments.Count != parameters.Count
-            || (IsElement(arguments[flattened], collection) && isAlsoWhole?.Invoke(arguments[flattened].Type, collection) != true);
+            || (IsElement(arguments[flattened], collection) && isAlsoWhole?.Invoke(arguments[flattened], collection) != true);
 
         return new CallForm(expanded, Math.Max(0, arguments.Count - (parameters.Count - 1)), omitted, collection);
     }

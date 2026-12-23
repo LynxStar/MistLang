@@ -2123,11 +2123,12 @@ Stage 5 gives. Overload resolution admits the same closing: a candidate whose
 parameter differs from the argument's closing in a slot Stage 5 can still
 prove applies, and is then ranked as any applicable candidate is. A closing
 that only erases a value, a sized array for an unsized one, owes no proof. Such
-candidates are considered only when none takes the arguments with their lengths,
-and are then ranked as they would be for an argument of the unsized type, a
-parameter that keeps more of the lengths first. So `Put(int[3], Object)` still
-answers an `int[3]` beside `Put(int[], string)`, and `Take(int[])` answers it
-beside `Take(string)`. `new T(...)` leaves such a choice to C#, and takes this
+a candidate is considered only where no other that takes the arguments keeps a
+length it drops, and is then ranked as it would be for an argument of the
+unsized type, a parameter that keeps more of the lengths first. So
+`Put(int[3], Object)` still answers an `int[3]` beside `Put(int[], string)`, and
+`Take(int[])` answers it beside `Take(string)` and beside `Take(Object)`, which
+keeps no length either. `new T(...)` leaves such a choice to C#, and takes this
 second step only where C# could not make it: where an argument is a method
 group, where every constraint takes some argument into a `Result`, or where no
 constraint is best (MIST0386). So the binder chooses `Take(Ring<N>)`, and a second
@@ -2151,6 +2152,7 @@ closing fits by refinement above).
 | `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 | `Take(int[])` beside `Take(string)`, given `[1, 2]` or an `int[2]` (MIST-3301) | MIST0390 | the array member |
+| `Take(int[])` beside `Take(Object)`, given `[1, 2]` or an `int[2]` (MIST-3556) | the array member, by C#, typed as the `Object` member | the array member |
 | `new T(H, [1])` under `new(func<int, long>, int[])` and `new(func<int, long>, string)` (MIST-3450) | MIST0008 | the array member |
 | `new T(both, [1])` under `new(IA, int[])` and `new(IB, int[])` | MIST0003, by C# | MIST0386 |
 

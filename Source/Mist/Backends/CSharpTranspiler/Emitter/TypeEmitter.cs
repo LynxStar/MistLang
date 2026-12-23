@@ -344,9 +344,9 @@ internal static partial class TypeEmitter
                 }
             }
 
-            if(concrete is StructType { BaseType: not null } deriving)
+            if(concrete is not null)
             {
-                AbsorbedOperators.EmitAnswers(deriving, writer, diagnostics, ref anyEmitted);
+                AbsorbedOperators.EmitAnswers(concrete, writer, diagnostics, ref anyEmitted);
             }
 
             if(concrete is not null && DefaultSynthesis.IsDefaultable(type))
@@ -464,10 +464,10 @@ internal static partial class TypeEmitter
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
+                UnknownLocationRelays.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 if(concrete is ClassType conformer)
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
-                    UnknownLocationRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownAccessorRelays.Emit(conformer, writer, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }

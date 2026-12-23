@@ -52,6 +52,27 @@ public sealed class CandidateSetSameSignaturePathTests
             : [bridgeConstruction, nearerConstruction, fartherConstruction], entry.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCloneAnAncestorDerives_NeverStandsForTheNearerTypesOwn(bool nearerIsDerived)
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        var nearer = Clone(leaf, nearerIsDerived);
+        var candidates = new CandidateSet();
+        candidates.Add(new MethodGroupResult([nearer]), depth: 1);
+        candidates.Add(new MethodGroupResult([Clone(root, isDerived: true)]), depth: 2);
+
+        Assert.Same(nearer, Assert.Single(Assert.IsType<MethodGroupResult>(candidates.Resolve()).Methods));
+    }
+
+    private static Method Clone(StructType owner, bool isDerived)
+    {
+        return new Method("Clone", owner, [], DeclarationFragments.Public) { DeclaringType = owner, IsDerivedClone = isDerived };
+    }
+
     private static TypeParameter AddTypeParameter(MemberType owner, string name)
     {
         var parameter = new TypeParameter(name, 0, owner.Scope, owner);

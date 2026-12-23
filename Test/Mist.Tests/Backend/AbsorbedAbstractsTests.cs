@@ -445,6 +445,36 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void ADefaultThatMayWriteItsStruct_AnswersItsClosingOnTheStructItself(bool competing, bool isReadonly, bool isReadonlyDefault, bool answers)
+    {
+        var (say, tag) = (Abstract("ISay"), Abstract("ITag"));
+        var next = new Method("Next", model.Type("Int32"), [], DeclarationFragments.Public with { IsReadonly = isReadonlyDefault })
+        {
+            DeclaringType = say,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        say.MethodsList.Add(next);
+        _ = Default(tag, "Next");
+        var type = new StructType("Leaf", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsReadonly = isReadonly } };
+        if(competing)
+        {
+            type.BaseAbstractTypes.AddRange([say, tag]);
+        }
+        else
+        {
+            type.BaseType = Struct("Root", null, say);
+        }
+
+        var (called, text) = (QualifiedCall.Name(type, next, say), Emit(type));
+
+        Assert.Equal(answers, text.Contains($"int ISay.Next() => this.{called}();", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(null, "Int32", "Probe.IVal<int>,Probe.IVal<string>")]
     [InlineData("Int32", "Int32", "Probe.IVal<string>")]
     [InlineData(null, "String", "Probe.IVal<string>")]

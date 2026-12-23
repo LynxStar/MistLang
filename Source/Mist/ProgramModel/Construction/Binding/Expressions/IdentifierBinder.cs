@@ -24,7 +24,7 @@ internal static class IdentifierBinder
         // scopes narrow it themselves on the way out of a static member or a nested type.
         var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
 
-        if(result.Encloser is not null)
+        if(IsWrittenThrough(result, ctx))
         {
             return BindEnclosing(node, name, result, ctx, context);
         }
@@ -80,8 +80,17 @@ internal static class IdentifierBinder
         var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
 
         return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
-            : group.Encloser is not null ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression
+            : IsWrittenThrough(group, ctx) ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression
             : new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths };
+    }
+
+    /// <summary>
+    /// A newtype declared inside the type that answers can still write the bare name in its own members, but a
+    /// conversion spells every static through a type, and the bare name does not say which closing of it that is.
+    /// </summary>
+    private static bool IsWrittenThrough(LookupResult found, BindingContext ctx)
+    {
+        return found.Encloser is not null && (!found.IsWithinEncloser || ConversionScope.Around(ctx.Scope) is not null);
     }
 
     private static Expression BindEnclosing(Storm.Runtime.SyntaxNode node, string name, LookupResult found, BindingContext ctx, BuilderContext context)
@@ -96,7 +105,16 @@ internal static class IdentifierBinder
         var interner = context.ProgramModel.TypeInterner;
         var encloser = TypeSubstitution.ForPath(receiver: null, path, interner).Apply(found.Encloser!, interner);
 
-        return PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, encloser), name, ctx, context);
+        var access = PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, encloser), name, ctx, context);
+
+        return access switch
+        {
+            MemberAccessExpression { IsFailed: false, Member: FieldResult { Field: var field } } through
+                => new FieldReferenceExpression(node, field, through.Type) { Through = through },
+            MemberAccessExpression { IsFailed: false, Member: PropertyResult { Property: var property } } through
+                => new PropertyReferenceExpression(node, property, through.Type) { Through = through },
+            _ => access,
+        };
     }
 
     private static IMistType? Reached(IMistType declared, IReadOnlyList<ConstructedType> path, BuilderContext context)

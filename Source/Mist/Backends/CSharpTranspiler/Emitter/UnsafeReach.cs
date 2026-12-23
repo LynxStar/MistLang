@@ -272,7 +272,7 @@ internal sealed partial class UnsafeReach : IDisposable
             return reach.Coalesced(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", render(assignment.Value));
         }
 
-        var (property, receiverType, renderReceiver) = assignment.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(assignment.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access
@@ -325,7 +325,7 @@ internal sealed partial class UnsafeReach : IDisposable
             return reach.Updated(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", operate("__o"), postfix);
         }
 
-        var (property, receiverType, renderReceiver) = compound.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(compound.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access

@@ -151,17 +151,28 @@ public sealed class CloneScopeLookupTests
         Assert.Same(closing, construction.Lookup(Static(name)).Encloser);
     }
 
-    [Fact]
-    public void AStaticOfAPlainTypeAroundTheSourceIsReachedThroughThatType()
+    [Theory]
+    [InlineData("Size")]
+    [InlineData("Next")]
+    public void APropertyOrMethodOfAPlainTypeAroundTheSourceIsReachedThroughThatType(string name)
     {
         var (outer, source) = Enclosed(isGeneric: false);
         var clone = new CloneScope(outer.Scope, source, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [] };
 
-        Assert.Same(outer, clone.Lookup(Static("count")).Encloser);
+        Assert.Same(outer, clone.Lookup(Static(name)).Encloser);
     }
 
     [Fact]
-    public void ACloneDeclaredInsideTheTypeThatAnswersKeepsTheBareName()
+    public void AFieldOfAPlainTypeAroundTheSourceNamesNoEnclosingType()
+    {
+        var (outer, source) = Enclosed(isGeneric: false);
+        var clone = new CloneScope(outer.Scope, source, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [] };
+
+        Assert.Null(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).Encloser);
+    }
+
+    [Fact]
+    public void ACloneDeclaredInsideTheTypeThatAnswersIsMarkedAsWithinIt()
     {
         var (outer, source) = Enclosed();
         var clone = new CloneScope(outer.Scope, source, new Scope(null))
@@ -171,7 +182,7 @@ public sealed class CloneScopeLookupTests
             Enclosing = new ConstructedType(outer, [HandBuiltModel.Class("Int32")]),
         };
 
-        Assert.Null(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).Encloser);
+        Assert.True(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).IsWithinEncloser);
     }
 
     [Fact]

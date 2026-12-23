@@ -20,5 +20,7 @@ internal sealed class PropertyReferenceExpression(SyntaxNode node, Property prop
 
     public IReadOnlyList<ConstructedType> BaseConstructions { get; init; } = [];
 
+    public MemberAccessExpression? Through { get; init; }
+
     public override IMistType Type => type ?? Property.Type;
 }

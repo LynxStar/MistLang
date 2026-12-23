@@ -7,7 +7,7 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// A body bound away from the type it was written in reaches the static members of the types around that type
 /// (newtypes spec Requirement 3.2), but neither its own type nor the C# type it is emitted in is nested there.
 /// The result names the enclosing type that answered, closed as the source is, for the binder to write the name
-/// through. A newtype declared inside that type is left to the bare name, which it can still write.
+/// through. A field stored on a plain type needs none, being emitted through the type that declares it.
 /// </summary>
 internal static class EnclosingMembers
 {
@@ -22,7 +22,11 @@ internal static class EnclosingMembers
         {
             if(TypeMemberLookup.Find(type, request) is not NotFoundResult)
             {
-                return Outward(clone?.DeclaringType).Contains(type) ? found : found with { Encloser = Closed(type, enclosing) };
+                var closed = Closed(type, enclosing);
+
+                return found is FieldResult { BaseConstructions.Count: 0 } && closed is not ConstructedType
+                    ? found
+                    : found with { Encloser = closed, IsWithinEncloser = Outward(clone?.DeclaringType).Contains(type) };
             }
         }
 

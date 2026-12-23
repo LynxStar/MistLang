@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -43,17 +44,43 @@ public sealed class EnclosingMemberBindingTests
         clone = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = HandBuiltModel.Class("Mine"), Arguments = [], Enclosing = closing };
     }
 
-    [Theory]
+    [Fact]
     [Trait("Tier", "2")]
-    [InlineData("seed")]
-    [InlineData("Size")]
-    public void ABareStaticOfTheTypeAroundACloneSource_IsReadThroughThatTypeAtItsArgument(string name)
+    public void ABareStaticFieldOfTheTypeAroundACloneSource_StaysThatFieldAndIsWrittenThroughTheTypeAtItsArgument()
     {
-        var read = Assert.IsType<MemberAccessExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier(name), Within(clone), context));
+        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(clone), context));
 
-        Assert.Same(closing, Assert.IsType<TypeReferenceExpression>(read.Receiver).ReferencedType);
+        Assert.Same(outer.FieldsList[0], read.Field);
+        Assert.Same(closing, WrittenOn(read.Through));
         Assert.Same(built.Type("Int32"), read.Type);
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ABareStaticPropertyOfTheTypeAroundACloneSource_StaysThatPropertyAndIsWrittenThroughTheTypeAtItsArgument()
+    {
+        var read = Assert.IsType<PropertyReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("Size"), Within(clone), context));
+
+        Assert.Same(outer.PropertiesList[0], read.Property);
+        Assert.Same(closing, WrittenOn(read.Through));
+        Assert.Same(built.Type("Int32"), read.Type);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareStaticInACloneDeclaredInsideTheTypeThatAnswers_IsWrittenThroughThatTypeOnlyInAConversion(bool converts)
+    {
+        var near = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = new ClassType("Near", "Probe", outer.Scope, outer, null), Arguments = [], Enclosing = closing };
+        var conversion = new CastOperator(own, new Parameter("value", near.Clone), isImplicit: false, new MemberModifiers { IsStatic = true });
+        Scope scope = converts ? new ConversionScope(near) { Conversion = conversion } : near;
+
+        var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(scope), context));
+
+        Assert.Same(converts ? closing : null, WrittenOn(read.Through));
     }
 
     [Fact]
@@ -104,6 +131,11 @@ public sealed class EnclosingMemberBindingTests
         var source = built.Interner.GetOrCreateConstructedType(mine, [built.Type("Int32")]);
 
         Assert.Same(closing, context.Resolver.EnclosingConstruction(own, new ConstructionScope(around, source)));
+    }
+
+    private static IMistType? WrittenOn(MemberAccessExpression? access)
+    {
+        return (access?.Receiver as TypeReferenceExpression)?.ReferencedType;
     }
 
     private static BindingContext Within(Scope scope)

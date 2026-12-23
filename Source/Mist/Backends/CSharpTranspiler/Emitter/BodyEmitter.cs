@@ -1715,6 +1715,10 @@ internal static partial class BodyEmitter
                 writer.Append(ReceiverSpelling.This);
                 break;
 
+            case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
+                EmitExpression(WrittenStatic.Of(expression), writer, diagnostics);
+                break;
+
             case FieldReferenceExpression fieldRef:
                 writer.Append(
                     UnsafeReach.Implicit(fieldRef)

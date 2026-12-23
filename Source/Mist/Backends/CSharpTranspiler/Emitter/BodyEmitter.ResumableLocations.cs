@@ -96,8 +96,8 @@ internal static partial class BodyEmitter
 
     private static CapturedLocation CaptureStaticLocation(Expression root, Field field, bool readOnly, DiagnosticBag diagnostics)
     {
-        var receiver = (root as MemberAccessExpression)?.Receiver;
-        if(RuntimeStaticCopy(root) is not { } route)
+        var receiver = (WrittenStatic.Of(root) as MemberAccessExpression)?.Receiver;
+        if(RuntimeStaticCopy(WrittenStatic.Of(root)) is not { } route)
         {
             var direct = capture();
             return new CapturedLocation(direct.Saved, root, direct.Restore);

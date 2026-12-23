@@ -56,7 +56,12 @@ internal static partial class MatchedSpaces
 
     private static bool IsReference(IMistType structure)
     {
-        return ((structure as ConstructedType)?.Definition ?? structure) is ClassType or AbstractType;
+        return Definition(structure) is ClassType or AbstractType;
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return Structure(type) is var structure && structure is ConstructedType constructed ? constructed.Definition : structure;
     }
 
     private static ValueAlgebra<object> Optional(UnionType union)
@@ -167,14 +172,21 @@ internal static partial class MatchedSpaces
 
     // A struct value converts to each struct closing it inherits, so a test of one passes every value as a test of its
     // own type does (struct-inheritance Requirement 4). C# relates class types itself, so only structs are followed.
+    // A struct value is never null, so a test of an abstract it implements passes it too. An abstract with a dependent
+    // parameter is left out: its test can compare the slot when the program runs, and C# then runs the later arm.
     private static bool Inherits(IMistType type, IMistType tested)
     {
+        if(Definition(tested) is AbstractType contract)
+        {
+            return Definition(type) is StructType && !contract.TypeParametersList.Exists(parameter => parameter.IsDependent) && ConversionRelation.Inherits(type, tested);
+        }
+
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<IMistType>([type]);
 
         while(pending.TryDequeue(out var each))
         {
-            if(((each as ConstructedType)?.Definition ?? each) is not StructType definition || !visited.Add(definition))
+            if(Definition(each) is not StructType definition || !visited.Add(definition))
             {
                 continue;
             }

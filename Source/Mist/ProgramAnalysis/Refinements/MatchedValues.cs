@@ -35,6 +35,11 @@ internal static class MatchedValues
         return space.IsSubsetOf(reached, covered);
     }
 
+    public static bool IsEmpty(Pattern pattern, IMistType input)
+    {
+        return MatchedSpaces.Of(input) is { } space && space.Read(pattern) is { } values && space.IsEmpty(values);
+    }
+
     public static Admitted? Domain(IMistType input)
     {
         return IntegralDomain(input) ?? (Requirement.Unrefined(input) is EnumType enumType ? Variants(enumType) : null);

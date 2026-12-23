@@ -288,7 +288,7 @@ internal static partial class BodyEmitter
     {
         return AsyncLoanOperand(argument) switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => LendsAsyncField(arm.Result)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => LendsAsyncField(arm.Result)),
             CoalesceExpression choice => (ReachedField(choice, readOnly: false) is { } field
                     && LendingConvention.Located(TypeNameEmitter.Closed(field.Type)))
                 || LendsAsyncField(choice.Left) || LendsAsyncField(choice.Right),

@@ -321,6 +321,7 @@ internal static partial class TypeEmitter
             {
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);
+                CoincidingConversions.Emit(castOperator, writer);
             }
 
             foreach(var op in concrete?.OperatorsList ?? [])

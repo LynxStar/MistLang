@@ -136,7 +136,7 @@ internal static class BodyBinder
             var interner = context.ProgramModel.TypeInterner;
 
             return ImplicitConversions.At(
-                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner)!,
+                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(initializerNode, bindingCtx, context), memberType, interner, (scope, context))!,
                 memberType,
                 interner, (scope, context));
         }
@@ -232,7 +232,7 @@ internal static class BodyBinder
             var interner = context.ProgramModel.TypeInterner;
 
             return ImplicitConversions.At(
-                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType.Type, interner)!,
+                NewtypeLiterals.Admit(ExpressionBinder.BindExpression(expressionNode, bindingCtx, context), targetType.Type, interner, (scope, context))!,
                 targetType.Type,
                 interner, (scope, context));
         }

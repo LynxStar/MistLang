@@ -54,7 +54,7 @@ internal static class ConditionalLowering
             writer.WriteLine($"bool {selectedRelease};");
         }
 
-        BodyEmitter.RefuseSuspendedWrite(expression, diagnostics);
+        BodyEmitter.RefuseSuspendedWrite(expression, diagnostics, lowered: true);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {

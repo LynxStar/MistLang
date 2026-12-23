@@ -91,6 +91,16 @@ public sealed class EnumMemberDemandTests
         Assert.Equal([x], EnumMemberDemand.Ahead(q, y, Pair()));
     }
 
+    [Fact]
+    public void EnumsThatOnlyAKeptVariantHoldsTogetherAreAGroup()
+    {
+        var r = Member(x, "R", Five());
+        _ = Member(x, "P", Call(y, Read(y, Member(y, "Q", Read(x, r)))));
+        _ = Member(y, "S", Call(Read(x, r)));
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
+    }
+
     private HashSet<EnumType> Pair()
     {
         return [x, y];

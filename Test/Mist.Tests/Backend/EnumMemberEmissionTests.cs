@@ -86,6 +86,14 @@ public sealed class EnumMemberEmissionTests
         Assert.DoesNotContain("P\u03bbBusy", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AVariantIsPutInItsFieldWhenItIsMade()
+    {
+        var (words, _) = EnumsThatNeedEachOther();
+
+        Assert.Contains("CompareExchange(ref System.Runtime.CompilerServices.Unsafe.AsRef(in Probe.Words.P), ", Emit(words), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Value")]
     [InlineData("Equals")]

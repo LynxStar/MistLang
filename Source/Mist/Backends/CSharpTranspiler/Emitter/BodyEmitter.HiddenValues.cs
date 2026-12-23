@@ -59,8 +59,10 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var nested = SlotReach.StructClosureNodes(body);
-        return StoredFactoryReads(nested, stored, owner);
+        var closures = StoredFactoryReads(SlotReach.StructClosureNodes(body), stored, owner);
+        var nested = ConstructorWitnesses.Factories(NestedInputs(body)).Select(read => (read.Parameter, read.Index)).ToHashSet();
+        return nested.Count == 0 ? closures
+            : [.. stored.Where(factory => closures.Contains(factory) || nested.Contains((factory.Parameter, factory.Index)))];
     }
 
     internal static bool ReadsStoredFactories(Expression expression, ConcreteType owner)
@@ -90,15 +92,26 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<ConstructorFactoryWitness> FactoryReads(object node)
     {
+        return ConstructorWitnesses.Factories(node is TypeReferenceExpression reference
+            ? ConstructorWitnesses.CreationInputs(reference.ReferencedType) : HiddenInputs(node));
+    }
+
+    private static IEnumerable<ConstructorInput> HiddenInputs(object node)
+    {
         return node switch
         {
-            NewExpression creation => ConstructorWitnesses.Factories(ConstructorWitnesses.CreationInputs(creation)),
-            DefaultExpression value => ConstructorWitnesses.ReadsForDefault(value.Type),
-            ArrayCreationExpression storage => StructStamp.FactoryReads(storage.ElementType),
-            StackallocExpression storage => StructStamp.FactoryReads(storage.ElementType),
-            TypeReferenceExpression reference => ConstructorWitnesses.ReadsForCreation(reference.ReferencedType),
-            _ => ConstructorWitnesses.Factories(CallFactoryInputs(node)),
+            NewExpression creation => ConstructorWitnesses.CreationInputs(creation),
+            DefaultExpression value => ConstructorWitnesses.DefaultInputs(value.Type),
+            ArrayCreationExpression storage => StructStamp.FactoryInputs(storage.ElementType),
+            StackallocExpression storage => StructStamp.FactoryInputs(storage.ElementType),
+            _ => CallFactoryInputs(node),
         };
+    }
+
+    private static IEnumerable<ConstructorInput> NestedInputs(object body)
+    {
+        return BodyWalker.DescendantsAndSelf(body)
+            .SelectMany(node => HiddenInputs(node).Where(input => input.Nested || node is FunctionReferenceExpression));
     }
 
     internal static bool NeedsClosedConstruction(Method method, TypeSubstitution substitution)
@@ -148,11 +161,12 @@ internal static partial class BodyEmitter
 
         var enclosing = capturedFactories;
         capturedFactories = factories.Select(factory => (factory.Parameter, factory.Index)).ToHashSet();
+        var receiver = ReceiverSpelling.Carries ? ReceiverSpelling.This : "this";
         // Copy the delegate alone so a nested callable does not capture a struct receiver.
         foreach(var factory in factories)
         {
             var name = ConstructorWitnesses.Name(factory);
-            writer.WriteLine($"var {FactoryLocal(name)} = this.{name};");
+            writer.WriteLine($"var {FactoryLocal(name)} = {receiver}.{name};");
         }
 
         return new FactoryCaptureScope(enclosing);

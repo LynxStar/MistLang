@@ -80,20 +80,44 @@ public sealed class InheritedCarrierEmissionTests
     }
 
     [Theory]
-    [InlineData(Accessibility.Private, false)]
-    [InlineData(Accessibility.Public, true)]
-    public void AClassConfinedToAnotherHolderUsesTheCarrierAroundIt(Accessibility access, bool declares)
+    [InlineData(Accessibility.Private, "nothing", false)]
+    [InlineData(Accessibility.Public, "nothing", false)]
+    [InlineData(Accessibility.Public, "a private field", false)]
+    [InlineData(Accessibility.Public, "a protected field", true)]
+    [InlineData(Accessibility.Public, "a protected field of a derived class", true)]
+    [InlineData(Accessibility.Protected, "a protected field", false)]
+    public void AClassNestedInAnotherHolderDeclaresItsOwnCarrierOnlyWhereItExposesIt(Accessibility access, string exposing, bool declares)
     {
         var (native, part) = DeclareNative();
         var entry = Declare("Entry");
-        var inner = Declare("Inner", entry);
-        (entry.BaseType, inner.BaseType) = (native, native);
+        var (inner, derived) = (Declare("Inner", entry), Declare("Derived", entry));
+        (entry.BaseType, inner.BaseType, derived.BaseType) = (native, native, inner);
         inner.Modifiers = Public with { Accessibility = access };
+        IMistType[] parts = [part, built.Type("String")];
+        if(exposing != "nothing")
+        {
+            var holder = exposing.EndsWith("derived class", StringComparison.Ordinal) ? derived : inner;
+            var level = Public with { Accessibility = exposing == "a private field" ? Accessibility.Private : Accessibility.Protected };
+            holder.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType(parts), OwnershipKind.Unrestricted, level) { DeclaringType = holder });
+        }
 
-        var emitted = EmitCarriers([[part, built.Type("String")]], [entry, inner], entry);
+        var emitted = EmitCarriers([parts], [entry, inner, derived], entry);
 
         Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
         Assert.Equal(declares, emitted.Contains("\n        protected readonly struct Union_Part_String", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AClassOutsideDerivingFromAClassThatDeclaresNoCarrierDeclaresItsOwn()
+    {
+        var (native, part) = DeclareNative();
+        var (entry, leaving) = (Declare("Entry"), Declare("Leaving"));
+        var inner = Declare("Inner", entry);
+        (entry.BaseType, inner.BaseType, leaving.BaseType) = (native, native, inner);
+
+        var emitted = EmitCarriers([[part, built.Type("String")]], [entry, inner, leaving], leaving);
+
+        Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
     }
 
     /// <summary>

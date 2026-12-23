@@ -67,7 +67,7 @@ internal sealed partial class NestedUnionDependencies
         }
     }
 
-    private static IEnumerable<UnionType> Unions(IMistType type)
+    internal static IEnumerable<UnionType> Unions(IMistType type)
     {
         type = BodyEmitter.Unaliased(type);
         return CarrierVisibility.Parts(type).SelectMany(Unions).Concat(type is UnionType union ? [union] : []);

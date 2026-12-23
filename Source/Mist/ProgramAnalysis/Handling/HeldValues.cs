@@ -47,11 +47,18 @@ internal sealed partial class HeldValues
         if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
         {
             Keep(WholeInstance, StoredBy(chained));
+            Link(chained);
+            Link(WholeInstance, Misused(chained) ?? []);
         }
 
         foreach(var root in roots.Where(root => root is not Expression))
         {
             Follow(root, member);
+        }
+
+        foreach(var site in implied)
+        {
+            LinkImplied(site);
         }
     }
 
@@ -114,6 +121,11 @@ internal sealed partial class HeldValues
                 => StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null && StoragesOf(receiver).Count == 0 ? Nowhere.Add(receiver) : StoragesOf(receiver),
             _ => Nowhere,
         };
+    }
+
+    public static bool IsOnOwnInstance(CalledMember called)
+    {
+        return called is { Building: null, Receiver: null or ThisExpression };
     }
 
     public bool IsOwnCopy(Expression receiver)
@@ -238,7 +250,9 @@ internal sealed partial class HeldValues
     {
         var passed = source switch
         {
-            _ when ReferenceEquals(source, Held.This) && called.RunsOnInstance => ReceiverOf(called),
+            InstancePart part when called.RunsOnInstance => IsOnOwnInstance(called)
+                ? [.. ReceiverOf(called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
+                : ReceiverOf(called),
             _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
             _ => [new Held(source)],
         };
@@ -246,9 +260,25 @@ internal sealed partial class HeldValues
         return changeability.Closed(onlyIf, called.Closing).SelectMany(parameter => passed.Select(held => held with { OnlyIf = held.OnlyIf ?? parameter }));
     }
 
+    /// <summary>
+    /// What <paramref name="unseen"/>, recorded on the called member's signature, is here. What a constructor hands on of the
+    /// object it builds is what it was given for it, which its signature names as well.
+    /// </summary>
+    public IEnumerable<Held> HandedOn(CalledMember called, IEnumerable<Held> unseen)
+    {
+        return unseen.SelectMany(handed => handed.Source switch
+        {
+            InstancePart when called.Building is { } building => called.Member is Constructor ? [] : Of(building),
+            InstancePart => Mapped(called, handed.Source, handed.OnlyIf),
+            var source when ReferenceEquals(source, Held.Anything) => [handed],
+            var source when IsParameterOf(called, source) => Mapped(called, source, handed.OnlyIf),
+            _ => [],
+        });
+    }
+
     private static bool IsParameterOf(CalledMember called, object source)
     {
-        return called.Member is PropertyAccessor ? source is not null && !ReferenceEquals(source, Held.This)
+        return called.Member is PropertyAccessor ? source is not (null or InstancePart)
             : source is Parameter parameter && called.Member is Method method && method.ParametersList.Contains(parameter);
     }
 
@@ -264,6 +294,11 @@ internal sealed partial class HeldValues
 
     private void Relate(object node, Expression? scrutinee)
     {
+        if(node is FunctionReferenceExpression or PropertySubpattern or ListPattern or IndexExpression or CloneExpression or ForEachStatement)
+        {
+            implied.Add(node);
+        }
+
         switch(node)
         {
             case AssignmentExpression assignment:

@@ -10,9 +10,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which type parameters take a witness for the lengths of the arrays that fill them (generics-type-arguments
-/// Requirement 10 with runtime-dependent-values Requirement 10.1): static storage two closings of one C# type share,
-/// every parameter that passes such a length on, and the programs that need none.
+/// Which type parameters take a witness for the lengths of the arrays that fill them, because two closings of one C# type
+/// share its static storage (generics-type-arguments Requirement 10 with runtime-dependent-values Requirement 10.1).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class LengthClosingDecisionTests

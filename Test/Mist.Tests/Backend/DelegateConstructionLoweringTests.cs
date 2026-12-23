@@ -1,7 +1,6 @@
-// Tier 1 (Unit): whether a value crossing between Mist's structural func and a CLR delegate of the same
-// signature needs constructing in C#. The two sides are ONE type to Mist, so nothing in the model or in a
-// program's output distinguishes them -- a sample passing a func where a Predicate is declared fails at the
-// C# compiler, a whole pipeline away from the predicate deciding it.
+// Mist's structural func and a CLR delegate of the same signature are ONE type to Mist, so nothing in the
+// model or in a program's output distinguishes them -- a sample passing a func where a Predicate is declared
+// fails at the C# compiler, a whole pipeline away from the predicate deciding it.
 
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Binding;

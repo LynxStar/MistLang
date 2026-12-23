@@ -10,8 +10,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which types a program hands CLR code as values to construct: the one a type literal names, or any at all when the
-/// value was made elsewhere.
+/// Which types a program hands CLR code as values to construct.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ClrConstructionDecisionTests

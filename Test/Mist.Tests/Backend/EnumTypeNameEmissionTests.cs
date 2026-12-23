@@ -1,7 +1,5 @@
-// Tier 1 (Unit): an enum is spelled as every declared type is, through its namespace and the types it is
-// nested in, because C# resolves a bare name against the scope it is written in and a nested enum named
-// from another type is not in that scope. No sample names a nested enum from outside -- classic refuses
-// the qualification -- so this is where it is held.
+// C# resolves a bare name against the scope it is written in, and a nested enum named from another type is
+// not in that scope.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;

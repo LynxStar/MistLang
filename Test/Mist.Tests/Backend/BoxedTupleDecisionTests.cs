@@ -8,9 +8,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which tuple reads <see cref="BoxedTuples"/> copies and how: a tuple holding a struct closing the nominal base answers,
-/// as an element or in a nested tuple, is rebuilt with each such struct copied, and such a struct read out of a tuple is
-/// a copy (runtime-dependent-values design, <em>Two routes</em>), over hand-built declarations.
+/// Which tuple reads <see cref="BoxedTuples"/> copies, and how.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class BoxedTupleDecisionTests

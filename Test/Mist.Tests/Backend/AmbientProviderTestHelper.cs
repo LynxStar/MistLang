@@ -58,11 +58,10 @@ internal static class AmbientProviderTestHelper
         {
             type.Assembly = standard;
 
-            // The real Standard declarations carry `intrinsic` (Boolean.mist, Int32.mist, ...),
-            // and construction branches on it -- NewtypeBuilder synthesizes the Value accessor
-            // only for intrinsic sources -- so an unflagged shell would diverge from a real
-            // compilation exactly where a test is trying to observe it. The primitives, String and
-            // Regex carry `readonly` too, which an enum base and a readonly constraint are judged by.
+            // The real Standard declarations carry `intrinsic`, and construction branches on it --
+            // NewtypeBuilder synthesizes the Value accessor only for intrinsic sources. The primitives,
+            // String and Regex carry `readonly` too, which an enum base and a readonly constraint are
+            // judged by.
             if(type is ConcreteType concrete)
             {
                 concrete.Modifiers = concrete.Modifiers with
@@ -123,10 +122,9 @@ internal static class AmbientProviderTestHelper
         register(new AbstractType(WellKnownTypes.IEnumerator.Name, WellKnownTypes.IEnumerator.Namespace, scope, null, null));
 
         // The length-indexed definitions, for CLR T[] → Standard.Array<T, Length> and
-        // System.Span<T> → Standard.Span<T, Length>. Their parameters are declared, not just their
-        // names: each of these deliberately has no Length PROPERTY, the dependent parameter being
-        // the length itself, so a shell without them answers nothing for `x.Length` and diverges
-        // from a real compilation exactly where a test would look.
+        // System.Span<T> → Standard.Span<T, Length>. None has a Length PROPERTY, the dependent
+        // parameter being the length itself, so a shell without its parameters answers nothing
+        // for `x.Length`.
         void registerLengthIndexed(MemberType type, string elementName)
         {
             type.TypeParametersList.Add(new TypeParameter(elementName, 0, type.Scope, type));

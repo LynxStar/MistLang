@@ -11,9 +11,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Tests.Backend;
 
-// MIST0028 where a delegate is spelled during emission (variadics Requirement 16.2): once per function and
-// declaration, at the use that fixed a pack's width or else the declaration being emitted, and only inside
-// the scope that collects the backend's diagnostics.
+// MIST0028 where a delegate is spelled during emission (variadics Requirement 16.2).
 [Trait("Tier", "1")]
 public sealed class DelegateCeilingSpelledTests
 {

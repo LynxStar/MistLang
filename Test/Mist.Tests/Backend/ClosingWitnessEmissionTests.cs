@@ -15,11 +15,8 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The closing witness over hand-built declarations (runtime-dependent-values design, <em>Identity by value: a closing
-/// as a type argument</em>): the hidden parameter a method takes and the hidden field a type keeps, the witness a writer
-/// builds from a literal, a capture and a dependent parameter, the test a body asks of it, the stamp a creation copies,
-/// the holder a static is found in by it, the witness a body passes on, a nested Mist generic compared by value, an
-/// operator reading it through its operand, and the C# a generic no such closing reaches keeps.
+/// What the closing witness emits (runtime-dependent-values design, <em>Identity by value: a closing as a type
+/// argument</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessEmissionTests

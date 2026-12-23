@@ -9,10 +9,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The promotion graph's own decisions: which nodes a body evaluates as itself, which members its
-/// suspension reaches, and which of those reached it through a member the frontend cannot see.
-/// </summary>
 public sealed class AsyncCallGraphDecisionTests
 {
     /// <summary>
@@ -75,8 +71,8 @@ public sealed class AsyncCallGraphDecisionTests
     }
 
     /// <summary>
-    /// A declared-async member already returns its task to every caller, which holds it as a value.
-    /// Suspension below it stops there: neither it nor a sync caller of it is promoted.
+    /// A declared-async member already returns its task to every caller, which holds it as a value, so
+    /// suspension below it stops there.
     /// </summary>
     [Fact]
     [Trait("Tier", "1")]
@@ -102,8 +98,7 @@ public sealed class AsyncCallGraphDecisionTests
     /// <summary>
     /// A constructor whose own body drops a task suspends, though the frontend's drop record leaves
     /// constructors out. Every member whose suspension passes through it is marked as reached
-    /// through a special member. A member promoted only by an ordinary drop the frontend recorded is
-    /// promoted but not marked.
+    /// through a special member.
     /// </summary>
     [Fact]
     [Trait("Tier", "2")]
@@ -154,8 +149,7 @@ public sealed class AsyncCallGraphDecisionTests
 
     /// <summary>
     /// <c>remote?.Run();</c> as a statement in a sync body discards an optional task, which is
-    /// completed where it stands. That await makes the body async, and so its callers. The same
-    /// call without <c>?.</c> leaves the body as it is.
+    /// completed where it stands. That await makes the body async, and so its callers.
     /// </summary>
     [Theory]
     [Trait("Tier", "2")]

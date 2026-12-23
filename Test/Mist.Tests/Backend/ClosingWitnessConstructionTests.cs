@@ -16,11 +16,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// A witnessed type built where C# would build it without its witness (runtime-dependent-values design, <em>Identity by
-/// value: a closing as a type argument</em>), over hand-built declarations: an instance initializer that reads the
-/// witness runs in the constructor after the witness is set, a <c>new()</c> parameter filled with a witnessed type
-/// builds through a factory that supplies the witness once, built where the type is written, and declares no C#
-/// constructor constraint, a static holder over such a parameter takes the factory from where it is found, and so does a static constructor that
-/// builds one, and a capture only the factory reads, kept for a later reader, is assigned before the factory reads it.
+/// value: a closing as a type argument</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessConstructionTests

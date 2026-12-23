@@ -1,8 +1,5 @@
-// What the C# does with a linear local's obligation: which finally releases it, under which flag, and
-// at which node that flag changes. Asserted on the whole emitted body, because a release can be
-// present and still wrong -- on the wrong path, in the wrong order, or after the hand-off it should
-// have seen -- and only the full text shows which. No stdout: none of the exceptional paths here is
-// observable in a Mist program, which has no way to catch.
+// Asserted on the whole emitted body, because a release can be present and still wrong -- on the wrong path,
+// in the wrong order, or after the hand-off it should have seen -- and only the full text shows which.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;

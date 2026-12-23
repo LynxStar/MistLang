@@ -111,6 +111,27 @@ public sealed class RestatedCallTests
         Assert.Contains(rivalled ? "return this[((long)1)];" : "return this[1];", Emit(type));
     }
 
+    [Fact]
+    public void DefaultsOnlyAConstraintSeparatesEachGiveTheirCallsArgumentTheSlotsType()
+    {
+        var type = fragment.Struct("S");
+        foreach(var (name, bound) in new[] { ("IA", "First"), ("IB", "Second") })
+        {
+            var contract = Contract(name);
+            var label = contract.MethodsList[^1];
+            var parameter = new TypeParameter("T", 0, label.Scope, null);
+            parameter.ConstraintsList.Add(new TypeConstraint(fragment.Class(bound)));
+            label.TypeParametersList.Add(parameter);
+            label.ParametersList.Add(new Parameter("value", parameter));
+            type.BaseAbstractTypes.Add(contract);
+        }
+
+        _ = Add(type, wide);
+        _ = Add(type, integer);
+
+        Assert.Equal(2, Emit(type).Count(line => line == "return Add(((long)(1)));"));
+    }
+
     private AbstractType Contract(string name)
     {
         var contract = fragment.Abstract(name);

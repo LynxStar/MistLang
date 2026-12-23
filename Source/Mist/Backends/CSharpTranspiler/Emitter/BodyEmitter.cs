@@ -3166,7 +3166,7 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression, bool throughClosing = false)
     {
-        var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
+        var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
         if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
         {
@@ -3183,7 +3183,7 @@ internal static partial class BodyEmitter
             return answered;
         }
 
-        var copying = receiverExpression is ThisExpression && !throughClosing ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null);
+        var copying = receiverExpression is ThisExpression && !throughClosing ? ImplicitReceiver ?? receiverType : receiverType ?? (receiverExpression is null ? ImplicitReceiver : null);
         if(AbstractDispatch.RestatedCallName(method, copying) is { } restated)
         {
             return restated;

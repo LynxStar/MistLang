@@ -118,7 +118,8 @@ internal static partial class BodyEmitter
         }
 
         if(ConsumedByHolder(access, capture)
-            || (ProjectedValueAccess.ErasedLength(access) is CapturedValue length && ReferenceEquals(length.Capture, capture)))
+            || (ProjectedValueAccess.ErasedLength(access) is CapturedValue length && ReferenceEquals(length.Capture, capture))
+            || (ReferenceEquals(AliasRead(access), capture) && RunsLast(access, capture)))
         {
             return true;
         }
@@ -130,5 +131,16 @@ internal static partial class BodyEmitter
             && parameter.Ordinal < closing.TypeArguments.Count
             && closing.TypeArguments[parameter.Ordinal] is CapturedValue captured
             && ReferenceEquals(captured.Capture, capture);
+    }
+
+    private static SlotCapture? AliasRead(Expression expression)
+    {
+        return expression is MemberAccessExpression { Member: PropertyResult } access && ProjectedValueAccess.Supplied(access) is CapturedValue supplied
+            && access.Captures.Contains(supplied.Capture) ? supplied.Capture : null;
+    }
+
+    private static bool RunsLast(MemberAccessExpression access, SlotCapture capture)
+    {
+        return ReferenceEquals(access.Captures.LastOrDefault(each => !IsPlainRead(each.Initializer)), capture);
     }
 }

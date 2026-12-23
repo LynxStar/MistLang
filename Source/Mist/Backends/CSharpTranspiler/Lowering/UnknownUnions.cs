@@ -13,7 +13,12 @@ internal static class UnknownUnions
 {
     public static string? Widening(IMistType from, IMistType? to, string value)
     {
-        return !Widens(from, to) ? null : Carrier(from) is not null ? $"({value}).Payload" : HeldUnions.Held(value);
+        return Reading(from, to) is var (opening, closing) ? $"{opening}{value}{closing}" : null;
+    }
+
+    public static (string Opening, string Closing)? Reading(IMistType? from, IMistType? to)
+    {
+        return from is null || !Widens(from, to) ? null : Carrier(from) is not null ? ("(", ").Payload") : HeldUnions.Reading;
     }
 
     public static bool Widens(IMistType from, IMistType? to)
@@ -23,7 +28,25 @@ internal static class UnknownUnions
 
     public static string? Entering(Expression value, IMistType? slot, string text)
     {
-        return Widening(value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type, slot, text);
+        return Reading(value, slot) is var (opening, closing) ? $"{opening}{text}{closing}" : null;
+    }
+
+    public static (string Opening, string Closing)? Reading(Expression value, IMistType? slot)
+    {
+        var from = value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type;
+        return Reading(from, slot) is var (opening, closing)
+            ? (opening, IsNullableCarrier(value) && Carrier(from) is not null ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
+            : null;
+    }
+
+    private static bool IsNullableCarrier(Expression value)
+    {
+        return value switch
+        {
+            MemberAccessExpression { IsConditional: true, Receiver: var receiver } => TaggedOptional.VoidArm(receiver.Type) is null,
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } call => !BodyEmitter.NeedsConditionalBranch(call),
+            _ => false,
+        };
     }
 
     public static UnionType? Carrier(IMistType type)

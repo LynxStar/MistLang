@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -245,7 +246,7 @@ internal static partial class BodyEmitter
 
     private static bool AwaitsEndingValue(Expression expression)
     {
-        return AwaitsValues && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(expression.Type);
+        return AwaitsValues && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(EndedValues.Owed(expression).Type);
     }
 
     private static bool AwaitsPatternDrop(object test)

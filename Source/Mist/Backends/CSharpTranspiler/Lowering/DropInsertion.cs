@@ -250,17 +250,22 @@ internal static partial class DropInsertion
 
     private static IMistType? DropReturns(IMistType type)
     {
-        if(Definition(type) is not MemberType member
-            || member.MethodsList.Find(
-                method => method.Name == "Drop" && method.ParametersList.Count == 0) is not { } drop)
+        for(var current = type; current is not null && Definition(current) is MemberType member;)
         {
-            return null;
+            if(member.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop)
+            {
+                return current is ConstructedType constructed
+                    ? Substituted(drop.ReturnType, member, constructed)
+                    : drop.ReturnType
+                    ;
+            }
+
+            current = !SynthesizesDrop(current) && member is ConcreteType { BaseType: { } parent }
+                ? TypeSubstitution.ForReceiver(current as ConstructedType).Apply(parent, interner: null)
+                : null;
         }
 
-        return type is ConstructedType constructed
-            ? Substituted(drop.ReturnType, member, constructed)
-            : drop.ReturnType
-            ;
+        return null;
     }
 
     private static IMistType Substituted(

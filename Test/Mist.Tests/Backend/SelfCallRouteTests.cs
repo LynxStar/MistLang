@@ -66,6 +66,30 @@ public sealed class SelfCallRouteTests
     }
 
     [Theory]
+    [InlineData("bare")]
+    [InlineData("this")]
+    [InlineData("lambda")]
+    public void AStructsClosureOverItsAbstractsDefaultPassesACopyOfTheSlot(string form)
+    {
+        var flex = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Flex<>"), "M", slots.Int);
+        flex.Modifiers = Public;
+        var m = flex.TypeParametersList[0];
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        _ = Declare(flex, "Self", form switch
+        {
+            "bare" => Group(receiver: null),
+            "this" => Group(new ThisExpression(HandBuiltModel.Node(), flex)),
+            _ => Lambda(Call(size, [], [], [])),
+        });
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var lines = Body(flex);
+
+        Assert.Contains("var __Mǀcaptured = this.__M;", lines);
+        Assert.Contains(lines, line => line.Contains("SizeǀRestatedǀProbe_ISized(__Mǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACallOnAConcreteReceiverReadsTheRunTimeSlotTheTypeStores(bool structure)

@@ -135,9 +135,11 @@ internal static class DefaultMemberDuplication
                     {
                         var callers = AncestorsCalling((StructType)type, closing, method);
                         var byName = !answeredByMember && !split && !listed.Exists(each => ContextKeys.Same(each, closing));
-                        var maps = byName && mappings.OfType<MethodMapping>().Any(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method));
-                        var named = maps || (byName && callers is not null && NamedDefaults.Includes((StructType)type, method));
                         var plainly = AnsweredPlainly(type, method, substitution, fillers);
+                        var maps = (byName || (plainly && !split && callers is not null && !AbstractDispatch.Dispatched(method)
+                                && !boxed(method, closing) && !KeptDefaults.Refused((StructType)type, method, closing)))
+                            && mappings.OfType<MethodMapping>().Any(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method));
+                        var named = maps || (byName && callers is not null && NamedDefaults.Includes((StructType)type, method));
                         var yields = plainly || (!answeredByMember && HidesObjectMember(method, substitution));
 
                         if(byName && AbstractDispatch.Dispatched(method))

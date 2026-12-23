@@ -61,6 +61,15 @@ public sealed class MappedDefaultSourceTests
     }
 
     [Fact]
+    public void AMappingTheBaseWrote_KeepsTheDefaultWhereTheDerivedStructDeclaresAMemberOfItsName()
+    {
+        Map(root, target, source, slot);
+        _ = DeclarationFragments.Method(leaf, "D", Integer);
+
+        AssertMappedToCopy(leaf);
+    }
+
+    [Fact]
     public void ADefaultTheStructListsItself_IsMappedByItsOwnName()
     {
         Map(root, target, source, slot);

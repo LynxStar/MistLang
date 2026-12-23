@@ -30,9 +30,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static partial class DropInsertion
 {
     /// <summary>
-    /// What a value calls on the way out, or null for one with nothing to release. A CLR type reaches
-    /// it through IDisposable, which the projector already recognises, and Mist's own through a
-    /// declared Drop -- the same obligation under the two names their worlds use.
+    /// What a value calls on the way out, or null for one with nothing to release. IDisposable, which the
+    /// projector recognises on a CLR type, and Mist's Drop are the same obligation under two names.
     /// </summary>
     public static string? ExitAction(IMistType type)
     {

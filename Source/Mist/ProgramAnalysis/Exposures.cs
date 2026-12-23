@@ -8,8 +8,8 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Every type a declaration's signature exposes. An extension block has no accessibility of its own, so
-/// its members answer for theirs alone; its receiver is left out because no requirement judges it.
+/// An extension block has no accessibility of its own, so its members answer for theirs alone; its receiver is left
+/// out because no requirement judges it.
 /// </summary>
 internal static class Exposures
 {

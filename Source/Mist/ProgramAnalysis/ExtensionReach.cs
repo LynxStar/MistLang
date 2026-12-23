@@ -8,10 +8,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// Refuses the use of an extension member only where its declaration names a type the use cannot reach. A member
-/// that is not public and names public types alone is admitted from another project, against requirement 7.3 of
-/// the accessibility spec, because programs that run today call one. A newtype's clone repeats its source's body, so
-/// it is judged only for a source in another project, whose own values of hidden types are not the clone's to refuse.
+/// A member that is not public but names only public types is admitted from another project, against requirement 7.3 of
+/// the accessibility spec, because working programs call one. A newtype's clone repeats its source's body, so it is
+/// judged only for a source in another project, whose own values of hidden types are not the clone's to refuse.
 /// </summary>
 internal static class ExtensionReach
 {

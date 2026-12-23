@@ -58,6 +58,6 @@ internal static class ErasedConstraints
     private static bool IsCarried(TypeParameterConstraint constraint)
     {
         return constraint is not KeywordConstraint
-            { Kind: not (TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable) };
+        { Kind: not (TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable) };
     }
 }

@@ -96,7 +96,8 @@ internal static partial class DefaultWitnesses
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
-        var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
+        var (called, calledParameters) = ExtensionBlockEmitter.CallTypeArguments(method, typeArguments);
+        var namesCopy = TypeNameEmitter.SpecializedCallName(called, calledParameters, out _) is not null;
         var declared = method.TypeParametersList.Zip(typeArguments)
             .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
         var parameters = declared.ConvertAll(pair => pair.First);

@@ -151,6 +151,8 @@ public sealed class FrameScopeDecisionTests
     [InlineData(ByRefDirection.In, "local", "local 's'")]
     [InlineData(ByRefDirection.In, "temporary", "the result of 'Make'")]
     [InlineData(ByRefDirection.Ref, "ref-parameter", null)]
+    [InlineData(ByRefDirection.Ref, "selection", "a computed value")]
+    [InlineData(ByRefDirection.None, "selection", null)]
     [InlineData(ByRefDirection.None, "local", null)]
     [InlineData(ByRefDirection.None, "temporary", null)]
     public void AClrExtensionsReferenceMayPointIntoAReceiverItTakesByReference(ByRefDirection direction, string shape, string? expected)
@@ -159,6 +161,7 @@ public sealed class FrameScopeDecisionTests
         {
             "local" => FrameFragments.Ref(FrameFragments.Local("s", f.Point)),
             "ref-parameter" => FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true)),
+            "selection" => FrameFragments.Select(FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true))),
             _ => FrameFragments.Call(new Method("Make", f.Point, [], new MemberModifiers { IsStatic = true }), null, 0),
         };
 

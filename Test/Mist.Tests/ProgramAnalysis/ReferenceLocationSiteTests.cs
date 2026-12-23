@@ -109,6 +109,8 @@ public sealed class ReferenceLocationSiteTests
     [InlineData("constructed-readonly-field", ByRefDirection.Ref, null)]
     [InlineData("writable-reference", ByRefDirection.Ref, null)]
     [InlineData("local", ByRefDirection.Ref, null)]
+    [InlineData("selection", ByRefDirection.Ref, null)]
+    [InlineData("selection-of-a-temporary", ByRefDirection.Ref, "MIST0209")]
     [InlineData("temporary", ByRefDirection.In, null)]
     [InlineData("readonly-field", ByRefDirection.In, null)]
     [InlineData("temporary", ByRefDirection.None, null)]
@@ -143,6 +145,9 @@ public sealed class ReferenceLocationSiteTests
             "conditional" or "local" => FrameFragments.Ref(new LocalVariable("c", point), 37),
             "readonly-local" => FrameFragments.Ref(new LocalVariable("c", point) { IsReadonly = true }, 37),
             "readonly-parameter" => FrameFragments.Ref(new LocalVariable("p", point) { IsReadonly = true, Parameter = readonlyParameter }, 37),
+            "selection" => FrameFragments.Select(FrameFragments.Ref(new LocalVariable("c", point), 37)),
+            "selection-of-a-temporary" => new SwitchExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(point),
+                FrameFragments.Select(FrameFragments.Call(make, null, 0)).Arms, point),
             "readonly-reference" or "writable-reference" => FrameFragments.Call(share, null, 37),
             _ => new FieldReferenceExpression(HandBuiltModel.Node(37), field),
         };

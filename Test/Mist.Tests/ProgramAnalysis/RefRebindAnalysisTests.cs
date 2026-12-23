@@ -236,20 +236,31 @@ public sealed class RefRebindAnalysisTests
     }
 
     [Theory]
-    [InlineData(ByRefDirection.Ref, false, true)]
-    [InlineData(ByRefDirection.In, false, true)]
-    [InlineData(ByRefDirection.In, true, true)]
-    [InlineData(ByRefDirection.None, false, false)]
-    [InlineData(ByRefDirection.None, true, false)]
-    public void AClrExtensionLendsTheLifetimeOfAReceiverItTakesByReference(ByRefDirection direction, bool temporary, bool refused)
+    [InlineData(ByRefDirection.Ref, "local", true)]
+    [InlineData(ByRefDirection.Ref, "selection", true)]
+    [InlineData(ByRefDirection.Ref, "outer-local", false)]
+    [InlineData(ByRefDirection.In, "local", true)]
+    [InlineData(ByRefDirection.In, "temporary", true)]
+    [InlineData(ByRefDirection.None, "local", false)]
+    [InlineData(ByRefDirection.None, "temporary", false)]
+    [InlineData(ByRefDirection.None, "selection", false)]
+    public void AClrExtensionLendsTheLifetimeOfAReceiverItTakesByReference(ByRefDirection direction, string shape, bool refused)
     {
         var frames = new FrameFragments();
         var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
         var original = new LocalVariable("original", frames.Integer);
         var inner = new LocalVariable("inner", frames.Point);
         var make = new Method("Make", frames.Point, [], new MemberModifiers { IsStatic = true });
-        Expression receiver = temporary ? FrameFragments.Call(make, null, 27) : Ref(inner, 27);
+        var outer = new LocalVariable("outer", frames.Point);
+        Expression receiver = shape switch
+        {
+            "temporary" => FrameFragments.Call(make, null, 27),
+            "selection" => FrameFragments.Select(Ref(outer, 27)),
+            "outer-local" => Ref(outer, 27),
+            _ => Ref(inner, 27),
+        };
         var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(outer, FrameFragments.Call(make, null, 10)),
             new LocalDeclarationStatement(alias, Ref(original, 12)),
             HandBuiltModel.Block(
                 new LocalDeclarationStatement(inner, FrameFragments.Call(make, null, 15)),

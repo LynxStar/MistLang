@@ -101,8 +101,8 @@ internal static class FrameScopes
 
     private static string? LentReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
-        return call.Signature is { ClrReceiver: { IsRef: true } taken } && Operands.ReceiverOf(call) is { } receiver
-            ? (taken.Direction == ByRefDirection.In ? StorageLocations.NotALocation(receiver) : null) ?? Referent(receiver, locals)
+        return call.Signature is { ClrReceiver.IsRef: true } && Operands.ReceiverOf(call) is { } receiver
+            ? ReferenceReceivers.Temporary(call) ?? Referent(receiver, locals)
             : null;
     }
 

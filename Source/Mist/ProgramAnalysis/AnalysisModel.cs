@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -18,6 +19,7 @@ internal sealed class AnalysisModel
     {
         TypeInterner = model.TypeInterner;
         TypesByFQN = model.TypesByFQN;
+        TaskDrops = model.TaskDrops;
         Clones = model.Clones.IsEmpty ? new CloneDerivation(scope.Types) : model.Clones;
 
         bool includes(SyntaxNode node, Scope? boundIn)
@@ -48,6 +50,8 @@ internal sealed class AnalysisModel
     public IReadOnlyDictionary<string, IMistType> TypesByFQN { get; }
 
     public CloneDerivation Clones { get; }
+
+    public TaskDropRegistry TaskDrops { get; }
 
     public ScopedConstraintClosures ConstructorConstraintClosures { get; }
 

@@ -150,7 +150,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression { Parameters: { } parameters } call:
                     JudgeArguments(context, call.Arguments, parameters, call.Method, storage);
-                    JudgeReceiver(context, call, storage);
+                    JudgeReceiver(context, call, level);
                     if(call is { Method: { Modifiers.IsStatic: false } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
                         && HasOwnedValueReceiver(context, receiver) && level(method) == ThisTier.Borrowed)
                     {
@@ -292,7 +292,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, StorageCheck storage)
+    private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, Func<Method, ThisTier> level)
     {
         if(call is not { Signature.ClrReceiver.Direction: ByRefDirection.Ref, Method: { } method } || Operands.ReceiverOf(call) is not { } receiver
             || OwnedTypes.IsOwnedValue(receiver.Type, context.Model.Clones))
@@ -301,14 +301,13 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
 
         var position = $"passed as the ref receiver of '{method.Name}'";
-        var value = call.Receiver is MemberAccessExpression { IsConditional: true } ? "the value read by '?.'" : StorageLocations.NotALocation(receiver);
-        if(value is not null)
+        if(ReferenceReceivers.Refused(call, context.RootOf(call), context.Model.TaskDrops) is { } value)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
         }
         else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
         {
-            storage(receiver)?.Report(context, position);
+            ReadonlyStorage.Of(receiver, ReadonlyStorage.MemberOf(context, receiver), context.Model.Clones, level)?.Report(context, position);
         }
     }
 

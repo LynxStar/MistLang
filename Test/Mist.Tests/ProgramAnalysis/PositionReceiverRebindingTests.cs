@@ -434,6 +434,21 @@ public sealed class PositionReceiverRebindingTests
         }
     }
 
+    [Fact]
+    public void AClrExtensionMayWriteWhatAPatternBoundFromAReadonlyField()
+    {
+        var count = HandBuiltModel.OwnedStruct("Count");
+        var owner = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("G", count, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsReadonly = true }) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var bound = Local("e", count);
+        var call = FrameFragments.Call(new FrameFragments().ClrExtension(ByRefDirection.Ref), Ref(bound), 0);
+        var body = HandBuiltModel.Block(Match(Access(Ref(new LocalVariable("holder", owner)), field), bound, Run(call)));
+        var member = new Method("Poke", f.Void, [], DeclarationFragments.Public) { DeclaringType = owner, Body = body };
+
+        Assert.Empty(f.Model.Analyze(new PositionAnalyzer(), [Root(body, member)], types: [count]));
+    }
+
     [Theory]
     [InlineData("mutating getter", true)]
     [InlineData("readonly getter", false)]

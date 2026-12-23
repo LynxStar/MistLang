@@ -40,7 +40,7 @@ internal sealed partial class NestedUnionDependencies
         }
 
         Widen(widened);
-        foreach(var type in UnreachedParts(model).ToList())
+        foreach(var type in UnreachedParts(model, bodies).ToList())
         {
             Grant(type, widened);
         }

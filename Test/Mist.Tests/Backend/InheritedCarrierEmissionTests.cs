@@ -97,6 +97,33 @@ public sealed class InheritedCarrierEmissionTests
     }
 
     /// <summary>
+    /// <c>Hidden</c> is private to the class around both, and only <c>Entry</c> can declare a struct that also names a type
+    /// its .NET base nests.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "private readonly struct")]
+    [InlineData(true, "private protected readonly struct")]
+    public void ACarrierThatNamesAPrivateTypeReachesADerivedClassThatNamesIt(bool named, string spelled)
+    {
+        var (native, part) = DeclareNative();
+        var outer = Declare("Outer");
+        var (hidden, entry, leaf) = (Declare("Hidden", outer), Declare("Entry", outer), Declare("Leaf", outer));
+        hidden.Modifiers = Public with { Accessibility = Accessibility.Private };
+        (entry.BaseType, leaf.BaseType) = (native, entry);
+        AddToSelf(outer);
+        var union = built.Interner.GetOrCreateUnionType([part, hidden]);
+        if(named)
+        {
+            leaf.FieldsList.Add(new Field("Held", union, OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Private }) { DeclaringType = leaf });
+        }
+
+        var emitted = EmitCarriers([[part, hidden]], [entry, leaf], outer);
+
+        Assert.Contains($"\n        {spelled} Union_Hidden_Part", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{(named ? "internal" : "private")} class Hidden", emitted, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// C# refuses a member typed by a struct less visible than itself, so the struct a derived class exposes is internal and the
     /// protected type in it reaches as far.
     /// </summary>
@@ -117,6 +144,22 @@ public sealed class InheritedCarrierEmissionTests
 
         Assert.Contains($"\n    {spelled} Union_Part_Wide", emitted, StringComparison.Ordinal);
         Assert.Contains($"\n    {protectedPart}", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AUnionOfProtectedTypesThatNoClassAroundThemInheritsIsHeldWhereItsPartsAreGranted()
+    {
+        var (one, two) = (Declare("One"), Declare("Two"));
+        var (first, second) = (Declare("First", one), Declare("Second", two));
+        first.Modifiers = second.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        AddToSelf(one, two);
+        _ = built.Interner.GetOrCreateUnionType([first, second]);
+
+        var emitted = EmitCarriers([[first, second]], [], one, two);
+
+        Assert.Contains("internal readonly struct Union_First_Second", emitted, StringComparison.Ordinal);
+        Assert.Contains("protected internal class First", emitted, StringComparison.Ordinal);
+        Assert.Contains("protected internal class Second", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -31,6 +31,8 @@ public sealed class OperatorChainTests
         var point = HandBuiltModel.Class("Pt");
         point.Assembly = Source;
         point.BaseAbstractTypes.Add(contract);
+        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         types = new Dictionary<string, IMistType>
         {
             ["int"] = integer,
@@ -51,6 +53,8 @@ public sealed class OperatorChainTests
             ["IHas?"] = built.Interner.GetOrCreateUnionType([contract, built.Type("Void")]),
             ["Pt"] = point,
             ["Points"] = Enum("Points", point),
+            ["Box.Days"] = Nested(box, "Days", day),
+            ["Box.Points"] = Nested(box, "Points", point),
             ["unknown"] = UnknownType.Instance,
         };
     }
@@ -85,6 +89,8 @@ public sealed class OperatorChainTests
     [InlineData("MoreDays", "Day", "Days")]
     [InlineData("Day", "int", "")]
     [InlineData("Day", "int|string", "Int32")]
+    [InlineData("Box.Days", "int", "Day,Int32")]
+    [InlineData("Box.Points", "IHas", "Pt")]
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
@@ -251,6 +257,12 @@ public sealed class OperatorChainTests
             CopiesClone = true,
         });
         return type;
+    }
+
+    private ConstructedType Nested(ClassType box, string name, IMistType underlying)
+    {
+        var level = new EnumType(name, "Probe", null, box, null) { UnderlyingType = underlying, Assembly = Source };
+        return built.Interner.GetOrCreateConstructedType(level, [], built.Interner.GetOrCreateConstructedType(box, [built.Type("Int32")]));
     }
 
     private static EnumType Enum(string name, IMistType underlying)

@@ -172,7 +172,19 @@ public sealed class AbstractClosingDecisionTests
         Assert.Equal(UnprovenKind.Slot, Entering(held, slots.Closed(cell, slots.Literal(3)))?.Kind);
     }
 
-    private UnprovenSlot? Entering(EnumType source, IMistType target)
+    [Fact]
+    public void AnEnumNestedInAGenericEntersAClosingAsTheClassItHolds()
+    {
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box"), "N", slots.Int);
+        var level = new EnumType("Level", "Probe", null, (ClassType)box, null) { UnderlyingType = Implementing("One", 1), Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) };
+        var closed = slots.Refinements.Built.Interner.GetOrCreateConstructedType(level, [], slots.Closed(box, slots.Literal(2)));
+
+        Assert.Equal(UnprovenKind.NeedsExactClass, Entering(closed, slots.Closed(sized, new UnknownValueType(slots.Int)))?.Kind);
+        Assert.Null(Entering(closed, slots.Closed(sized, slots.Literal(1))));
+        Assert.Null(Entering(closed, closed));
+    }
+
+    private UnprovenSlot? Entering(IMistType source, IMistType target)
     {
         return SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(source, "e"), target, reading);
     }

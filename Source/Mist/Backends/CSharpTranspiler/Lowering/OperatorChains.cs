@@ -20,7 +20,7 @@ internal static class OperatorChains
     {
         var declared = Plain(from);
 
-        if(to is null || declared is not EnumType { Assembly.HasMistSource: var chained })
+        if(to is null || EnumClosings.Declared(declared) is not { Assembly.HasMistSource: var chained })
         {
             return [];
         }
@@ -61,7 +61,7 @@ internal static class OperatorChains
             steps.Add(next);
             var value = Plain(next);
 
-            if(value is not EnumType && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null)))
+            if(EnumClosings.Declared(value) is null && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null)))
             {
                 return steps;
             }
@@ -73,7 +73,7 @@ internal static class OperatorChains
     private static bool Holds(IMistType target, IMistType held)
     {
         return ConversionRelation.IsWithinAsItself(held, target)
-            || (EntersInterface(target) && held is ClassType or StructType or ConstructedType && ConversionRelation.CloneSourceOf(held) is null
+            || (EntersInterface(target) && held is ClassType or StructType or ConstructedType && Next(held) is null
                 && ConversionClassifier.IsFree(held, target, interner: null));
     }
 
@@ -84,7 +84,7 @@ internal static class OperatorChains
 
     private static IMistType? Next(IMistType type)
     {
-        return type is EnumType declared ? declared.UnderlyingType : ConversionRelation.CloneSourceOf(type);
+        return EnumClosings.Declared(type) is null ? ConversionRelation.CloneSourceOf(type) : EnumClosings.Underlying(type);
     }
 
     private static bool LeavesClrEnum(List<IMistType> steps)

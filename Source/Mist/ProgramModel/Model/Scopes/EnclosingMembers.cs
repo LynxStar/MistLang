@@ -26,7 +26,7 @@ internal static class EnclosingMembers
 
                 return found is FieldResult { BaseConstructions.Count: 0 } && closed is not ConstructedType
                     ? found
-                    : found with { Encloser = closed, IsWithinEncloser = Outward(clone?.DeclaringType).Contains(type) };
+                    : found with { Encloser = closed, IsWithinEncloser = IsOwn(closed) && Outward(clone?.DeclaringType).Contains(type) };
             }
         }
 
@@ -44,6 +44,19 @@ internal static class EnclosingMembers
         }
 
         return Outward(type).Any(open => open is IHasTypeParameters { TypeParametersList.Count: > 0 }) ? null : type;
+    }
+
+    private static bool IsOwn(IMistType? closed)
+    {
+        for(var closing = closed as ConstructedType; closing is not null; closing = closing.Enclosing)
+        {
+            if(closing.Definition is not IHasTypeParameters generic || !closing.TypeArguments.SequenceEqual(generic.TypeParametersList))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static IEnumerable<MistType> Outward(MistType? type)

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -78,7 +79,7 @@ internal sealed class TypeInitializer
 
                 break;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType target }:
+            case CastExpression { LookupParameterType: not null, TargetType: var looked } when EnumClosings.Declared(looked) is { } target:
                 yield return new Trigger(target, Precise: false, Named: null);
                 break;
 

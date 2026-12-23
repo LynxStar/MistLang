@@ -607,8 +607,8 @@ internal static partial class SlotIdentity
     // An enum enters any type but its own as the value it holds, whose slots no expression over the enum reads.
     private static IMistType Underlying(IMistType source, IMistType target)
     {
-        while(SlotReads.Plain(source) is EnumType { Assembly.HasMistSource: true, UnderlyingType: { } underlying } declared
-            && !Constituents(target).Any(constituent => ConversionRelation.IsIdentity(declared, SlotReads.Plain(constituent))))
+        while(SlotReads.Plain(source) is var entering && EnumClosings.Declared(entering) is { Assembly.HasMistSource: true } && EnumClosings.Underlying(entering) is { } underlying
+            && !Constituents(target).Any(constituent => ConversionRelation.IsIdentity(entering, SlotReads.Plain(constituent))))
         {
             source = underlying;
         }

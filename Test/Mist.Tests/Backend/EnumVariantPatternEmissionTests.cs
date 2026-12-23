@@ -160,6 +160,21 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Fact]
+    public void AVariantOfAnEnumNestedInAClosedGeneric_IsComparedThroughThatClosing()
+    {
+        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var nested = new EnumType("Direction", "Probe", null, box, null) { UnderlyingType = built.Type("Int32"), Assembly = direction.Assembly };
+        var held = built.Interner.GetOrCreateConstructedType(nested, [], built.Interner.GetOrCreateConstructedType(box, [built.Type("Int64")]));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(),
+            new TypeReferenceExpression(HandBuiltModel.Node(), held), "North", held, member: new EnumMemberResult(direction.MembersList[0], nested));
+
+        Assert.Equal("(d == Probe.Box<long>.Direction.North)", Emit(Is(Reference("d", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+        Assert.Equal("(d is var __e1 && (__e1?.Value > 5))",
+            Emit(Is(Reference("d", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.GreaterThan, Number(5)))));
+    }
+
+    [Fact]
     public void AVariantInAListPosition_IsHoistedBesideTheListPattern()
     {
         var sequence = SizedSequenceTypes.ArrayOf(direction, null);

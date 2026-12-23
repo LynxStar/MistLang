@@ -774,6 +774,17 @@ internal static class LifetimeLowering
                     writer.WriteBlankLine();
                     writer.WriteLine("public void End() => ends?.Invoke();");
                     writer.WriteBlankLine();
+                    var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
+                    writer.WriteLine("public static bool Locate<T>(scoped in T slot, out nint address) where T : allows ref struct");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"address = {unsafeType}.ByteOffset(in {unsafeType}.NullRef<T>(), in slot);");
+                        writer.WriteLine("return true;");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public static T At<T>(nint address) where T : allows ref struct => {unsafeType}.AddByteOffset(ref {unsafeType}.NullRef<T>(), address);");
+                    writer.WriteBlankLine();
                     writer.WriteLine($"public LentEnds Entering(int initializers, {TypeNames.Of("System.Action")}? prepare = null)");
                     using(writer.Block())
                     {

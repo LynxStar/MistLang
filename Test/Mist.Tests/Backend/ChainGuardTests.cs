@@ -165,6 +165,22 @@ public sealed class ChainGuardTests
         Assert.Equal(!reads, Regex.IsMatch(emitted, @"__ChainArgument\d+\(MistConstruction\.Call ǀconstructionCall, Counted s\)[\s\S]*catch\s*\{\s*if \(ǀconstructionCall\.HasArgument\(0\)\) \{ s\.\w*Drop\("));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructEndsWhereTheChainedConstructorThrows(bool lent)
+    {
+        var chained = Declared(parent, lent ? new Parameter("t", f.Lease, Frozen) : new Parameter("n", f.Int32));
+        var source = lent
+            ? Chaining(chained, [], new NewExpression(HandBuiltModel.Node(), f.Lease, [], null, [], []))
+            : Chaining(chained, [LifetimeFragments.Owned("a", f.Lease)], HandBuiltModel.Literal(f.Int32, 3));
+        using var guards = Guarding(source);
+
+        var held = lent ? @"__e\d+" : "a";
+        Assert.Matches($@"\(MistOwnership\.LentEnds\.Locate\(in {held}, out var (?<at>__e\d+)\) \? new MistOwnership\.LentEnds\(\(\) => \{{ "
+            + @"MistOwnership\.Ended\(MistOwnership\.LentEnds\.At<Lease>\(\k<at>\), (?<value>__e\d+) => \{ \k<value>\.Drop\(\); \}\); \}\) : default\)", Emit(source));
+    }
+
     [Fact]
     public void AHierarchyThatOwnsNothingKeepsItsImplicitChain()
     {

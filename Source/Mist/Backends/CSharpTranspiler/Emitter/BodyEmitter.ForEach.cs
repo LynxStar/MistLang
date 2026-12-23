@@ -47,7 +47,7 @@ internal static partial class BodyEmitter
         {
             if(conversion is not null)
             {
-                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {CastLowering.Implicit(conversion, element, diagnostics)};");
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {ConvertedRead(conversion, element, diagnostics)};");
             }
             else if(enters)
             {

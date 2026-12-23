@@ -20,7 +20,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// local function and lambda inside them has. Four positions have neither, and each enters a reach around
 /// what it writes so that <see cref="DependentCarrierNames.ValueRead"/> finds the innermost: a C# operator or
 /// conversion takes no hidden parameter, so it reads the owner's slot from the first operand whose type carries
-/// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>); an
+/// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>), and the
+/// owner's construction factories from its operands of the declaring type; an
 /// attribute argument is a constant; an abstract's default body
 /// restated in an implementing type reads the abstract's slot as that type's closing supplies it; a
 /// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
@@ -37,11 +38,12 @@ internal sealed class SlotReach : IDisposable
 
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
-    private readonly IReadOnlyList<ConstructorFactoryWitness> factories;
+    private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
     private readonly bool every;
     private readonly string site;
 
-    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site, IReadOnlyList<ConstructorFactoryWitness>? factories = null)
+    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
+        IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null)
     {
         enclosing = current;
         this.sources = sources;
@@ -165,8 +167,9 @@ internal sealed class SlotReach : IDisposable
     public static IDisposable? OfOperator(Method op)
     {
         var routed = SlotRoutes.Carried(op.DeclaringType);
+        var factories = OperatorMethods.OperandFactories(op);
 
-        if(routed.Count == 0)
+        if(routed.Count == 0 && factories.Count == 0)
         {
             return null;
         }
@@ -185,7 +188,7 @@ internal sealed class SlotReach : IDisposable
             _ => $"'{op.Name}', whose operands do not carry it",
         };
 
-        return new SlotReach(sources, every: false, site);
+        return new SlotReach(sources, every: false, site, factories);
     }
 
     public static IDisposable? OfConverted(StructType derived, string operand)
@@ -272,16 +275,20 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
-        return new SlotReach(sources, every: false, "the static method of the absorbing struct", StaticHolders.AbsorbingFactories(holder));
+        return new SlotReach(sources, every: false, "the static method of the absorbing struct",
+            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory)))]);
     }
 
-    public static string? AbsorbingFactory(ConstructorFactoryWitness witness)
+    public static string? Factory(ConstructorFactoryWitness witness)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(reach.factories.Any(factory => ReferenceEquals(factory.Parameter, witness.Parameter) && factory.Index == witness.Index))
+            foreach(var (held, source) in reach.factories)
             {
-                return StaticHolders.AbsorbingFactory(witness);
+                if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                {
+                    return source;
+                }
             }
         }
 

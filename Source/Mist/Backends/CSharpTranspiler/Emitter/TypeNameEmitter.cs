@@ -47,6 +47,13 @@ internal static partial class TypeNameEmitter
         return new SubstitutionScope(enclosing);
     }
 
+    public static IDisposable Unsubstituted()
+    {
+        var enclosing = substituting;
+        substituting = null;
+        return new SubstitutionScope(enclosing);
+    }
+
     /// <summary>
     /// Spells types as the nominal base <see cref="SlotBases"/> gives a declaration reads them: a closing the base
     /// answers is the base, and any other closing holding an unknown dependent argument is <c>dynamic</c>.

@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -73,9 +74,13 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                 case InterpolatedStringExpression interpolated:
                     foreach(var held in interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => hole.Expression))
                     {
-                        if(RefStructPositions.Hole(held.Type) is { } boxed)
+                        if(RefStructPositions.Hole(held.Type, context.Model.TypeInterner) is { } refused)
                         {
-                            context.Report(boxed, held.Node, [held], DiagnosticSnapshot.Type(held.Type), DiagnosticSnapshot.Type(UnknownType.Instance));
+                            SlotValue[] conversion = [DiagnosticSnapshot.Type(held.Type), DiagnosticSnapshot.Type(UnknownType.Instance)];
+
+                            context.Report(refused, held.Node, [held], refused == ProgramAnalysisDiagnostics.AmbiguousImplicitConversion
+                                ? [.. conversion, CastAnalyzer.Signatures(RefStructText.Rivals(held.Type).Select(function => function.Operator))]
+                                : conversion);
                         }
                     }
 

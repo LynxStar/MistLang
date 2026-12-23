@@ -769,7 +769,53 @@ internal static class LifetimeLowering
                 writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends)");
                 using(writer.Block())
                 {
+                    writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}]");
+                    writer.WriteLine("private static (LentEnds Ends, int Left) entering;");
+                    writer.WriteBlankLine();
                     writer.WriteLine("public void End() => ends?.Invoke();");
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public LentEnds Entering(int initializers, {TypeNames.Of("System.Action")}? prepare = null)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("try");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("prepare?.Invoke();");
+                        }
+
+                        writer.WriteLine("catch");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("End();");
+                            writer.WriteLine("throw;");
+                        }
+
+                        writer.WriteBlankLine();
+                        writer.WriteLine("entering = initializers > 0 ? (this, initializers) : default;");
+                        writer.WriteLine("return this;");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public static T Initialized<T>({TypeNames.Of("System.Func")}<T> value) where T : allows ref struct");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("var (held, left) = entering;");
+                        writer.WriteLine("entering = default;");
+                        writer.WriteLine("try");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("var made = value();");
+                            writer.WriteLine("entering = left > 1 ? (held, left - 1) : default;");
+                            writer.WriteLine("return made;");
+                        }
+
+                        writer.WriteLine("catch");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("held.End();");
+                            writer.WriteLine("throw;");
+                        }
+                    }
                 }
             }
 

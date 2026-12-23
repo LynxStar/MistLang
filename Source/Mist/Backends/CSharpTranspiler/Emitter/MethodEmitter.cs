@@ -195,6 +195,11 @@ internal static class MethodEmitter
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
         var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
+        if(hidden is null && UnionSpecialization.CopyOf(method) is not null)
+        {
+            accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);
+        }
+
         writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = accessibility }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name, hidden));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)", receiver, AsyncPromotion.Declaration(method));

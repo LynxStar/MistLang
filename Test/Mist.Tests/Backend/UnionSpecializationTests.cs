@@ -182,7 +182,7 @@ public sealed class UnionSpecializationTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void AnAbstractDeclaresNoCopyItsSignatureCannotExpose()
+    public void AnAbstractDeclaresACopyLessVisibleThanItselfAsInternal()
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: false);
         declarations.Call(declarations.Slot, declarations.Hidden);
@@ -190,8 +190,26 @@ public sealed class UnionSpecializationTests
 
         var emitted = declarations.Emit(declarations.Contract);
 
-        Assert.Contains("Run__Standard_Int32(", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    int Run__Standard_Int32(", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("\n    internal int Run__Probe_Hidden(", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AConformerAnswersACopyItCannotDeclarePublicThroughAForwarder(bool isInternal, bool forwarded)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        var answer = isInternal ? declarations.Splitting : declarations.Sibling;
+
+        var emitted = declarations.Emit(answer.DeclaringType!);
+
+        Assert.Contains($"{(forwarded ? "internal" : "public")} int Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+        Assert.Equal(forwarded, emitted.Contains("IRun.Run__Probe_Hidden(", StringComparison.Ordinal));
+        Assert.DoesNotContain("IRun.Run__Standard_Int32(", emitted, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -211,6 +211,8 @@ private string EmitPrimaryPattern(PrimaryPatternNode pattern)
 }
 ```
 
+A conjunct is bound against the narrowest type the conjuncts before it proved, starting from the scrutinee's own. C# binds it against the type tested last instead, which differs where a test names an ancestor of the scrutinee's type. The emitter then names the narrower type again before a conjunct that reads it: `d is Base and { Own: 9 }` on a `Der d` is `d is Base and Der and { Own: 9 }`, which adds no answer of its own, since `d` is a `Der` already.
+
 ### 4. Semantic Model Changes (`SemanticModelBuilder.cs`)
 
 #### Pattern Variable Scoping

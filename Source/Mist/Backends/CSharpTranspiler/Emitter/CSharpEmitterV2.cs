@@ -165,7 +165,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var viewAccess = UnknownViewAccess.Enter(model);
         using var binding = RuntimeBinding.Enter(model);
-        using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var specialization = SpecializeUnions(model);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
             return null;
@@ -381,7 +381,7 @@ internal sealed partial class CSharpEmitterV2
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union));
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union) && UnionSpecialization.NamesOnlyCopies(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)

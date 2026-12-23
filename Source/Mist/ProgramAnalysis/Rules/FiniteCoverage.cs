@@ -401,7 +401,7 @@ internal static class FiniteCoverage
         {
             var unrefined = Requirement.Unrefined(Type);
 
-            if(Domain is null || selected is not null || (unrefined is not EnumType && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
+            if(Domain is null || selected is not null || (EnumClosings.Declared(unrefined) is null && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
             {
                 return null;
             }
@@ -449,7 +449,7 @@ internal static class FiniteCoverage
         {
             var unrefined = Requirement.Unrefined(Type);
 
-            if(unrefined is EnumType enumType)
+            if(EnumClosings.Declared(unrefined) is { } enumType)
             {
                 return enumType.MembersList[(int)value].Name;
             }

@@ -231,7 +231,7 @@ internal static partial class BodyEmitter
         public static void EmitTest(Expression guard, List<SwitchGuardFragment>? methods, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
         {
             using var replacements = Bind(methods ?? [], diagnostics);
-            EmitSubExpression(guard, precedence, writer, diagnostics);
+            EmitCondition(guard, precedence, writer, diagnostics);
         }
 
         private (LocalVariable Local, string Name)[] ParameterNames()

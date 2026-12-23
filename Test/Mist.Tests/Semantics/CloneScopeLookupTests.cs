@@ -171,18 +171,20 @@ public sealed class CloneScopeLookupTests
         Assert.Null(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).Encloser);
     }
 
-    [Fact]
-    public void ACloneDeclaredInsideTheTypeThatAnswersIsMarkedAsWithinIt()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACloneDeclaredInsideTheTypeThatAnswersIsWithinItOnlyWhereTheSourceKeepsItsOwnParameters(bool isOwn)
     {
         var (outer, source) = Enclosed();
         var clone = new CloneScope(outer.Scope, source, new Scope(null))
         {
             Clone = new ClassType("Near", "Probe", outer.Scope, outer, null),
             Arguments = [],
-            Enclosing = new ConstructedType(outer, [HandBuiltModel.Class("Int32")]),
+            Enclosing = new ConstructedType(outer, [isOwn ? outer.TypeParametersList[0] : HandBuiltModel.Class("Int32")]),
         };
 
-        Assert.True(Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).IsWithinEncloser);
+        Assert.Equal(isOwn, Assert.IsType<FieldResult>(clone.Lookup(Static("count"))).IsWithinEncloser);
     }
 
     [Fact]

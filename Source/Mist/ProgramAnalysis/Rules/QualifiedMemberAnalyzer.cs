@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -42,6 +43,11 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
+            foreach(var read in node is PropertyPattern pattern ? Ambiguities(pattern) : [])
+            {
+                context.Report(read.Descriptor, read.At, [], [.. read.Arguments]);
+            }
+
             if(Ambiguity(context, node) is { } finding)
             {
                 if(node is Expression refused)
@@ -139,6 +145,13 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 
             filled.Add((named, slot));
         }
+    }
+
+    public static IEnumerable<Finding> Ambiguities(PropertyPattern pattern)
+    {
+        return pattern.Subpatterns.Select(member => member.Member is PropertyResult { Property: var property }
+            ? Ambiguity(property, pattern.NarrowedType, member.Node)
+            : null).OfType<Finding>();
     }
 
     public static Finding? Ambiguity(AnalysisContext context, object node)

@@ -29,6 +29,13 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-after-a-disjunction-of-types")]
     [InlineData("unknown-constants-after-a-test-of-each")]
     [InlineData("unknown-constant-inside-a-comparison")]
+    [InlineData("unknown-constant-twice")]
+    [InlineData("long-constant-after-an-int-of-its-value")]
+    [InlineData("tuple-property-after-its-whole-constituent")]
+    [InlineData("tuple-property-after-a-base-test")]
+    [InlineData("tuple-property-after-a-disjunction-holding-it")]
+    [InlineData("nested-tuple-property-after-its-whole-constituent")]
+    [InlineData("tuple-property-beside-an-open-parameter-left-whole")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -48,6 +55,11 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-after-a-disjunction-of-other-types")]
     [InlineData("unknown-constant-after-a-comparison-of-another-type")]
     [InlineData("open-parameter-constant-after-a-disjunction-of-types")]
+    [InlineData("unknown-int-constant-after-a-long-of-its-value")]
+    [InlineData("tuple-property-beside-a-narrower-position")]
+    [InlineData("tuple-property-after-another-value")]
+    [InlineData("tuple-property-after-a-sibling")]
+    [InlineData("tuple-property-beside-a-tested-open-parameter")]
     public void AnArmSomethingStillReaches_StaysSilent(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -100,6 +112,18 @@ public sealed class NarrowedArmTests
             return h.Compare(unknown, ComparisonKind.Equal, value);
         }
 
+        TuplePattern pair(IMistType second, params Pattern[] elements)
+        {
+            return new TuplePattern(HandBuiltModel.Node(), elements, new TupleType([pets, second]), null, null);
+        }
+
+        var whole = new CatchAllPattern(HandBuiltModel.Node(), integer, null);
+        var one = h.Compare(integer, ComparisonKind.Equal, 1);
+        var petPair = new TupleType([pets, integer]);
+        var animalPair = new TupleType([animal, integer]);
+        var openPair = new TupleType([pets, open]);
+        var nestedPair = new TupleType([petPair, integer]);
+        var wide = h.Built.Type("Int64");
         var above = aged(test(dog, dog), ComparisonKind.GreaterThan, 2);
         var rest = aged(test(dog, dog), ComparisonKind.LessThanOrEqual, 2);
 
@@ -134,6 +158,20 @@ public sealed class NarrowedArmTests
             "unknown-constant-after-a-comparison-of-another-type"
                 => (unknown, [h.Compare(unknown, ComparisonKind.GreaterThan, h.Literal(3L, h.Built.Type("Int64")))], equal(5)),
             "open-parameter-constant-after-a-disjunction-of-types" => (open, [any(open, test(integer), test(h.String))], h.Compare(open, ComparisonKind.Equal, "a")),
+            "unknown-constant-twice" => (unknown, [equal(h.Literal(1L, wide))], equal(h.Literal(1L, wide))),
+            "unknown-int-constant-after-a-long-of-its-value" => (unknown, [equal(h.Literal(1L, wide))], equal(1)),
+            "long-constant-after-an-int-of-its-value" => (wide, [h.Compare(wide, ComparisonKind.Equal, 1)], h.Compare(wide, ComparisonKind.Equal, h.Literal(1L, wide))),
+            "tuple-property-after-its-whole-constituent" => (petPair, [pair(integer, test(dog, dog), whole)], pair(integer, three(dog, dog), one)),
+            "tuple-property-after-a-base-test" => (animalPair, [pair(integer, test(dog), whole)], pair(integer, three(dog), one)),
+            "tuple-property-after-a-disjunction-holding-it"
+                => (petPair, [pair(integer, any(pets, test(integer, integer), test(dog, dog)), whole)], pair(integer, three(dog, dog), one)),
+            "nested-tuple-property-after-its-whole-constituent"
+                => (nestedPair, [pair(integer, pair(integer, test(dog, dog), whole), whole)], pair(integer, pair(integer, three(dog, dog), one), one)),
+            "tuple-property-beside-an-open-parameter-left-whole" => (openPair, [pair(open, test(dog, dog), whole)], pair(open, three(dog, dog), test(open))),
+            "tuple-property-beside-a-narrower-position" => (petPair, [pair(integer, test(dog, dog), one)], pair(integer, three(dog, dog), whole)),
+            "tuple-property-after-another-value" => (petPair, [pair(integer, aged(test(dog, dog), ComparisonKind.Equal, 4), whole)], pair(integer, three(dog, dog), one)),
+            "tuple-property-after-a-sibling" => (animalPair, [pair(integer, test(cat), whole)], pair(integer, three(dog), one)),
+            "tuple-property-beside-a-tested-open-parameter" => (openPair, [pair(open, test(dog, dog), test(open))], pair(open, three(dog, dog), test(open))),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

@@ -4,6 +4,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -48,7 +50,7 @@ internal sealed class OverloadNames : IDisposable
     {
         var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
 
-        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types);
+        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types, ErasedConstraints.Rechosen(model, types));
     }
 
     public static IEnumerable<IEnumerable<Method>> Families(IReadOnlyList<MemberType> types, IEnumerable<ExtensionBlock> blocks)
@@ -58,7 +60,7 @@ internal sealed class OverloadNames : IDisposable
             .Concat(blocks.Select(block => (IEnumerable<Method>)block.MethodsList));
     }
 
-    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null)
+    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null, IEnumerable<Method>? rechosen = null)
     {
         // C# overloads on no nullable annotation, so string and string? coincide.
         using var unannotated = TypeNameEmitter.Oblivious();
@@ -73,11 +75,21 @@ internal sealed class OverloadNames : IDisposable
             }
         }
 
+        foreach(var slot in rechosen ?? [])
+        {
+            names[slot] = $"{names.GetValueOrDefault(slot) ?? Named(slot)}{Mark}{Encoded(slot.DeclaringType!.FullyQualifiedName)}";
+        }
+
         foreach(var type in types ?? [])
         {
             foreach(var (member, marker) in Discriminated(type))
             {
                 markers[member] = marker;
+            }
+
+            foreach(var method in type is StructType { BaseType: not null } derived ? CoincidingAsClosed(derived) : [])
+            {
+                _ = names.TryAdd(method, Named(method));
             }
         }
 
@@ -180,6 +192,17 @@ internal sealed class OverloadNames : IDisposable
         return declared is null ? null : current?.Distinct(declared) ?? declared.ConstraintOverloadName;
     }
 
+    public static string Answered(Method qualified, IMistType closing)
+    {
+        var construction = closing as ConstructedType;
+        var slot = current is { names.Count: > 0 } table && (construction?.Definition ?? closing) is AbstractType contract
+            ? contract.MethodsList.Find(candidate => candidate.Name == qualified.Name && table.names.ContainsKey(candidate)
+                && SlotSignatures.Answers(candidate, qualified, TypeSubstitution.ForReceiver(construction), TypeSubstitution.Empty, interner: null))
+            : null;
+
+        return Of(slot) ?? qualified.Name;
+    }
+
     // A conformance mapping's slot, closed at the abstract's arguments, is a copy that names no source declaration.
     private string? Distinct(Method method)
     {
@@ -212,6 +235,24 @@ internal sealed class OverloadNames : IDisposable
             .GroupBy(method => $"{method.Name}\n{Key(method)}", StringComparer.Ordinal)
             .Where(alike => alike.DistinctBy(method => method.DeclaringType).Skip(1).Any() && alike.GroupBy(Named, StringComparer.Ordinal).All(same => same.Count() == 1))
             .SelectMany(alike => alike);
+    }
+
+    // A generic base's parameter is spelled in the derived struct as the base clause closes it, so signatures that differ as declared can coincide there.
+    private static IEnumerable<Method> CoincidingAsClosed(StructType derived)
+    {
+        return ConformanceAnalyzer.ReceiverChain(derived)
+            .SelectMany(link => link.Type.MethodsList.Where(method => method.ImplementedClosing is null).Select(method => (Method: method, link.Substitution)))
+            .GroupBy(entry => $"{entry.Method.Name}\n{closedKey(entry.Method, entry.Substitution)}", StringComparer.Ordinal)
+            .Where(alike => alike.DistinctBy(entry => entry.Method.DeclaringType).Skip(1).Any()
+                && alike.DistinctBy(entry => Named(entry.Method), StringComparer.Ordinal).Count() == alike.Count()
+                && alike.DistinctBy(entry => Named(entry.Method, entry.Substitution), StringComparer.Ordinal).Count() == alike.Count())
+            .SelectMany(alike => alike.Select(entry => entry.Method));
+
+        static string closedKey(Method method, TypeSubstitution substitution)
+        {
+            using var closed = TypeNameEmitter.Substituting(substitution);
+            return Key(method);
+        }
     }
 
     public static string Spelled(Method method)
@@ -274,9 +315,14 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Named(Method method)
     {
+        return Named(method, TypeSubstitution.Empty);
+    }
+
+    private static string Named(Method method, TypeSubstitution substitution)
+    {
         return method.ParametersList.Count == 0
             ? $"{Unslotted(method)}{Mark}"
-            : string.Join(Mark, [Unslotted(method), .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+            : string.Join(Mark, [Unslotted(method), .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(substitution.Apply(parameter.Type, interner: null))))]);
     }
 
     public static string Encoded(string spelled)

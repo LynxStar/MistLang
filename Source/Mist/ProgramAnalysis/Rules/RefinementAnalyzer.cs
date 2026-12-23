@@ -74,6 +74,11 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         written.JudgeRemaining();
 
+        foreach(var (value, target) in tupleSites.Entries)
+        {
+            NeedTuple(context, value, target);
+        }
+
         foreach(var concrete in context.Types.OfType<ConcreteType>())
         {
             RefinementContracts.Judge(context, concrete, lifted);
@@ -95,14 +100,19 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
     {
         private readonly ClosingSites sites = sites ?? ClosingSites.None;
 
-        private void JudgeTupleElement(FactState state, FlowStep step, ILookup<Expression, IMistType> tupleSites)
+        private void JudgeTupleElement(FactState state, FlowStep step, TupleRefinementSites tupleSites)
         {
             // The element's result is available before subsequent elements can change its facts.
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression tupleElement })
             {
-                foreach(var slot in tupleSites[tupleElement])
+                foreach(var slot in tupleSites.Owed[tupleElement])
                 {
                     Need(state, tupleElement, slot, tupleElement);
+                }
+
+                foreach(var slot in tupleSites.Contested[tupleElement])
+                {
+                    context.Refinements.Prove(tupleElement, slot, Meets(state, tupleElement, slot, Reading.None, measured: null));
                 }
             }
         }
@@ -181,7 +191,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     when StorageLocations.NotAssignable(compound.Target) is null:
                     var result = CompoundValue(ref state, compound);
-                    if(NeedOperands(state, (BinaryExpression)result))
+                    if(NeedOperands(state, (BinaryExpression)result, stored: compound.Target))
                     {
                         Need(state, result, StorageClosing.Stored(compound.Target), compound, onConstraint: RefinementFindings.Display(compound.Target), meeting: StorageClosing.Meeting(compound.Target), plain: PlainEntry.None);
                     }
@@ -234,6 +244,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
                 case { Kind: FlowStepKind.Evaluate, Node: CastExpression cast } when CastAnalyzer.Converts(context, cast):
                     Need(state, cast.Operand, cast.ParameterType ?? cast.TargetType, cast, meeting: SlotMeeting.Fit with { TargetSite = cast.Node });
+                    break;
+
+                case { Kind: FlowStepKind.Evaluate, Node: ImplicitConversionExpression conversion } when EntersRefined(conversion):
+                    NeedRefinement(state, conversion.Operand, conversion.ParameterType!, conversion.Operand, onConstraint: null, measured: null, Reading.None, PlainEntry.Factory);
+                    break;
+
+                case { Kind: FlowStepKind.Evaluate, Node: AsExpression { Kind: AsConversionKind.Widening } converted } when Refined(converted.TargetType):
+                    NeedRefinement(state, converted.Operand, converted.TargetType, converted, onConstraint: null, measured: null, Reading.None, PlainEntry.Factory);
                     break;
             }
         }
@@ -318,12 +336,29 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedRefinement(
             FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading,
-            PlainEntry plain, LocalVariable? variable = null)
+            PlainEntry plain, object? position = null)
         {
             var considered = Considered(target, value.Type, value);
 
             if(considered.Count == 0)
             {
+                if(plain != PlainEntry.None && PlainConstituent.Present(value, target) is var (optional, payload))
+                {
+                    NeedRefinement(state, new ElementReadExpression(value.Node, payload), target, at, onConstraint, measured, reading, PlainEntry.Factory, optional);
+                }
+                else if(plain == PlainEntry.Conversion
+                    && TupleEntry.Of(value, target, (element, slot) => Meets(state, element, slot, reading, measured: null)) is { } entry)
+                {
+                    if(entry.Constituent is { } entered)
+                    {
+                        context.Refinements.Enter(position ?? value, entered, target);
+                    }
+                    else
+                    {
+                        RefinementFindings.ReportUnreadable(context, value, entry.Refused, DiagnosticSnapshot.Type(target), at, onConstraint: null);
+                    }
+                }
+
                 return;
             }
 
@@ -341,6 +376,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 var outcome = ProveRefinement(state, value, considered[i], reading, measured);
                 if(outcome is Proven)
                 {
+                    EnterProven(state, value, target, considered, reading, measured, plain, position);
                     return;
                 }
 
@@ -362,9 +398,17 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 : AnySatisfied(known, considered, value.Type, reading, measured, Length(state, measured), literal, value)
                     || PlainConstituent.Admits(target, value, plain, out spelled))
             {
-                if(spelled is not null)
+                if(spelled is not null && value is ElementReadExpression && position is Expression optional)
                 {
-                    context.Refinements.Enter((object?)variable ?? value, spelled, target);
+                    context.Refinements.EnterPresent(optional, spelled, target);
+                }
+                else if(spelled is not null)
+                {
+                    context.Refinements.Enter(position ?? value, spelled, target);
+                }
+                else
+                {
+                    EnterProven(state, value, target, considered, reading, measured, plain, position);
                 }
 
                 return;

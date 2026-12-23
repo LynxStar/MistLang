@@ -401,8 +401,7 @@ internal sealed partial class FunctionValueUses(
 
     private static Sources ValueOf(State state, Expression? expression)
     {
-        return expression is null ? Unknown : Operands.Selected(expression)
-            .SelectMany(value => state.Values.GetValueOrDefault(value, Unknown)).ToImmutableHashSet();
+        return expression is null ? Unknown : UnionOf(Operands.Selected(expression), value => state.Values.GetValueOrDefault(value, Unknown));
     }
 
     private static State Remember(State state, object key, Sources values)
@@ -425,21 +424,21 @@ internal sealed partial class FunctionValueUses(
         var values = left.Values;
         foreach(var (key, sources) in right.Values)
         {
-            values = values.SetItem(key, sources.Union(left.Values.GetValueOrDefault(key, Unknown)));
+            values = Include(values, key, left.Values.GetValueOrDefault(key, Unknown), sources);
         }
 
         foreach(var (key, sources) in left.Values)
         {
             if(!right.Values.ContainsKey(key))
             {
-                values = values.SetItem(key, sources.Union(Unknown));
+                values = Include(values, key, sources, Unknown);
             }
         }
 
         var aliases = left.Aliases;
         foreach(var slot in right.Aliases.Keys.Concat(left.Aliases.Keys))
         {
-            aliases = aliases.SetItem(slot, left.Aliases.GetValueOrDefault(slot, [slot]).Union(right.Aliases.GetValueOrDefault(slot, [slot])));
+            aliases = Include(aliases, slot, left.Aliases.GetValueOrDefault(slot, [slot]), right.Aliases.GetValueOrDefault(slot, [slot]));
         }
 
         return left with
@@ -450,6 +449,24 @@ internal sealed partial class FunctionValueUses(
             Escaped = left.Escaped.Union(right.Escaped),
             Returned = left.Returned.Union(right.Returned),
         };
+    }
+
+    private static ImmutableDictionary<object, ImmutableHashSet<T>> Include<T>(
+        ImmutableDictionary<object, ImmutableHashSet<T>> entries, object key, ImmutableHashSet<T> held, ImmutableHashSet<T> added)
+    {
+        var union = ReferenceEquals(held, added) ? held : held.Union(added);
+        return ReferenceEquals(union, held) && entries.ContainsKey(key) ? entries : entries.SetItem(key, union);
+    }
+
+    private static ImmutableHashSet<TItem> UnionOf<T, TItem>(IEnumerable<T> parts, Func<T, ImmutableHashSet<TItem>> itemsOf)
+    {
+        ImmutableHashSet<TItem>? union = null;
+        foreach(var part in parts)
+        {
+            union = union?.Union(itemsOf(part)) ?? itemsOf(part);
+        }
+
+        return union ?? [];
     }
 
     public bool Same(State? left, State? right)
@@ -464,7 +481,7 @@ internal sealed partial class FunctionValueUses(
         ImmutableDictionary<TKey, ImmutableHashSet<TValue>> right) where TKey : notnull
     {
         return ReferenceEquals(left, right) || (left.Count == right.Count
-            && left.All(entry => right.TryGetValue(entry.Key, out var values) && entry.Value.SetEquals(values)));
+            && left.All(entry => right.TryGetValue(entry.Key, out var values) && (ReferenceEquals(entry.Value, values) || entry.Value.SetEquals(values))));
     }
 
     internal sealed record Reachability(

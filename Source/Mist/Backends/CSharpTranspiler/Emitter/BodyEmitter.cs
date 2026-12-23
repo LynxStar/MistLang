@@ -2848,6 +2848,8 @@ internal static partial class BodyEmitter
 
         var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
         var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
+        // Static initialization has no instance or method to supply a factory, so a type parameter left without one
+        // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
         var target = constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("

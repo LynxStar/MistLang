@@ -81,7 +81,7 @@ public sealed class SuspendedReceiverEmissionTests
     [InlineData("assigned from an arm", true)]
     [InlineData("assigned from an entry", true)]
     [InlineData("called on", true)]
-    [InlineData("assigned after an await ahead", false)]
+    [InlineData("assigned after an await ahead", true)]
     [InlineData("assigned without an await", false)]
     public void AReturnedReferenceIsNotReachedAfterAHeldReceiverAwaits(string form, bool refused)
     {

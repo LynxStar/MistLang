@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
@@ -477,7 +478,12 @@ public sealed class SuspendedLocationEmissionTests
     [InlineData("method", "compounded", true, true)]
     [InlineData("method", "coalesced", true, true)]
     [InlineData("method", "assigned", false, false)]
-    [InlineData("method", "assigned after an await ahead", true, false)]
+    [InlineData("method", "assigned after an await ahead", true, true)]
+    [InlineData("field of a method", "assigned", true, true)]
+    [InlineData("field of a method", "compounded", true, true)]
+    [InlineData("field of a method", "assigned after an await ahead", true, true)]
+    [InlineData("field of a method", "assigned", false, false)]
+    [InlineData("field of a method that returns a class", "assigned", true, false)]
     public void AnAwaitedValueIsNotWrittenThroughAReferenceAMemberReturns(string member, string form, bool awaited, bool refused)
     {
         var node = HandBuiltModel.Node();
@@ -491,6 +497,8 @@ public sealed class SuspendedLocationEmissionTests
         {
             "indexer" => new IndexExpression(HandBuiltModel.Node(37), box, HandBuiltModel.Literal(f.Int32, 0L), type) { Indexer = new Indexer(type, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = f.Box, Getter = getter } },
             "method" => new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, box, returning.Name, type), [], type, returning, []),
+            "field of a method" => FieldOfReturned(HandBuiltModel.Struct("Pair")),
+            "field of a method that returns a class" => FieldOfReturned(f.Box),
             _ => new MemberAccessExpression(HandBuiltModel.Node(37), box, property.Name, type, member: new PropertyResult(property, f.Box, [])),
         };
         var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
@@ -508,6 +516,59 @@ public sealed class SuspendedLocationEmissionTests
         var findings = diagnostics.ToImmutableArray();
         Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
         Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData(false, "", "await pending;\nbox.Slot() = Sink.Pick(Standard.Void.Instance, other);")]
+    [InlineData(true, "", "var __e1 = box.Slot();\nawait pending;\nbox.Slot() = (__e1 += Sink.Pick(Standard.Void.Instance, other));")]
+    [InlineData(false, "runs code", null)]
+    [InlineData(true, "runs code", null)]
+    [InlineData(false, "is dispatched", null)]
+    [InlineData(false, "has its receiver replaced", null)]
+    public void AMethodThatOnlyNamesAPlaceFindsItAgainAfterAnAwaitAhead(bool compounded, string otherwise, string? expected)
+    {
+        var node = HandBuiltModel.Node();
+        var local = f.Local("box", f.Box);
+        var field = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Box };
+        var place = new FieldReferenceExpression(node, field);
+        var returned = new ReturnStatement(place, f.Int32, isRef: true);
+        MemberType declaring = otherwise == "is dispatched" ? new AbstractType("IBox", "", null, null, null) : f.Box;
+        var slot = new Method("Slot", f.Int32, [], new MemberModifiers { IsRef = true })
+        {
+            DeclaringType = declaring,
+            Body = otherwise == "runs code" ? HandBuiltModel.Block(Run(f.Call(f.Risky)), returned) : HandBuiltModel.Block(returned),
+        };
+        var target = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(local), slot.Name, f.Int32), [], f.Int32, slot, []);
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        var pick = new Method("Pick", f.Int32, [new Parameter("u", unit), new Parameter("b", f.Box)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var other = Ref(f.Local("other", f.Box));
+        var value = f.Call(pick, Drop(f.Local("pending", f.ValueTaskOf(unit))), otherwise == "has its receiver replaced" ? Assign(local, other) : other);
+        Expression write = compounded
+            ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None)
+            : new AssignmentExpression(node, target, value, f.Int32);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(write, null, writer, diagnostics);
+
+        if(expected is null)
+        {
+            Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+            return;
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, writer.ToString().ReplaceLineEndings("\n").Trim());
+    }
+
+    private MemberAccessExpression FieldOfReturned(MemberType holder)
+    {
+        var node = HandBuiltModel.Node();
+        var slot = new Method("Slot", holder, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        var returned = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(f.Local("box", f.Box)), slot.Name, holder), [], holder, slot, []);
+        var field = new Field("Left", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        return new MemberAccessExpression(node, returned, field.Name, f.Int32, member: new FieldResult(field, holder, []));
     }
 
     private static MemberAccessExpression InnerOf(Expression owner)

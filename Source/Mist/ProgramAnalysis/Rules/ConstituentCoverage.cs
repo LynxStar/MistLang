@@ -17,9 +17,9 @@ internal enum ConstituentReach
 
 /// <summary>
 /// What one pattern says about one constituent of the union it meets. <see cref="ConstituentReach.None"/> is a pattern
-/// no value of the constituent passes, or a plain test of some other type, which finitely many of cannot
-/// cover it. <see cref="ConstituentReach.Read"/> leaves the pattern to <see cref="FiniteCoverage"/>, read against the
-/// constituent alone, and so keeps the verdict open wherever that cannot read it.
+/// no value of the constituent passes, or a plain test of another type, since finitely many of those cannot cover it.
+/// <see cref="ConstituentReach.Read"/> leaves the pattern to <see cref="FiniteCoverage"/>, read against the constituent
+/// alone, and so keeps the verdict open wherever that cannot read it.
 /// </summary>
 internal static class ConstituentCoverage
 {

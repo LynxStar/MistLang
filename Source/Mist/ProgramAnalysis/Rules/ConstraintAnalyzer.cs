@@ -195,10 +195,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     }
 
     /// <summary>
-    /// Whether a pack declared <c>Type[N]</c> is closed with exactly N types, a spread among them
-    /// counting for the fixed size of the pack it spreads and proving nothing when that pack has none.
-    /// Judged at every closing because indexing the pack in a type position (variadics Requirement 6.5)
-    /// is held to the declared N alone, once, where the index is written.
+    /// Judged at every closing because indexing a pack declared <c>Type[N]</c> in a type position (variadics
+    /// Requirement 6.5) is held to the declared N alone, once, where the index is written.
     /// </summary>
     internal static bool FillsDeclaredLength(TypeParameter parameter, IMistType argument)
     {

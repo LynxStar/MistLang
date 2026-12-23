@@ -76,12 +76,10 @@ internal static class Assignability
     }
 
     /// <summary>
-    /// A ref struct converted to what is not one -- an interface it implements, or the top type -- only by
-    /// boxing, which ref-structs Requirement 3.11 refuses where the conversion happens. Kept apart from
-    /// <see cref="Judge(IMistType, IMistType, TypeInterner, Int128?)"/>, which answers whether a conversion
-    /// exists at all and is asked that by overload pairing too. A union is left alone: one holding a ref
-    /// struct is refused where it is written. A derived struct boxed as an abstract its C# form cannot list
-    /// (<see cref="InheritedAbstracts"/>) is refused at the same places.
+    /// A ref struct converts to what is not one, an interface it implements or the top type, only by boxing, which
+    /// ref-structs Requirement 3.11 refuses where the conversion happens. Kept apart from
+    /// <see cref="Judge(IMistType, IMistType, TypeInterner, Int128?)"/> because overload pairing also asks that whether a
+    /// conversion exists at all. A union is left alone: one holding a ref struct is refused where it is written.
     /// </summary>
     public static MistDiagnostic? Boxing(IMistType from, IMistType to, TypeInterner interner)
     {

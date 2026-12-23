@@ -34,7 +34,11 @@ internal static partial class TypeEmitter
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 
-        if(type.DeclaringType is null)
+        var current = UnionSpecialization.Current();
+        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
+        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
+        var isTopLevel = type.DeclaringType is null && placement is null;
+        if(isTopLevel)
         {
             AccessorHolder.Forget();
         }
@@ -46,9 +50,6 @@ internal static partial class TypeEmitter
             ClassType => "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
-        var current = UnionSpecialization.Current();
-        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
-        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
         var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type,
             isAssemblyOnly: UnionSpecialization.IsAssemblyOnly((IMistType?)instance ?? type));
@@ -467,24 +468,24 @@ internal static partial class TypeEmitter
 
             if(concrete is not null)
             {
-                ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
+                ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, uses);
+                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted, uses);
                 UnknownLocationRelays.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 if(concrete is ClassType conformer)
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownAccessorRelays.Emit(conformer, writer, ref anyEmitted);
-                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
+                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted, uses);
                 }
 
-                AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, uses);
                 if(concrete is StructType structureWithSlots)
                 {
                     AsyncSlotReceiver.EmitAnswers(structureWithSlots, writer, diagnostics, ref anyEmitted);
                 }
 
-                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
+                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, uses);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
@@ -516,7 +517,7 @@ internal static partial class TypeEmitter
             writer.WriteLine("#pragma warning restore CS0660, CS0661");
         }
 
-        if(type.DeclaringType is null)
+        if(isTopLevel)
         {
             AccessorHolder.WritePending(home: null, writer);
         }

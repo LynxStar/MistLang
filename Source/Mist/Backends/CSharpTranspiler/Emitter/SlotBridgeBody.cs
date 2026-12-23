@@ -11,11 +11,21 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class SlotBridgeBody
 {
     public static void EmitForwarder(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
-        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked = null)
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked = null, VariadicUseRegistry? uses = null)
     {
-        var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
-        var called = source.ImplementedClosing is null
-            ? OverloadNames.Spelled(source) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source));
+        foreach(var width in TypeEmitter.RestatedWidths(slot, uses, type))
+        {
+            using var specialized = width?.Enter();
+            EmitAtWidth(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, unpacked);
+        }
+    }
+
+    private static void EmitAtWidth(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked)
+    {
+        var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, TypeEmitter.AtWidths(source, OverloadNames.Spelled(slot)))}";
+        var called = TypeEmitter.AtWidths(slot, source.ImplementedClosing is null
+            ? OverloadNames.Spelled(source) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source)));
         var target = called + MethodEmitter.ForwardingTypeArguments(slot, source);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution, unpacked);
         if(bridged.Add(signature))

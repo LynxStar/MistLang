@@ -1915,7 +1915,7 @@ internal static partial class BodyEmitter
         }
         else if(invocation.Receiver is MemberAccessExpression callee
             && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
-                || (lendSelectedReceiver && HasLenderSelection(callee.Receiver))))
+                || (lendSelectedReceiver && (awaitFollows || HasLenderSelection(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
             // rather than by its domain.

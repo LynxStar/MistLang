@@ -272,6 +272,27 @@ public sealed class ClosedSwitchArmTests
         return new SwitchArm(pattern.Node, pattern, null, HandBuiltModel.Literal(built.Type("Int32"), 1));
     }
 
+    [Theory]
+    [InlineData("String", 2)]
+    [InlineData("Int32", 3)]
+    public void ACatchAllAfterBothHalvesOfAnOptionalTheClosingMade_IsLeftOut(string closing, int reached)
+    {
+        var node = HandBuiltModel.Node();
+        var absence = built.Type("Void");
+        var union = new UnionType([open, built.Type("String"), absence]);
+        var result = HandBuiltModel.Literal(built.Type("Int32"), 1);
+        var arms = new[]
+        {
+            new SwitchArm(node, new TypeTestPattern(node, absence, null, absence) { UnionInput = union }, null, result),
+            Arm(built.Type("String")),
+            new SwitchArm(node, new CatchAllPattern(node, union, null), null, result),
+        };
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, union));
+    }
+
     private SwitchArm Nested(string shape, IMistType tested, int beside = 1, Field? member = null)
     {
         var node = HandBuiltModel.Node();

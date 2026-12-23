@@ -72,7 +72,7 @@ internal static partial class ConstructorWitnesses
                     .OfType<object>().Any(body => BodyEmitter.ReadsStoredFactories(body, ancestor)))));
     }
 
-    private static IEnumerable<object> StaticStorage(ConcreteType declaration)
+    internal static IEnumerable<object> StaticStorage(ConcreteType declaration)
     {
         return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => field.Initializer)
             .Concat(declaration.PropertiesList.Where(property => property.Modifiers.IsStatic).SelectMany(property => new object?[]

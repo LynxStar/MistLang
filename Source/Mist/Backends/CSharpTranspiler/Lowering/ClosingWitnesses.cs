@@ -56,8 +56,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
     [ThreadStatic]
     private static bool describes;
 
-    [ThreadStatic]
-    private static bool declares;
+    private bool declares;
 
     private readonly HashSet<TypeParameter> witnessed;
 
@@ -147,12 +146,11 @@ internal sealed partial class ClosingWitnesses : IDisposable
     {
         used = false;
         describes = false;
-        declares = false;
     }
 
     public static string Declaring(string create)
     {
-        declares = true;
+        current!.declares = true;
         return $" {{ Declared = {create} }}";
     }
 
@@ -380,6 +378,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     {
         return current?.witnessed.Contains(TypeParameterReach.Declared(parameter)) == true;
     }
+
+    private static bool Declares => current?.declares == true;
 
     public static bool HoldsLengths => current?.sized.Count > 0;
 

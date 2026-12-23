@@ -29,11 +29,11 @@ internal sealed partial class ClosingWitnesses
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths{(declares ? ", Declared = Declared" : "")} }};");
+                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths{(Declares ? ", Declared = Declared" : "")} }};");
                 writer.WriteBlankLine();
             }
 
-            if(declares)
+            if(Declares)
             {
                 writer.WriteLine($"public {TypeNames.Of("System.Func")}<object[], T> Declared {{ private get; init; }}");
                 writer.WriteBlankLine();
@@ -89,7 +89,7 @@ internal sealed partial class ClosingWitnesses
             using(writer.Block())
             {
                 var shared = StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)";
-                writer.WriteLine($"return stamp == null ? {(declares ? $"Declared == null ? {shared} : Declared(Values)" : shared)} : stamp(Values);");
+                writer.WriteLine($"return stamp == null ? {(Declares ? $"Declared == null ? {shared} : Declared(Values)" : shared)} : stamp(Values);");
             }
 
             writer.WriteBlankLine();

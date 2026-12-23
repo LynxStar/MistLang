@@ -215,7 +215,7 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<CapturedValue> FactoredCaptures(ConstructedType closing)
     {
-        if(ProgramModel.Construction.Defaultability.DeclarationOf(closing) is not { } declaration)
+        if(Defaultability.DeclarationOf(closing) is not { } declaration)
         {
             return [];
         }

@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -175,6 +176,23 @@ public sealed class ResourceTransferDecisionTests
         Assert.Same(inspected, Assert.Single(LentValues.Once(Run(shapes.Value(inspected)))));
         Assert.Empty(LentValues.Once(Declare(f.Local("w"), shapes.Propagate(Ref(named), plain))));
         Assert.Empty(LentValues.Once(Declare(f.Local("n", shapes.Integer), shapes.Propagate(f.Call(maker(plain)), plain))));
+    }
+
+    [Fact]
+    public void ATestOfAPropagatedPayloadHoldsNoSecondOwnerOfIt()
+    {
+        var shapes = new ResultModel();
+        var carrying = shapes.Result(f.Token, shapes.Text);
+        var plain = shapes.Result(shapes.Integer, shapes.Text);
+        var made = f.Call(new Method("Made", carrying, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+
+        Assert.Empty(LentValues.Once(Run(test(shapes.Propagate(Ref(new LocalVariable("r", carrying)), plain)))));
+        Assert.Same(made, Assert.Single(LentValues.Once(Run(test(shapes.Propagate(made, plain))))));
+
+        IsPatternExpression test(Expression payload)
+        {
+            return new IsPatternExpression(HandBuiltModel.Node(), payload, new PropertyPattern(HandBuiltModel.Node(), f.Token, []), f.Boolean);
+        }
     }
 
     [Fact]

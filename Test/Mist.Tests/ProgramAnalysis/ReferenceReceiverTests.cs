@@ -111,13 +111,19 @@ public sealed class ReferenceReceiverTests
     [InlineData("Int32", null)]
     public void AReceiverThatMustWidenIsAConvertedValue(string given, string? expected)
     {
-        var slot = new Method("Push", f.Integer, [], new MemberModifiers { IsClrProjected = true })
-        {
-            ClrReceiver = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
-            ProjectedBlock = new ExtensionBlock("x", "Probe", new Scope(null), null) { ResolvedReceiverType = intType },
-        };
+        var receiver = Local("n", given == "Byte" ? byteType : intType);
 
-        Assert.Equal(expected, Refused(FrameFragments.Call(slot, Local("n", given == "Byte" ? byteType : intType), 0)));
+        Assert.Equal(expected, Refused(FrameFragments.Call(taking(ByRefDirection.Ref), receiver, 0)));
+        Assert.Equal(expected, ReferenceReceivers.Temporary(FrameFragments.Call(taking(ByRefDirection.In), receiver, 0)));
+
+        Method taking(ByRefDirection direction)
+        {
+            return new Method("Push", f.Integer, [], new MemberModifiers { IsClrProjected = true })
+            {
+                ClrReceiver = f.ClrExtension(direction).ClrReceiver,
+                ProjectedBlock = new ExtensionBlock("x", "Probe", new Scope(null), null) { ResolvedReceiverType = intType },
+            };
+        }
     }
 
     [Theory]
@@ -151,6 +157,63 @@ public sealed class ReferenceReceiverTests
             f.ClrExtension(ByRefDirection.Ref), Switch(f.Point, Local("a"), where == "arm" ? awaited : Local("b")), 0, where == "arm" ? [] : [argument]);
 
         Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), null, drops));
+    }
+
+    [Theory]
+    [InlineData("getter", true)]
+    [InlineData("member-getter", true)]
+    [InlineData("indexer", true)]
+    [InlineData("getter-through-a-getter", true)]
+    [InlineData("getter-through-a-method", true)]
+    [InlineData("setter", true)]
+    [InlineData("constructor", true)]
+    [InlineData("operator", true)]
+    [InlineData("abstract-getter", false)]
+    [InlineData("getter-that-only-makes-a-lambda", false)]
+    [InlineData("assigned-getter", false)]
+    [InlineData("plain-getter", false)]
+    public void ASelectionCannotBeHeldAcrossAMemberThatAwaits(string shape, bool refused)
+    {
+        var awaiting = HandBuiltModel.Block(FrameFragments.Return(AwaitedRead()));
+        var plain = HandBuiltModel.Block(FrameFragments.Return(Make()));
+        var getter = new Property("Now", f.Point, default) { DeclaringType = f.Box, Getter = new PropertyAccessor { Body = awaiting } };
+        var written = new Property("Slot", f.Point, default)
+        {
+            DeclaringType = f.Box,
+            Getter = new PropertyAccessor { Body = shape == "setter" ? plain : awaiting },
+            Setter = new PropertyAccessor { Body = shape == "setter" ? awaiting : plain },
+        };
+        var drops = new TaskDropRegistry();
+        var add = new Operator(OperatorKind.Plus, f.Point, [], default) { DeclaringType = f.Point };
+        var build = new Constructor("Point", f.Point, [], default) { DeclaringType = f.Point };
+        drops.RecordDrop(add);
+        drops.RecordDrop(build);
+        Expression argument = shape switch
+        {
+            "getter" => Read(getter),
+            "member-getter" => new MemberAccessExpression(HandBuiltModel.Node(), Local("box", f.Box), "Now", f.Point, member: new PropertyResult(getter, f.Box, [])),
+            "indexer" => new IndexExpression(HandBuiltModel.Node(), Local("box", f.Box), HandBuiltModel.Literal(f.Integer), f.Point)
+            {
+                Indexer = new Indexer(f.Point, [], default) { DeclaringType = f.Box, Getter = new PropertyAccessor { Body = awaiting } },
+            },
+            "getter-through-a-getter" => Read(Getting(FrameFragments.Return(Read(getter)))),
+            "getter-through-a-method" => FrameFragments.Call(
+                new Method("Relay", f.Point, [], new MemberModifiers { IsStatic = true }) { Body = HandBuiltModel.Block(FrameFragments.Return(Read(getter))) }, null, 0),
+            "setter" or "assigned-getter" => FrameFragments.Assign(Read(written), Make()),
+            "constructor" => new NewExpression(HandBuiltModel.Node(), f.Point, [], build, [], []),
+            "operator" => new BinaryExpression(HandBuiltModel.Node(), Local("x"), BinaryOperatorKind.Add, Local("y"), f.Point) { Operator = add },
+            "abstract-getter" => Read(new Property("Now", f.Point, default)
+            {
+                DeclaringType = new AbstractType("INow", "Probe", new Scope(null), null, null),
+                Getter = new PropertyAccessor { Body = awaiting },
+            }),
+            "getter-that-only-makes-a-lambda" => Read(Getting(FrameFragments.Return(
+                new LambdaExpression(HandBuiltModel.Node(), [], AwaitedRead(), null, false, Function(f.Point))))),
+            _ => Read(Getting(FrameFragments.Return(Make()))),
+        };
+        var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), Switch(f.Point, Local("a"), Local("b")), 0, argument);
+
+        Assert.Equal(refused ? Awaited : null, ReferenceReceivers.Refused(call, Root(call, "method"), null, drops));
     }
 
     [Theory]
@@ -237,6 +300,16 @@ public sealed class ReferenceReceiverTests
     public void AnAcceptedReceiverThatMayBeAValueLendsATemporary(ByRefDirection direction, string shape, string? expected)
     {
         Assert.Equal(expected, ReferenceReceivers.Temporary(FrameFragments.Call(f.ClrExtension(direction), Receiver(shape), 0)));
+    }
+
+    private static PropertyReferenceExpression Read(Property property)
+    {
+        return new PropertyReferenceExpression(HandBuiltModel.Node(), property);
+    }
+
+    private Property Getting(Statement body)
+    {
+        return new Property("Outer", f.Point, default) { DeclaringType = f.Box, Getter = new PropertyAccessor { Body = HandBuiltModel.Block(body) } };
     }
 
     private InvocationExpression AwaitedRead()

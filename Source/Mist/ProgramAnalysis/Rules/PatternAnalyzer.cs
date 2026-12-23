@@ -373,13 +373,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
-        return earlier.Any(pattern => Covers(pattern, later, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
+        return earlier.Any(pattern => Covers(pattern, later, input, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
                 || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }
 
-    private static bool Covers(Pattern earlier, Pattern later, TypeInterner interner)
+    private static bool Covers(Pattern earlier, Pattern later, IMistType input, TypeInterner interner)
     {
         return earlier switch
         {
@@ -388,9 +388,9 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                 => IsAlways(
                     ConversionClassifier.Normalized(narrow.NarrowedType, interner),
                     ConversionClassifier.Normalized(wide.NarrowedType, interner)),
-            ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } }
-                when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } }
-                => SameConstant(first, second),
+            ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } wide }
+                when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } narrow }
+                => SameConstant(first, second) && (Requirement.Unrefined(input) is not UnknownType || ConversionRelation.IsIdentity(narrow.Type, wide.Type)),
             _ => false,
         };
     }

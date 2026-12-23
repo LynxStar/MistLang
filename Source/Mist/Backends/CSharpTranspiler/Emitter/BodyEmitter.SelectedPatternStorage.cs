@@ -115,12 +115,13 @@ internal static partial class BodyEmitter
         });
     }
 
-    private static string SelectedLocation(string tag, IReadOnlyList<string> locations)
+    private static string SelectedLocation(string tag, IReadOnlyList<string> locations, bool byRef = true)
     {
+        var direction = byRef ? "ref " : "";
         var location = locations[^1];
         for(var i = locations.Count - 2; i >= 0; i--)
         {
-            location = $"({tag} == {i} ? ref {locations[i]} : ref {location})";
+            location = $"({tag} == {i} ? {direction}{locations[i]} : {direction}{location})";
         }
 
         return location;
@@ -133,7 +134,7 @@ internal static partial class BodyEmitter
 
     private static bool Selectable(SwitchExpression choice, Func<Expression, bool>? acceptsLeaf = null, Func<Expression, Expression>? operand = null)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
+        var arms = PackTuplePatterns.Reached(choice).ToArray();
         return arms.Length > 0 && UnitHoisting.Substitution(choice) is null && arms.All(isSelectable);
 
         bool isSelectable(SwitchArm arm)

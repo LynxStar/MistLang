@@ -38,6 +38,9 @@ public sealed class StructAncestorArmTests
     [InlineData("struct-member")]
     [InlineData("known-closing")]
     [InlineData("unknown-closing")]
+    [InlineData("implemented-abstract")]
+    [InlineData("abstract-an-ancestor-implements-through-another")]
+    [InlineData("abstract-in-a-tuple-element")]
     public void AnArmAfterAnUnrefinedStructAncestorTest_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -53,6 +56,9 @@ public sealed class StructAncestorArmTests
     [InlineData("other-closing-of-unknown")]
     [InlineData("other-known-closing")]
     [InlineData("class-member")]
+    [InlineData("other-closing-of-an-abstract")]
+    [InlineData("abstract-closed-by-value")]
+    [InlineData("abstract-a-class-implements")]
     public void AnArmSomeValueStillReachesPastTheAncestorTest_StaysSilent(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -70,6 +76,17 @@ public sealed class StructAncestorArmTests
         var pair = slots.Refinements.Built.Interner.GetOrCreateTupleType([leaf, slots.Int]);
         var holder = HandBuiltModel.Struct("Holder");
         var boxed = HandBuiltModel.Class("Box");
+        var holds = new DeclarationFragments().Abstract("IHold");
+        var deep = new DeclarationFragments().Abstract("IDeep");
+        deep.BaseAbstractTypes.Add(holds);
+        root.BaseAbstractTypes.Add(deep);
+        classDerived.BaseAbstractTypes.Add(holds);
+        var keyed = new DeclarationFragments().Abstract("IKeyed");
+        keyed.TypeParametersList.Add(new TypeParameter("T", 0, keyed.Scope, keyed));
+        var sized = new DeclarationFragments().Abstract("ISized");
+        sized.TypeParametersList.Add(new TypeParameter("N", 0, sized.Scope, sized) { IsDependent = true, Domain = (MistType)slots.Int });
+        root.BaseAbstractTypes.Add(slots.Closed(keyed, slots.Int));
+        root.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(3)));
 
         return shape switch
         {
@@ -81,6 +98,12 @@ public sealed class StructAncestorArmTests
             "struct-member" => (holder, [Holding(holder, Test(root))], Any(holder)),
             "known-closing" => (slots.Closed(sub, slots.Literal(4)), [Test(slots.Closed(tag, slots.Literal(4)))], Any(slots.Closed(sub, slots.Literal(4)))),
             "unknown-closing" => (slots.Closed(sub, UnknownType.Instance), [Test(slots.Closed(tag, UnknownType.Instance))], Any(slots.Closed(sub, UnknownType.Instance))),
+            "implemented-abstract" => (root, [Test(slots.Closed(keyed, slots.Int))], Any(root)),
+            "abstract-an-ancestor-implements-through-another" => (leaf, [Test(holds)], Any(leaf)),
+            "abstract-in-a-tuple-element" => (pair, [new TuplePattern(HandBuiltModel.Node(), [Test(holds), Any(slots.Int)], pair, null, null)], Any(pair)),
+            "other-closing-of-an-abstract" => (root, [Test(slots.Closed(keyed, slots.Refinements.String))], Any(root)),
+            "abstract-closed-by-value" => (root, [Test(slots.Closed(sized, slots.Literal(3)))], Any(root)),
+            "abstract-a-class-implements" => (classDerived, [Test(holds)], Any(classDerived)),
             "class-ancestor" => (classDerived, [Test(classBase)], Any(classDerived)),
             "checked-member" => (leaf, [Checked(root)], Any(leaf)),
             "descendant" => (root, [Test(leaf)], Any(root)),

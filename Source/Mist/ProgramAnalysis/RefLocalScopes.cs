@@ -185,7 +185,7 @@ internal sealed class RefLocalScopes
         var depth = receiver switch
         {
             null => 0,
-            _ when call.Signature is { Modifiers.IsRef: true, ClrReceiver: { IsRef: true } taken }
+            _ when call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } taken }
                 => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
             { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
             _ => ValueDepth(receiver),

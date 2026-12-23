@@ -9,10 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class AccessorEmitter
 {
-    /// <param name="isSetter">
-    /// Which half of the member this is. Not derivable from the accessor, whose shape is identical
-    /// for a getter and a setter -- only the member knows which slot it filled.
-    /// </param>
+    /// <param name="isSetter">Not derivable from the accessor: a bodiless one has the same shape in either slot.</param>
     public static void Emit(
         PropertyAccessor accessor,
         object owner,

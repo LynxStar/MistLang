@@ -12,23 +12,18 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// Every owner of a capture evaluates its initializer exactly once, where the type is written, whether a hidden
-/// argument consumes it, a later node reads it, or nothing does. A capture that a later node reads and that no
-/// receiver or argument carries is kept in a C# local, declared before the statement that owns it and assigned
-/// where the type is written (runtime-dependent-values design, <em>Identity by value: the first delivery</em>);
-/// which captures those are is decided over the whole body before any of it is written, because the owner is
-/// emitted before its readers. A struct closing nested in another type's argument is one such reader, its factory
-/// built where the outer type is, and an element type's capture is kept where the length runs code, so the length
-/// is read after it as written. An expression lambda declares the locals its own captures are kept in inside its
-/// body, and a method group's delegate reads its value through a binding made each time the reference is
-/// evaluated, so a call made later never reads another evaluation's value. A capture nothing consumes is a discarded read where its initializer runs code,
-/// and what C# evaluates before the type is bound ahead of it so source order survives. A value-type receiver,
-/// an assignment's target, an exchange's operand and an argument passed by reference are locations, which a binding would copy: what
-/// is bound is what locates them, as <see cref="UnitHoisting"/> stores them, the owner stays where it is
-/// written, and the expression or statement holding it evaluates its capture. A call returning by reference
-/// cannot be bound either way, so it runs in place and a capture written after it rides the zero offset of
-/// <c>Unsafe.Add</c> over what it returned. A call yielding nothing has no value to wrap, so its capture is a
-/// statement ahead of it. A test evaluates its captures between the scrutinee and the type test so a failed
-/// test does not skip them.
+/// argument consumes it, a later node reads it, or nothing does; the runtime-dependent-values design (<em>Identity by
+/// value: the first delivery</em>) says where each kind of owner does so. A capture that a later node reads and that no
+/// receiver or argument carries is kept in a C# local, chosen over the whole body before any of it is written, because
+/// the owner is emitted before its readers. A struct closing nested in another type's argument is one such reader, its
+/// factory built where the outer type is, and an element type's capture is kept where the length runs code, so the
+/// length is read after it as written. An expression lambda declares its own captures' locals inside its body, and a
+/// method group's delegate reads its value through a binding made each time the reference is evaluated, so a call made
+/// later never reads another evaluation's value. What C# evaluates before the type is bound ahead of the capture so
+/// source order survives. A value-type receiver, an assignment's target, an exchange's operand and an argument passed by
+/// reference are locations, which a binding would copy, so what locates them is bound, as <see cref="UnitHoisting"/>
+/// stores them. A call returning by reference cannot be bound either way, so it runs in place and a capture written
+/// after it rides the zero offset of <c>Unsafe.Add</c> over what it returned.
 /// </summary>
 internal static partial class BodyEmitter
 {

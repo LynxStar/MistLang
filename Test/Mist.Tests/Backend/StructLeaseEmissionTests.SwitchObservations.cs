@@ -144,7 +144,7 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Empty(diagnostics);
         var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = __e1\.Next\)").Select(read => read.Value).ToList();
         Assert.Equal(2, reads.Count);
-        Assert.Single(reads.Distinct());
+        _ = Assert.Single(reads.Distinct());
         Assert.Matches(@"\(false \? __e1\.Items : default!\) is var (__e\d+) && .*\(\1 = __e1\.Items\).*\(\1 is var (__e\d+)\).* \? ref Pick\(\2\) : ref \(", code);
     }
 

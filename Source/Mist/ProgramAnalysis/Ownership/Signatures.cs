@@ -3,7 +3,7 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// The signature of everything a body can call, built for the whole program before any body is checked. A
+/// The signature of everything a body can call, as far as <see cref="SignaturePass"/> has proved it. A
 /// member with no entry proved nothing: a .NET member, or one of an ordinary type that reads no context and
 /// keeps no readonly promise. A type that declares no constructor is a member here, under the type itself. A root
 /// nothing can call has a signature too, under the root: a field's or a property's initializer, and the value of

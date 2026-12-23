@@ -14,11 +14,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// Everything a row may ask beyond its own node: the Tier each name is held at, written or the one inference
-/// is trying; how the body holds <c>this</c>; which node takes a node; where a local is declared; and the
-/// signatures of what the body calls. A row asks nothing else, and never for a body it calls (ownership-v3
-/// Requirement 21.5). <see cref="Body"/> is the root that is the member's whole body, where its
-/// <see cref="Parameters"/> end: a chain argument and an initializer are roots too, and end none.
+/// Everything a row may ask beyond its own node, and never for a body it calls (ownership-v3 Requirement 21.5).
+/// <see cref="TierOf"/> is the Tier a name writes, or the one inference is trying. <see cref="Body"/> is the
+/// root that is the member's whole body, where its <see cref="Parameters"/> end: a chain argument and an
+/// initializer are roots too, and end none.
 /// <see cref="Order"/> is source order over the roots, which is what picks one reason among several.
 /// <see cref="Context"/> holds what context holds for the body under no name of its own, each as the root of
 /// its Place with the Tier it is held at: a context type the member reads and no <c>with</c> block of the body

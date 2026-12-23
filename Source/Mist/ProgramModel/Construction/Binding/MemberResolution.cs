@@ -23,8 +23,7 @@ internal static class MemberResolution
         LookupResult Found, ConstructedType? Constructed, bool Reported);
 
     /// <param name="type">
-    /// The type as written at the use site. Members are declared on the generic DEFINITION, so that
-    /// is what the lookup runs against, and the construction is handed back because it supplies the
+    /// The type as written at the use site. Its construction is handed back because it supplies the
     /// arguments any answer has to be substituted against.
     /// </param>
     /// <param name="callSite">

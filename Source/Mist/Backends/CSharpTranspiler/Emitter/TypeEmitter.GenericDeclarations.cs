@@ -31,8 +31,6 @@ internal static partial class TypeEmitter
     {
         var lifted = SlotLift.Lifted(type);
 
-        // A specialization declares the pack's expansion in the pack's place, which is what makes
-        // it a C# generic of a definite width.
         var declared = Monomorph.InScope() is { } monomorph && monomorph.Owns(type.TypeParametersList)
             ? monomorph.Parameters(type.TypeParametersList)
             : IsSpecializing(type) ? SlotAnchors.Own(type) : type.TypeParametersList;
@@ -42,9 +40,8 @@ internal static partial class TypeEmitter
     }
 
     /// <summary>
-    /// The registered name is not a C# identifier, so nothing may emit it verbatim -- a
-    /// declaration names its parameters instead (<see cref="EmitTypeName"/>) and a constructor
-    /// names neither.
+    /// The registered name is not a C# identifier, so nothing may emit it verbatim: a constructor takes
+    /// this name and a declaration adds its parameters (<see cref="EmitTypeName"/>).
     /// </summary>
     internal static string CleanName(MemberType type)
     {

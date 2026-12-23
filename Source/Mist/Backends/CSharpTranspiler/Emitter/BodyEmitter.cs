@@ -466,6 +466,7 @@ internal static partial class BodyEmitter
     private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var task = EndedValues.Owed(discarded);
+        using var apart = EvaluateApart(task, writer, diagnostics);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
@@ -529,9 +530,19 @@ internal static partial class BodyEmitter
         if(statement is LocalDeclarationStatement local)
         {
             EmitStoredLocal(local, writer, diagnostics, awaitFollows);
-            return;
         }
+        else if(((statement as ExpressionStatement)?.Expression ?? (statement as ReturnStatement)?.Value) is { } root)
+        {
+            EmitApart(root, () => EmitEvaluated(statement, writer, diagnostics), writer, diagnostics);
+        }
+        else
+        {
+            EmitEvaluated(statement, writer, diagnostics);
+        }
+    }
 
+    private static void EmitEvaluated(Statement statement, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         using var position = Evaluating(statement);
         using var emitting = Emitting(statement);
         if(statement is not IfStatement)
@@ -799,7 +810,7 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            EmitLoopTest(whileStmt.Condition, writer, diagnostics);
+            EmitLoopTest(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
             EmitBlock(whileStmt.Body, writer, diagnostics);
         }
     }
@@ -1020,6 +1031,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedArgument(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
         if(!blockingAwaits && UnsafeReach.SuspendsWithinAccess(expression))
@@ -1769,7 +1781,7 @@ internal static partial class BodyEmitter
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
-                        ?? HiddenBaseCall.ReceiverType(functionTarget.Type, functionRef.Method)
+                        ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method, spellsQualified: true)) is { } baseTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
@@ -2036,7 +2048,7 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
-            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)
+            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver, invocation.Method)
                 ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
         {
             EmitMemberAccess(hiddenCallee,

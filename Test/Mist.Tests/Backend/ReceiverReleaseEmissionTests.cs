@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -217,6 +218,127 @@ public sealed class ReceiverReleaseEmissionTests
         AssertInOrder(emitted, "Sink.MakeLease()", ".Count()", "finally", ".Drop();", "= __e", "await later");
         Assert.DoesNotContain("__e1 = true;", emitted, StringComparison.Ordinal);
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("expression")]
+    [InlineData("return")]
+    [InlineData("lambda")]
+    public void AStackOnlyReceiverMadeAfterTheAwaitOfItsStatementIsDeclaredAfterIt(string form)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var two = new Method("Two", f.Int32, [new Parameter("a", f.Int32), new Parameter("b", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var call = f.Call(two, Drop(f.Local("pending", f.ValueTaskOf(f.Int32))), OnLease(count));
+        var returns = f.Model.Interner.GetOrCreateFunctionType([], f.ValueTaskOf(f.Int32));
+        Statement statement = form switch
+        {
+            "expression" => Run(call),
+            "return" => Return(call),
+            _ => Declare(f.Local("made", returns), new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, returns) { IsAsync = true }),
+        };
+
+        var emitted = EmitSuspending(statement);
+
+        Assert.Matches(@"(?s)await pending;.*Lease (__e\d+) = Sink\.MakeLease\(\);.*try.*Sink\.Two\(__e\d+, \1\.Count\(\)\);.*finally.*\1\.Drop\(\);", emitted);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Fact]
+    public void ATaskLeftToItsScopeIsStartedInsideTheRegionOfItsStackOnlyReceiver()
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var later = new Method("Later", f.Task, [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var emitted = EmitSuspending(Run(f.Call(later, OnLease(count))), Run(f.Call(f.Take, Ref(f.Local("next")))));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", ".Drop();", "Sink.Take(next);", "await __e");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("if", true)]
+    [InlineData("while", true)]
+    [InlineData("for", true)]
+    [InlineData("if", false)]
+    public void AStackOnlyArgumentLentToAConditionEndsBeforeABodyThatAwaits(string statement, bool awaits)
+    {
+        var frozen = new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen);
+        var look = new Method("Look", f.Boolean, [new Parameter("l", f.Lease, frozen)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var condition = f.Call(look, f.Call(new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }));
+        var body = awaits ? HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))) : Branch("body");
+
+        var emitted = EmitSuspending(statement switch
+        {
+            "if" => new IfStatement(condition, body, null),
+            "while" => new WhileStatement(condition, body),
+            _ => new ForStatement(null, condition, null, body),
+        });
+
+        string[] order = awaits ? ["Sink.MakeLease()", ".Drop();", "await pending"] : ["Sink.MakeLease()", "Sink.Take(body);", ".Drop();"];
+        AssertInOrder(emitted, order);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStackOnlyReceiverOfAForStepEndsWithTheStepWhereTheBodyAwaits(bool awaits)
+    {
+        var body = awaits ? HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))) : Branch("body");
+
+        var emitted = EmitSuspending(new ForStatement(null, HandBuiltModel.Literal(f.Boolean, true), LeaseReady(), body));
+
+        string[] order = awaits
+            ? ["while (true)", "await pending", "Sink.MakeLease()", ".Drop();"]
+            : ["__e1 = default!;", "for (; true; ", "Sink.MakeLease()", ".Drop();", "Sink.Take(body);"];
+        AssertInOrder(emitted, order);
+        Assert.Equal(awaits, !emitted.Contains("__e1 = default!;\nvar __e2 = false;\ntry\n{\nfor", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("while")]
+    [InlineData("for")]
+    public void ABindingOfALoopConditionOutlivesTheStackOnlyReceiverItWasReadFrom(string loop)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), new TypeTestPattern(HandBuiltModel.Node(), f.Int32, binding), f.Boolean);
+        var body = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Take, Ref(binding))));
+
+        var emitted = EmitSuspending(loop == "while"
+            ? new WhileStatement(condition, body, conditionBinds: true)
+            : new ForStatement(null, condition, null, body));
+
+        AssertInOrder(emitted, "while (true)", "int n = default!;", "Sink.MakeLease()", "n = __e", ".Drop();", "break;", "await pending", "Sink.Take(n);");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("while", false)]
+    [InlineData("for", false)]
+    [InlineData("if", false)]
+    [InlineData("while", true)]
+    [InlineData("for", true)]
+    [InlineData("if", true)]
+    public void AConditionThatAwaitsBeforeItsStackOnlyReceiverIsEvaluatedOnceAndKeepsItsBinding(string statement, bool chained)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        var node = HandBuiltModel.Node();
+        Expression condition = chained
+            ? new BinaryExpression(node, Drop(f.Local("tested", f.ValueTaskOf(f.Boolean))), BinaryOperatorKind.LogicalAnd, f.Is(OnLease(count), binding), f.Boolean)
+            : f.Is(new BinaryExpression(node, Drop(f.Local("tested", f.ValueTaskOf(f.Int32))), BinaryOperatorKind.Add, OnLease(count), f.Int32), binding);
+        var body = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Take, Ref(binding))));
+
+        var emitted = EmitSuspending(statement switch
+        {
+            "while" => new WhileStatement(condition, body, conditionBinds: true),
+            "for" => new ForStatement(null, condition, null, body),
+            _ => new IfStatement(condition, body, null, conditionBinds: true),
+        });
+
+        AssertInOrder(emitted, "int n = default!;", "await tested", "Sink.MakeLease()", "n = __e", ".Drop();", "await pending", "Sink.Take(n);");
+        Assert.All(new[] { "await tested", "Sink.MakeLease()", ".Drop();" }, once => Assert.Equal(1, emitted.Split(once).Length - 1));
     }
 
     private TupleLiteralExpression Paired(Expression first, bool typed)

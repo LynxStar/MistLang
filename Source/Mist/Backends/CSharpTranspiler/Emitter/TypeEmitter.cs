@@ -407,7 +407,7 @@ internal static partial class TypeEmitter
                 using var written = DependentCarrierNames.WritingInto(type);
                 using var qualified = inherited.Explicit || inherited.SelfName is not null ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
-                using var restating = DefaultMemberDuplication.Writing(inherited);
+                using var restating = DefaultMemberDuplication.Writing(concrete!, inherited);
                 if(inherited.Forwarded)
                 {
                     SeparateMember(writer, ref anyEmitted);

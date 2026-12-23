@@ -259,6 +259,24 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCompletedFormOfAQualifiedMembersCopyIsNoMoreVisibleThanTheCopy(bool isStruct)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        MemberType owner = isStruct ? declarations.DeclareStruct("Answering") : declarations.Declare("Answering", Accessibility.Public);
+        declarations.DropTaskIn(declarations.Qualified(owner));
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var emitted = declarations.Emit(owner);
+
+        Assert.Matches(@"internal (readonly )?int __Run_Answering0\u01C0Completed__Probe_Hidden\(", emitted);
+        Assert.Matches(@"public (readonly )?int __Run_Answering0\u01C0Completed__Standard_Int32\(", emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("called", true)]
     [InlineData("called through a generic helper", true)]
     [InlineData("not called", false)]

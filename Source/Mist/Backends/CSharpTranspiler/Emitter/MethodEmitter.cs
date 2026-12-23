@@ -140,7 +140,7 @@ internal static class MethodEmitter
         var promoted = closing is null ? null : PromotedSlot(method, closing);
         if(promoted is { Slot: var awaited } && self is ConcreteType completer)
         {
-            EmitCompletedForm(completer, method, awaited, hidden!, copy, receiver is null && emitReadonly, writer, diagnostics);
+            EmitCompletedForm(completer, method, awaited, hidden!, copy, declared.Accessibility, receiver is null && emitReadonly, writer, diagnostics);
         }
 
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
@@ -183,14 +183,15 @@ internal static class MethodEmitter
     }
 
     private static void EmitCompletedForm(
-        ConcreteType owner, Method method, Method slot, string hidden, IReadOnlyList<IMistType>? copy, bool isReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
+        ConcreteType owner, Method method, Method slot, string hidden, IReadOnlyList<IMistType>? copy, Accessibility accessibility, bool isReadonly,
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
         _ = EmitSignature(method, diagnostics, out var callName, hidden);
         var signature = EmitSignature(method, diagnostics, out _, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy), completes: slot);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(slot, parameter, method, index)));
         writer.WriteBlankLine();
-        SlotBridgeBody.Emit(owner, method, writer, string.Join(" ", ConstraintLines(method).Prepend($"public {(isReadonly ? "readonly " : "")}{signature}")),
+        SlotBridgeBody.Emit(owner, method, writer, string.Join(" ", ConstraintLines(method).Prepend($"{MemberModifierEmitter.Spell(accessibility)}{(isReadonly ? "readonly " : "")}{signature}")),
             callName, string.Join(", ", arguments));
     }
 

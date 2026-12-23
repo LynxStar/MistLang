@@ -77,6 +77,12 @@ internal sealed class DispatchedUnionDeclarations
         return Run(owner, writesUnion: true, Returning(Literal(integer, 6L)), closing: Contract);
     }
 
+    public void DropTaskIn(Method method)
+    {
+        _ = built.Model.RegisterType(new ClassType("Task<>", "Standard", new Scope(null), null, null));
+        built.Model.TaskDrops.RecordDrop(method);
+    }
+
     public StructType DeclareStruct(string name)
     {
         var type = new StructType(name, "Probe", new Scope(null), null, null) { Assembly = assembly, Modifiers = Public };
@@ -113,6 +119,7 @@ internal sealed class DispatchedUnionDeclarations
 
     public string Emit(MemberType type)
     {
+        using var promotion = AsyncPromotion.Enter(built.Model);
         using var specialization = Enter();
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();

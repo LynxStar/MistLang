@@ -73,25 +73,20 @@ internal static class DynamicOperands
     }
 
     /// <summary>
-    /// The lambdas such a constructor is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
+    /// The lambdas a constructor of a generic emitted once is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
     /// </summary>
-    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument, Parameter parameter, Method? callee)
+    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument)
     {
-        return TakesNominalClosing(parameter, callee) ? handed(argument) : [];
-
-        static IEnumerable<LambdaExpression> handed(Expression value)
+        return Operands.Selected(argument).SelectMany(each => each switch
         {
-            return Operands.Selected(value).SelectMany(each => each switch
-            {
-                LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
-                    when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
-                TupleLiteralExpression tuple => tuple.Elements.SelectMany(handed),
-                _ => Enumerable.Empty<LambdaExpression>(),
-            });
-        }
+            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
+                when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
+            TupleLiteralExpression tuple => tuple.Elements.SelectMany(NominalLambdas),
+            _ => Enumerable.Empty<LambdaExpression>(),
+        });
     }
 
-    private static bool TakesNominalClosing(Parameter parameter, Method? callee)
+    public static bool TakesNominalClosing(Parameter parameter, Method? callee)
     {
         return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
             && TypeParameterReach.Carried(parameter.Type).Count > 0;

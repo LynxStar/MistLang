@@ -22,18 +22,33 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static HashSet<LambdaExpression>? nominalLambdas;
 
-    private static NominalScope HandingNominally(IEnumerable<LambdaExpression> lambdas)
+    [ThreadStatic]
+    private static Expression? nominalArgument;
+
+    private static NominalScope? HandingNominally(Expression argument, Parameter parameter, Method? callee)
     {
-        var enclosing = nominalLambdas;
-        nominalLambdas = new HashSet<LambdaExpression>(lambdas, ReferenceEqualityComparer.Instance);
-        return new NominalScope(enclosing);
+        if(!DynamicOperands.TakesNominalClosing(parameter, callee))
+        {
+            return null;
+        }
+
+        var scope = new NominalScope(nominalLambdas, nominalArgument);
+        nominalLambdas = new HashSet<LambdaExpression>(DynamicOperands.NominalLambdas(argument), ReferenceEqualityComparer.Instance);
+        nominalArgument = argument;
+        return scope;
     }
 
-    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing) : IDisposable
+    private static string PinnedNominally(Expression argument, IMistType slot, string pinned)
+    {
+        return ReferenceEquals(argument, nominalArgument) && pinned == TypeNameEmitter.Emit(slot) ? TypeNameEmitter.EmitNominal(slot) : pinned;
+    }
+
+    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing, Expression? enclosingArgument) : IDisposable
     {
         public void Dispose()
         {
             nominalLambdas = enclosing;
+            nominalArgument = enclosingArgument;
         }
     }
 

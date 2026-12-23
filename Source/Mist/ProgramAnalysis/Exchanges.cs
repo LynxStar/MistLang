@@ -3,10 +3,8 @@ using Mist.ProgramModel.Model.Expressions;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What an exchange operator stores, as the target and value pairs a rule judging <c>target = value</c> already
-/// judges: a swap stores each operand's old value in the other, and a replace stores its value in its slot. A take
-/// is the assignment of a replace (<see cref="ReplaceExpression"/>), so its receiving location is an ordinary
-/// assignment's target.
+/// What an exchange operator stores, as the pairs a rule judging <c>target = value</c> already judges. A take is the
+/// assignment of a replace (<see cref="ReplaceExpression"/>), so its receiving location is an ordinary assignment's target.
 /// </summary>
 internal static class Exchanges
 {

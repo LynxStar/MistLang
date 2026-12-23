@@ -39,6 +39,7 @@ public sealed class NarrowedArmTests
     [InlineData("member-property-after-its-whole-constituent")]
     [InlineData("member-property-below-two-members")]
     [InlineData("member-property-beside-the-test-of-its-holder")]
+    [InlineData("list-property-after-its-whole-constituent")]
     public void AnArmHeldWithinItsOwnType_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -78,6 +79,22 @@ public sealed class NarrowedArmTests
     [InlineData("tuple-property-beside-a-tested-open-parameter", true)]
     [InlineData("tuple-property-beside-a-tested-open-parameter-after-another-value", false)]
     [InlineData("tuple-open-parameter-left-whole-after-its-test", false)]
+    [InlineData("open-parameter-property-twice", true)]
+    [InlineData("open-parameter-disjunction", true)]
+    [InlineData("open-parameter-constant-after-a-disjunction-of-types", true)]
+    [InlineData("open-parameter-type-after-the-parameter", true)]
+    [InlineData("open-parameter-type-after-another", false)]
+    [InlineData("open-parameter-parameter-after-a-type", false)]
+    [InlineData("open-member-type-twice", true)]
+    [InlineData("open-member-constant-of-its-tested-type", true)]
+    [InlineData("open-member-constant-after-a-bare-constant-of-another-type", false)]
+    [InlineData("open-list-constant-of-its-tested-type", true)]
+    [InlineData("open-list-constant-after-another-value", false)]
+    [InlineData("open-list-longer-than-the-earlier", false)]
+    [InlineData("open-list-after-an-open-prefix", true)]
+    [InlineData("open-list-open-after-a-closed-one", false)]
+    [InlineData("open-list-open-after-a-longer-suffix", false)]
+    [InlineData("open-list-type-after-a-disjunction-holding-it", true)]
     public void AnArmOverATypeParameter_IsUnreachableOnlyWhereOneBodyServesEveryClosing(string shape, bool isCovered)
     {
         var (input, earlier, later) = Arms(shape);
@@ -147,6 +164,23 @@ public sealed class NarrowedArmTests
                 [new PropertySubpattern(HandBuiltModel.Node(), property.Name, pattern, property.Type, new PropertyResult(property, hold, []))], typeTest: head);
         }
 
+        var content = new Property("Raw", open, new MemberModifiers()) { DeclaringType = hold, Getter = new PropertyAccessor { IsAuto = true } };
+
+        PropertyPattern raw(Pattern pattern)
+        {
+            return member(content, pattern);
+        }
+
+        ListPattern items(IMistType element, params Pattern?[] elements)
+        {
+            return new ListPattern(HandBuiltModel.Node(), [.. elements.Select(each => new ListPatternElement(each, each is null, each is null ? null : element))], unknown);
+        }
+
+        ConjunctionPattern wideOne(int value = 1)
+        {
+            return both(test(h.Built.Type("Int64")), h.Compare(open, ComparisonKind.Equal, value));
+        }
+
         var whole = new CatchAllPattern(HandBuiltModel.Node(), integer, null);
         var one = h.Compare(integer, ComparisonKind.Equal, 1);
         var petPair = new TupleType([pets, integer]);
@@ -214,6 +248,20 @@ public sealed class NarrowedArmTests
             "member-test-after-a-property" => (hold, [member(pet, three(dog, dog))], member(pet, test(dog, dog))),
             "member-property-after-a-negated-disjunction"
                 => (hold, [member(pet, new NegatedPattern(HandBuiltModel.Node(), pets, any(pets, test(integer, integer), three(dog, dog))))], member(pet, three(dog, dog))),
+            "list-property-after-its-whole-constituent" => (unknown, [items(pets, test(dog, dog))], items(pets, three(dog, dog))),
+            "open-parameter-type-after-the-parameter" => (open, [test(open)], three(dog)),
+            "open-parameter-type-after-another" => (open, [test(cat)], three(dog)),
+            "open-parameter-parameter-after-a-type" => (open, [test(dog)], test(open)),
+            "open-member-type-twice" => (hold, [raw(test(wide))], raw(test(wide))),
+            "open-member-constant-of-its-tested-type" => (hold, [raw(wideOne())], raw(both(test(wide), h.Compare(open, ComparisonKind.Equal, h.Literal(1L, wide))))),
+            "open-member-constant-after-a-bare-constant-of-another-type" => (hold, [raw(h.Compare(open, ComparisonKind.Equal, 1))], raw(wideOne())),
+            "open-list-constant-of-its-tested-type" => (unknown, [items(open, wideOne())], items(open, h.Compare(open, ComparisonKind.Equal, h.Literal(1L, wide)))),
+            "open-list-constant-after-another-value" => (unknown, [items(open, wideOne(2))], items(open, wideOne())),
+            "open-list-longer-than-the-earlier" => (unknown, [items(open, test(wide))], items(open, test(wide), test(wide))),
+            "open-list-after-an-open-prefix" => (unknown, [items(open, test(wide), null)], items(open, wideOne(), test(dog))),
+            "open-list-open-after-a-closed-one" => (unknown, [items(open, test(wide))], items(open, test(wide), null)),
+            "open-list-open-after-a-longer-suffix" => (unknown, [items(open, null, test(wide))], items(open, test(wide), null)),
+            "open-list-type-after-a-disjunction-holding-it" => (unknown, [items(open, any(open, test(wide), test(dog)))], items(open, three(dog))),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

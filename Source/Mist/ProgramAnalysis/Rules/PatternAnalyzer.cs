@@ -383,7 +383,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         foreach(var arm in switchExpression.Arms)
         {
-            if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner, parameter => context.Model.SharedBodies.Holds(parameter)) is { } descriptor)
+            if(ArmFinding(covering, arm.Pattern, switchExpression.Scrutinee.Type, context.Model.TypeInterner, context.Model.HasSharedBody) is { } descriptor)
             {
                 context.Report(descriptor, arm.Node, [switchExpression.Scrutinee]);
             }

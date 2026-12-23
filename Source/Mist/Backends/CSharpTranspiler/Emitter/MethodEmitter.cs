@@ -253,14 +253,15 @@ internal static class MethodEmitter
         writer.WriteBlankLine();
     }
 
-    private static void EmitCopyingForm(Method method, IMistType receiver, string? name, string modifiers, bool fills, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitCopyingForm(
+        Method method, IMistType receiver, string? name, string modifiers, bool fills, CSharpWriter writer, DiagnosticBag diagnostics, Method? member = null)
     {
         writer.WriteLine(modifiers + EmitSignature(method, diagnostics, out var callName, name));
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
         var type = TypeNameEmitter.Emit(receiver);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(method, parameter, null, index)))
-            .Prepend(BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(type)}(this)", receiver, AsyncPromotion.Declaration(method)));
+            .Prepend(BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(type)}(this)", receiver, member ?? AsyncPromotion.Declaration(method)));
         writer.WriteLine($"    => {type}.{callName}({string.Join(", ", arguments)});");
         writer.WriteBlankLine();
     }
@@ -398,9 +399,14 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
+    internal static bool HidesParameters(Method method)
+    {
+        return HiddenParameters(method).Count > 0;
+    }
+
     internal static bool TakesOnlyDeclared(Method method)
     {
-        return HiddenParameters(method).Count == 0;
+        return !HidesParameters(method);
     }
 
     internal static List<string> HiddenParameters(Method method)

@@ -187,10 +187,15 @@ internal static partial class UnitHoisting
             || (expression is SwitchExpression choice && (includeRelevantBindings ? BodyEmitter.SwitchOwns(choice) : BodyEmitter.SwitchNeedsHandoff(choice)))
             || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression, needsStatement: inlineSpreads).Any()
-            || BodyEmitter.SavesHeldCompoundTarget(expression)
+            || BodyEmitter.SavesHeldCompoundTarget(expression) || StoresPresentLate(expression) || AwaitsBeforeNamedPlace(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
             || (!inlineClones && (PlaceDeferral(operands, expression) >= 0 || DefersOnItsPath(expression, operands)))
             || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings, inlineSpreads));
+    }
+
+    private static bool StoresPresentLate(Expression expression)
+    {
+        return expression is AssignmentExpression { IsCoalescing: true } && BodyEmitter.ReplaysLentReceiver(expression);
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
@@ -391,7 +396,7 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            if(replaysPattern && expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } update)
+            if(replaysPattern && expression is CompoundAssignmentExpression { Value: not FlagChangeExpression, Target: not IndexExpression } update)
             {
                 Steps.Add(new Step(update.Target, StepKind.ReadCompoundTarget));
             }
@@ -400,7 +405,7 @@ internal static partial class UnitHoisting
             var conditionalClones = cloneBoundary >= 0 && operands[cloneBoundary].Conditional;
             var lower = (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment
-                    && (TaggedOptional.VoidArm(assignment.Target.Type) is not null || BodyEmitter.TracksCoalescingTarget(assignment.Target)))
+                    && (TaggedOptional.VoidArm(assignment.Target.Type) is not null || BodyEmitter.TracksCoalescingTarget(assignment.Target) || StoresPresentLate(assignment)))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || (expression is SwitchExpression or CoalesceExpression
                     && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
@@ -453,6 +458,7 @@ internal static partial class UnitHoisting
                 ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
                 : -1;
             var deferral = inlineClones ? -1 : PlaceDeferral(operands, owner);
+            var awaitsFirst = owner is not null && AwaitsBeforeNamedPlace(owner) ? operands.Count - 1 : -1;
             var starts = new int[operands.Count + 1];
             var last = -1;
 
@@ -462,7 +468,7 @@ internal static partial class UnitHoisting
                 var operand = operands[i];
                 var initializer = operand.Initializer;
                 if(!operand.Conditional && VisitOperand(operands, i, suspension, i <= cloneBoundary,
-                    inlineClones || initializer, !initializer && (spillAwait || (i > 0 && i == resumeAfter)), i == deferral))
+                    inlineClones || initializer, !initializer && (spillAwait || i == awaitsFirst || (i > 0 && i == resumeAfter)), i == deferral))
                 {
                     last = i;
                 }

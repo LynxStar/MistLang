@@ -159,7 +159,7 @@ internal sealed class ConformanceBuilder
             {
                 var substitution = TypeSubstitution.ForMember(null, found, interner);
 
-                if(OverloadSignature.TypeOf(propertySlot.Type) is { } type
+                if(OverloadSignature.TypeOf(slot.Fill(propertySlot.Type)) is { } type
                     && type == OverloadSignature.TypeOf(substitution.Apply(found.Property.Type, interner)))
                 {
                     mappings.Add(new PropertyMapping(found.Property, propertySlot, slot.Declarer));
@@ -167,15 +167,16 @@ internal sealed class ConformanceBuilder
             }
             else if(slot.Method is { } methodSlot && source is MethodGroupResult sources)
             {
+                var filled = Close(methodSlot, slot.Fill);
                 var matching = sources.Methods.Where(candidate =>
                 {
                     var path = sources.Paths?.GetValueOrDefault(candidate);
                     var substitution = TypeSubstitution.ForPath(null, path, interner);
 
                     return SlotSignatures.SameReturnPassing(methodSlot.Modifiers, candidate.Modifiers)
-                        && OverloadSignature.Of(methodSlot, TypeSubstitution.Empty, interner, exactPassing: true) is { } signature
+                        && OverloadSignature.Of(filled, TypeSubstitution.Empty, interner, exactPassing: true) is { } signature
                         && signature == OverloadSignature.Of(candidate, substitution, interner, exactPassing: true)
-                        && OverloadSignature.TypeOf(methodSlot.ReturnType, methodSlot.TypeParametersList) is { } returnType
+                        && OverloadSignature.TypeOf(filled.ReturnType, filled.TypeParametersList) is { } returnType
                         && returnType == OverloadSignature.TypeOf(substitution.Apply(candidate.ReturnType, interner), candidate.TypeParametersList);
                 }).Take(2).ToList();
 
@@ -198,12 +199,17 @@ internal sealed class ConformanceBuilder
         return mappings;
     }
 
+    /// <summary>
+    /// A slot that has type parameters of its own is filled only for the comparison with the mapped member. The mapping
+    /// keeps the slot as declared, because its construction is what tells the backend that the type is the slot's.
+    /// </summary>
     private List<Slot> FindSlots(ConcreteType conformer, IMistType named, string name)
     {
         var slots = new List<Slot>();
         var interner = context.ProgramModel.TypeInterner;
         var reached = AbstractInheritance.Reached([named], interner).ToList();
         var fillers = TypeSlots.Closing(conformer, reached.Select(each => each.Definition));
+        var parameterized = reached.Exists(each => each.Definition.TypeSlotsList.Exists(slot => slot.TypeParametersList.Count > 0));
 
         foreach(var (declarer, definition, closing) in reached)
         {
@@ -211,23 +217,32 @@ internal sealed class ConformanceBuilder
 
             foreach(var method in definition.MethodsList.Where(method => method.Name == name))
             {
-                slots.Add(new Slot(declarer, Close(method, substitution), null, method));
+                slots.Add(new Slot(declarer, Close(method, close), null, fill, method));
             }
 
             foreach(var property in definition.PropertiesList.Where(property => property.Name == name))
             {
-                slots.Add(new Slot(declarer, null, Close(property, substitution)));
+                slots.Add(new Slot(declarer, null, Close(property, close), fill));
+            }
+
+            IMistType close(IMistType type)
+            {
+                return substitution.Apply(type, interner);
+            }
+
+            IMistType fill(IMistType type)
+            {
+                return parameterized ? TypeSlots.Applied(type, declarer, conformer) : type;
             }
         }
 
         return slots;
     }
 
-    private Method Close(Method method, TypeSubstitution substitution)
+    private static Method Close(Method method, Func<IMistType, IMistType> close)
     {
-        var interner = context.ProgramModel.TypeInterner;
-        var returnType = substitution.Apply(method.ReturnType, interner);
-        var parameters = method.ParametersList.ConvertAll(parameter => Close(parameter, substitution));
+        var returnType = close(method.ReturnType);
+        var parameters = method.ParametersList.ConvertAll(parameter => Close(parameter, close));
 
         if(ReferenceEquals(returnType, method.ReturnType)
             && parameters.Zip(method.ParametersList).All(pair => ReferenceEquals(pair.First, pair.Second)))
@@ -257,9 +272,9 @@ internal sealed class ConformanceBuilder
         return closed;
     }
 
-    private Parameter Close(Parameter parameter, TypeSubstitution substitution)
+    private static Parameter Close(Parameter parameter, Func<IMistType, IMistType> close)
     {
-        var type = substitution.Apply(parameter.Type, context.ProgramModel.TypeInterner);
+        var type = close(parameter.Type);
 
         if(ReferenceEquals(type, parameter.Type))
         {
@@ -282,9 +297,9 @@ internal sealed class ConformanceBuilder
         return closed;
     }
 
-    private Property Close(Property property, TypeSubstitution substitution)
+    private static Property Close(Property property, Func<IMistType, IMistType> close)
     {
-        var type = substitution.Apply(property.Type, context.ProgramModel.TypeInterner);
+        var type = close(property.Type);
 
         if(ReferenceEquals(type, property.Type))
         {
@@ -305,5 +320,5 @@ internal sealed class ConformanceBuilder
         return closed;
     }
 
-    private sealed record Slot(IMistType Declarer, Method? Method, Property? Property, Method? Declared = null);
+    private sealed record Slot(IMistType Declarer, Method? Method, Property? Property, Func<IMistType, IMistType> Fill, Method? Declared = null);
 }

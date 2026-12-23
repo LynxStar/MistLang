@@ -1831,7 +1831,7 @@ internal static partial class BodyEmitter
             case VoidLiteralExpression voidLiteral:
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
-                        ? "null"
+                        ? EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(voidLiteral.Type))
                         : $"{TypeNames.Of("Standard.Void")}.Instance");
                 break;
 
@@ -1879,7 +1879,7 @@ internal static partial class BodyEmitter
     {
         if(OptionalUnion.IsOptional(type))
         {
-            return "null";
+            return EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(type));
         }
 
         if(type is not ConcreteType { IsIntrinsic: true })

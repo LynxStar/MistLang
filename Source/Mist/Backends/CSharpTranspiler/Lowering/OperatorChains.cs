@@ -81,9 +81,9 @@ internal static class OperatorChains
     private static bool IsValueOf(IMistType value, IMistType held)
     {
         return ConversionRelation.CloneSourceOf(value) is not null
-            ? ConversionRelation.IsWithinAsItself(value, held) || ConversionRelation.IsWithinAsItself(held, value)
+            ? ConversionRelation.IsWithinAsItself(value, held) || ConversionRelation.IsWithinAsItself(held, value) || ConversionRelation.CopiesAClone(held, value)
             : EnumClosings.Declared(value) is null
-                && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null));
+                && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null) || ConversionRelation.CopiesAClone(held, value));
     }
 
     private static bool Holds(IMistType target, IMistType held)

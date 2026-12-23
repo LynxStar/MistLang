@@ -48,6 +48,12 @@ internal static partial class BodyEmitter
             return equated;
         }
 
+        if(ComparesOnlyPresent(comparison))
+        {
+            var narrowed = TemporaryName();
+            return $"{value} is {{ }} {narrowed} && {narrowed} == {Render(variant, diagnostics)}";
+        }
+
         if(held is not UnionType && !OperatorChains.EntersInterface(held) && EnteringChain(variant.Type, held) is var (entering, entered))
         {
             return $"{value} == (({TypeNameEmitter.Emit(held)}){entering}{RenderAt(variant, PrefixPrecedence, diagnostics)}{entered})";
@@ -75,10 +81,17 @@ internal static partial class BodyEmitter
     private static string? ValueTest(string value, IMistType held, bool isOptional, Expression variant, DiagnosticBag diagnostics)
     {
         if(EmittedType.Definition(held) is not (ClassType or StructType or AbstractType) || EmittedType.IsPrimitive(held)
-            || ConversionRelation.CloneSourceOf(held) is not null || ConversionRelation.IsWithinAsItself(variant.Type, held)
+            || ConversionRelation.IsWithinAsItself(variant.Type, held)
             || TypeNameEmitter.Emit(held) == TypeNameEmitter.Dynamic
-            || OperatorChains.ToValueOf(variant.Type, held) is not { } steps
-            || Comparing(held, steps[^1], variant.Type).Any(candidate => ReachesUnaided(candidate, steps, held, isOptional, variant.Type)))
+            || OperatorChains.ToValueOf(variant.Type, held) is not { } steps)
+        {
+            return null;
+        }
+
+        var candidates = Comparing(held, steps[^1], variant.Type).ToList();
+        var isNewtype = ConversionRelation.CloneSourceOf(held) is not null;
+
+        if((isNewtype && candidates.Count == 0) || candidates.Exists(candidate => ReachesUnaided(candidate, steps, held, isOptional, variant.Type)))
         {
             return null;
         }
@@ -86,9 +99,10 @@ internal static partial class BodyEmitter
         var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
         var constant = $"{casts}{RenderAt(variant, PrefixPrecedence, diagnostics)}";
 
-        if(Unaliased(TypeNameEmitter.Closed(steps[^1])) is UnionType union && !OptionalUnion.IsOptional(union))
+        if(Unaliased(TypeNameEmitter.Closed(steps[^1])) is UnionType union && !OptionalUnion.IsOptional(union)
+            && !candidates.Exists(candidate => Unaliased(TypeNameEmitter.Closed(candidate.ParameterTypes[1])) is UnionType))
         {
-            return PayloadTest(value, $"({constant}).Payload", OperatorChains.HeldValues(union, held));
+            return PayloadTest(value, $"({constant}).Payload", OperatorChains.HeldValues(union, held), isNewtype ? held : null);
         }
 
         if(!isOptional && Equated(value, held, $"({constant})", steps[^1]) is { } equated)
@@ -108,12 +122,12 @@ internal static partial class BodyEmitter
         return $"object.Equals({value}, {constant})";
     }
 
-    private static string PayloadTest(string value, string payload, IEnumerable<IMistType> comparing)
+    private static string PayloadTest(string value, string payload, IEnumerable<IMistType> parts, IMistType? newtype)
     {
-        var arms = string.Concat(comparing.Where(part => Equated("", part, "", part) is not null).Select(part =>
+        var arms = string.Concat(parts.Where(part => Equated("", newtype ?? part, "", part) is not null).Select(part =>
         {
-            var (constant, narrowed, type) = (TemporaryName(), TemporaryName(), TypeNameEmitter.EmitAsPatternType(part));
-            return $"{payload} is {type} {constant} ? {value} is {type} {narrowed} && {Equated(narrowed, part, constant, part)} : ";
+            var (constant, narrowed, comparing) = (TemporaryName(), TemporaryName(), newtype ?? part);
+            return $"{payload} is {TypeNameEmitter.EmitAsPatternType(part)} {constant} ? {value} is {TypeNameEmitter.EmitAsPatternType(comparing)} {narrowed} && {Equated(narrowed, comparing, constant, part)} : ";
         }));
 
         return arms.Length == 0 ? $"object.Equals({value}, {payload})" : $"({arms}object.Equals({value}, {payload}))";
@@ -150,11 +164,12 @@ internal static partial class BodyEmitter
 
         if(OperatorChains.EntersInterface(right) || TypeNameEmitter.EmitErased(OptionalUnion.InnerType(right) ?? right) == TypeNameEmitter.Emit(UnknownType.Instance))
         {
-            return steps.Count > 1;
+            return steps.Count > 1 && ConversionRelation.CloneSourceOf(held) is null;
         }
 
         var written = steps.Count > 1 ? steps[^1] : variant;
         return right is not UnionType || OptionalUnion.IsOptional(right)
+            || (steps.Count == 1 && ConversionRelation.IsIdentity(Unaliased(TypeNameEmitter.Closed(steps[^1])), right))
             || (ConversionRelation.IsWithinAsItself(written, right) && UnionEntry.Factory(written, right) is null);
     }
 

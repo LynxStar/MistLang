@@ -69,7 +69,7 @@ internal static partial class BodyEmitter
 
         EmitRenewed(block, writer);
         suspendedOptionals?.EnterBlock(block, writer);
-        EmitStatements(block.Statements, 0, writer, diagnostics);
+        EmitStatements(LocalFunctionPlacement.Ordered(block.Statements), 0, writer, diagnostics);
     }
 
     private static void EmitRenewed(object scope, CSharpWriter writer)
@@ -311,6 +311,7 @@ internal static partial class BodyEmitter
                     continue;
                 }
 
+                hoistFunctions(i);
                 EmitWrapped(atExit(ending), 0, () => emitFrom(i), writer);
                 return;
 
@@ -336,6 +337,7 @@ internal static partial class BodyEmitter
                     }
 
                     var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later)));
+                    hoistFunctions(i);
                     EmitWrapped([.. owing, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
@@ -356,6 +358,7 @@ internal static partial class BodyEmitter
                 EmitSettled(writer);
                 if(replaced is not null)
                 {
+                    hoistFunctions(i);
                     EmitWrapped(owing, 0, () => emitFrom(i + 1), writer);
                     _ = replacedTasks?.Remove(declaration.Local);
                     return;
@@ -375,6 +378,7 @@ internal static partial class BodyEmitter
                     held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleasedAtScope(LocalSlot(target), target.Type))));
                 }
 
+                hoistFunctions(i);
                 EmitWrapped(held, 0, () =>
                 {
                     EndReadonlyArguments(deconstruction.Initializer, writer);
@@ -387,6 +391,7 @@ internal static partial class BodyEmitter
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
+                hoistFunctions(i);
                 EmitDiscardedTask(discarded, discarded.Expression, () => emitFrom(i + 1), writer, diagnostics);
                 return;
             }
@@ -404,6 +409,17 @@ internal static partial class BodyEmitter
             if(statements[i] is not (ReturnStatement or BreakStatement))
             {
                 EmitSettled(writer);
+            }
+
+            void hoistFunctions(int last)
+            {
+                var needed = LocalFunctionPlacement.NeededThrough(statements, last);
+                foreach(var function in needed)
+                {
+                    EmitStatement(function, writer, diagnostics);
+                }
+
+                statements = needed.Count == 0 ? statements : [.. statements.Where(statement => !needed.Contains(statement))];
             }
 
             T atExit<T>(Func<T> render)

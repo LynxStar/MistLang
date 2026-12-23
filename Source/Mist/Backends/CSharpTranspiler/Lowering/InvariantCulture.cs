@@ -415,9 +415,9 @@ internal static class InvariantCulture
 
     private static List<IMistType> ImplicitTargets(IMistType unwrapped)
     {
-        if(unwrapped is EnumType enumType)
+        if(EnumClosings.Declared(unwrapped) is { } enumType)
         {
-            return enumType is { Assembly.HasMistSource: true, UnderlyingType: { } underlying } ? [underlying] : [];
+            return enumType.Assembly.HasMistSource && EnumClosings.Underlying(unwrapped) is { } underlying ? [underlying] : [];
         }
 
         var substitution = TypeSubstitution.ForReceiver(unwrapped as ConstructedType);
@@ -551,7 +551,8 @@ internal static class InvariantCulture
             UnionType union => OptionalUnion.InnerType(union) is { } inner && Classify(inner) != Kind.Fixed ? Kind.Composite : Kind.Fixed,
             NamedTupleType named => Elements(named.ElementTypes),
             TupleType tuple => Elements(tuple.ElementTypes),
-            EnumType or IFunctionType or Newtype or StructType { IsRef: true } => Kind.Fixed,
+            IFunctionType or Newtype or StructType { IsRef: true } => Kind.Fixed,
+            _ when EnumClosings.Declared(unwrapped) is not null => Kind.Fixed,
             DeclaredType { Assembly.HasMistSource: false } and not ConcreteType { IsIntrinsic: true } => Kind.Composite,
             ConcreteType { IsIntrinsic: true } => Kind.Fixed,
             ConcreteType { CloneSource.IsIntrinsic: true } => Kind.Fixed,

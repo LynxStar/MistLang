@@ -94,9 +94,9 @@ internal static class ClrInboundLifting
     {
         return ConversionRelation.Unrefined(type) switch
         {
-            FunctionType or EnumType { Assembly.HasMistSource: true } => true,
+            FunctionType => true,
             TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
-            var plain => IsReferenceType(plain),
+            var plain => EnumClosings.Declared(plain) is { Assembly.HasMistSource: true } || IsReferenceType(plain),
         };
     }
 

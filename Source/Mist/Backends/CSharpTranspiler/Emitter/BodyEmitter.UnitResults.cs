@@ -116,7 +116,7 @@ internal static partial class BodyEmitter
                 return true;
 
             default:
-                if(argument.Type is not IFunctionType supplied || TaskResult.Of(supplied.ReturnType) is not null || !UnitResultSlots.HoldsItsSpelledType(argument))
+                if(UnitResultSlots.Callable(argument.Type) is not { } supplied || TaskResult.Of(supplied.ReturnType) is not null || !UnitResultSlots.HoldsItsSpelledType(argument))
                 {
                     return false;
                 }
@@ -130,11 +130,12 @@ internal static partial class BodyEmitter
         Expression value, IFunctionType function, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var held = TemporaryName();
+        var absent = OptionalUnion.IsOptional(value.Type);
         var arguments = string.Join(", ", TypeNameEmitter.Expand(function.ParameterTypes).Select((_, i) => $"__arg{i}"));
         var adapter = $"({arguments}) => {{ {held}({arguments}); {UnitReturn} }}";
 
-        writer.Append($"(({TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(value.Type)}, {UnitResultSlots.Function(function)}>)");
-        writer.Append($"({held} => {adapter}))(");
+        writer.Append($"(({TypeNames.Of("System.Func")}<{TypeNameEmitter.Emit(value.Type)}, {UnitResultSlots.Function(function)}{(absent ? "?" : "")}>)");
+        writer.Append($"({held} => {(absent ? $"{held} is null ? null : " : "")}{adapter}))(");
         EmitExpression(value, writer, diagnostics);
         writer.Append(")");
     }

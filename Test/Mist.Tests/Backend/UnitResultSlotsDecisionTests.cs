@@ -32,6 +32,14 @@ public sealed class UnitResultSlotsDecisionTests
     public void ALambdaYieldsTheUnitWhereItsBodySuppliesAnOpenResultClosedToVoid(string declared, string closed, bool isAsync, bool yields)
     {
         Assert.Equal(yields, UnitResultSlots.Yields(Lambda(closed, isAsync), Function(declared), Function(closed)));
+        Assert.Equal(yields, UnitResultSlots.Yields(Lambda(closed, isAsync), Optional(Function(declared)), Optional(Function(closed))));
+    }
+
+    [Fact]
+    public void AnOptionalSlotIsSpelledOptional()
+    {
+        Assert.Equal("System.Func<Void>?", UnitResultSlots.Slot(Lambda("void", false), Optional(Function("T")), Optional(Function("void"))));
+        Assert.Null(UnitResultSlots.Slot(Lambda("void", false), Optional(Function("T")), Optional(Function("int"))));
     }
 
     [Theory]
@@ -59,6 +67,11 @@ public sealed class UnitResultSlotsDecisionTests
     private LambdaExpression Lambda(string result, bool isAsync)
     {
         return new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(), false, Function(result)) { IsAsync = isAsync };
+    }
+
+    private UnionType Optional(IMistType type)
+    {
+        return (UnionType)model.Interner.GetOrCreateUnionType([type, Void]);
     }
 
     private FunctionType Function(string result)

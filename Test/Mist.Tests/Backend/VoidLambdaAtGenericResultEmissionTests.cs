@@ -82,15 +82,39 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
             Emit(Call(Generic(), Variable(new FunctionType([], Void)))));
     }
 
+    [Fact]
+    public void AnOptionalFunctionVariable_StaysAbsentThroughItsWrapping()
+    {
+        BodyEmitter.ResetTemporaries();
+        var optional = Optional(new FunctionType([], Void));
+
+        Assert.Contains("__e1 is null ? null : () => { __e1(); return Standard.Void.Instance; }",
+            Emit(Call(Generic(isOptional: true), Variable(optional), optional)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABlockLambdaAtAnOptionalResultInferredVoid_ReturnsTheUnit()
+    {
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(new ExpressionStatement(Hello())), false, new FunctionType([], Void));
+
+        Assert.Contains("return Standard.Void.Instance;", Emit(Call(Generic(isOptional: true), lambda, Optional(lambda.Type))), StringComparison.Ordinal);
+    }
+
     private static LocalReferenceExpression Variable(IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("g", type));
     }
 
-    private Method Generic()
+    private IMistType Optional(IMistType type)
+    {
+        return model.Interner.GetOrCreateUnionType([type, Void]);
+    }
+
+    private Method Generic(bool isOptional = false)
     {
         var result = new TypeParameter("R", 0, new Scope(owner.Scope), declaringType: null);
-        var call = new Method("Call", result, [new Parameter("f", new FunctionType([], result))], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var slot = new FunctionType([], result);
+        var call = new Method("Call", result, [new Parameter("f", isOptional ? Optional(slot) : slot)], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
         call.TypeParametersList.Add(result);
         return call;
     }
@@ -106,11 +130,11 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), hello), [], Void, hello, []);
     }
 
-    private InvocationExpression Call(Method callee, Expression argument)
+    private InvocationExpression Call(Method callee, Expression argument, IMistType? closed = null)
     {
         var typeArguments = callee.TypeParametersList.Count == 0 ? null : new[] { Void };
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, typeArguments), [argument],
-            Void, callee, [new FunctionType([], Void)]);
+            Void, callee, [closed ?? new FunctionType([], Void)]);
     }
 
     private static string Emit(Expression expression)

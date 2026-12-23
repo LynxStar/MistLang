@@ -237,9 +237,9 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            if(target is IFunctionType function && UnitResultSlots.Yields(argument, parameter.Type, function))
+            if(UnitResultSlots.Slot(argument, parameter.Type, target) is { } unit)
             {
-                return UnitResultSlots.Function(function);
+                return unit;
             }
         }
 

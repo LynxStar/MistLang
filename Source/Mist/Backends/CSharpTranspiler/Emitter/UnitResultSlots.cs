@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A function slot whose declared result is a type parameter, filled where that parameter closes to void, as a void lambda or method group passed to a generic <c>Call</c> taking a function of
+/// A function slot, optional or not, whose declared result is a type parameter, filled where that parameter closes to void, as a void lambda or method group passed to a generic <c>Call</c> taking a function of
 /// its <c>R</c> (type-argument-inference Requirement 11.3). Mist sees a function of void, which
 /// <see cref="TypeNameEmitter"/> spells Action, but the C# slot is the declaration closed over <c>Standard.Void</c>: a
 /// Func that wants a value back. So the function placed there returns the unit instance after its body runs
@@ -21,13 +21,17 @@ internal static class UnitResultSlots
 {
     public static bool Yields(Expression argument, IMistType declared, IMistType closed)
     {
-        return declared is IFunctionType open
-            && closed is IFunctionType shut
+        return Callable(declared) is { } open && Callable(closed) is { } shut
             && (Opens(open.ReturnType, shut.ReturnType)
                 || (argument is LambdaExpression { IsAsync: true }
                     && TaskResult.Of(open.ReturnType) is { } result
                     && TaskResult.Of(shut.ReturnType) is { } yielded
                     && Opens(result, yielded)));
+    }
+
+    public static string? Slot(Expression argument, IMistType declared, IMistType closed)
+    {
+        return Yields(argument, declared, closed) ? $"{Function(Callable(closed)!)}{(OptionalUnion.IsOptional(closed) ? "?" : "")}" : null;
     }
 
     public static string Function(IFunctionType function)
@@ -39,6 +43,11 @@ internal static class UnitResultSlots
         }
 
         return $"{TypeNames.Of("System.Func")}<{string.Join(", ", function.ParameterTypes.Select(TypeNameEmitter.Emit).Append(result))}>";
+    }
+
+    public static IFunctionType? Callable(IMistType type)
+    {
+        return (OptionalUnion.InnerType(type) ?? type) as IFunctionType;
     }
 
     public static bool HoldsItsSpelledType(Expression value)

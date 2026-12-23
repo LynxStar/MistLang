@@ -335,9 +335,8 @@ internal static partial class BodyEmitter
 
             if(step.Argument is { } argument)
             {
-                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(step.Expression, parameter.Type, function)
-                    ? UnitResultSlots.Function(function)
-                    : TypeNameEmitter.EmitInferable(argument.Type);
+                var type = argument.Parameter is { } parameter && UnitResultSlots.Slot(step.Expression, parameter.Type, argument.Type) is { } unit
+                    ? unit : TypeNameEmitter.EmitInferable(argument.Type);
                 writer.Write($"{type} {temporary} = ");
                 EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
                 writer.Append(";");

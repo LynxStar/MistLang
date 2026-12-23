@@ -18,6 +18,11 @@ internal static class ExposureDomains
         return by.Owner is null or TypeAlias || Covers(exposed, Levels(by.Owner, by.Declared).ToList());
     }
 
+    public static bool IsConfinedByStruct(MistType type)
+    {
+        return Levels(type, declared: null).Any(IsStructProtected);
+    }
+
     private static bool Covers(IMistType exposed, List<Level> levels)
     {
         if(exposed is TypeAlias { AliasedType: { } aliased })

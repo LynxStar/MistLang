@@ -93,7 +93,7 @@ internal static class CommonTypeInference
         {
             TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType),
             RefinedType refined => [refined.BaseType],
-            EnumType { UnderlyingType: { } underlying } => [underlying],
+            _ when EnumClosings.Underlying(type) is { } underlying => [underlying],
             _ => ConversionRelation.Bases(type),
         };
     }

@@ -56,10 +56,16 @@ internal static class OperatorMethods
 
         return signature is not null
             && (distinct
+                || IsCopied(declaring)
                 || IsConfined(op)
                 || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
+    }
+
+    private static bool IsCopied(MemberType declaring)
+    {
+        return UnionSpecialization.Specializes(declaring) && declaring.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter));
     }
 
     /// <summary>

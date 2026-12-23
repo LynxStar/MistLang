@@ -557,11 +557,6 @@ internal static partial class TypeEmitter
             accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private
                 : yields && access == Accessibility.Public ? Accessibility.Internal : access);
         }
-        else if(explicitClosing is null && owner is not null && MethodEmitter.ClosedSignatureAccessibility(method) is var signature
-            && !Declarations.IsAtLeast(signature, Declarations.Effective(owner)))
-        {
-            accessibility = MemberModifierEmitter.Spell(signature == Accessibility.Protected && owner is StructType ? Accessibility.Private : signature);
-        }
 
         if(yields)
         {

@@ -87,7 +87,29 @@ public sealed class RestatedSlotDefaultEmissionTests
         var conformer = new ClassType("Wrd", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = owner } };
         Fill(conformer, word);
 
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
         Assert.Contains($"{expected} Word Echo(Word item)", Emit(conformer));
+    }
+
+    [Fact]
+    public void AFillerHiddenFromTheAssemblyIsGrantedToTheDefaultRestatedInIt()
+    {
+        var self = built.Model.AddSelfAssembly("Hidden");
+        var outer = new ClassType("Outer", "Probe", new Scope(null), null, null) { Assembly = self, Modifiers = DeclarationFragments.Public };
+        var secret = new ClassType("Secret", "Probe", new Scope(outer.Scope), outer, null) { Assembly = self, Modifiers = new MemberModifiers { Accessibility = Accessibility.Private } };
+        var conformer = new ClassType("One", "Probe", new Scope(outer.Scope), outer, null) { Modifiers = DeclarationFragments.Public };
+        Fill(conformer, secret);
+        conformer.Assembly = self;
+        conformer.BaseAbstractTypes.Add(source);
+        outer.NestedTypes.AddRange([secret, conformer]);
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.Add(outer);
+        self.CompilationUnits.Add(unit);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.GrantsAssemblyAccess(secret));
     }
 
     private static void Fill(ConcreteType conformer, IMistType filler)

@@ -28,14 +28,14 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class SlotBridgeEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, IReadOnlyList<IMistType>? reimplemented = null)
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, IReadOnlyList<IMistType>? reimplemented = null, VariadicUseRegistry? uses = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), interner: null, type))
         {
-            var closing = new Closing(type, reached, definition, substitution, fillers, bridged);
+            var closing = new Closing(type, reached, definition, substitution, fillers, bridged) { Uses = uses };
 
             foreach(var slot in definition.MethodsList)
             {
@@ -54,7 +54,7 @@ internal static class SlotBridgeEmitter
             }
         }
 
-        EmitFilledDefaults(type, reimplemented ?? [], fillers, bridged, writer, diagnostics, ref anyEmitted);
+        EmitFilledDefaults(type, reimplemented ?? [], fillers, bridged, writer, diagnostics, ref anyEmitted, uses);
     }
 
     /// <summary>
@@ -66,7 +66,7 @@ internal static class SlotBridgeEmitter
     /// </summary>
     private static void EmitFilledDefaults(
         ConcreteType type, IReadOnlyList<IMistType> reimplemented, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, VariadicUseRegistry? uses)
     {
         foreach(var (reached, definition, substitution) in ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type).Concat(reimplemented), interner: null, type))
         {
@@ -83,7 +83,7 @@ internal static class SlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
                 }
             }
         }
@@ -249,7 +249,7 @@ internal static class SlotBridgeEmitter
         foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
         {
             using var copy = TypeEmitter.Copying(slot, source, arguments);
-            SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+            SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: closing.Uses);
         }
     }
 
@@ -270,7 +270,7 @@ internal static class SlotBridgeEmitter
             var owner = type is StructType ? type : source.DeclaringType;
             if(UnionSpecialization.CopyAccessibility(source, owner, Accessibility.Public) != Accessibility.Public)
             {
-                SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: closing.Uses);
             }
         }
     }
@@ -451,6 +451,8 @@ internal static class SlotBridgeEmitter
         ConcreteType Conformer, IMistType Type, AbstractType Definition, TypeSubstitution Substitution,
         IReadOnlyList<ConformanceAnalyzer.Filler> Fillers, HashSet<string> Bridged)
     {
+        public VariadicUseRegistry? Uses { get; init; }
+
         public string InterfaceName { get; } = TypeNameEmitter.Emit(SlotLift.Base(Type, Conformer) ?? Type);
     }
 }

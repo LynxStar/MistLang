@@ -223,7 +223,7 @@ public sealed class ReadonlyStorageTests
         Expression field = receiver == "bare" ? new FieldReferenceExpression(HandBuiltModel.Node(), amount) : Access(instance, amount);
         Expression property = receiver == "bare" ? new PropertyReferenceExpression(HandBuiltModel.Node(), score)
             : new MemberAccessExpression(HandBuiltModel.Node(), instance, score.Name, score.Type, member: new PropertyResult(score, parent, []));
-        Method within = member == "constructor" ? new Constructor(middle.Name, middle, [], DeclarationFragments.Public) { DeclaringType = middle }
+        var within = member == "constructor" ? new Constructor(middle.Name, middle, [], DeclarationFragments.Public) { DeclaringType = middle }
             : new Method("Reset", f.Void, [], DeclarationFragments.Public) { DeclaringType = middle };
 
         Assert.Equal(refused ? "MIST0262" : null, ReadonlyStorage.Of(field, within, clones)?.Descriptor.Number.Value);

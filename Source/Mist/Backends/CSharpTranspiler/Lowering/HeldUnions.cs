@@ -171,10 +171,7 @@ internal sealed class HeldUnions : IDisposable
         return $"{TypeNames.Of(Runtime)}.Held{(itself ? $"<{TypeNameEmitter.EmitUnannotated(closed!)}>" : "")}({value})";
     }
 
-    public static string Held(string value)
-    {
-        return $"{TypeNames.Of(Runtime)}.Held({value})";
-    }
+    public static (string Opening, string Closing) Reading => ($"{TypeNames.Of(Runtime)}.Held(", ")");
 
     public static void Emit(CSharpWriter writer)
     {
@@ -241,13 +238,16 @@ internal sealed class HeldUnions : IDisposable
         };
     }
 
-    private static IEnumerable<(IMistType From, IMistType To)> Conversions(object node)
+    internal static IEnumerable<(IMistType From, IMistType To)> Conversions(object node)
     {
         return node switch
         {
             ImplicitConversionExpression conversion => [(conversion.Operand.Type, conversion.ParameterType ?? conversion.TargetType)],
             CastExpression cast => [(cast.Operand.Type, cast.ParameterType ?? cast.Type)],
             AsExpression conversion => [(conversion.Operand.Type, conversion.TargetType)],
+            InvocationExpression { Receiver: MemberAccessExpression callee, Method: { } method } when ExtensionCalls.Extended(method) is { } extended => [(callee.Receiver.Type, extended)],
+            FunctionReferenceExpression { Receiver: { } receiver } reference when ExtensionCalls.Extended(reference.Method) is { } extended => [(receiver.Type, extended)],
+            ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false, Block.ResolvedReceiverType: { } extended } access => [(access.Receiver.Type, extended)],
             _ => [],
         };
     }

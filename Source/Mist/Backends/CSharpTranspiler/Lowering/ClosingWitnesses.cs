@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,7 +25,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// test and the stamp; two witnesses of one C# type are the same closing exactly when their values are equal. A
 /// witnessed type has no constructor a C# constructor constraint could call, so a parameter some closing fills with
 /// one, or with a parameter so filled, declares none in C# and builds only through its constructor witness, whose
-/// factory supplies the witness.
+/// factory supplies the witness. So does a parameter whose constraint names a type no public interface can
+/// (<see cref="ConstructorConstraintInterfaces.IsConfined(TypeParameter)"/>).
 /// A parameter of a type with static storage that <see cref="LengthClosings"/> finds filled at two lengths of one C#
 /// type takes a witness too, and so does each parameter that passes it a length. Its witness holds the lengths apart
 /// from the values, because static storage is one per closing and a test does not ask an array's length. A type witnessed
@@ -96,7 +98,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var valued = Decide(sensitivity, closings, answers);
-        var built = Factored(closings, answers, valued);
+        var confined = Declared(model).Where(ConstructorConstraintInterfaces.IsConfined).ToList();
+        var built = Factored(closings, answers, valued, confined);
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
@@ -114,7 +117,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         }
 
         var witnessed = Decide(sensitivity, closings, answers, sized);
-        var factored = Factored(closings, answers, witnessed);
+        var factored = Factored(closings, answers, witnessed, confined);
         return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments);
     }
 
@@ -248,9 +251,10 @@ internal sealed partial class ClosingWitnesses : IDisposable
     public static HashSet<TypeParameter> Factored(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
-        IReadOnlySet<TypeParameter> witnessedParameters)
+        IReadOnlySet<TypeParameter> witnessedParameters,
+        IEnumerable<TypeParameter>? confined = null)
     {
-        var found = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var found = new HashSet<TypeParameter>(confined ?? [], ReferenceEqualityComparer.Instance);
         var fills = closings.Where(fill => !SlotSensitivity.IsClrGeneric(fill.Definition)).ToList();
         var linked = answers.ToList();
         var changed = true;
@@ -289,6 +293,13 @@ internal sealed partial class ClosingWitnesses : IDisposable
         }
 
         return found;
+    }
+
+    private static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
+    {
+        var hosts = SourceTypes.Of(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
+        return hosts.Concat(hosts.OfType<IMethodHost>().SelectMany(host => host.MethodsList))
+            .SelectMany(generic => generic.TypeParametersList);
     }
 
     private static bool StoresWitness(MemberType declaration, IReadOnlySet<TypeParameter> witnessedParameters)

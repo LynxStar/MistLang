@@ -116,6 +116,12 @@ internal static class StructAncestorFactory
         return types.ToImmutable();
     }
 
+    public static IEnumerable<IMistType> OwnState(ConcreteType type)
+    {
+        return type.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type)
+            .Concat(type.PropertiesList.Where(HoldsState).Select(property => property.Type));
+    }
+
     /// <summary>
     /// Whether a property has storage of its own for the factory to write: an instance auto-property, or
     /// one whose accessors read or write <c>field</c>. A computed one derives its value from members
@@ -128,16 +134,20 @@ internal static class StructAncestorFactory
             || (AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)));
     }
 
-    public static string Parameters(ImmutableArray<FactoryMember> members)
+    /// <summary>
+    /// A confined member's type is one the factory cannot name and nothing can widen, such as a protected type nested
+    /// in a .NET base class, so its value crosses as <c>object</c> and is cast back inside the struct.
+    /// </summary>
+    public static string Parameters(ImmutableArray<FactoryMember> members, IReadOnlyList<bool>? confined = null)
     {
-        var parameters = members.Select((member, i) => $"{member.TypeName} p{i}").ToList();
+        var parameters = members.Select((member, i) => $"{(confined?[i] == true ? "object?" : member.TypeName)} p{i}").ToList();
         parameters.Add($"{MarkerType} marker");
         return string.Join(", ", parameters);
     }
 
-    public static string Arguments(ImmutableArray<FactoryMember> members)
+    public static string Arguments(ImmutableArray<FactoryMember> members, IReadOnlyList<bool>? confined = null)
     {
-        var arguments = members.Select((_, i) => $"p{i}").ToList();
+        var arguments = members.Select((member, i) => confined?[i] == true ? $"({member.TypeName})p{i}!" : $"p{i}").ToList();
 
         // TYPED rather than a bare `default`, which converts to every one-parameter constructor. On a
         // struct with no members this call passes the marker alone, so a bare default would leave it

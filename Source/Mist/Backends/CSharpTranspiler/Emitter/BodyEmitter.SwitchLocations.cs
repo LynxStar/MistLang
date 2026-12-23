@@ -74,7 +74,7 @@ internal static partial class BodyEmitter
             || (storage is not null && !copies && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
         var arms = PackTuplePatterns.Reached(selection).ToArray();
-        var testsEachArm = live && (!ClosingProperties.Any || TestsEachArm(selection, copied));
+        var testsEachArm = live && (!SplitsPatterns || TestsEachArm(selection, copied));
         if(!testsEachArm && SelectionBindings(selection, arms, storage) is { } carried)
         {
             writer.Append("(");

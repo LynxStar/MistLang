@@ -92,7 +92,8 @@ internal static partial class TypeEmitter
     }
 
     /// <summary>
-    /// The default's body runs in the interface, where its names mean what the abstract gave them.
+    /// The default's body runs in the interface, where its names mean what the abstract gave them. A struct hands it one
+    /// boxed copy and takes that copy back, so what the body writes stays in the struct.
     /// </summary>
     private static void EmitForwardedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -105,7 +106,25 @@ internal static partial class TypeEmitter
 
         using(writer.Block())
         {
-            writer.WriteLine($"return (({spelled})this).{call}");
+            if(owner is not StructType { IsReadonly: false })
+            {
+                writer.WriteLine($"return (({spelled})this).{call}");
+                return;
+            }
+
+            var receiver = IdentifierSpelling.Generated("__mistReceiver", "");
+            writer.WriteLine($"{spelled} {receiver} = this;");
+            writer.WriteLine("try");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return {receiver}.{call}");
+            }
+
+            writer.WriteLine("finally");
+            using(writer.Block())
+            {
+                writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
+            }
         }
     }
 

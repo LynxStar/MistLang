@@ -31,6 +31,13 @@ internal sealed class CloneScope(Scope? parent, ConcreteType source, Scope decla
         Enclosing = (root as ConstructedType)?.Enclosing;
     }
 
+    internal override LookupResult Lookup(LookupRequest request)
+    {
+        var self = LookupSelf(request);
+
+        return self is not NotFoundResult ? self : EnclosingMembers.Attribute(Parent?.Lookup(request) ?? new NotFoundResult(), request, Source, Enclosing, Clone);
+    }
+
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         if(Itself is not null && Source.TypeParametersList.Count == 0 && request.Name == Source.Name)

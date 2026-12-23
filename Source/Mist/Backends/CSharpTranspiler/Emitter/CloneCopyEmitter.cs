@@ -120,14 +120,15 @@ internal static class CloneCopyEmitter
     private static IEnumerable<TypeParameter> Parameters(MemberType definition)
     {
         var enclosing = definition.DeclaringType is MemberType outer ? Parameters(outer) : [];
-        return enclosing.Concat(definition.TypeParametersList);
+        return enclosing.Concat(definition.TypeParametersList).Concat(SlotLift.Synthesized(definition));
     }
 
     private static IEnumerable<string> Arguments(MemberType definition, ConstructedType? instance)
     {
         var enclosing = definition.DeclaringType is MemberType outer ? Arguments(outer, instance?.Enclosing) : [];
         var arguments = instance?.TypeArguments ?? definition.TypeParametersList;
-        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(definition, ordinal, argument)));
+        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(definition, ordinal, argument)))
+            .Concat(SlotLift.Fillers([.. arguments], definition.TypeParametersList).Select(TypeNameEmitter.Emit));
     }
 
     private static ConstructedType? Instance(Slot slot)

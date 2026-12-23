@@ -45,7 +45,9 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case IndexExpression { Indexer: { } indexer } index:
-                    Judge(context, receivers, Use.Of(context, index), Slot.Of(indexer), Construction.None);
+                    Judge(
+                        context, receivers, Use.Of(context, index), Slot.Of(indexer),
+                        index.Receiver is ThisExpression ? ConstructionAt(context, index, property: null, nested) : Construction.None);
                     JudgeCounted(context, receivers, new Use(index, index.Node, [index], AccessDirection.Read), index.FromEnd is { Count: var count } ? [count] : []);
                     break;
 
@@ -130,7 +132,7 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static Construction ConstructionAt(AnalysisContext context, Expression access, Property property, HashSet<object> nested)
+    private static Construction ConstructionAt(AnalysisContext context, Expression access, Property? property, HashSet<object> nested)
     {
         if(nested.Contains(access))
         {

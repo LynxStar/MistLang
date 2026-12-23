@@ -82,7 +82,8 @@ internal static class TypeIdentity
                 && Same(first.ReturnType, second.ReturnType) && SameAll(first.ParameterTypes, second.ParameterTypes),
             (SpreadType first, SpreadType second) => Same(first.Operand, second.Operand),
             (LiftedType first, LiftedType second) => Same(first.Type, second.Type) && SameValue(first.Value, second.Value),
-            (RefinedType first, RefinedType second) => ReferenceEquals(first.Declaration, second.Declaration) && Same(first.BaseType, second.BaseType),
+            (RefinedType first, RefinedType second) => ReferenceEquals(first.Declaration, second.Declaration)
+                && Same(first.BaseType, second.BaseType) && !DistinctDeclarations.Among(first, second),
             (ConstructedType or ITupleType or UnionType or FunctionType or SpreadType or LiftedType or RefinedType, _) => false,
             (_, ConstructedType or ITupleType or UnionType or FunctionType or SpreadType or LiftedType or RefinedType) => false,
             _ => ConversionRelation.IsIdentity(left, right),
@@ -90,8 +91,8 @@ internal static class TypeIdentity
     }
 
     /// <summary>
-    /// Narrower than <see cref="Same"/>, which reads through refinements whose predicates are not bound yet when
-    /// a union is formed and would merge two closings of one parameterized refinement.
+    /// Narrower than <see cref="Same"/>, which holds two refinements alike where their closings may still be proven
+    /// equal: a union that is formed keeps both.
     /// </summary>
     public static bool DiffersAtMostInTupleNames(IMistType left, IMistType right)
     {

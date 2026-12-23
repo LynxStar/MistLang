@@ -63,6 +63,23 @@ public sealed class TupleUnionEntryTests
         Assert.Equal($"(Union_IHolder_String, int) x = held ?? (pair is var __e1 ? {Entering} : default);", Emit(Wide(), coalesce));
     }
 
+    [Fact]
+    public void ATypedDeconstructionTargetAndLoopVariableEnterAnAbstractThroughItsFactory()
+    {
+        var held = Held();
+        var either = new UnionType([holder, model.Type("String")]);
+        var absent = new UnionType([.. either.Constituents, model.Type("Void")]);
+        var list = new ConstructedType(model.Type("Array<,>"), [held]);
+
+        var deconstructed = Emit(new TupleDeconstructionStatement([new LocalVariable("x", either), new LocalVariable("y", absent)],
+            Local("pair", new TupleType([held, Optional(held)]))));
+
+        Assert.Matches(@"Union_IHolder_String x = Union_IHolder_String\.FromIHolder\(__tuple\d+\.Item1\);", deconstructed);
+        Assert.Matches(@"y = \(__tuple\d+\.Item2 is \{ \} __e1 \? Union_IHolder_String_Void\.FromIHolder\(__e1\) : ", deconstructed);
+        Assert.Contains("Union_IHolder_String x = Union_IHolder_String.FromIHolder(__e1);",
+            Emit(new ForEachStatement(new LocalVariable("x", either), Local("items", list), HandBuiltModel.Block())));
+    }
+
     private ClassType Held()
     {
         var held = HandBuiltModel.Class("Holder");
@@ -98,10 +115,15 @@ public sealed class TupleUnionEntryTests
 
     private static string Emit(IMistType slot, Expression value)
     {
+        return Emit(new LocalDeclarationStatement(new LocalVariable("x", slot), value));
+    }
+
+    private static string Emit(Statement statement)
+    {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("x", slot), value), writer, diagnostics);
+        BodyEmitter.EmitStatement(statement, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString().Trim();

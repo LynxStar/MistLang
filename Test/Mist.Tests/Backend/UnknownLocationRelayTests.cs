@@ -23,7 +23,7 @@ public sealed class UnknownLocationRelayTests
         var call = Call(View(box), bump);
         using var relays = UnknownLocationRelays.Enter([call]);
 
-        var name = UnknownLocationRelays.Name(Call(View(box), bump));
+        var name = UnknownLocationRelays.Of(Call(View(box), bump))?.Name;
         var written = Emit(box);
 
         Assert.NotNull(name);
@@ -50,7 +50,7 @@ public sealed class UnknownLocationRelayTests
         bump.ParametersList.Add(Lent("item", UnknownType.Instance));
         using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
 
-        Assert.Null(UnknownLocationRelays.Name(Call(View(box), bump)));
+        Assert.Null(UnknownLocationRelays.Of(Call(View(box), bump)));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class UnknownLocationRelayTests
         two.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [UnknownType.Instance]));
         using var relays = UnknownLocationRelays.Enter([Call(View(two), shape.Slot)]);
 
-        Assert.Null(UnknownLocationRelays.Name(Call(View(two), shape.Slot)));
+        Assert.Null(UnknownLocationRelays.Of(Call(View(two), shape.Slot)));
     }
 
     [Fact]
@@ -150,8 +150,8 @@ public sealed class UnknownLocationRelayTests
         var known = new ConstructedType(box, [shape.Text]);
         using var relays = UnknownLocationRelays.Enter([Call(known, bump), Call(View(box), tally)]);
 
-        Assert.Null(UnknownLocationRelays.Name(Call(known, bump)));
-        Assert.Null(UnknownLocationRelays.Name(Call(View(box), tally)));
+        Assert.Null(UnknownLocationRelays.Of(Call(known, bump)));
+        Assert.Null(UnknownLocationRelays.Of(Call(View(box), tally)));
         Assert.Empty(Emit(box));
     }
 
@@ -163,7 +163,7 @@ public sealed class UnknownLocationRelayTests
         var call = Call(View(box), look, [Local("held", UnknownType.Instance), HandBuiltModel.Literal(shape.Integer)]);
         using var relays = UnknownLocationRelays.Enter([call]);
 
-        var name = UnknownLocationRelays.Name(call);
+        var name = UnknownLocationRelays.Of(call)?.Name;
 
         Assert.NotNull(name);
         Assert.StartsWith($"view.{name}(held, ", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
@@ -193,7 +193,7 @@ public sealed class UnknownLocationRelayTests
         var call = Call(View(two), shape.Slot, [Local("held", UnknownType.Instance)], new ConstructedType(shape.Contract, [UnknownType.Instance]));
         using var relays = UnknownLocationRelays.Enter([call]);
 
-        Assert.StartsWith($"view.{UnknownLocationRelays.Name(call)}(held", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.StartsWith($"view.{UnknownLocationRelays.Of(call)?.Name}(held", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
         Assert.EndsWith($"(object item) => (({TypeNameEmitter.Emit(closing)})this).Pick(({element.Name})item);", Emit(two), StringComparison.Ordinal);
     }
 

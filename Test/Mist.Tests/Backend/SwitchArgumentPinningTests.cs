@@ -41,6 +41,33 @@ public sealed class SwitchArgumentPinningDecisionTests
         Assert.Equal("int", OverloadPinning.CastForSwitch(choice, parameter, parameter.Type, selected));
     }
 
+    [Theory]
+    [InlineData("Byte", "Int32", true, "int")]
+    [InlineData("Int16", "Int32", true, "int")]
+    [InlineData("Byte", "Byte", true, null)]
+    [InlineData("Int32", "Int32", true, null)]
+    [InlineData("Byte", "Int32", false, null)]
+    public void ANarrowerArgumentToAnIntrinsicNamesItsSlotBesideOneOfTheSlotsType(string narrower, string beside, bool isIntrinsic, string? expected)
+    {
+        IReadOnlyList<Expression> arguments = [Local(narrower), Local(beside)];
+
+        Assert.Equal(expected, OverloadPinning.CastBesideConstant(arguments, 0, Maximum(isIntrinsic)));
+    }
+
+    [Theory]
+    [InlineData("Int32", "Int32", null, "int")]
+    [InlineData("Byte", "Int32", null, "int")]
+    [InlineData("Byte", "Byte", "int", null)]
+    public void ASwitchCountsAsTheTypeOfItsArms(string first, string second, string? ofSwitch, string? ofLiteral)
+    {
+        IReadOnlyList<Expression> arguments = [Switches.Choosing(model, Local(first), Local(second)), Local("Byte")];
+        IReadOnlyList<Expression> beside = [arguments[0], Local("Int32")];
+
+        Assert.Null(OverloadPinning.CastBesideConstant(arguments, 0, Maximum(isIntrinsic: true)));
+        Assert.Equal(ofLiteral, OverloadPinning.CastBesideConstant(arguments, 1, Maximum(isIntrinsic: true)));
+        Assert.Equal(ofSwitch, OverloadPinning.CastBesideConstant(beside, 0, Maximum(isIntrinsic: true)));
+    }
+
     [Fact]
     public void ACopyThatIsEmittedAsTheSwitchItselfIsNamedToo()
     {
@@ -86,6 +113,18 @@ public sealed class SwitchArgumentPinningDecisionTests
         Assert.Equal("(long, long)", OverloadPinning.CastForArgument(tuple, target, target, overloaded: true));
     }
 
+    private LocalReferenceExpression Local(string type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("v", model.Type(type)));
+    }
+
+    private Method Maximum(bool isIntrinsic)
+    {
+        var integer = model.Type("Int32");
+        return new Method("Max", integer, [new Parameter("a", integer), new Parameter("b", integer)],
+            new MemberModifiers { IsStatic = true, IsIntrinsic = isIntrinsic });
+    }
+
     private static Method Method(params Parameter[] parameters)
     {
         var owner = HandBuiltModel.Class("Calls");
@@ -116,6 +155,22 @@ public sealed class SwitchArgumentEmissionTests
             [Switches.Of(model, 5L, 6L)], selected.ReturnType, selected, [wide]);
 
         Assert.Equal($"Take({Pinned})", Emit(call));
+    }
+
+    [Fact]
+    public void AnIntrinsicNamesTheSlotOfAByteBesideASwitchOfConstants()
+    {
+        var integer = model.Type("Int32");
+        var math = HandBuiltModel.Class("Math");
+        var maximum = new Method("Max", integer, [new Parameter("a", integer), new Parameter("b", integer)],
+            new MemberModifiers { IsStatic = true, IsIntrinsic = true })
+        { DeclaringType = math };
+        math.MethodsList.Add(maximum);
+        var narrow = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("b", model.Type("Byte")));
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), maximum),
+            [Switches.Of(model, 5L, 6L), narrow], integer, maximum, [integer, integer]);
+
+        Assert.EndsWith(", ((int)b))", Emit(call), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -153,12 +208,18 @@ file static class Switches
 {
     public static SwitchExpression Of(HandBuiltModel model, long first, long second)
     {
+        IMistType integer = model.Type("Int32");
+        return Choosing(model, HandBuiltModel.Literal(integer, first), HandBuiltModel.Literal(integer, second));
+    }
+
+    public static SwitchExpression Choosing(HandBuiltModel model, Expression first, Expression second)
+    {
         var node = HandBuiltModel.Node();
         IMistType integer = model.Type("Int32");
         return new SwitchExpression(node, new LocalReferenceExpression(node, new LocalVariable("i", integer)),
         [
-            new SwitchArm(node, new ComparisonPattern(node, integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 5L)), null, HandBuiltModel.Literal(integer, first)),
-            new SwitchArm(node, new CatchAllPattern(node, integer, null), null, HandBuiltModel.Literal(integer, second)),
+            new SwitchArm(node, new ComparisonPattern(node, integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 5L)), null, first),
+            new SwitchArm(node, new CatchAllPattern(node, integer, null), null, second),
         ], integer);
     }
 }

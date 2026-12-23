@@ -2579,7 +2579,7 @@ internal static partial class BodyEmitter
     {
         ReportUnboundRefinement(typeTest.NarrowedType, typeTest.Refinement, typeTest.Node, diagnostics);
 
-        if(typeTest.TestsAbsence)
+        if(typeTest.TestsAbsence || ClosedArmTests.PresentBeside(typeTest) is not null)
         {
             writer.Append("null");
             return;

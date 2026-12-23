@@ -336,6 +336,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter is not null && callee is not null && arguments is not null
+            && OverloadPinning.CastBesideConstant(arguments, index, callee) is { } widened)
+        {
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, widened, writer, diagnostics);
+            return;
+        }
+
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
             if(EmitClrDelegate(argument, closedTarget ?? parameter?.Type, writer, diagnostics))

@@ -2120,8 +2120,10 @@ candidates are considered only when none takes the arguments with their lengths,
 and are then ranked as they would be for an argument of the unsized type, a
 parameter that keeps more of the lengths first. So `Put(int[3], Object)` still
 answers an `int[3]` beside `Put(int[], string)`, and `Take(int[])` answers it
-beside `Take(string)`. `new T(...)` does not take this second step: a choice it
-cannot make is left to C#. So the binder chooses `Take(Ring<N>)`, and a second
+beside `Take(string)`. `new T(...)` leaves such a choice to C#, and takes this
+second step only where C# could not make it: where an argument is a method
+group, where every constraint takes some argument into a `Result`, or where no
+constraint is best (MIST0386). So the binder chooses `Take(Ring<N>)`, and a second
 overload no longer changes which member a call reaches; where the proof fails,
 the call is refused with MIST0640, as it is with `Take(Ring<N>)` alone (A
 closing fits by refinement above).
@@ -2142,6 +2144,8 @@ closing fits by refinement above).
 | `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
 | `Take(int[])` beside `Take(string)`, given `[1, 2]` or an `int[2]` (MIST-3301) | MIST0390 | the array member |
+| `new T(H, [1])` under `new(func<int, long>, int[])` and `new(func<int, long>, string)` (MIST-3450) | MIST0008 | the array member |
+| `new T(both, [1])` under `new(IA, int[])` and `new(IB, int[])` | MIST0003, by C# | MIST0386 |
 
 ### Identity by value: a union of two closings of one type
 

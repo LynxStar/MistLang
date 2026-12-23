@@ -465,4 +465,9 @@ internal static partial class ConstructorWitnesses
 
 internal sealed record ConstructorFactoryWitness(TypeParameter Parameter, IReadOnlyList<IMistType> Signature, int Index);
 
-internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal);
+internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal)
+{
+    public string? Owner { get; init; }
+
+    public string Key => Owner is null ? Delegate : $"{Delegate}, {Owner}";
+}

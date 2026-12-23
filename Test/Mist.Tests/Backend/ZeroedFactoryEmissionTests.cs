@@ -310,6 +310,63 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.DoesNotContain("typeof(System.Func<", runtime, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void StaticDefaultsOfTwoTypesThatShareADelegate_AreKeyedByTheTypeHoldingThem()
+    {
+        var first = SelfDefaulting("Registry");
+        _ = Close(first, shapes.String);
+        _ = Close(SelfDefaulting("Other"), Optional(shapes.String));
+        using var emitting = FieldReceiver.Holding(first.DeclaringType as ConcreteType ?? throw new InvalidOperationException(), "Registry<T>", []);
+
+        var (emitted, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), first));
+
+        Assert.StartsWith("(MistStaticDefaultFactory<System.Func<T>, Registry<T>>.Supplied ?? ", emitted, StringComparison.Ordinal);
+        Assert.Contains(Supplying("Probe.Registry<string>", "\"\""), runtime, StringComparison.Ordinal);
+        Assert.Contains(Supplying("Probe.Other<string>", "null"), runtime, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "\"\"")]
+    [InlineData(true, "null")]
+    public void StaticDefaultsTheRuntimeTypeDoesNotTellApart_AreThoseOfTheOnlyClosingTheProgramReads(bool readsOptional, string value)
+    {
+        var parameter = SelfDefaulting("Registry");
+        var plain = Close(parameter, shapes.String);
+        var optional = Close(parameter, Optional(shapes.String));
+        var program = shapes.Type("Program");
+        program.MethodsList.Add(new Method("Main", shapes.Integer, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = program,
+            Body = HandBuiltModel.Block(new ExpressionStatement(new TypeReferenceExpression(HandBuiltModel.Node(), readsOptional ? optional : plain))),
+        });
+        using var emitting = FieldReceiver.Holding(program, "Registry<T>", []);
+
+        var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
+
+        Assert.Contains(Supplying("Probe.Registry<string>", value), runtime, StringComparison.Ordinal);
+    }
+
+    private static string Supplying(string owner, string value)
+    {
+        return $"if(type == typeof(MistStaticDefaultFactory<System.Func<string>, {owner}>))\n        {{\n            return (System.Func<string>)(() => {value});";
+    }
+
+    private static UnionType Optional(IMistType type)
+    {
+        return new UnionType([type, new StructType("Void", "Standard", new Scope(null), null, null)]);
+    }
+
+    private TypeParameter SelfDefaulting(string name)
+    {
+        var registry = shapes.Type(name);
+        var parameter = Parameter(registry, defaultConstrained: true);
+        registry.FieldsList.Add(new Field("Shared", registry, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = SelfCreation(parameter),
+        });
+        return parameter;
+    }
+
     private TypeParameter SelfBuilding()
     {
         var registry = shapes.Type("Registry");

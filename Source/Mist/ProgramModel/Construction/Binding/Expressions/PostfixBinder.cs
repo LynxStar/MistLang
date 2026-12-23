@@ -101,7 +101,7 @@ internal static partial class PostfixBinder
         }
 
         var member = StatedMethodArguments.Bind(
-            new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
+            new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths, EnclosingType = AccessSite.Of(ctx.Scope).Owner },
             node.TypeArgs, name, node, ctx, context);
         return BindInvocation(node, member, node.Arguments,
             (member as MethodGroupExpression)?.StatedTypeArguments, ctx, context);
@@ -120,7 +120,7 @@ internal static partial class PostfixBinder
         if(ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node)) is MethodGroupResult { Methods.Count: > 0 } group)
         {
             return StatedMethodArguments.Bind(
-                new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
+                new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths, EnclosingType = AccessSite.Of(ctx.Scope).Owner },
                 node.TypeArgs, name, node, ctx, context);
         }
 
@@ -230,7 +230,7 @@ internal static partial class PostfixBinder
         }
 
         var statedFor = group.StatedPerCandidate is null ? null : (Func<IOverload, IReadOnlyList<IMistType>?>)(candidate => group.StatedArgumentsFor((Method)candidate));
-        var sourceReceiver = group.BoundReceiverType ?? group.Receiver?.Type;
+        var sourceReceiver = group.SourceReceiver;
         var (bound, writtenRef, emptySpreads) = ArgumentBinder.Bind(
             arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;

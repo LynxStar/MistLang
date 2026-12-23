@@ -470,8 +470,10 @@ internal static class ArgumentBinder
         var interner = context.ProgramModel.TypeInterner;
         var sole = SoleByArity(candidates, count, typeArguments, statedFor);
         var substitution = TypeSubstitution.ForPath(
-            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner)
-            .WithAssociatedTypes(sourceReceiver, interner);
+            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
+        substitution = sole is null
+            ? substitution.WithAssociatedTypes(sourceReceiver, interner)
+            : substitution.WithAssociatedTypes(sourceReceiver, sole, interner);
 
         if(sole is not null && (statedFor?.Invoke(sole) ?? typeArguments) is { } stated)
         {

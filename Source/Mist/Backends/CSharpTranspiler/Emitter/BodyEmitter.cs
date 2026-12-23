@@ -1430,7 +1430,7 @@ internal static partial class BodyEmitter
                 writer.Append(reachedIndex);
                 break;
 
-            case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
+            case IndexExpression elementAccess when Based(elementAccess) is var indexed && (indexed is not null || CountsByClosing(elementAccess)):
                 EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
                 break;
 
@@ -2043,8 +2043,12 @@ internal static partial class BodyEmitter
     private static (string Text, List<HoistedTest> Hoisted) RenderPattern(
         Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null, bool copyBindings = false, string? optionalGuardReceiver = null)
     {
+        var reads = SharedReads.Plan([pattern]);
+        using var sharing = reads?.Enter();
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
+        var tested = reads?.Hoist(hoisted);
+
         // Bind independent snapshots after structural reads and before the guards that can use them.
         using var bindings = copyBindings ? new BindingCopies(hoisted, optionalGuardReceiver) : null;
 
@@ -2057,7 +2061,7 @@ internal static partial class BodyEmitter
             EmitUnionArmPattern(pattern, carrier, hoisted, scratch, diagnostics);
         }
 
-        return (scratch.ToString(), hoisted);
+        return (string.IsNullOrEmpty(tested) ? scratch.ToString() : $"{tested}({scratch})", hoisted);
     }
 
     private static string RenderPatternCondition(Pattern pattern, string value, DiagnosticBag diagnostics, UnionType? carrier = null)
@@ -2101,7 +2105,7 @@ internal static partial class BodyEmitter
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
     {
-        var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live);
+        var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         writer.Append(" switch { ");
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
         {
@@ -2307,6 +2311,9 @@ internal static partial class BodyEmitter
 
         switch(pattern)
         {
+            case TypeTestPattern typeTest when EmitBoundCopy(typeTest, hoisted, writer, diagnostics):
+                break;
+
             case TypeTestPattern typeTest:
                 EmitTypeTest(typeTest, hoisted, writer, diagnostics);
                 break;
@@ -2342,8 +2349,8 @@ internal static partial class BodyEmitter
                 break;
 
             case ConjunctionPattern conjunction:
-                EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
-                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
+                EmitBindingLast(conjunction, hoisted, () => EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
+                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics)));
                 break;
 
             case DisjunctionPattern disjunction:
@@ -2352,11 +2359,15 @@ internal static partial class BodyEmitter
                 break;
 
             case PropertyPattern property:
-                EmitPropertyPattern(property, hoisted, writer, diagnostics);
+                EmitBindingLast(property, hoisted, () => EmitPropertyPattern(property, hoisted, writer, diagnostics));
                 break;
 
             case TuplePattern tuple:
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
+                break;
+
+            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || (hoisted is not null && ReadsClosingProperty(list)):
+                EmitListByClosing(list, hoisted, writer, diagnostics);
                 break;
 
             case ListPattern list when hoisted is not null && SlotTested(hoisted):

@@ -297,7 +297,7 @@ internal static partial class AbstractDispatch
                 written = true;
             }
 
-            written |= valueRouted && ClosingProperties.EmitAnswers(concrete, spelled, definition, closings, fillers, closing => Mapped(concrete, closing), writer, diagnostics);
+            written |= valueRouted && ClosingProperties.EmitAnswers(concrete, spelled, definition, closings, fillers, writer, diagnostics);
 
             foreach(var bridge in valueRouted ? definition.PropertiesList.Select(property => Bridged(concrete, spelled, property, fillers)).OfType<string>() : [])
             {

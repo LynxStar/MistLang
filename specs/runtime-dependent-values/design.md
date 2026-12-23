@@ -1467,6 +1467,31 @@ does not differ by value, as `Describe` above, has one implementation and
 needs no dispatcher. Two members cannot differ in their return type alone
 (MIST0176), so a difference is always in the parameters.
 
+A property takes no parameters, so it cannot be dispatched this way. Where a type
+answers one property differently at two closings, with qualified members or with
+`with` mappings, the interface declares a C# indexer in the property's place,
+whose key holds the closing the access goes through (`ClosingProperties`). Every
+read, write and property pattern through a closing goes to that indexer, and so
+does the count that a list pattern or an index from the end reads. Patterns test
+such a member in the order it is written. One `is` test reads it once however many
+alternatives name it, and one `switch` once however many arms do, as C# reads a
+property (`SharedReads`). So is every other member those patterns name, one whose
+type is a ref struct included, and a struct's getters run on the one value the
+patterns share. A `switch` expression without guards runs them on the struct local
+it tests; one with a guard and a `switch` run for its effects test a copy taken
+before the first arm, so a guard can read or reassign the local without changing
+what later arms test. A `switch` whose result is a location numbers its arms in one
+C# `switch` and follows the same rule, where an arm that carries a binding out to
+its result counts as one with a guard. An arm that binds the local's own
+storage still tests that copy, unless a later arm follows its guard: then each arm
+tests the storage again, as C# does. A pattern binds a struct once all of it has
+matched, so the binding holds what every getter wrote. The exception is a `switch`
+that C# cannot test as one decision, as where an arm takes ownership of the value
+or a location's arm carries out a binding that no variable can hold. It tests its
+arms one after another, and each arm may read a property again, answered by closing
+or not. A property that no type answers in two ways stays a plain interface
+property.
+
 The delivery hands in two lists, each entry marked as above: every way a value
 enters, leaves and is tested in a union whose constituents coincide; and every
 way an abstract's member is declared, restated, implemented and called,

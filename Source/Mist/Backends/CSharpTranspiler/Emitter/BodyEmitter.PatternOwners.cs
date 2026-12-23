@@ -331,8 +331,19 @@ internal static partial class BodyEmitter
         held.Add((flag, Released(temp, type)));
     }
 
-    private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics, SharedReads? afterSelection = null)
     {
+        if(SharedReads.Plan([test.Pattern]) is { } reads)
+        {
+            using var sharing = reads.Enter();
+            var selects = reads.HoldsRefStructs && test.Scrutinee is not LocalReferenceExpression && LifetimeLowering.Active.BindingAt(test) is null;
+            var tested = reads.HoldsRefStructs && test.Scrutinee is LocalReferenceExpression ? Render(test.Scrutinee, diagnostics) : null;
+            writer.Append(selects ? "" : $"({reads.Cells(tested)} && ");
+            EmitPatternTest(test, writer, diagnostics, selects ? reads : null);
+            writer.Append(selects ? "" : ")");
+            return;
+        }
+
         if(LifetimeLowering.Active.BindingAt(test) is { } lifetime)
         {
             EmitPatternMatch(test, lifetime, writer, diagnostics);
@@ -344,10 +355,17 @@ internal static partial class BodyEmitter
         var located = BorrowsPatternReceiver(test.Pattern, test.Scrutinee.Type);
         var storage = bindings.Length == 0 && !located ? null : LocateTestedSource([test.Pattern], test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
-        if(located && storage is not null)
+        if(storage is null && afterSelection is not null)
+        {
+            writer.Append($"({afterSelection.Cells(null)} && ");
+            EmitIsPattern(test, test.Pattern, writer, diagnostics);
+            writer.Append(")");
+        }
+        else if(storage is not null && BorrowsTested(test.Pattern, test.Scrutinee, storage))
         {
             var condition = RenderLocatedPattern(test.Pattern, storage.Location, test.Scrutinee.Type, diagnostics);
-            writer.Append(storage.Selection is { } select ? $"({select} && {condition})" : condition);
+            var select = string.Join(" && ", new[] { storage.Selection, afterSelection?.Cells(storage.Location) }.OfType<string>());
+            writer.Append(select.Length > 0 ? $"({select} && {condition})" : condition);
         }
         else if(storage?.Selection is { } selection)
         {
@@ -496,7 +514,7 @@ internal static partial class BodyEmitter
             }
 
             using var selected = PrepareHeldSelection(choice, writer, diagnostics, out var located);
-            var storage = located ?? SwitchPatternStorage(choice, diagnostics);
+            var storage = located ?? SwitchPatternStorage(choice, diagnostics, CopiesScrutinee(choice, native: false), TestsReceiverItself);
             var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
@@ -561,7 +579,7 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false);
+                EmitArmTest(arm, choice, storage, writer, diagnostics, includeGuard: false, alone: true);
             }
 
             writer.Append(":");

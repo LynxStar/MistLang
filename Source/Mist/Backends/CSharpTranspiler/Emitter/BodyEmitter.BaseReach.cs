@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -67,11 +68,17 @@ internal static partial class BodyEmitter
         writer.Append(SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member));
     }
 
-    private static void EmitReachedIndex(IndexExpression index, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool CountsByClosing(IndexExpression index)
+    {
+        return BaseMembers.CountRead(index, index.Receiver) is { Member: PropertyResult count } && ClosingProperties.IsKeyed(count, index.Receiver.Type);
+    }
+
+    private static void EmitReachedIndex(IndexExpression index, Reach? reach, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var receiver = index.Receiver;
+        var constrained = reach is null ? !TypeNameEmitter.IsReferenceKind(receiver.Type) : BaseMembers.UsesConstraint(receiver.Type, reach);
         var replayed = index.FromEnd is null || UnitHoisting.HoldsPosition(index) || IsBoundCallOperand(receiver)
-            || (IsPlainRead(receiver) && (CountedIndexDistance(index) is LiteralExpression || BaseMembers.UsesConstraint(receiver.Type, reach)));
+            || (IsPlainRead(receiver) && (CountedIndexDistance(index) is LiteralExpression || constrained));
         IDisposable? location = null;
 
         if(replayed)
@@ -84,7 +91,7 @@ internal static partial class BodyEmitter
             var held = new LocalReferenceExpression(receiver.Node, new LocalVariable(captured, receiver.Type));
 
             // A value type's setter has to reach the receiver's own storage, which a captured copy is not.
-            if(BaseMembers.UsesConstraint(receiver.Type, reach) && IsReceiverLocation(receiver)
+            if(constrained && IsReceiverLocation(receiver)
                 && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null)
             {
                 var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(receiver.Type));
@@ -103,7 +110,7 @@ internal static partial class BodyEmitter
 
         using var bound = location;
         writer.Append("[");
-        if(BaseMembers.MarkerArgument(reach) is { } marker)
+        if((reach is null ? OverloadNames.Marker(index.Indexer) is { } own ? OverloadNames.MarkerArgument(own) : null : BaseMembers.MarkerArgument(reach)) is { } marker)
         {
             writer.Append($"{marker}, ");
         }
@@ -135,7 +142,7 @@ internal static partial class BodyEmitter
 
     private static string RenderCount(IndexExpression index, Property count, DiagnosticBag diagnostics)
     {
-        return Based(index) is not null && BaseMembers.CountRead(index, index.Receiver) is { } read
+        return (Based(index) is not null || CountsByClosing(index)) && BaseMembers.CountRead(index, index.Receiver) is { } read
             ? RenderAt(read, PostfixPrecedence, diagnostics)
             : $"{RenderAt(index.Receiver, PostfixPrecedence, diagnostics)}.{IdentifierSpelling.Of(count.Name)}";
     }
@@ -157,8 +164,14 @@ internal static partial class BodyEmitter
         return $"({subtracted} is var {held} ? {count} - {held} : default)";
     }
 
-    private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics, bool methodGroup = false)
+    private static void EmitReachReceiver(Expression receiver, Reach? reach, CSharpWriter writer, DiagnosticBag diagnostics, bool methodGroup = false)
     {
+        if(reach is null)
+        {
+            EmitSubExpression(receiver, PostfixPrecedence, writer, diagnostics);
+            return;
+        }
+
         var owner = BaseMembers.Owner(reach);
 
         if(!methodGroup && BaseMembers.UsesConstraint(receiver.Type, reach))

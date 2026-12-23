@@ -66,15 +66,18 @@ internal static partial class BodyEmitter
     private static void EmitLocationSelection(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics,
         bool byRef, Action<SwitchArm> emitResult)
     {
-        var storage = SwitchPatternStorage(selection, diagnostics);
+        var copied = CopiesScrutinee(selection, native: false);
+        var storage = SwitchPatternStorage(selection, diagnostics, copied);
+        var copies = TestsCopyOfLocation(selection, storage, copied);
         var live = storage?.Selection is not null || RetestsLocation(selection, storage)
-            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
+            || (storage is not null && !copies && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
-        if(!live && SelectionBindings(selection, arms, storage) is { } carried)
+        var testsEachArm = live && (!ClosingProperties.Any || TestsEachArm(selection, copied));
+        if(!testsEachArm && SelectionBindings(selection, arms, storage) is { } carried)
         {
             writer.Append("(");
-            EmitObservedSelection(selection, arms, carried, storage, subject, writer, diagnostics);
+            EmitObservedSelection(selection, arms, carried, subject, writer, diagnostics);
             writer.Append(" && ");
             for(var i = 0; i < arms.Length; i++)
             {
@@ -93,6 +96,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        storage = copies ? storage! with { Copy = subject } : storage;
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
         var observed = ObserveArmTests(selection, arms, storage);
 
@@ -151,7 +155,7 @@ internal static partial class BodyEmitter
     /// reads are copied out.
     /// </summary>
     private static void EmitObservedSelection(SwitchExpression selection, SwitchArm[] arms, CarriedArm[] carried,
-        PatternStorage? storage, string selected, CSharpWriter writer, DiagnosticBag diagnostics)
+        string selected, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         foreach(var (type, name) in carried.SelectMany(arm => arm.Bindings.Select(binding => (TypeNameEmitter.EmitInferable(binding.Local.Type), binding.Name))
             .Concat(arm.Roots.Select(root => (root.Type, root.Name)))))
@@ -159,14 +163,13 @@ internal static partial class BodyEmitter
             writer.Append($"default({type}) is var {name} && ");
         }
 
-        var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
-        EmitScrutinee(selection.Scrutinee, SwitchPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        var storage = EmitSwitchSubject(selection, SwitchPrecedence + 1, writer, diagnostics, out var live, native: carried.All(arm => arm.Bindings.Length == 0));
         writer.Append(" switch { ");
         EmitList.Separated(Enumerable.Range(0, arms.Length), ", ", writer, index =>
         {
             var arm = arms[index];
             using var names = LocalNames.RenamePattern(arm.Pattern);
-            EmitArmTest(arm, selection, storage, writer, diagnostics, emitGuard: lead =>
+            EmitArmTest(arm, selection, storage, writer, diagnostics, live, emitGuard: lead =>
             {
                 if(arm.Guard is { } guard)
                 {
@@ -188,7 +191,7 @@ internal static partial class BodyEmitter
             }, forceGuard: carried[index].Bindings.Length > 0);
             writer.Append($" => {index}");
         });
-        writer.Append($" }} is var {selected}");
+        writer.Append($"{(live ? ", _ => -1" : "")} }} is var {selected}");
     }
 
     private static CarriedArm[]? SelectionBindings(SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage)
@@ -275,7 +278,7 @@ internal static partial class BodyEmitter
     private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveArmTests(
         SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage)
     {
-        if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)))
+        if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || arms.Any(arm => TestsReceiverItself(arm.Pattern, selection.Scrutinee.Type)))
         {
             return null;
         }

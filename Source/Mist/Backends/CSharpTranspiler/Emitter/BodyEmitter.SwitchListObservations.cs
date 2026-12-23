@@ -93,8 +93,9 @@ internal static partial class BodyEmitter
         {
             if(list.CountMember is { } count)
             {
-                var name = BaseMembers.PatternForwarder(list.NarrowedType, count) ?? IdentifierSpelling.Of(count.Property.Name);
-                return ObserveMember(receiver, count, count.Property.Type, name);
+                var access = ClosingProperties.Through(count, list.NarrowedType, "", EmissionDiagnostics.Ambient)
+                    ?? $".{BaseMembers.PatternForwarder(list.NarrowedType, count) ?? IdentifierSpelling.Of(count.Property.Name)}";
+                return ObserveMember(receiver, count, count.Property.Type, access);
             }
 
             return HasIntrinsicListLength(list.NarrowedType) ? IntrinsicLength(receiver) : null;

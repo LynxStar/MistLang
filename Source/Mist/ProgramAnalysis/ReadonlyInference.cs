@@ -255,7 +255,7 @@ internal sealed partial class ReadonlyInference(
         {
             _ when Target(target) is { } written => !Privileged(member, target, written) && HolderOf(origins, target) is not Origin.Own,
             ThisExpression => member is not (Constructor or ConcreteType) && origins.This is not Origin.Own,
-            LocalReferenceExpression { Local.IsRef: true } => origins.Of(target) is not Origin.Own,
+            LocalReferenceExpression { Local.IsRef: true } => origins.OfStorage(target) is not Origin.Own,
             InvocationExpression { Signature.Modifiers.IsRef: true } => origins.OfReferent(target) is not Origin.Own,
             IndexExpression { Indexer: { } indexer } => HolderOf(origins, target) is not Origin.Own || !LocalSetter(indexer.Setter, indexer.Modifiers),
             IndexExpression => HolderOf(origins, target) is not Origin.Own,
@@ -390,10 +390,11 @@ internal sealed partial class ReadonlyInference(
         return target switch
         {
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property.Modifiers.IsStatic: true } } => Origin.External,
+            MemberAccessExpression { Member: FieldResult } access => origins.OfStorage(access.Receiver),
             MemberAccessExpression access => origins.Of(access.Receiver),
             ExtensionPropertyAccessExpression extension => origins.Of(extension.Receiver),
             IndexExpression index => origins.Of(index.Receiver),
-            LocalReferenceExpression local => origins.Of(local),
+            LocalReferenceExpression local => origins.OfStorage(local),
             InvocationExpression call => origins.OfReferent(call),
             _ => origins.This,
         };

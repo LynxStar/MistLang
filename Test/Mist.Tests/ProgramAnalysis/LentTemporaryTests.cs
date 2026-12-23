@@ -196,6 +196,53 @@ public sealed class LentTemporaryTests
         }
     }
 
+    [Theory]
+    [InlineData("class", true)]
+    [InlineData("struct", true)]
+    [InlineData("ref-struct", false)]
+    public void AFreshReceiverReadThroughAnIndexerIsHeldUnlessItIsStackOnly(string shape, bool held)
+    {
+        var made = Fresh(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear));
+        var read = ReadAt(made, isRef: false);
+
+        Assert.Equal(held ? [made] : [], LentValues.HeldReceiver(read));
+        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(read));
+    }
+
+    [Fact]
+    public void AnInitializerKeepsTheReceiverOfAnIndexerThatReturnsByReference()
+    {
+        var made = f.New(1);
+        var read = ReadAt(made, isRef: true);
+
+        Assert.Equal([made], LentValues.HeldReceiver(read));
+        Assert.Empty(LentValues.InitializerReceivers(read));
+    }
+
+    [Theory]
+    [InlineData("class", true, true)]
+    [InlineData("class", false, false)]
+    [InlineData("ref-struct", true, false)]
+    public void AnInitializerHoldsTheReceiverOfATaskOnlyWhereItAwaitsTheTask(string shape, bool awaited, bool held)
+    {
+        var tasks = new PendingTaskFragments();
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var made = Fresh(type);
+        var started = CallOn(made, new Method("Start", tasks.Task, [], default) { DeclaringType = (MemberType)type });
+        Expression initializer = awaited ? tasks.Await(started) : started;
+
+        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(initializer));
+        Assert.Equal(held ? [made] : [], LentValues.Initializing(initializer));
+    }
+
+    private IndexExpression ReadAt(Expression receiver, bool isRef)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(f.Int32, 0), f.Int32)
+        {
+            Indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], new MemberModifiers { IsRef = isRef }),
+        };
+    }
+
     private static InvocationExpression CallOn(Expression receiver, Method method)
     {
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);

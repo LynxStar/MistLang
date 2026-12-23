@@ -14,7 +14,7 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
-            TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
             ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
@@ -29,7 +29,7 @@ internal static class BooleanPatternConditions
             _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
-            TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
@@ -44,10 +44,16 @@ internal static class BooleanPatternConditions
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
                 || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject))
                 || UnknownClosings.ReadsMembers(property),
-            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
+            TuplePattern tuple => ContainsCondition(tuple, BodyEmitter.MatchedElements(tuple, subject)),
             ListPattern list => BodyEmitter.ReadsClosingProperty(list) || list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
+    }
+
+    private static bool ContainsCondition(TuplePattern tuple, IReadOnlyList<IMistType>? slots)
+    {
+        return tuple.Elements.Where((element, ordinal) =>
+            ContainsCondition(element, slots?[ordinal] is TypeParameter slot ? slot : element.NarrowedType, null)).Any();
     }
 
     public static bool ContainsUnselectedVoid(Pattern pattern)
@@ -118,7 +124,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
-            TypeTestPattern carrierTest when UnknownUnions.Carrier(carrierTest.NarrowedType) is not null => UnknownUnions.Test(carrierTest, value, structural),
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             ComparisonPattern comparison when ReadsEnumValue(comparison) =>

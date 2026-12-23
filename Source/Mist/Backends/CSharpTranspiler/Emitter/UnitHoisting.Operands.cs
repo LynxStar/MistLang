@@ -25,7 +25,7 @@ internal static partial class UnitHoisting
             MemberAccessExpression access when IsLocationReading(reading) && BodyEmitter.HeldSelection(access) is not null => [new Operand(access.Receiver, Reading: reading)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index when BodyEmitter.ReplaysPayload(index.Receiver, [index.Index]) => [new Operand(index.Receiver, Reading: Reading.Location), IndexArgument(index)],
-            IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
+            IndexExpression index => [ElementReceiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
             FunctionReferenceExpression { Receiver: { } bound } => [Receiver(bound)],
@@ -171,7 +171,7 @@ internal static partial class UnitHoisting
             && operands.Skip(1).All(operand => operand.Reading == Reading.Value && !operand.CaptureValue)
             && call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
             && call.Arguments.All(argument => argument is not SpreadExpression)
-            && (call.Method is null || !AsyncStructReceiver.NeedsCell(call.Method))
+            && (call.Method is null || !AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)))
             && !BodyEmitter.HasDependentCallSlot(call)
                 ? local : null;
     }
@@ -376,6 +376,11 @@ internal static partial class UnitHoisting
         return !access.IsConditional && (BodyEmitter.LendsHeldSelection(access.Receiver) || BodyEmitter.HeldSelection(access.Receiver) is not null)
             ? new Operand(access.Receiver, Reading: Reading.Location)
             : Receiver(access.Receiver);
+    }
+
+    private static Operand ElementReceiver(Expression receiver)
+    {
+        return BodyEmitter.LendsHeldElementReceiver(receiver) ? new Operand(receiver, Reading: Reading.Location) : Receiver(receiver);
     }
 
     private static Operand Receiver(Expression receiver)

@@ -64,6 +64,7 @@ internal static partial class BodyEmitter
         }
         else if(returnStmt.Value is not null)
         {
+            KeepReturnedTask(returnStmt, writer);
             EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
                 slot: returnStmt.TargetType, lendsResult: returnStmt.IsRef);
         }
@@ -450,7 +451,7 @@ internal static partial class BodyEmitter
     private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, IReadOnlyList<Expression>? later = null)
     {
         using var patterns = LocalNames.EnterPatterns();
-        var source = LocationOperand(argument);
+        var source = NeedsHeldLocation(argument) ? argument : LocationOperand(argument);
         if(LifetimeLowering.LentAt(source) is { } held)
         {
             EmitSequenced(source, "_ = ", writer, diagnostics);

@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -217,7 +218,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
-        var tested = test.Constituent ?? test.NarrowedType;
+        var tested = test.Constituent is null or ITupleType ? test.NarrowedType : test.Constituent;
         var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
@@ -255,7 +256,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
-            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
@@ -286,11 +288,16 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
-        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent.
-        if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
+        // C# compares more with an optional than Comparability lists, such as a constant with System.IComparable?.
+        // Those stay silent, so an optional is refused only where C# is certain to refuse the pattern.
+        if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
+        }
+
+        if(input is UnionType && !isNewtype)
+        {
+            return OptionalFinding(comparison, held, interner);
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
@@ -301,8 +308,9 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(comparison.Kind == ComparisonKind.Equal)
         {
             var holds = isNewtype
-                ? comparison.Bound.Type is EnumType constant && NewtypeMeets(constant, comparison.Bound, input, held, interner)
-                : Comparability.HoldsConstant(held, comparison.Bound, interner);
+                ? comparison.Bound.Type is EnumType constant
+                    && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
+                : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
             return holds
                 ? null
@@ -313,7 +321,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         {
             return ProgramAnalysisDiagnostics.PatternNotComparable;
         }
-        else if(!Comparability.Supports(comparison.Bound.Type))
+        else if(!Comparability.Supports(comparison.Bound.Type) || !Comparability.Represents(held, comparison.Bound))
         {
             return ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
@@ -321,16 +329,28 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return null;
     }
 
-    private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)
+    private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
     {
-        return (constant.Assembly.HasMistSource || !ClonesAnIntrinsic(held))
-            && (input is UnionType || Comparability.HoldsConstant(held, bound, interner));
+        var orders = comparison.Kind != ComparisonKind.Equal;
+
+        if(orders && !ReadsItsValue(held) && Comparability.IsReadAtRunTime(comparison.Bound))
+        {
+            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+        }
+
+        var meets = Comparability.MayReach(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
+
+        if(meets && !(orders && Comparability.IsUnordered(held)))
+        {
+            return null;
+        }
+
+        return orders && !Comparability.Supports(held) ? ProgramAnalysisDiagnostics.PatternNotComparable : ProgramAnalysisDiagnostics.PatternConstantMismatch;
     }
 
-    private static bool ClonesAnIntrinsic(IMistType type)
+    private static bool ReadsItsValue(IMistType held)
     {
-        return ConversionRelation.CloneSourceOf(Requirement.Unrefined(type)) is { } source
-            && (source is ConcreteType { IsIntrinsic: true } || ClonesAnIntrinsic(source));
+        return held is UnionType || Requirement.Unrefined(held) is EnumType { Assembly.HasMistSource: true };
     }
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)
@@ -354,6 +374,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
         return earlier.Any(pattern => Covers(pattern, later, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
+                || NarrowedArms.Covered(earlier, later, input, interner)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }
@@ -376,7 +397,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)
     {
-        return input is UnknownType or TypeParameter
+        return input is TypeParameter
             && earlier is TypeTestPattern
             && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal }
             && MatchedValues.Covered([earlier], later, literal.Type);

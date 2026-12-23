@@ -3,10 +3,12 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -31,7 +33,7 @@ internal static partial class BodyEmitter
             _ => [],
         };
 
-        return roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(root.Type))
+        return roots.Where(root => !RefStructs.Is(root.Type) && AnonymousReach.HasDefaultWitness(EvaluatedType(root)))
             .Select(root => (Root: root, Owed: StackOnlyWithin(root, statement is IfStatement or WhileStatement or ForStatement))).Where(apart => apart.Owed.Count > 0);
     }
 
@@ -81,45 +83,18 @@ internal static partial class BodyEmitter
     {
         return !RefStructs.Is(binding.Type) && !LendingConvention.Located(binding.Type) && TypeNameEmitter.EmitInferable(binding.Type) != "var"
             && !LocalNames.HasCell(binding) && !HasSuspendedStorage(binding) && CapturedReceivers.Box(binding) is null && !CapturedReceivers.TracksAlias(binding)
-            && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding))
-            && (!Reads(branch.ThenBranch, binding) || Tests(branch.Condition).Any(test => Bindings(test.Pattern).Contains(binding)));
-    }
-
-    private static IEnumerable<IsPatternExpression> Tests(Expression condition)
-    {
-        return condition switch
-        {
-            IsPatternExpression test => [test],
-            UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot } negation => Tests(negation.Operand),
-            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } both => Tests(both.Left).Concat(Tests(both.Right)),
-            _ => [],
-        };
-    }
-
-    private static bool Assigns(Expression condition, LocalVariable binding, bool whenTrue)
-    {
-        return condition switch
-        {
-            LiteralExpression { Value: bool constant } => constant != whenTrue,
-            IsPatternExpression test => (whenTrue || AlwaysMatches(test.Pattern)) && Bindings(test.Pattern).Contains(binding),
-            UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot } negation => Assigns(negation.Operand, binding, !whenTrue),
-            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } both
-                => (both.OperatorKind is BinaryOperatorKind.LogicalAnd) == whenTrue
-                    ? Assigns(both.Left, binding, whenTrue) || Assigns(both.Right, binding, whenTrue)
-                    : Assigns(both.Left, binding, whenTrue) && (Assigns(both.Left, binding, !whenTrue) || Assigns(both.Right, binding, whenTrue)),
-            _ => false,
-        };
-    }
-
-    private static bool AlwaysMatches(Pattern pattern)
-    {
-        return pattern is CatchAllPattern || (pattern is TuplePattern { TestedType: null } tuple && tuple.Elements.All(AlwaysMatches));
+            && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding));
     }
 
     private static bool DeconstructsInPlace(Expression initializer)
     {
         return initializer is TupleLiteralExpression literal
-            && (literal.ContextualSlots is not null || literal.Elements.Any(element => RefStructs.Is(element.Type)));
+            && literal.Elements.Select(element => element.Type).Concat(literal.ContextualSlots ?? []).Any(RefStructs.Is);
+    }
+
+    private static IMistType EvaluatedType(Expression root)
+    {
+        return root is TupleLiteralExpression { ContextualSlots: { } slots } ? new TupleType(slots) : root.Type;
     }
 
     internal static void EmitLoopTest(Expression condition, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -137,10 +112,12 @@ internal static partial class BodyEmitter
 
         var result = TemporaryName();
         var bindings = guarded is null ? [] : Bindings(root);
-        var carried = bindings.FindAll(binding => Reads(guarded!, binding))
-            .ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding), IsAssigned: Assigns(root, binding, whenTrue: true)));
-        var type = TypeNameEmitter.EmitInferable(root.Type);
-        writer.WriteLine($"{type} {result} = {(type == "var" ? AnonymousReach.DefaultWitness(root.Type) : "default!")};");
+        var named = bindings.FindAll(binding => Reads(guarded!, binding));
+        var assigned = named.Count == 0 ? null : HeldAssignments.Of(root);
+        var carried = named.ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding), IsAssigned: assigned?.Contains(binding) != false));
+        var evaluatedType = EvaluatedType(root);
+        var type = TypeNameEmitter.EmitInferable(evaluatedType);
+        writer.WriteLine($"{type} {result} = {(type == "var" ? AnonymousReach.DefaultWitness(evaluatedType) : "default!")};");
         foreach(var (binding, name, isAssigned) in carried)
         {
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {name}{(isAssigned ? " = default!" : "")};");

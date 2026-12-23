@@ -197,16 +197,17 @@ internal static partial class TypeEmitter
                 ValueRouteEmitter.EmitConstructor(concrete, writer, diagnostics);
             }
 
+            var absorbed = flattened is null ? null : AbsorbedStorage.Enter((StructType)type, flattened);
             if(flattened is not null)
             {
-                using(var absorbed = AbsorbedStorage.Enter((StructType)type, flattened))
+                using(absorbed)
                 {
                     foreach(var ancestor in flattened.Ancestors)
                     {
                         StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted, (StructType)type);
                     }
 
-                    absorbed.EmitAccessors(writer);
+                    absorbed!.EmitAccessors(writer);
                 }
 
                 EmitAncestorFactory((StructType)type, flattened, writer, ref anyEmitted);
@@ -234,12 +235,14 @@ internal static partial class TypeEmitter
                     continue;
                 }
 
+                using var storing = absorbed?.Resume(property);
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),
                     deferInitializer: deferInstanceInitializers && !property.Modifiers.IsStatic, self: type as StructType);
             }
 
+            absorbed?.EmitAccessors(writer);
             SpreadProjectionEmitter.Emit(type, flattened, writer, ref anyEmitted);
 
             foreach(var (indexer, path) in flattened is null ? [] : AbsorbedIndexers.Of((StructType)type, flattened))

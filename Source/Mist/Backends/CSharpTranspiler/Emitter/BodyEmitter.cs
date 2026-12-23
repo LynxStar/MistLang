@@ -1732,7 +1732,8 @@ internal static partial class BodyEmitter
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
-                writer.Append(storage is not null && ReceiverSpelling.QualifiesBackingStorage
+                writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
+                    : storage is not null && ReceiverSpelling.QualifiesBackingStorage
                     ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
                     : storage ?? "field");
                 break;

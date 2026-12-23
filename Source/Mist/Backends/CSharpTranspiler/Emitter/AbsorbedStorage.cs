@@ -19,6 +19,7 @@ internal sealed class AbsorbedStorage : IDisposable
     private readonly FlattenedStruct flattened;
     private readonly AbsorbedStorage? outer;
     private readonly SortedDictionary<string, string> accessors = new(StringComparer.Ordinal);
+    private readonly HashSet<string> written = new(StringComparer.Ordinal);
 
     private AbsorbedStorage(StructType absorbing, FlattenedStruct flattened, AbsorbedStorage? outer)
     {
@@ -33,9 +34,26 @@ internal sealed class AbsorbedStorage : IDisposable
         return current;
     }
 
+    public AbsorbedStorage? Resume(Property property)
+    {
+        if(!absorbing.IsReadonly || !ReadonlySetters.SettableByAncestors(property, absorbing))
+        {
+            return null;
+        }
+
+        current = this;
+        return this;
+    }
+
     public void Dispose()
     {
         current = outer;
+    }
+
+    public static string? Declared(Property property)
+    {
+        return current is { absorbing.IsReadonly: true } && !property.Modifiers.IsStatic && !ReceiverSpelling.Carries && BackingStorage.DeclaredField(property) is { } storage
+            ? $"{AsRef}(in this.{storage})" : null;
     }
 
     public static string? Place(object? member)
@@ -51,7 +69,7 @@ internal sealed class AbsorbedStorage : IDisposable
 
     public void EmitAccessors(CSharpWriter writer)
     {
-        foreach(var (name, type) in accessors)
+        foreach(var (name, type) in accessors.Where(accessor => written.Add(accessor.Key)))
         {
             writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{name}>k__BackingField\")]");
             writer.WriteLine($"private static extern ref {type} {Accessor(name)}(ref {TypeEmitter.EmitTypeName(absorbing)} target);");

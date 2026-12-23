@@ -17,7 +17,8 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
     public static AccessorAccess Of(Property property, bool holder = false, StructType? self = null)
     {
         var declared = property.ImplementedClosing is null ? property.Modifiers.Accessibility : Accessibility.Public;
-        return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder, property);
+        return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder, property,
+            ReadonlySetters.SettableByAncestors(property, self) ? property.Setter : null);
     }
 
     public static AccessorAccess Of(Indexer indexer)
@@ -30,7 +31,8 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
         return StructAccessibility.Of(accessor.Accessibility == Accessibility.Public ? declared : accessor.Accessibility, declaring, member);
     }
 
-    private static AccessorAccess Of(Accessibility declared, PropertyAccessor? getter, PropertyAccessor? setter, MemberType? declaring, bool holder, object member)
+    private static AccessorAccess Of(Accessibility declared, PropertyAccessor? getter, PropertyAccessor? setter, MemberType? declaring, bool holder, object member,
+        PropertyAccessor? assemblyOnly = null)
     {
         if((getter ?? setter) is not { } first || (setter ?? getter) is not { } second)
         {
@@ -51,6 +53,11 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
         Accessibility reached(PropertyAccessor accessor)
         {
             var level = Level(accessor, declared, declaring, member);
+            if(ReferenceEquals(accessor, assemblyOnly) && level == Accessibility.Public)
+            {
+                level = Accessibility.Internal;
+            }
+
             return holder ? StaticHolders.Reach(level) : level;
         }
     }

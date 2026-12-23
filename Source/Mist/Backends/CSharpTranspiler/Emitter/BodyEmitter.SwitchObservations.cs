@@ -24,9 +24,18 @@ internal static partial class BodyEmitter
             foreach(var read in reads)
             {
                 writer.WriteLine($"bool {read.Seen} = false;");
-                var type = read.Type is { } valueType ? TypeNameEmitter.EmitInferable(valueType) : "int";
-                writer.WriteLine($"{type} {read.Value} = default!;");
+                writer.WriteLine($"{ValueType(read)} {read.Value} = default!;");
             }
+        }
+
+        public string Declarations()
+        {
+            return string.Join(" && ", reads.Select(read => $"default(bool) is var {read.Seen} && default({ValueType(read)}) is var {read.Value}"));
+        }
+
+        private static string ValueType(Observation read)
+        {
+            return read.Type is { } type ? TypeNameEmitter.EmitInferable(type) : "int";
         }
 
         public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings)

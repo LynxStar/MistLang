@@ -1387,6 +1387,10 @@ internal static partial class BodyEmitter
                 EmitReplacingAssignment(assignment, oldOwner, writer, diagnostics);
                 break;
 
+            case AssignmentExpression assignment when UnsafeReach.ConditionalAssignment(assignment, diagnostics) is { } selected:
+                writer.Append(selected);
+                break;
+
             case AssignmentExpression assignment:
                 if(EmitCapturedRebind(assignment, writer, diagnostics))
                 {

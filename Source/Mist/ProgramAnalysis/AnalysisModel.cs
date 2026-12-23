@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -14,6 +15,7 @@ namespace Mist.ProgramAnalysis;
 internal sealed class AnalysisModel
 {
     private readonly Lazy<IReadOnlyList<ClosedTypeUse>> closedTypes;
+    private readonly Lazy<SharedBodies> sharedBodies;
 
     public AnalysisModel(ProgramModelClass model, AnalysisScope scope, IReadOnlySet<string> sourcePaths, Lazy<IReadOnlyList<ClosedTypeUse>>? allClosings = null)
     {
@@ -21,6 +23,8 @@ internal sealed class AnalysisModel
         TypesByFQN = model.TypesByFQN;
         TaskDrops = model.TaskDrops;
         Clones = model.Clones.IsEmpty ? new CloneDerivation(scope.Types) : model.Clones;
+
+        sharedBodies = new Lazy<SharedBodies>(() => SharedBodies.Of(model));
 
         bool includes(SyntaxNode node, Scope? boundIn)
         {
@@ -62,6 +66,11 @@ internal sealed class AnalysisModel
     public ScopedOptionalApplications OptionalApplications { get; }
 
     public IReadOnlyList<CompositeApplication> CompositeApplications { get; }
+
+    public bool HasSharedBody(TypeParameter parameter)
+    {
+        return sharedBodies.Value.Holds(parameter);
+    }
 }
 
 internal sealed record ScopedConstraintClosures(IReadOnlyList<TypeArgumentClosing> Closings, IReadOnlyList<TypeArgumentClosing> OpenClosings)

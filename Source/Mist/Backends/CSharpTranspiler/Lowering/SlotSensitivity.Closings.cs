@@ -45,14 +45,55 @@ internal sealed partial class SlotSensitivity
         return [.. Constructed(argument).Where(closing => SlotRoutes.ValueRouted(closing.Definition).Count > 0)];
     }
 
+    internal static bool MentionsRouted(IMistType type)
+    {
+        return Named(type).Any(named => named is ConstructedType closing ? SlotRoutes.ValueRouted(closing.Definition).Count > 0 : ReachesEnclosing(named));
+    }
+
+    internal static bool ReachesEnclosing(IMistType nested)
+    {
+        return nested is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(nested).Count > 0 && !SlotReach.IsOutOfReach(nested)
+            && !(SlotReach.IsKey && ClosingWitnesses.IsPassedToCopy(nested));
+    }
+
+    internal static IMistType WithEnclosing(IMistType type)
+    {
+        return type is ConstructedType || (ReachesEnclosing(type) && !ClosingWitnesses.IsPassedToCopy(type)) ? SlotRoutes.Closing(type) ?? type : type;
+    }
+
+    internal static bool CapturesEnclosing(IMistType type)
+    {
+        return ClosingWitnesses.IsPassedToCopy(type) && ReachesEnclosing(type);
+    }
+
+    internal static IEnumerable<TypeParameter> Captured(IMistType type)
+    {
+        return ClosingWitnesses.AnyPassedToCopies ? Named(type).Where(CapturesEnclosing).SelectMany(SlotRoutes.Carried) : [];
+    }
+
+    internal static IEnumerable<IMistType> NestedInRouted(IMistType type)
+    {
+        return Named(type).Where(named => named is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(named).Count > 0);
+    }
+
+    internal static IEnumerable<TypeParameter> Reached(IMistType type)
+    {
+        return TypeParameterReach.Collect(type).Concat(Named(type).Select(SlotRoutes.Closing).OfType<ConstructedType>().SelectMany(TypeParameterReach.Collect));
+    }
+
     internal static IEnumerable<ConstructedType> Constructed(IMistType type)
     {
-        var found = new List<ConstructedType>();
+        return Named(type).OfType<ConstructedType>();
+    }
+
+    private static List<IMistType> Named(IMistType type)
+    {
+        var found = new List<IMistType>();
         Collect(type, found, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
         return found;
     }
 
-    private static void Collect(IMistType type, List<ConstructedType> found, HashSet<IMistType> seen)
+    private static void Collect(IMistType type, List<IMistType> found, HashSet<IMistType> seen)
     {
         if(!seen.Add(type))
         {
@@ -74,6 +115,10 @@ internal sealed partial class SlotSensitivity
                     Collect(enclosing, found, seen);
                 }
 
+                break;
+
+            case MemberType:
+                found.Add(type);
                 break;
 
             case FunctionType function:

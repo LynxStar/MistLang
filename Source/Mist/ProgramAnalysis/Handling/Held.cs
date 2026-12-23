@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -18,6 +21,23 @@ internal readonly record struct Held(object Source, TypeParameter? OnlyIf = null
 /// <see cref="Place"/> is empty.
 /// </summary>
 internal sealed record InstancePart(string Place);
+
+/// <summary>
+/// What is ambient for a type where the member runs, and so what its caller offers: the member has no clause that names it
+/// and writes no block around the call that reads it. <see cref="Function"/> is the local function whose caller offers it.
+/// </summary>
+internal sealed record AmbientValue(IMistType Key, Method? Function)
+{
+    public bool Equals(AmbientValue? other)
+    {
+        return other is not null && ReferenceEquals(Function, other.Function) && ContextKeys.Same(Key, other.Key);
+    }
+
+    public override int GetHashCode()
+    {
+        return Function is null ? 0 : RuntimeHelpers.GetHashCode(Function);
+    }
+}
 
 internal readonly record struct Placed(string Place, Held Held);
 
@@ -39,19 +59,23 @@ internal readonly record struct Misuse(object Source, HandlingKind Kind, TypePar
 /// misuse everywhere else. That is the only misuse of a parameter written readonly, since the member's own body is refused
 /// for any other. <see cref="Unseen"/> is what it lets code reach that none of these describe, <see cref="Held.Anything"/>
 /// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, or an
-/// <see cref="InstancePart"/>, and for a local function also a variable of the body around it. OnlyIf is the type parameter
+/// <see cref="InstancePart"/>, a clause's <see cref="ContextBinding"/> or an <see cref="AmbientValue"/>, and for a local
+/// function also a variable of the body around it. OnlyIf is the type parameter
 /// whose argument decides whether anything can change the value, and null where something can whatever the argument is.
 /// </summary>
 internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Placed> Stored, ImmutableHashSet<Held> Unseen)
 {
     public static HandlingSignature Nothing { get; } = new([], [], [], []);
 
+    public IReadOnlyList<object> Ambient => field ??= [.. Misuses.Select(misuse => misuse.Source).Concat(Results.Select(held => held.Source))
+        .Concat(Stored.Select(placed => placed.Held.Source)).Where(source => source is ContextBinding or AmbientValue).Distinct()];
+
     public IEnumerable<Misuse> MisusesOf(object source, bool isInstanceFollowed)
     {
-        var misuses = source is Parameter { Modifier.IsReadonly: true } ? [] : Misuses.Where(misuse => ReferenceEquals(misuse.Source, source));
+        var misuses = source is Parameter { Modifier.IsReadonly: true } ? [] : Misuses.Where(misuse => Equals(misuse.Source, source));
 
         return isInstanceFollowed ? misuses
-            : misuses.Union(Stored.Where(placed => ReferenceEquals(placed.Held.Source, source)).Select(placed => new Misuse(source, HandlingKind.Kept, placed.Held.OnlyIf)));
+            : misuses.Union(Stored.Where(placed => Equals(placed.Held.Source, source)).Select(placed => new Misuse(source, HandlingKind.Kept, placed.Held.OnlyIf)));
     }
 
     public bool Same(HandlingSignature other)

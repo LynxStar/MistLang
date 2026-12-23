@@ -2614,6 +2614,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(matchedSubject is { } matched && UnknownUnions.Carrier(TypeNameEmitter.Closed(matched)) is not null
+            && UnknownUnions.Carrier(TypeNameEmitter.Closed(comparison.NarrowedType)) is { } union)
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(union, union.Name));
+            writer.Append("var _");
+            return;
+        }
+
         if(comparison.Kind != ComparisonKind.Equal)
         {
             writer.Append($"{MapComparison(comparison.Kind)} ");

@@ -52,6 +52,18 @@ public sealed class ForeignReadsTests
         Assert.Equal(held, Left(ArgumentReading.Unknown, Collection("listed collection of numbers")));
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AnIntrinsicDeclaredToOnlyReadAnUnknownPrintsIt(bool isReadonly, bool isListed, bool harmless)
+    {
+        var parameter = new Parameter("value", UnknownType.Instance, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted));
+        var argument = new HandedArgument(HandlingFragments.Use(HandlingFragments.Named("text", Declaring("ToString", isListed, isForeign: true))), parameter, "value", IsByWritableReference: false);
+
+        Assert.Equal(harmless, new ForeignReads(new Changeability(f.Clones())).Left(held, argument).IsEmpty);
+    }
+
     private ImmutableHashSet<Held> Left(ArgumentReading reading, IMistType type)
     {
         return new ForeignReads(new Changeability(f.Clones())).Left(held, reading, type);

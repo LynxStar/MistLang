@@ -55,7 +55,7 @@ internal static class ForLowering
 
                 if(loop.Condition is { } condition)
                 {
-                    BodyEmitter.EmitLoopTest(condition, writer, diagnostics);
+                    BodyEmitter.EmitLoopTest(condition, loop.Body, writer, diagnostics);
                 }
 
                 emitBody();

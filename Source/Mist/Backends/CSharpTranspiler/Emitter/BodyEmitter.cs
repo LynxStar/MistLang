@@ -756,7 +756,7 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            EmitLoopTest(whileStmt.Condition, writer, diagnostics);
+            EmitLoopTest(whileStmt.Condition, whileStmt.Body, writer, diagnostics);
             EmitBlock(whileStmt.Body, writer, diagnostics);
         }
     }

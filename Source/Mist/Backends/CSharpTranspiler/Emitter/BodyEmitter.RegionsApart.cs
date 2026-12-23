@@ -26,8 +26,8 @@ internal static partial class BodyEmitter
         {
             IfStatement branch => ConditionsApart(branch),
             _ when LifetimeLowering.Active.Bound(statement).Count > 0 => [],
-            WhileStatement { ConditionBinds: false } loop => [loop.Condition],
-            ForStatement { Condition: { } condition } when Bindings(condition).Count == 0 => [condition],
+            WhileStatement loop => EndsApart(loop.Condition, awaits) ? [loop.Condition] : [],
+            ForStatement { Condition: { } condition } => EndsApart(condition, awaits) ? [condition] : [],
             WithBlockStatement scope => [scope.Value],
             ForEachStatement loop => [loop.Collection],
             TupleDeconstructionStatement { Initializer: var initializer } when !DeconstructsInPlace(initializer) => [initializer],
@@ -58,6 +58,12 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static bool EndsApart(Expression condition, bool awaits, object? otherwise = null)
+    {
+        var bindings = Bindings(condition);
+        return bindings.Count == 0 || (awaits && !ContainsAwait(condition) && bindings.TrueForAll(binding => Outlives(binding, otherwise)));
+    }
+
     internal static IEnumerable<Expression> StackOnlyOperands(Expression root)
     {
         return ContainsAwait(root) ? [] : LentValues.HeldWithin([root])
@@ -75,8 +81,7 @@ internal static partial class BodyEmitter
     {
         for(var branch = chain; branch is not null; branch = branch.ElseBranch as IfStatement)
         {
-            if(LifetimeLowering.Active.Bound(branch).Count == 0 && (!branch.ConditionBinds
-                || (!ContainsAwait(branch.Condition) && Bindings(branch.Condition).TrueForAll(binding => Outlives(binding, branch.ElseBranch)))))
+            if(LifetimeLowering.Active.Bound(branch).Count == 0 && (!branch.ConditionBinds || EndsApart(branch.Condition, awaits: true, branch.ElseBranch)))
             {
                 yield return branch.Condition;
             }
@@ -111,9 +116,9 @@ internal static partial class BodyEmitter
         EmitWithInitializerReceivers([], root, LifetimeLowering.OwedApart(root) ?? [], emit, writer, diagnostics);
     }
 
-    internal static void EmitLoopTest(Expression condition, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitLoopTest(Expression condition, Block body, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var apart = EvaluateApart(condition, writer, diagnostics);
+        using var apart = EvaluateApart(condition, writer, diagnostics, body);
         GuardChain.EmitBreaks(apart is null ? GuardChain.Split(condition) : [[condition]], writer, diagnostics);
     }
 

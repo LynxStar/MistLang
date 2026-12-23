@@ -296,6 +296,24 @@ public sealed class ReceiverReleaseEmissionTests
         Assert.Equal(awaits, !emitted.Contains("__e1 = default!;\nvar __e2 = false;\ntry\n{\nfor", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("while")]
+    [InlineData("for")]
+    public void ABindingOfALoopConditionOutlivesTheStackOnlyReceiverItWasReadFrom(string loop)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), new TypeTestPattern(HandBuiltModel.Node(), f.Int32, binding), f.Boolean);
+        var body = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Take, Ref(binding))));
+
+        var emitted = EmitSuspending(loop == "while"
+            ? new WhileStatement(condition, body, conditionBinds: true)
+            : new ForStatement(null, condition, null, body));
+
+        AssertInOrder(emitted, "while (true)", "int n = default!;", "Sink.MakeLease()", "n = __e", ".Drop();", "break;", "await pending", "Sink.Take(n);");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
     private TupleLiteralExpression Paired(Expression first, bool typed)
     {
         var pair = f.Tuple(first, HandBuiltModel.Literal(f.Int32, 2));

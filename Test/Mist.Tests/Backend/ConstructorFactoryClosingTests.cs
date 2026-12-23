@@ -188,6 +188,31 @@ public sealed class ConstructorFactoryClosingTests
         Assert.Contains("return new Probe.Crate<Probe.Box<int>>(((Probe.Box<int>)(given)));", Emit(conformer));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "X", false, "new Probe.Crate<Probe.Box<int>>((Probe.Box<int>)__arg0_0)")]
+    [InlineData(true, "X", false, "new Probe.Crate<Probe.Box<int>>((Probe.Box<int>)__arg0_0)")]
+    [InlineData(true, "Box<X>", false, "new Probe.Crate<int>((Probe.Box<int>)__arg0_0)")]
+    [InlineData(false, "X", true, "new Probe.Crate<Probe.Box<int>>(new MistGenericReadonlyLoan<Probe.Box<int>>((Probe.Box<int>)__arg0_0))")]
+    public void AFactoryPassedToAGenericCastsAValueHeldAsItsSlotsBoundToWhatTheClosedConstructorTakes(bool isBoundGeneric, string declared, bool isLent, string created)
+    {
+        var integer = built.Type("Int32");
+        var (_, slot, box, _) = Slotted(isBoundGeneric);
+        var crate = isLent ? Lending() : Generic("Crate", "X");
+        if(declared != "X")
+        {
+            crate.ConstructorsList[0].ParametersList[0] = new Parameter("x", new ConstructedType(box, [crate.TypeParametersList[0]]));
+        }
+
+        var sibling = new TypeParameter("A", 1, new Scope(null), null);
+        var constrained = Constrained("Factory", [sibling], sibling);
+        var product = Construct(crate, declared == "X" ? new ConstructedType(box, [integer]) : integer);
+
+        var factory = Assert.Single(ConstructorWitnesses.Arguments(constrained.TypeParametersList, [product, new ConstructedType(slot, [integer])]));
+
+        Assert.Equal($"(__arg0_0) => {created}", factory);
+    }
+
     private static (AbstractType Owner, TypeSlot Slot, ClassType Filler, AbstractType Bound) Slotted(bool isBoundGeneric)
     {
         var bound = new AbstractType(isBoundGeneric ? "IHeld<>" : "IHeld", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = Source, Modifiers = DeclarationFragments.Public };

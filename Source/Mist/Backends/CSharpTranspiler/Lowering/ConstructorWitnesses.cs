@@ -176,34 +176,36 @@ internal static partial class ConstructorWitnesses
             return creation;
         }
 
-        var product = ClosedProduct(creation.Type);
-        var inputs = written.Select(TypeNameEmitter.Closed).ToList();
-        var bounds = written.Select(type => TypeSlots.Bound(type) is { } bound ? TypeNameEmitter.Closed(bound) : null).ToList();
+        var signature = written.Select(TypeNameEmitter.Closed).ToList();
 
-        if(AppliedSlotConstraints.Reached(product, inputs, bounds, interner: null) is not [var constructor])
+        if(Filled(ClosedProduct(creation.Type), signature) is not { } filled)
         {
             return creation;
         }
 
-        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
-        var arguments = creation.Arguments.ToList();
+        var arguments = creation.Arguments.Select((argument, i) => ReferenceEquals(filled.Inputs[i], signature[i])
+            ? argument : new CastExpression(argument.Node, argument, filled.Inputs[i], [], filled.Inputs[i])).ToList();
 
-        for(var i = 0; i < arguments.Count; i++)
-        {
-            if(bounds[i] is not null)
-            {
-                inputs[i] = closing.Apply(constructor.ParametersList[i].Type, interner: null);
-                arguments[i] = new CastExpression(arguments[i].Node, arguments[i], inputs[i], [], inputs[i]);
-            }
-        }
-
-        return new NewExpression(creation.Node, creation.Type, arguments, creation.Constructor, creation.Initializer, inputs)
+        return new NewExpression(creation.Node, creation.Type, arguments, creation.Constructor, creation.Initializer, filled.Inputs)
         {
             EmptySpreads = creation.EmptySpreads,
             ContextTypes = creation.ContextTypes,
             WrittenRef = creation.WrittenRef,
             Captures = creation.Captures,
         };
+    }
+
+    private static (Constructor Constructor, IReadOnlyList<IMistType> Inputs)? Filled(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        var bounds = signature.Select(type => TypeSlots.Bound(type) is { } bound ? TypeNameEmitter.Closed(bound) : null).ToList();
+
+        if(bounds.TrueForAll(bound => bound is null) || AppliedSlotConstraints.Reached(product, signature, bounds, interner: null) is not [var constructor])
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
+        return (constructor, [.. signature.Select((type, i) => bounds[i] is null ? type : closing.Apply(constructor.ParametersList[i].Type, interner: null))]);
     }
 
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
@@ -465,9 +467,14 @@ internal static partial class ConstructorWitnesses
             supplied.AddRange(DefaultWitnesses.ConstructionDefaults(declaration, product, witnessReceiver) ?? []);
             supplied.AddRange(Arguments(RequiredBy(product), substitution, visiting, depth + 1, witnessReceiver, captured));
 
-            if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor)
+            var filled = Filled(product, signature);
+            var inputs = filled?.Inputs ?? signature;
+
+            if((filled?.Constructor ?? ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null)) is { } constructor)
             {
-                passed = passed.Select((name, i) => GenericReadonlyLoan.Lent(name, constructor.ParametersList[i], constructor, signature[i]));
+                passed = passed.Select((name, i) => GenericReadonlyLoan.Lent(
+                    ReferenceEquals(inputs[i], signature[i]) ? name : $"({TypeNameEmitter.Emit(inputs[i])}){name}",
+                    constructor.ParametersList[i], constructor, inputs[i]));
                 if(OverloadNames.Marker(constructor) is { } marker)
                 {
                     hidden.Insert(0, OverloadNames.MarkerArgument(marker));

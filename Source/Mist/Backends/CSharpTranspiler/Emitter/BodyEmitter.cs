@@ -981,6 +981,21 @@ internal static partial class BodyEmitter
 
         RefuseSuspendedWrite(expression, diagnostics);
 
+        if(!blockingAwaits && UnsafeReach.SuspendsWithinAccess(expression))
+        {
+            blockingAwaits = true;
+            try
+            {
+                EmitUnmarked(expression, writer, diagnostics);
+            }
+            finally
+            {
+                blockingAwaits = false;
+            }
+
+            return;
+        }
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);

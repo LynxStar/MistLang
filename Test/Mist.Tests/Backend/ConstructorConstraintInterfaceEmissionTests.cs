@@ -103,6 +103,28 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
     }
 
     [Fact]
+    public void ATypeNestedInAGeneric_IsAnOpenPositionOfAConstraintWrittenInsideTheGeneric()
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        outer.TypeParametersList.Add(new TypeParameter("K", 0, outer.Scope, outer));
+        var node = Nested("Node", outer);
+        node.Modifiers = Public;
+
+        Assert.Equal("__IConstruct_int_1", ConstructorConstraintInterfaces.InterfaceName([integer, node]));
+        Assert.Equal("T, TArg1", ConstructorConstraintInterfaces.TypeParameters([integer, node]));
+        Assert.Equal("int arg0, TArg1 arg1", ConstructorConstraintInterfaces.DeclaredParameters([integer, node]));
+    }
+
+    [Fact]
+    public void ATypeNestedInAPlainType_IsAClosedPosition()
+    {
+        var node = Nested("Node", HandBuiltModel.Class("Outer"));
+        node.Modifiers = Public;
+
+        Assert.Equal("T", ConstructorConstraintInterfaces.TypeParameters([node]));
+    }
+
+    [Fact]
     public void ANestedConstraintBuiltThroughAFactory_DeclaresNoInterface()
     {
         ConstructorConstraintInterfaces.Reset();

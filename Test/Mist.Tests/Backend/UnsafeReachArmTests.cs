@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -339,6 +340,74 @@ public sealed class UnsafeReachArmTests
         Assert.Equal(unreached, UnsafeReach.Unreached(new CountedSlice(count, indexer, null), strip));
     }
 
+    [Fact]
+    public void ADiscardedConditionalCallOfAPrivateMethodWithAResult_IsAssignedToTheDiscard()
+    {
+        var bump = new Method("Bump", Integer, [], new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = strip };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("maybe", Optional(strip)), "Bump", Optional(Integer), isConditional: true);
+        var call = new InvocationExpression(HandBuiltModel.Node(5), callee, [], Optional(Integer), bump, null);
+        const string selected = "_ = (maybe is { } __reached5 ? (int?)__Out_Probe_Strip_Bump(__reached5) : null);";
+
+        Assert.Equal(selected, EmitStatement(call));
+        Assert.Contains(selected, Emit(new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, new FunctionType([], model.Type("Void")))).Emitted,
+            StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "(string?)(__Out_Probe_Strip_Label(__reached9) ??= \"v\")")]
+    [InlineData(false, "(string?)(__Out_Probe_Strip_Label(__reached9) = \"v\")")]
+    public void AConditionalWriteToAPrivateAutoProperty_WritesItsStorageOnThePresentReceiver(bool coalescing, string store)
+    {
+        var write = ConditionalWrite(Auto("Label", Accessibility.Private, Optional(Text)), strip, coalescing);
+
+        Assert.Equal($"_ = (maybe is {{ }} __reached9 ? {store} : null);", EmitStatement(write));
+    }
+
+    [Fact]
+    public void AConditionalWriteToAPrivateComputedProperty_YieldsTheValueItsSetterTook()
+    {
+        var write = ConditionalWrite(Computed("Note", Accessibility.Private, type: Optional(Text)), strip, coalescing: false);
+
+        var (emitted, declared) = Emit(write);
+
+        Assert.Equal(
+            "(maybe is { } __reached9 ? (string?)(__Out_Assigned<Strip, string?>(__reached9, \"v\", (__t, __v) => __Out_Probe_Strip_set_Note(__t, __v))) : null)",
+            emitted);
+        Assert.Contains("private static __T __Out_Assigned<__TTarget, __T>(", declared, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, Accessibility.Private)]
+    [InlineData(false, Accessibility.Public)]
+    public void AConditionalWriteToAValuePayloadOrAReachableMember_IsNotSelected(bool isStruct, Accessibility accessibility)
+    {
+        MemberType owner = isStruct ? HandBuiltModel.Struct("Leaf") : strip;
+        var property = Auto("Label", accessibility, Optional(Text), owner);
+
+        using var reach = Enter();
+
+        Assert.False(UnsafeReach.SelectsResult(ConditionalWrite(property, owner, coalescing: true)));
+    }
+
+    private AssignmentExpression ConditionalWrite(Property property, MemberType owner, bool coalescing)
+    {
+        var target = new MemberAccessExpression(HandBuiltModel.Node(9), Local("maybe", Optional(owner)), property.Name, property.Type,
+            isConditional: true, member: new PropertyResult(property, owner, []));
+        return new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(Text, "v"), Text, isCoalescing: coalescing);
+    }
+
+    private string EmitStatement(Expression expression)
+    {
+        BodyEmitter.ResetTemporaries();
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        using var reach = Enter();
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitStatement(new ExpressionStatement(expression), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().Trim();
+    }
+
     private UnsafeReach Enter()
     {
         return UnsafeReach.Enter(copy, HandBuiltModel.Conversion(copy, strip, copy), "Out", diagnostics);
@@ -365,11 +434,11 @@ public sealed class UnsafeReachArmTests
         };
     }
 
-    private Property Auto(string name, Accessibility accessibility)
+    private Property Auto(string name, Accessibility accessibility, IMistType? type = null, MemberType? declaring = null)
     {
-        return new Property(name, Integer, new MemberModifiers { Accessibility = accessibility })
+        return new Property(name, type ?? Integer, new MemberModifiers { Accessibility = accessibility })
         {
-            DeclaringType = strip,
+            DeclaringType = declaring ?? strip,
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
         };

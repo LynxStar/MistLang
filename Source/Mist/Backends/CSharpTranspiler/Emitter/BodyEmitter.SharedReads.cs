@@ -133,7 +133,7 @@ internal static partial class BodyEmitter
         public string Hoist(List<HoistedTest> hoisted)
         {
             var tested = HoldsRefStructs ? TemporaryName() : null;
-            hoisted.Add(new HoistedTest(Cells(tested)));
+            hoisted.Add(new HoistedTest(Cells(tested), Binds: true));
             return tested is null ? "" : $"var {tested} and ";
         }
 

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -133,6 +134,28 @@ public sealed class StructFlattenerTests
 
         Assert.Equal<Method>(sameClosing ? [leafHeld] : [held, leafHeld], flattened.Methods);
         Assert.Equal<Property>(sameClosing ? [leafSize] : [size, leafSize], flattened.Properties);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedOverload_IsDroppedOnlyWhereTheDescendantRepeatsItsConstraint(bool repeats)
+    {
+        var root = Struct("Root");
+        var leaf = Struct("Leaf", root);
+        var inherited = declare(root, Int32);
+        var own = declare(leaf, repeats ? Int32 : Int64);
+
+        Assert.Equal<Method>(repeats ? [own] : [inherited, own], Flatten(leaf).Methods);
+
+        static Method declare(StructType owner, IMistType bound)
+        {
+            var item = new TypeParameter("T", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(bound));
+            var method = DeclarationFragments.Method(owner, "Take", Int32, new TupleType([Int32, item]));
+            method.TypeParametersList.Add(item);
+            return method;
+        }
     }
 
     [Theory]

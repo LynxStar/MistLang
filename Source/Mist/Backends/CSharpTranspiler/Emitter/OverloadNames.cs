@@ -76,7 +76,7 @@ internal sealed class OverloadNames : IDisposable
             }
         }
 
-        foreach(var slot in rechosen ?? [])
+        foreach(var slot in (rechosen ?? []).Union((types ?? []).OfType<StructType>().SelectMany(SetApart), ReferenceEqualityComparer.Instance).Cast<Method>())
         {
             names[slot] = $"{names.GetValueOrDefault(slot) ?? Named(slot)}{Mark}{Encoded(slot.DeclaringType!.FullyQualifiedName)}";
         }
@@ -235,6 +235,29 @@ internal sealed class OverloadNames : IDisposable
             .SelectMany(alike => alike);
     }
 
+    private static IEnumerable<Method> SetApart(StructType derived)
+    {
+        if(derived.BaseType is null)
+        {
+            return [];
+        }
+
+        var absorbed = ConformanceAnalyzer.ReceiverChain(derived)
+            .SelectMany(link => link.Type.MethodsList.Where(method => method.ImplementedClosing is null).Select(method => (Method: method, link.Substitution)))
+            .ToList();
+
+        return absorbed.Where(entry => absorbed.Exists(other => other.Method.Name == entry.Method.Name
+            && Unslotted(other.Method) == Unslotted(entry.Method)
+            && InheritedConditions.SetApart(entry.Method, other.Method)
+            && ClosedKey(entry.Method, entry.Substitution) == ClosedKey(other.Method, other.Substitution))).Select(entry => entry.Method);
+    }
+
+    private static string ClosedKey(Method method, TypeSubstitution substitution)
+    {
+        using var closed = TypeNameEmitter.Substituting(substitution);
+        return Key(method);
+    }
+
     /// <summary>
     /// A derived struct declares the overloads it inherits beside its own, so C# chooses among all of them as it does among
     /// one type's. A generic base's parameter is spelled there as the base clause closes it, so signatures that differ as
@@ -274,14 +297,8 @@ internal sealed class OverloadNames : IDisposable
     private static IEnumerable<Method> Rechosen(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)
     {
         return overloads.Where(entry => ErasedSlots.Rechosen(entry.Method))
-            .Concat(overloads.GroupBy(closedKey, StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike))
+            .Concat(overloads.GroupBy(entry => ClosedKey(entry.Method, entry.Closing), StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike))
             .Select(entry => entry.Method);
-
-        static string closedKey((Method Method, TypeSubstitution Closing) entry)
-        {
-            using var closed = TypeNameEmitter.Substituting(entry.Closing);
-            return Key(entry.Method);
-        }
     }
 
     private static bool SpansTypes(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)

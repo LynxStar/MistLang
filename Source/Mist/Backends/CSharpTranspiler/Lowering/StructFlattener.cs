@@ -262,7 +262,7 @@ internal sealed class StructFlattener
         var signature = OverloadSignature.Of(candidate, inherited, interner: null);
 
         return overloads.Exists(declared => signature == OverloadSignature.Of(declared, TypeSubstitution.Empty, interner: null)
-            && OverloadSignature.Conditions(declared).SequenceEqual(OverloadSignature.Conditions(candidate))
+            && !InheritedConditions.SetApart(declared, candidate)
             && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             && !AncestorCalls.Keep(structType, candidate);
     }

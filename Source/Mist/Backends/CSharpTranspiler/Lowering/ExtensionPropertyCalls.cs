@@ -1,6 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -39,11 +38,4 @@ internal static class ExtensionPropertyCalls
 internal sealed class ExtensionGetter(Property property, IMistType type) : Method($"get_{property.Name}", type, [], property.Modifiers)
 {
     public Property Property { get; } = property;
-
-    public static ExtensionGetter Declared(Property property, ExtensionBlock block)
-    {
-        var getter = new ExtensionGetter(property, property.Type) { DeclaringBlock = block, DeclarationNode = property.DeclarationNode };
-        getter.TypeParametersList.AddRange(block.TypeParametersList);
-        return getter;
-    }
 }

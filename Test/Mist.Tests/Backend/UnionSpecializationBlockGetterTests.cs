@@ -91,6 +91,39 @@ public sealed class UnionSpecializationBlockGetterTests
     }
 
     [Fact]
+    public void AMethodReadingACopiedSiblingAtItsBlocksParameterIsCopiedAtTheSameClosing()
+    {
+        var block = Block(rows);
+        var parameter = block.TypeParametersList[0];
+        var either = Property(block, "Either", built.Interner.GetOrCreateUnionType([parameter, built.Type("Boolean")]));
+        var reading = Method(block, "Reading", Read(either, parameter));
+        built.Model.GenericCalls.Record(Closed(reading, integer), []);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(["Int32"], UnionSpecialization.InstancesOf(reading).Select(arguments => arguments[0].Name));
+        Assert.Equal(["Int32"], Closings(either));
+    }
+
+    [Fact]
+    public void AMethodCalledAtADeeperClosingByItsSiblingIsCopiedOnlyAsDeepAsItIsCalled()
+    {
+        var block = Block(keep);
+        var inner = Method(block, "Inner", HandBuiltModel.Literal(integer, 1L));
+        var called = Closed(inner, Construct(keep, block.TypeParametersList[0]));
+        var node = HandBuiltModel.Node();
+        var outer = Method(block, "Outer", new InvocationExpression(node, new MethodReferenceExpression(node, called), [], integer, called, []));
+        built.Model.GenericCalls.Record(called, []);
+        built.Model.GenericCalls.Record(Closed(outer, integer), []);
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(["Keep<>"], UnionSpecialization.InstancesOf(inner).Select(arguments => ((ConstructedType)arguments[0]).Definition.Name));
+    }
+
+    [Fact]
     public void AGetterThatReadsItselfAtADeeperClosingIsRefusedByItsOwnName()
     {
         var block = Block(keep);
@@ -141,6 +174,23 @@ public sealed class UnionSpecializationBlockGetterTests
         };
         block.PropertiesList.Add(property);
         return property;
+    }
+
+    private Method Method(ExtensionBlock block, string name, Expression value)
+    {
+        var method = new Method(name, integer, [], Public) { DeclaringBlock = block, Body = Returning(value) };
+        block.MethodsList.Add(method);
+        return method;
+    }
+
+    private static Method Closed(Method method, IMistType argument)
+    {
+        return new Method(method.Name, method.ReturnType, [], Public)
+        {
+            DeclaringBlock = method.DeclaringBlock,
+            SourceDeclaration = method,
+            BlockClosing = TypeSubstitution.ForParameters(method.DeclaringBlock!.TypeParametersList, [argument]),
+        };
     }
 
     private ExtensionPropertyAccessExpression Read(Property property, IMistType argument)

@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -16,11 +17,12 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
 
     public bool Reaches(
         IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
-        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths)
+        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths, IReadOnlyList<TypeParameter>? parameters = null)
     {
-        var targetWidths = Widths(declaration, TypeSubstitution.ForParameters(declaration.TypeParametersList, closed));
+        parameters ??= declaration.TypeParametersList;
+        var targetWidths = Widths(declaration, parameters, TypeSubstitution.ForParameters(parameters, closed));
 
-        foreach(var (parameter, argument) in declaration.TypeParametersList.Zip(arguments))
+        foreach(var (parameter, argument) in parameters.Zip(arguments))
         {
             foreach(var (target, part) in Positions(parameter, argument, substitution))
             {
@@ -46,11 +48,12 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         return Unbounded;
     }
 
-    // The getters of one extension block share its parameters, and a read of one is no step towards another.
-    public static string Widths(IHasTypeParameters declaration, TypeSubstitution substitution)
+    // The members of one extension block share its parameters, and a call of one is no step towards another.
+    public static string Widths(IHasTypeParameters declaration, IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
     {
-        var widths = Widths(declaration.TypeParametersList, substitution);
-        return declaration is ExtensionGetter getter ? $"{getter.Name}:{widths}" : widths;
+        var widths = Widths(parameters, substitution);
+        return declaration is Method { DeclaringBlock: { } block } member && !ReferenceEquals(parameters, declaration.TypeParametersList)
+            ? $"{(member is ExtensionGetter ? member.Name : block.MethodsList.IndexOf(member))}:{widths}" : widths;
     }
 
     public static string Widths(IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)

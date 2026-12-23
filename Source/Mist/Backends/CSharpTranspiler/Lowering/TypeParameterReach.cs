@@ -34,6 +34,12 @@ internal static class TypeParameterReach
         return parameter is PackElementType element ? element.Pack : parameter;
     }
 
+    public static TypeParameter Source(TypeParameter parameter)
+    {
+        var declared = Declared(parameter);
+        return declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared;
+    }
+
     public static IReadOnlyList<TypeParameter> Spelled(IMistType type)
     {
         return Collect(type, Reach.GlobalUnion);

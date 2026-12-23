@@ -146,7 +146,7 @@ internal static partial class BodyEmitter
 
     internal static bool HoldsElementFieldAcrossAwait(IndexExpression element)
     {
-        return !blockingAwaits && LendingConvention.LendsStorage(element.Receiver.Type) && ContainsAwait(element.Index)
+        return !blockingAwaits && MayBeStruct(element.Receiver) && ContainsAwait(element.Index)
             && (HeldFieldOwner(element.Receiver) is not null || HeldSelection(element.Receiver) is not null);
     }
 

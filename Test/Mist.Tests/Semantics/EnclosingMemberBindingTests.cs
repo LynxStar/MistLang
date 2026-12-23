@@ -70,17 +70,19 @@ public sealed class EnclosingMemberBindingTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ABareStaticInACloneDeclaredInsideTheTypeThatAnswers_IsWrittenThroughThatTypeOnlyInAConversion(bool converts)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ABareStaticInACloneDeclaredInsideTheTypeThatAnswers_IsWrittenThroughThatTypeInAConversionOrOverAnotherClosing(bool converts, bool isOwn)
     {
-        var near = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = new ClassType("Near", "Probe", outer.Scope, outer, null), Arguments = [], Enclosing = closing };
+        var enclosing = isOwn ? built.Interner.GetOrCreateConstructedType(outer, [outer.TypeParametersList[0]]) : closing;
+        var near = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = new ClassType("Near", "Probe", outer.Scope, outer, null), Arguments = [], Enclosing = enclosing };
         var conversion = new CastOperator(own, new Parameter("value", near.Clone), isImplicit: false, new MemberModifiers { IsStatic = true });
         Scope scope = converts ? new ConversionScope(near) { Conversion = conversion } : near;
 
         var read = Assert.IsType<FieldReferenceExpression>(IdentifierBinder.BindIdentifier(BindingFragments.Identifier("seed"), Within(scope), context));
 
-        Assert.Same(converts ? closing : null, WrittenOn(read.Through));
+        Assert.Same(converts || !isOwn ? enclosing : null, WrittenOn(read.Through));
     }
 
     [Fact]

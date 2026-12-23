@@ -58,7 +58,8 @@ internal static class FieldEmitter
         // field on a readonly struct (CS8340), and has no `readonly class`, so on a class the field is
         // the only place the type's readonly-ness survives emission.
         var emittedModifiers = MemberModifierEmitter.Emit(
-            modifiers, emitReadonly: IsReadonly(field, inReadonlyType));
+            modifiers with { Accessibility = UnionSpecialization.StorageAccessibility(field, modifiers.Accessibility) },
+            emitReadonly: IsReadonly(field, inReadonlyType));
         var typeName = TypeNameEmitter.Emit(type);
 
         if(deferInitializer || field.Initializer is null || (!modifiers.IsStatic && DefaultWitnesses.Deferred(field.Initializer, field.DeclaringType)))

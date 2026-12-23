@@ -20,6 +20,11 @@ internal sealed class TypeNamingRegistry
 
     public IReadOnlyList<TypeNaming> Namings => namings;
 
+    public void Absorb(TypeNamingRegistry attempted)
+    {
+        namings.AddRange(attempted.namings);
+    }
+
     public void Record(IMistType named, Scope scope, SyntaxNode node)
     {
         if(named is not DeclaredType declared)

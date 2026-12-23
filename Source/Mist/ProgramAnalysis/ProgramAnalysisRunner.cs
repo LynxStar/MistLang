@@ -18,6 +18,7 @@ namespace Mist.ProgramAnalysis;
 internal static class ProgramAnalysisRunner
 {
     private static readonly InheritanceCycleAnalyzer HierarchyAnalyzer = new();
+    private static readonly StructLayoutCycleAnalyzer LayoutAnalyzer = new();
     private static readonly EntryPointAnalyzer ProjectAnalyzer = new();
 
     private static readonly IProgramAnalyzer[] Analyzers =
@@ -82,21 +83,12 @@ internal static class ProgramAnalysisRunner
             sourcePaths, diagnostics, ProjectAnalyzer.Id, CloneConversionRefusals.None));
         timings.Record(ProjectAnalyzer, Stopwatch.GetElapsedTime(projectStarted));
         var types = SourceTypes.Of(model).ToList();
-        var hierarchyStarted = Stopwatch.GetTimestamp();
-        var cycles = InheritanceCycleAnalyzer.Decide(types);
-        if(cycles.Count > 0)
-        {
-            var hierarchy = new AnalysisScope(types, [], [], []);
-            var context = new AnalysisContext(model, hierarchy, [],
-                new Dictionary<object, SourceRoot>(), new Dictionary<object, Expression>(),
-                sourcePaths, diagnostics, HierarchyAnalyzer.Id, CloneConversionRefusals.None);
-            InheritanceCycleAnalyzer.Report(context, cycles);
-        }
+        var declarations = new AnalysisScope(types, [], [], []);
 
-        timings.Record(HierarchyAnalyzer, Stopwatch.GetElapsedTime(hierarchyStarted));
-        if(cycles.Count > 0)
+        // Later consumers follow base types and stored fields to their end, so a model in which either never ends cannot enter them.
+        if(Refuses(HierarchyAnalyzer, InheritanceCycleAnalyzer.Decide, InheritanceCycleAnalyzer.Report)
+            || Refuses(LayoutAnalyzer, StructLayoutCycleAnalyzer.Decide, StructLayoutCycleAnalyzer.Report))
         {
-            // Hierarchy consumers require termination, so a cyclic model cannot safely enter normal analysis.
             return;
         }
 
@@ -152,6 +144,21 @@ internal static class ProgramAnalysisRunner
                 refinements,
                 purity),
             diagnostics);
+
+        bool Refuses<T>(IProgramAnalyzer analyzer, Func<IEnumerable<MistType>, IReadOnlyList<T>> decide, Action<AnalysisContext, IReadOnlyList<T>> report)
+        {
+            var started = Stopwatch.GetTimestamp();
+            var cycles = decide(types);
+            if(cycles.Count > 0)
+            {
+                report(new AnalysisContext(model, declarations, [],
+                    new Dictionary<object, SourceRoot>(), new Dictionary<object, Expression>(),
+                    sourcePaths, diagnostics, analyzer.Id, CloneConversionRefusals.None), cycles);
+            }
+
+            timings.Record(analyzer, Stopwatch.GetElapsedTime(started));
+            return cycles.Count > 0;
+        }
     }
 
     private static void Analyze(

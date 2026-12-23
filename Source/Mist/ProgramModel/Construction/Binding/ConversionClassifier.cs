@@ -168,7 +168,7 @@ internal static partial class ConversionClassifier
                 .Select(constraint => constraint.ConstraintType)
                 .Concat(parameter.Domain is { } domain ? new IMistType[] { domain } : []),
             RefinedType refined => [refined.BaseType],
-            EnumType { UnderlyingType: { } underlying } => [underlying],
+            _ when EnumClosings.Underlying(from) is { } underlying => [underlying],
             _ => ConversionRelation.Bases(from),
         };
 
@@ -320,8 +320,8 @@ internal static partial class ConversionClassifier
     {
         return to switch
         {
-            EnumType { UnderlyingType: { } underlying }
-                when Classify(from, underlying) is ConversionKind.Identity or ConversionKind.Implicit => true,
+            _ when EnumClosings.Underlying(to) is { } underlying
+                && Classify(from, underlying) is ConversionKind.Identity or ConversionKind.Implicit => true,
             Newtype { SourceType: { } source } when Reaches(from, source, []) => true,
             RefinedType refined when Reaches(from, refined.BaseType, []) => true,
             _ => from is Newtype { SourceType: { } wrapped } && Reaches(wrapped, to, []),

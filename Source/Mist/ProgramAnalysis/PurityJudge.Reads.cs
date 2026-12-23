@@ -29,7 +29,8 @@ internal static partial class PurityJudge
             ITupleType tuple => tuple.ElementTypes.All(FormatsByType),
             TypeAlias { AliasedType: { } aliased } => FormatsByType(aliased),
             RefinedType refined => FormatsByType(refined.BaseType),
-            Newtype or EnumType or IFunctionType => true,
+            Newtype or IFunctionType => true,
+            _ when EnumClosings.Declared(type) is not null => true,
             _ => DefinitionOf(type) is ConcreteType concrete && (concrete.IsIntrinsic
                 ? concrete.Modifiers.IsReadonly
                 : concrete.DeclarationNode is not null && !ClrCallbacks.Implements(concrete, "System.IFormattable")),

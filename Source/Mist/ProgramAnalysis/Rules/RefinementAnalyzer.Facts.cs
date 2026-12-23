@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
@@ -81,7 +82,7 @@ internal sealed partial class RefinementAnalyzer
                 return null;
             }
 
-            if(required.Values.IsEverything && required.Bounds.IsEmpty && Requirement.Unrefined(expression.Type) is EnumType
+            if(required.Values.IsEverything && required.Bounds.IsEmpty && EnumClosings.Declared(Requirement.Unrefined(expression.Type)) is not null
                 && Known(state, expression).Values.IsEverything)
             {
                 return null;

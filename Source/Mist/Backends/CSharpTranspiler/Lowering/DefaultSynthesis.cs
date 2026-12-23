@@ -64,7 +64,7 @@ internal static class DefaultSynthesis
 
         // An enum is defaultable exactly when it designates a variant, there being no other way to
         // choose between them -- unlike a class, whose fields each have a zero of their own.
-        return type is EnumType { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault)
+        return EnumClosings.Declared(type) is { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault)
             ? Factory(type, [])
             : null
             ;

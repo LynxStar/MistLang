@@ -23,7 +23,7 @@ internal static class EmittedEquality
         WellKnownTypes.Boolean.FullyQualifiedName, WellKnownTypes.String.FullyQualifiedName,
     ];
 
-    public static bool Exists(IMistType newtype, EnumType constant, TypeInterner? interner)
+    public static bool Exists(IMistType newtype, IMistType constant, TypeInterner? interner)
     {
         var (left, right) = (SlotOf(newtype, interner), SlotOf(constant, interner));
 
@@ -36,7 +36,7 @@ internal static class EmittedEquality
 
         var own = Forms(right, right, interner).Where(applies);
 
-        if(constant.Assembly.HasMistSource)
+        if(EnumClosings.Declared(constant) is { Assembly.HasMistSource: true })
         {
             declared.AddRange(own);
         }
@@ -178,7 +178,7 @@ internal static class EmittedEquality
     {
         return type switch
         {
-            EnumType { Assembly.HasMistSource: true, UnderlyingType: { } underlying } => [(type, underlying)],
+            _ when EnumClosings.Declared(type) is { Assembly.HasMistSource: true } && EnumClosings.Underlying(type) is { } underlying => [(type, underlying)],
             _ when EmittedType.IsPrimitive(type) => [],
             _ => ConversionRelation.DeclaredOn(type).Where(function => function.Operator.IsImplicit).Select(function => (function.Parameter, function.Result)),
         };

@@ -67,7 +67,7 @@ internal static partial class OperatorBinder
     {
         var interner = context.ProgramModel.TypeInterner;
 
-        return target is EnumType
+        return EnumClosings.Declared(target) is not null
             && ConversionClassifier.ClassifyBuiltInCast(operand, target, interner) is ConversionKind.Explicit or ConversionKind.None
             ? OptionalLifting.Lift(target, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner)
             : target

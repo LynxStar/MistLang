@@ -42,7 +42,7 @@ internal static class UnionEntry
     {
         if(slot is null
             || Carrier(slot) is not { } union
-            || Unaliased(TypeNameEmitter.Closed(from)) is not EnumType { UnderlyingType: { } underlying } enumType
+            || Unaliased(TypeNameEmitter.Closed(from)) is not { } enumType || EnumClosings.Underlying(enumType) is not { } underlying
             || union.Constituents.Any(constituent => ReferenceEquals(Unaliased(constituent), enumType))
             || (Carrier(underlying) is { } own && UnionCarrierNames.CarrierName(own) == UnionCarrierNames.CarrierName(union)))
         {

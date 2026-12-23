@@ -47,7 +47,7 @@ internal sealed class CastExpression(
 
     public override IMistType Type { get; } = resultType;
 
-    public IMistType? LookupParameterType => Operator is null && TargetType is EnumType { UnderlyingType: { } underlying } && !ReferenceEquals(Type, TargetType) ? underlying : null;
+    public IMistType? LookupParameterType => Operator is null && !ReferenceEquals(Type, TargetType) ? EnumClosings.Underlying(TargetType) : null;
 
     public IMistType? ParameterType => CalledParameter ?? LookupParameterType;
 

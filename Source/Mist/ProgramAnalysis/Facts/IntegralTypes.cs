@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using System.Numerics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -44,9 +45,9 @@ internal static class IntegralTypes
             return Range(domain);
         }
 
-        if(type is EnumType enumeration)
+        if(EnumClosings.Declared(type) is not null)
         {
-            return enumeration.UnderlyingType is { } underlying ? Range(underlying) : new IntegralInterval(int.MinValue, int.MaxValue);
+            return EnumClosings.Underlying(type) is { } underlying ? Range(underlying) : new IntegralInterval(int.MinValue, int.MaxValue);
         }
 
         return Ranges.TryGetValue(type.FullyQualifiedName, out var range) ? range : null;

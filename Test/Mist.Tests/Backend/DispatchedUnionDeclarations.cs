@@ -186,10 +186,19 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
-    public StructType MappingStruct(string name)
+    public void Fill(StructType type)
+    {
+        _ = Run(type, writesUnion: false, Returning(Literal(integer, 7L)));
+    }
+
+    public StructType MappingStruct(string name, bool fills)
     {
         var type = StructDerivingFrom(null, name);
-        _ = Run(type, writesUnion: false, Returning(Literal(integer, 7L)));
+        if(fills)
+        {
+            Fill(type);
+        }
+
         var other = Run(type, writesUnion: false, Returning(Literal(integer, 8L)), name: "Go");
         type.ConformancesList.Add(new ConformanceDeclaration(type, Contract, "Probe", [new MethodMapping(other, Slot, Contract)], [], Node()));
         return type;

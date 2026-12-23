@@ -181,7 +181,7 @@ internal sealed partial class UnionSpecialization
             public bool Holds(object part, BlockMethods blocks)
             {
                 return part is MethodUse use
-                    ? Calls.Exists(call => ReferenceEquals(call.Method, use.Method) && blocks.Arguments(call).SequenceEqual(use.Arguments))
+                    ? Calls.Exists(call => ReferenceEquals(call.Method, use.Slot ?? use.Method) && blocks.Arguments(call).SequenceEqual(use.Arguments))
                     : Written.Contains(part);
             }
 

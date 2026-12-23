@@ -69,7 +69,7 @@ internal static class SlotBridgeEmitter
         {
             foreach(var slot in definition.MethodsList)
             {
-                if(slot is not { Body: not null, Modifiers.IsStatic: false } || SlotLift.Erased(slot.ReturnType) is null
+                if(slot is not { Body: not null, Modifiers.IsStatic: false } || SlotLift.Erased(Result(slot)) is null
                     || slot.ParametersList.Exists(parameter => SlotLift.Erased(parameter.Type) is not null)
                     || AbstractDispatch.Dispatched(slot) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                     || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
@@ -101,8 +101,8 @@ internal static class SlotBridgeEmitter
 
     public static bool Owns(ConcreteType type, IMistType reached, Method slot, TypeSubstitution substitution)
     {
-        return SlotLift.Erased(slot.ReturnType) is not null
-            || (SlotLift.ErasesResult(slot.ReturnType)
+        return SlotLift.Erased(Result(slot)) is not null
+            || (SlotLift.ErasesResult(Result(slot))
                 && (QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified
                     ? !IsLeftToBaseClass(type, reached, slot, qualified, substitution)
                     : slot.Body is null));
@@ -117,7 +117,7 @@ internal static class SlotBridgeEmitter
     private static bool IsLeftToBaseClass(ConcreteType type, IMistType reached, Method slot, Method qualified, TypeSubstitution substitution)
     {
         return type is ClassType && !ReferenceEquals(qualified.DeclaringType, type)
-            && (slot.Body is not null || SlotLift.Erased(slot.ReturnType) is null || !ListsQualifiedClosing(qualified))
+            && (slot.Body is not null || SlotLift.Erased(Result(slot)) is null || !ListsQualifiedClosing(qualified))
             && SlotLift.Lifted(reached).Count == 0
             && Declared(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))
                 == Spelled(qualified.ReturnType, ConformanceAnswers.SourceClosing(qualified, [], type));
@@ -129,10 +129,24 @@ internal static class SlotBridgeEmitter
             && SlotLift.Reached(owner).Any(listed => ContextKeys.Same(listed, closing));
     }
 
+    /// <summary>
+    /// C#'s task is invariant, so a task of the conformer's own type is no task of the slot's bound, and the bridge has to
+    /// await the answer before it can widen the result.
+    /// </summary>
+    public static bool AwaitsAnswer(Method slot)
+    {
+        return TaskResult.IsTask(slot.ReturnType) && SlotLift.ErasesResult(Result(slot));
+    }
+
+    private static IMistType Result(Method slot)
+    {
+        return TaskResult.Of(slot.ReturnType) ?? slot.ReturnType;
+    }
+
     public static bool Implements(Method qualified)
     {
         return Contract(qualified.ImplementedClosing) is var (definition, substitution)
-            && definition.MethodsList.Exists(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(slot.ReturnType)
+            && definition.MethodsList.Exists(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(Result(slot))
                 && SlotSignatures.Answers(slot, qualified, substitution, TypeSubstitution.Empty, interner: null));
     }
 
@@ -164,7 +178,7 @@ internal static class SlotBridgeEmitter
         var inherited = answer is null ? TypeSubstitution.Empty : ConformanceAnswers.SourceClosing(answer.Member, fillers, type);
         ReportParameters(closing, slot, answer?.Member, inherited, diagnostics);
 
-        if(answer is not { Member: { } source } || !SlotLift.ErasesResult(slot.ReturnType) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+        if(answer is not { Member: { } source } || !SlotLift.ErasesResult(Result(slot)) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
             || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
             || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
         {
@@ -184,7 +198,7 @@ internal static class SlotBridgeEmitter
         var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type, reached);
 
         if(answer is not { Member: { ImplementedClosing: not null } qualified } || !Declares(closing, slot)
-            || SlotLift.Erased(slot.ReturnType) is null || !IsLeftToBaseClass(type, reached, slot, qualified, substitution))
+            || SlotLift.Erased(Result(slot)) is null || !IsLeftToBaseClass(type, reached, slot, qualified, substitution))
         {
             return answer;
         }

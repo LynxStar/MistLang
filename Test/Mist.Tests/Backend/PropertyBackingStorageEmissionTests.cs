@@ -156,6 +156,24 @@ public sealed class PropertyBackingStorageEmissionTests
         Assert.Contains("\nprivate int Sink\n{\n    set => ", Emit(property), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, false, "public int __Count_Holder0 { get; set; }\n")]
+    [InlineData(true, true, "private int ____Count_Holder0_field;\npublic int __Count_Holder0\n{\n    get => ____Count_Holder0_field;\n")]
+    public void AQualifiedProperty_KeepsItsStorageUnderItsHiddenName(bool autoGetter, bool bodiedSetter, string expected)
+    {
+        var counted = new AbstractType("ICounted", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        counted.PropertiesList.Add(new Property("Count", integer, Public) { DeclaringType = counted, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() });
+        var holder = HandBuiltModel.Class("Holder");
+        holder.BaseAbstractTypes.Add(counted);
+        var qualified = Declare(holder, autoGetter, bodiedSetter, closing: counted);
+        var plain = Declare(holder, autoGetter, bodiedSetter);
+
+        Assert.StartsWith(expected, Emit(qualified), StringComparison.Ordinal);
+        Assert.NotEqual(BackingStorage.Slot(plain), BackingStorage.Slot(qualified));
+        Assert.NotEqual(BackingStorage.MetadataName(plain), BackingStorage.MetadataName(qualified));
+        Assert.Contains(BackingStorage.MemberName(qualified), BackingStorage.MetadataName(qualified), StringComparison.Ordinal);
+    }
+
     private Property SetOnly(MemberType owner, bool isStatic, bool isInit, Accessibility access = Accessibility.Public)
     {
         return new Property("Sink", integer, Public with { IsStatic = isStatic })
@@ -176,10 +194,12 @@ public sealed class PropertyBackingStorageEmissionTests
     }
 
     private Property Declare(
-        ConcreteType owner, bool autoGetter, bool bodiedSetter, bool isStatic = false, Accessibility setterAccess = Accessibility.Public)
+        ConcreteType owner, bool autoGetter, bool bodiedSetter, bool isStatic = false, Accessibility setterAccess = Accessibility.Public,
+        AbstractType? closing = null)
     {
-        var property = new Property("Count", integer, Public with { IsStatic = isStatic })
+        var property = new Property("Count", integer, Public with { IsStatic = isStatic, Accessibility = closing is null ? Accessibility.Public : Accessibility.Private })
         {
+            ImplementedClosing = closing,
             Getter = new PropertyAccessor { IsAuto = autoGetter },
             Setter = new PropertyAccessor { IsAuto = !bodiedSetter, Accessibility = setterAccess },
             DeclaringType = owner,

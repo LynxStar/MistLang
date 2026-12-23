@@ -93,7 +93,7 @@ internal sealed partial class FunctionValueUses
 
     private static Sources ReadLocations(State state, ImmutableHashSet<object> slots)
     {
-        return slots.SelectMany(slot => ReadLocation(state, slot)).ToImmutableHashSet();
+        return UnionOf(slots, slot => ReadLocation(state, slot));
     }
 
     private static State Store(State state, LocalVariable local, Sources sources)

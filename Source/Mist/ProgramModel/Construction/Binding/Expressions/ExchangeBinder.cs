@@ -34,7 +34,7 @@ internal static class ExchangeBinder
         Widen(ctx, slot);
         var target = BorrowedElements.ReplacementType(slot, value);
         var interner = context.ProgramModel.TypeInterner;
-        value = ImplicitConversions.At(NewtypeLiterals.Admit(value, target, interner)!, target, interner, (ctx.Scope, context));
+        value = ImplicitConversions.At(NewtypeLiterals.Admit(value, target, interner, (ctx.Scope, context))!, target, interner, (ctx.Scope, context));
         return new ReplaceExpression(node, slot, value, BorrowedElements.DisplacedLoan(slot)?.ReferentType ?? slot.Type);
     }
 
@@ -144,6 +144,6 @@ internal static class ExchangeBinder
     private static Expression Stored(Expression value, Expression slot, Scope scope, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, slot.Type, interner)!, slot.Type, interner, (scope, context));
+        return ImplicitConversions.At(NewtypeLiterals.Admit(value, slot.Type, interner, (scope, context))!, slot.Type, interner, (scope, context));
     }
 }

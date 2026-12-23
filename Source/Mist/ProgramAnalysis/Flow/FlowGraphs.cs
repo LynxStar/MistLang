@@ -27,6 +27,8 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
 
+    private readonly ConcurrentDictionary<object, Readings> readings = new(ReferenceEqualityComparer.Instance);
+
     private OwnershipResults? check;
 
     private object? checking;
@@ -69,6 +71,21 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     public FlowGraph GraphOf(object root)
     {
         return Of(root).Graph;
+    }
+
+    public OriginSurvey SurveyOf(object root, bool isClosure)
+    {
+        return Model is null ? new OriginSurvey(root, isClosure) : ReadingsOf(root).Survey(root, isClosure);
+    }
+
+    public IEnumerable<ExitDrop> ExitsOf(object root, object? member, IEnumerable<ExitDrop> drops)
+    {
+        return Model is null ? drops : ReadingsOf(root).Exits(member, Check() is not null, drops);
+    }
+
+    private Readings ReadingsOf(object root)
+    {
+        return readings.GetOrAdd(root, static _ => new Readings());
     }
 
     public OwnershipResults Checked(Func<OwnershipResults> check)
@@ -172,6 +189,37 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
     private sealed class Body(FlowGraph graph)
     {
         public FlowGraph Graph { get; } = graph;
+    }
+
+    // What a scope's exit drops depends on the ownership check, which answers nothing while it is being made, so a drop found
+    // then is kept apart from one found with the check's answers.
+    private sealed class Readings
+    {
+        private readonly List<(object? Member, bool Checked, Replayed<ExitDrop> Drops)> exits = [];
+
+        private OriginSurvey? whole;
+
+        private OriginSurvey? closure;
+
+        public OriginSurvey Survey(object root, bool isClosure)
+        {
+            return LazyInitializer.EnsureInitialized(ref isClosure ? ref closure : ref whole, () => new OriginSurvey(root, isClosure));
+        }
+
+        public Replayed<ExitDrop> Exits(object? member, bool isChecked, IEnumerable<ExitDrop> drops)
+        {
+            lock(exits)
+            {
+                var known = exits.FindIndex(kept => ReferenceEquals(kept.Member, member) && kept.Checked == isChecked);
+                if(known < 0)
+                {
+                    known = exits.Count;
+                    exits.Add((member, isChecked, new Replayed<ExitDrop>(drops)));
+                }
+
+                return exits[known].Drops;
+            }
+        }
     }
 
     private sealed class Scope(FlowGraphs? outer) : IDisposable

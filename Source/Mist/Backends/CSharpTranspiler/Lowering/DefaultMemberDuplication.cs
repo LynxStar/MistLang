@@ -99,6 +99,11 @@ internal static class DefaultMemberDuplication
                 .Select(entry => (entry, ThroughWith: true)));
         }
 
+        bool boxed(Method method, IMistType closing)
+        {
+            return isRefStruct && RefStructDefaults.Boxed(type, closing, method) is not null;
+        }
+
         foreach(var ((closing, abstractType, written, path), throughWith) in reached)
         {
             if(seen.Exists(other => ContextKeys.Same(other, closing)))
@@ -140,7 +145,7 @@ internal static class DefaultMemberDuplication
                     if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false)
                     {
                         var callers = AncestorsCalling((StructType)type, closing, method, link => Maps(link.Type, link.Substitution, closing, method));
-                        if(callers.Count > 0 || mappings.Exists(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method)))
+                        if(!boxed(method, closing) && (callers.Count > 0 || mappings.Exists(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method))))
                         {
                             keep(callers);
                         }
@@ -149,7 +154,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(isRefStruct && (throughWith || RefStructDefaults.Boxed(type, closing, method) is not null))
+                if((isRefStruct && throughWith) || boxed(method, closing))
                 {
                     restated.Add(new RestatedDefault(method, path, closing, Explicit: true, Unreached: true));
                     continue;

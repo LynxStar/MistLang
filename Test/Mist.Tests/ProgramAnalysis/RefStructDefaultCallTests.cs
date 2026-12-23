@@ -84,11 +84,21 @@ public sealed class RefStructDefaultCallTests
         Assert.Empty(fragment.Run(new RefStructPositionAnalyzer()));
     }
 
-    [Fact]
-    public void AMappingNamingSuchADefault_IsAnsweredWithoutIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMappingNamingSuchADefault_IsAnsweredWithoutIt(bool mappedAway)
     {
         var called = Default("D", Using("stored"));
         var type = Structure(isRef: true);
+        if(mappedAway)
+        {
+            type.BaseAbstractTypes.Clear();
+            type.BaseType = Structure(isRef: false);
+            type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Filling",
+                [new MethodMapping(DeclarationFragments.Method(type, "Z", Integer), called, contract)], [], HandBuiltModel.Node(60)));
+        }
+
         var target = fragment.Abstract("ITarget");
         type.ConformancesList.Add(new ConformanceDeclaration(type, target, "Filling",
             [new MethodMapping(called, DeclarationFragments.Method(target, "E", Integer), target)], [], HandBuiltModel.Node(70)));
@@ -97,6 +107,7 @@ public sealed class RefStructDefaultCallTests
         TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
 
         Assert.Contains("ITarget.E() => throw new", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(DefaultMemberDuplication.For(type, type.MethodsList), entry => entry.GeneratedName is not null);
     }
 
     private void AssertCall(Method called, StructType type, bool refused)

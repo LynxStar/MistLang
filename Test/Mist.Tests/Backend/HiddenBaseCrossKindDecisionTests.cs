@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -47,6 +50,42 @@ public sealed class HiddenBaseCrossKindDecisionTests
         AddField("Value");
 
         Assert.Null(HiddenBaseCall.ReceiverType(receiver, selected));
+    }
+
+    [Theory]
+    [InlineData(false, Accessibility.Public, true)]
+    [InlineData(true, Accessibility.Public, true)]
+    [InlineData(false, Accessibility.Protected, false)]
+    public void ASameNameOverloadHidesAPublicMemberOfAProjectedOrIntrinsicBase(bool intrinsic, Accessibility access, bool cast)
+    {
+        var (called, derived) = Foreign(intrinsic, access);
+
+        Assert.Same(cast ? declaringType : null, HiddenBaseCall.ReceiverType(derived, called));
+    }
+
+    [Fact]
+    public void AnInitializerElementNamesTheBaseItsAddWasBoundOn()
+    {
+        var (add, derived) = Foreign(intrinsic: true, Accessibility.Public);
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), null, new ThisExpression(HandBuiltModel.Node(), derived), null, add);
+        var creation = new NewExpression(HandBuiltModel.Node(), derived, [], null, [entry], null);
+
+        Assert.True(HiddenBaseCall.AddsThroughBase(creation));
+        Assert.Equal("((Base)made)", HiddenBaseCall.AddTarget(creation, entry, "made"));
+    }
+
+    private (Method Called, ClassType Receiver) Foreign(bool intrinsic, Accessibility access)
+    {
+        var written = new MistAssembly("Written", MistAssemblyKind.Self);
+        var derived = HandBuiltModel.Class("Written", declaringType);
+        derived.Assembly = written;
+        derived.MethodsList.Add(new Method("Add", selected.ReturnType, [], Public) { DeclaringType = derived });
+        var called = new Method("Add", selected.ReturnType, [], Public with { Accessibility = access, IsIntrinsic = intrinsic, IsClrProjected = !intrinsic })
+        {
+            DeclaringType = declaringType,
+        };
+        declaringType.MethodsList.Add(called);
+        return (called, derived);
     }
 
     private void AddProperty(string name)

@@ -174,7 +174,7 @@ internal sealed class StorageWriteSummaries
             pair => pair.Key,
             pair => new HashSet<TypeParameter>(pair.Value.Direct.Where(scopes[pair.Key].Contains), ReferenceEqualityComparer.Instance));
 
-        CloseDefaults(effects, reader, interner);
+        CloseParameters(effects, reader, interner);
         var changed = true;
 
         while(changed)
@@ -206,13 +206,13 @@ internal sealed class StorageWriteSummaries
     }
 
     /// <summary>
-    /// Gives a caller the default its type argument chooses in a callee that takes the default of a parameter. It ends:
-    /// a parameter's default adds an edge only for a construction the argument spells, and that edge's own arguments are
-    /// parts of that construction.
+    /// Gives a caller the default or the construction its type argument chooses in a callee that takes the default of a
+    /// parameter or constructs one. It ends: either adds an edge only for a construction the argument spells, and that
+    /// edge's own arguments are parts of that construction.
     /// </summary>
-    private static void CloseDefaults(Dictionary<(object, StorageAccess), StorageEffect> effects, StorageEffects reader, TypeInterner interner)
+    private static void CloseParameters(Dictionary<(object, StorageAccess), StorageEffect> effects, StorageEffects reader, TypeInterner interner)
     {
-        var closed = new HashSet<(StorageEffect Caller, int Edge, TypeParameter Defaulted)>();
+        var closed = new HashSet<(StorageEffect Caller, int Edge, TypeParameter Parameter, bool IsConstructed)>();
         var changed = true;
 
         while(changed)
@@ -232,9 +232,18 @@ internal sealed class StorageWriteSummaries
 
                     foreach(var parameter in callee.Defaulted.ToList())
                     {
-                        if(closed.Add((effect, i, parameter)))
+                        if(closed.Add((effect, i, parameter, false)))
                         {
                             reader.DefaultOf(edge.Substitution.Apply(parameter, interner), effect);
+                            changed = true;
+                        }
+                    }
+
+                    foreach(var parameter in callee.Constructed.ToList())
+                    {
+                        if(closed.Add((effect, i, parameter, true)))
+                        {
+                            reader.ConstructionOf(edge.Substitution.Apply(parameter, interner), effect);
                             changed = true;
                         }
                     }

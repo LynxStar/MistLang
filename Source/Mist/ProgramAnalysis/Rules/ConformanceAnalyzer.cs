@@ -177,7 +177,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            if(slot.Body is not null)
+            if(slot.Body is not null && !ConformanceAnswers.IsAmbiguous(slot, substitution, fillers, interner))
             {
                 continue;
             }

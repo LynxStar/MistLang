@@ -94,6 +94,39 @@ public sealed class ConformanceSlotConstraintTests
         Assert.Equal(admitted ? [] : ["MIST0192"], findings.Select(finding => finding.Number.Value));
     }
 
+    [Theory]
+    [InlineData(false, 1, 0)]
+    [InlineData(false, 2, 1)]
+    [InlineData(true, 1, 0)]
+    [InlineData(true, 2, 1)]
+    public void ASlotTwoConstraintOverloadsAnswerIsRefusedWithOrWithoutADefault(bool hasDefault, int overloads, int refusals)
+    {
+        var mapper = fragment.Abstract("IMapper");
+        _ = Mapping(mapper, hasDefault);
+        var conformer = fragment.Class("Mapper");
+        conformer.BaseAbstractTypes.Add(mapper);
+        for(var i = 0; i < overloads; i++)
+        {
+            Mapping(conformer).ConstraintOverloadName = $"Map{i}";
+        }
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+
+        Assert.Equal(Enumerable.Repeat("MIST0184", refusals), findings.Select(finding => finding.Number.Value));
+    }
+
+    private Method Mapping(MemberType owner, bool hasBody = true)
+    {
+        var method = new Method("Map", fragment.Built.Type("Void"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = hasBody ? HandBuiltModel.Block() : null,
+        };
+        method.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(owner.Scope), owner));
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     private void Judge(TypeParameterConstraint constraint, string filler, bool admitted, string spelled)
     {
         var slotted = fragment.Abstract("ISlotted");

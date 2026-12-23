@@ -186,13 +186,7 @@ internal sealed class ConstraintClosureRegistry
         var lexical = TypeSubstitution.Empty;
         for(var scope = target.Parent; scope is not null; scope = scope.Parent)
         {
-            var parameters = scope switch
-            {
-                TypeScope { Type: IHasTypeParameters type } => type.TypeParametersList,
-                ExtensionScope { Block: { } block } => block.TypeParametersList,
-                MemberScope member => member.TypeParameters,
-                _ => Array.Empty<TypeParameter>(),
-            };
+            var parameters = Declared(scope);
 
             if(parameters.Count > 0 && Contains(scope, boundIn))
             {
@@ -205,6 +199,17 @@ internal sealed class ConstraintClosureRegistry
         {
             memberClosings.Add(new MemberClosing(target, closing, node, boundIn, hasAdaptedStorage));
         }
+    }
+
+    internal static IReadOnlyList<TypeParameter> Declared(Scope scope)
+    {
+        return scope switch
+        {
+            TypeScope { Type: IHasTypeParameters type } => type.TypeParametersList,
+            ExtensionScope { Block: { } block } => block.TypeParametersList,
+            MemberScope member => member.TypeParameters,
+            _ => [],
+        };
     }
 
     public void Absorb(ConstraintClosureRegistry attempted)

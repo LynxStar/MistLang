@@ -1238,7 +1238,7 @@ internal static partial class BodyEmitter
                 writer.Append("default!");
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located):
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located) || CellDefaults.Called(located) is not null:
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 

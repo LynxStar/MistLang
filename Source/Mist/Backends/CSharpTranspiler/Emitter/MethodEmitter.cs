@@ -348,7 +348,7 @@ internal static class MethodEmitter
 
         if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
         {
-            name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
+            name = MonomorphSet.SpecializedName(OverloadNames.Copied(method), monomorph.Widths);
         }
         else if(UnionSpecialization.CopyOf(method) is { } copied)
         {

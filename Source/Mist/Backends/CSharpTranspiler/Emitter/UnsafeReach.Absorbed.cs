@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,6 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed partial class UnsafeReach
 {
+    [ThreadStatic]
+    private static MemberType? writer;
+
     public static bool IsAbsorbed => current is { absorbs: true };
 
     public static AbsorbingScope Absorbing(MemberType type, DiagnosticBag diagnostics)
@@ -20,7 +24,7 @@ internal sealed partial class UnsafeReach
         var scope = new AbsorbingScope(absorber, hiding);
         absorber = null;
         hiding = Hiding(type, diagnostics);
-        if(current is null && type is StructType { BaseType: not null } home)
+        if(current is null or { isApart: true } && type is StructType { BaseType: not null } home)
         {
             IMistType itself = home.TypeParametersList.Count == 0 ? home : new ConstructedType(home, home.TypeParametersList);
             absorber = new UnsafeReach(home, itself, itself, "Absorbed", diagnostics, absorbs: true);
@@ -41,14 +45,51 @@ internal sealed partial class UnsafeReach
     /// </summary>
     public static IDisposable? Within(MemberType? declaring, params IEnumerable<object?> bodies)
     {
-        if(current is not null || absorber is not { } reach || declaring is null || ReferenceEquals(declaring, reach.home)
-            || !bodies.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf).Any(reach.IsRefused))
+        if(current is { isApart: false } || absorber is not { } reach || declaring is null || ReferenceEquals(declaring, reach.home))
         {
             return null;
         }
 
-        current = reach;
-        return reach;
+        var scope = new WrittenScope(writer, current);
+        writer = declaring;
+        current = bodies.OfType<object>().SelectMany(BodyWalker.DescendantsAndSelf).Any(reach.IsRefused) ? reach : current;
+        return scope;
+    }
+
+    /// <summary>
+    /// The type a static of a type around the absorbed body's own declaration is named through, open as that body writes
+    /// it, for the path the body is emitted under to close. Null where the bare name still means it, the absorbing
+    /// struct lying inside the same closing.
+    /// </summary>
+    public static IMistType? EnclosingOwner(MemberType declaring)
+    {
+        if(writer is null || absorber is not { } reach || DerivesFrom(reach.home, declaring) || Around(writer, declaring) is not { } around)
+        {
+            return null;
+        }
+
+        var open = Itself(around.Place);
+        return reach.Encloses(around.Place) && ConversionRelation.IsIdentity(open, TypeNameEmitter.Closed(open)) ? null : around.Closing;
+    }
+
+    internal static (MistType Place, IMistType Closing)? Around(MemberType writer, MemberType declaring)
+    {
+        for(var place = writer.DeclaringType; place is not null; place = place.DeclaringType)
+        {
+            if(DerivesFrom(place, declaring))
+            {
+                return (place, ClosedOwner(declaring, Itself(place)));
+            }
+        }
+
+        return null;
+    }
+
+    private static IMistType Itself(MistType type)
+    {
+        return IsWithinGeneric(type)
+            ? new ConstructedType(type, ((MemberType)type).TypeParametersList, type.DeclaringType is { } outer ? Itself(outer) as ConstructedType : null)
+            : type;
     }
 
     public static bool Refuses(PropertyPattern pattern, PropertySubpattern subpattern)
@@ -172,6 +213,15 @@ internal sealed partial class UnsafeReach
     private Accessibility Used(Indexer indexer, bool reads, bool writes)
     {
         return absorbs ? Narrowest(reads ? indexer.Getter : null, writes ? indexer.Setter : null, indexer.Modifiers.Accessibility) : Narrowest(indexer);
+    }
+
+    private sealed class WrittenScope(MemberType? outer, UnsafeReach? entered) : IDisposable
+    {
+        public void Dispose()
+        {
+            writer = outer;
+            current = entered;
+        }
     }
 
     internal readonly struct AbsorbingScope(UnsafeReach? outer, UnsafeReach? hidden) : IDisposable

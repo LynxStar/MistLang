@@ -165,6 +165,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        using var copyReach = CopyReach.Enter(model, monomorphs.Select(monomorph => monomorph.Definition));
         using var viewAccess = UnknownViewAccess.Enter(model);
         using var binding = RuntimeBinding.Enter(model);
         using var specialization = SpecializeUnions(model);

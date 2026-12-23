@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -32,11 +33,39 @@ internal static class DelegateLowering
     public static IMistType? ClrDelegate(Expression value, IMistType? target)
     {
         return value is not (LambdaExpression or FunctionReferenceExpression)
-            && value.Type is FunctionType { ClrDelegateType: null } held
-            && target is FunctionType { ClrDelegateType: { } nominal and not (ErrorType or NotProjectedType) } taken
-            && DelegateShape.SameShape(held, taken)
+            && value.Type is not FunctionType { ClrDelegateType: not null }
+            && Remembered(target) is { } nominal
+            && !TypeIdentity.Same(value.Type, nominal)
+            && DelegateShape.Of(value.Type) is { } held
+            && DelegateShape.SameShape(held, (FunctionType)target!)
                 ? nominal
                 : null;
+    }
+
+    public static bool IsAlready(Expression value, IMistType? target)
+    {
+        return target is not null
+            && (Remembered(target) is { } taken
+                ? TypeIdentity.Same(value.Type, taken)
+                : Remembered(ClrResult(value)) is { } answered && TypeIdentity.Same(answered, target));
+    }
+
+    private static IMistType? Remembered(IMistType? type)
+    {
+        return type is FunctionType { ClrDelegateType: { } nominal and not (ErrorType or NotProjectedType) } ? nominal : null;
+    }
+
+    private static IMistType? ClrResult(Expression value)
+    {
+        var declared = value switch
+        {
+            InvocationExpression { Method: { Modifiers.IsClrProjected: true } method } => (method.SourceDeclaration ?? method).ReturnType,
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsClrProjected: true } property } } => property.Type,
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsClrProjected: true } field } } => field.Type,
+            _ => null,
+        };
+
+        return Remembered(declared) is null ? null : value.Type;
     }
 
     /// <summary>

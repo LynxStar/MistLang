@@ -60,7 +60,7 @@ internal static partial class ConversionClassifier
         return ImplicitKind(Normalized(from, interner), Normalized(to, interner), interner) != ConversionKind.None;
     }
 
-    public static ConversionKind ClassifyBuiltInCast(IMistType from, IMistType to, TypeInterner interner)
+    public static ConversionKind ClassifyBuiltInCast(IMistType from, IMistType to, TypeInterner? interner)
     {
         from = Normalized(from, interner);
         to = Normalized(to, interner);
@@ -75,7 +75,7 @@ internal static partial class ConversionClassifier
         from = Normalized(from, interner);
         to = Normalized(to, interner);
 
-        return !IsSentinel(from) && !IsSentinel(to) && (Same(from, to) || Within(from, to, []));
+        return !IsSentinel(from) && !IsSentinel(to) && (Same(from, to) || Within(from, to, []) || CarriesRefinement(from, to));
     }
 
     public static IMistType Normalized(IMistType type, TypeInterner? interner)
@@ -105,7 +105,7 @@ internal static partial class ConversionClassifier
             return ConversionKind.None;
         }
 
-        return Within(from, to, []) || (!directOnly
+        return Within(from, to, []) || CarriesRefinement(from, to) || (!directOnly
             && (ResultTypes.Of(to)?.Select(from, interner) is not null || CastOperatorSelection.Implicit(from, to, interner).Count > 0))
             ? ConversionKind.Implicit
             : ConversionKind.None
@@ -181,6 +181,51 @@ internal static partial class ConversionClassifier
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A tuple whose element is a refinement converts to one whose slot is a union holding that refinement. A union with
+    /// another tuple that could take the value is declined, since C# would choose between them by the refinement's base.
+    /// </summary>
+    private static bool CarriesRefinement(IMistType from, IMistType to)
+    {
+        from = Normalize(from);
+        to = Normalize(to);
+
+        return (from, to) switch
+        {
+            (ITupleType, UnionType union) => union.Constituents.Where(constituent => Takes(from, constituent)).ToList() is [var only]
+                && CarriesRefinement(from, only),
+            (ITupleType source, ITupleType target) => source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => EntersSlot(pair.First, pair.Second)),
+            _ => false,
+        };
+    }
+
+    public static bool ConvertsByRefinement(IMistType from, IMistType to, TypeInterner interner)
+    {
+        from = Normalized(from, interner);
+        to = Normalized(to, interner);
+
+        return !Within(from, to, []) && CarriesRefinement(from, to);
+    }
+
+    private static bool Takes(IMistType from, IMistType to)
+    {
+        return Reaches(from, to, []) || ((Normalize(from), Normalize(to)) switch
+        {
+            (ITupleType, UnionType union) => union.Constituents.Any(constituent => Takes(from, constituent)),
+            (ITupleType source, ITupleType target) => source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => Takes(pair.First, pair.Second)),
+            _ => false,
+        });
+    }
+
+    private static bool EntersSlot(IMistType element, IMistType slot)
+    {
+        return Same(element, slot) || ConversionRelation.IsWithin(element, slot) || CarriesRefinement(element, slot)
+            || (Normalize(element) is RefinedType refined && Normalize(slot) is UnionType union
+                && union.Constituents.Any(constituent => ReferenceEquals(Normalize(constituent), refined)));
     }
 
     private static IEnumerable<IMistType> Bounds(TypeParameter parameter)

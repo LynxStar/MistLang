@@ -192,6 +192,31 @@ public sealed class RecordedUnionEntryTests
     }
 
     [Theory]
+    [InlineData("Small, Int64", null, "Int64")]
+    [InlineData("Small, Single, Decimal", "MIST0272", null)]
+    public void AnElementIsProvenForItsSlotWhereItsLiteralEntersAUnion(string slot, string? refused, string? expected)
+    {
+        var tuple = Tuple(Union([.. slot.Split(", ").Select(Named)]), h.String);
+        foreach(var target in new[] { Union(tuple, wide), Union(tuple, h.Built.Type("Void")), Union(tuple, Tuple(h.String, h.String)) })
+        {
+            var element = HandBuiltRefinements.Local(h.Int, "n");
+            var literal = Written(element, h.Literal("a"));
+
+            Assert.Equal((refused, expected), Judged(element, Needed(literal, target)));
+            Assert.Equal((refused, expected), Judged(element, Needed(Written(literal, h.Literal(1L)), Tuple(target, h.Int))));
+        }
+    }
+
+    [Fact]
+    public void ALiteralOfAUnionsOwnTupleOwesNothingToTheOthers()
+    {
+        var element = HandBuiltRefinements.Local(h.Int, "n");
+
+        Assert.Equal((null, null), Judged(element,
+            Needed(Written(element, h.Literal("a")), Union(Tuple(Union(small, h.Built.Type("Single")), h.String), Tuple(h.Int, h.String)))));
+    }
+
+    [Theory]
     [InlineData("declared")]
     [InlineData("literal")]
     [InlineData("optional")]

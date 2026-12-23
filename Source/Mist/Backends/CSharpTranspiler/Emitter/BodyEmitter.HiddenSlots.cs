@@ -131,7 +131,10 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitCoerced(index.Index, index.ParameterType, writer, diagnostics);
+        if(!EmitClrDelegate(index.Index, index.ParameterType, writer, diagnostics))
+        {
+            EmitCoerced(index.Index, index.ParameterType, writer, diagnostics);
+        }
     }
 
     private static string HeldReceiver(Expression receiver, IMistType closing, DiagnosticBag diagnostics, bool lendsSelection)

@@ -325,7 +325,7 @@ internal static class LentValues
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(RepeatedRoots(statement), node => HeldReceiver(node));
+        return In(RepeatedRoots(statement), node => HeldReceiver(node), statement);
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
@@ -373,7 +373,7 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
     {
         var lent = new List<Expression>();
         var ownership = receiversOf is not null ? FlowGraphs.Shared.Check() : null;
@@ -397,7 +397,7 @@ internal static class LentValues
 
             if(node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
                 && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
-                && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee) && !lent.Contains(test.Scrutinee))
+                && !PatternBindings.HasOwner(test, scope) && !lent.Contains(test.Scrutinee))
             {
                 lent.Add(test.Scrutinee);
             }

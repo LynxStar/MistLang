@@ -135,6 +135,18 @@ public sealed class EnclosingMemberBindingTests
         Assert.Same(closing, context.Resolver.EnclosingConstruction(own, new ConstructionScope(around, source)));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Own", false)]
+    [InlineData("Near", true)]
+    public void ACloneDeclaredInsideTheGenericAroundItsSource_IsClosedByTheSourcesArgumentOnlyWhereItsOwnNameIsWritten(string written, bool isClosed)
+    {
+        var near = new ClassType("Near", "Probe", outer.Scope, outer, null);
+        var around = new CloneScope(outer.Scope, own, new Scope(null)) { Clone = near, Arguments = [], Enclosing = closing };
+
+        Assert.Same(isClosed ? closing : null, context.Resolver.EnclosingConstruction(near, around, written));
+    }
+
     private static IMistType? WrittenOn(MemberAccessExpression? access)
     {
         return (access?.Receiver as TypeReferenceExpression)?.ReferencedType;

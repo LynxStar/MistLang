@@ -10,9 +10,8 @@ namespace Mist.ProgramModel.Model.Statements;
 /// it on the way out.
 /// <para>
 /// The value is evaluated ONCE, before the block, and the same instance is both pushed and dropped.
-/// Holding it as an expression rather than a local is what keeps that a fact about the model: how
-/// the single evaluation is achieved is the target's problem, and C# needs a temporary for it where
-/// another backend might not.
+/// It is held as an expression because how to evaluate it once is the target's problem: C# needs a
+/// temporary where another backend might not.
 /// </para>
 /// </summary>
 internal sealed class WithBlockStatement(

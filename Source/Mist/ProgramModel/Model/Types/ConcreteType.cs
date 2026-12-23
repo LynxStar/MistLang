@@ -33,9 +33,6 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public bool IsSealed => Modifiers.IsSealed;
 
-    /// <summary>
-    /// A class's base is a class and a struct's a struct.
-    /// </summary>
     public MistType? BaseType { get; internal set; }
 
     /// <summary>
@@ -57,7 +54,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     }
 
     /// <summary>
-    /// An explicit or synthesized Drop(), or IDisposable.
+    /// Set only on a projected type that is or inherits IDisposable. A <c>Drop()</c> written in Mist is
+    /// found among <see cref="MemberType.MethodsList"/> instead.
     /// </summary>
     public bool HasDrop { get; internal set; }
 

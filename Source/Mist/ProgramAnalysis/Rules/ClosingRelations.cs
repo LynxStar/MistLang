@@ -9,18 +9,15 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The part of a dependent parameter's <c>where</c> that relates it to a sibling slot, <c>B >= A</c>, judged
-/// at every closing with each sibling read as the argument the closing gives it (adhoc-refinement-constraints
-/// Requirements 5.2 to 5.6), so a body may rely on it as the facts of its declared refinement
-/// (flow-sensitive-refinement-inference Requirement 1.1). A closing is judged where all it names can be read:
-/// a bound naming a capture at the step the flow declares the last of them, whatever order the slots are written in,
-/// any other bound with the enclosing declarations' refinements and the facts at the written closing.
-/// <c>judges</c> sees the slot's own argument first,
-/// then each slot the bound names.
-/// A sibling closed with <c>unknown</c> or a refinement is some object's own value, which its creation proved.
-/// A sibling is any slot the bound names: the method's own, or its owner's -- the receiver's type, an enclosing
-/// type or an extension block -- read from the call's closing (runtime-dependent-values Requirement 8.1). A bound
-/// naming a slot the closing does not fill is unproven, never skipped.
+/// The part of a dependent parameter's <c>where</c> that relates it to a sibling slot, <c>B >= A</c>, judged at every
+/// closing with each sibling read as the argument the closing gives it (adhoc-refinement-constraints Requirements 5.2
+/// to 5.6), so a body may rely on it as the facts of its declared refinement (flow-sensitive-refinement-inference
+/// Requirement 1.1). A sibling is any slot the bound names: the method's own, or its owner's -- the receiver's type, an
+/// enclosing type or an extension block -- read from the call's closing (runtime-dependent-values Requirement 8.1). One
+/// closed with <c>unknown</c> or a refinement is some object's own value, which its creation proved; one the closing does
+/// not fill leaves the bound unproven, never skipped. A bound is judged where all it names can be read: one naming
+/// captures at the step the flow declares the last of them, any other with the enclosing declarations' refinements and
+/// the facts at the written closing.
 /// </summary>
 internal static class ClosingRelations
 {

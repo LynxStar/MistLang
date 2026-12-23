@@ -348,6 +348,7 @@ internal static class QualifiedCall
         return restated switch
         {
             { GeneratedName: { } name } when restated.SelfName is not null || restated.AnswersClosing || ReceiverDefaults.RunOn(type, slot, restated.Closing) => new Constrained(type, reached, found.Substitution, answer, name),
+            null when type is StructType structure && AbstractDispatch.SharedRoute(structure, slot, found.Closing) is { } route => new Constrained(type, reached, found.Substitution, answer, route),
             null or { GeneratedName: not null } or { NeedsAsyncStorage: true } => new Constrained(type, reached, found.Substitution, answer, Hidden: true),
             _ => null,
         };

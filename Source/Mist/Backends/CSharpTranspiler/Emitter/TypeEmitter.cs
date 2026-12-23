@@ -612,7 +612,7 @@ internal static partial class TypeEmitter
             && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access ? access : null;
     }
 
-    private static Accessibility RestatedAccessibility(Method method, MemberType owner)
+    internal static Accessibility RestatedAccessibility(Method method, MemberType owner)
     {
         return new[] { Accessibility.Public, Accessibility.Internal }.Where(access =>
             MethodEmitter.SignatureTypes(method).All(type => UnionSpecialization.Admits(type, access, owner))).DefaultIfEmpty(Accessibility.Private).First();

@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -45,6 +47,25 @@ internal static partial class AbstractDispatch
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The route that answers a default for a struct declaring a member of its name. Only the route runs on the struct
+    /// itself, so a call emitted at the struct's own type names it rather than boxing the struct to reach the interface.
+    /// </summary>
+    public static string? SharedRoute(StructType type, Method slot, IMistType closing)
+    {
+        var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        return AbstractClosingEmitter.Answered(type, typeRouted: true)
+            .Where(each => ReferenceEquals(each.Definition, slot.DeclaringType) && each.Closings.Exists(own => ContextKeys.Same(own, closing)))
+            .Where(each => Members(type, each.Definition, each.Closings, fillers).Exists(member => ReferenceEquals(member.Member, slot) && SharesRoute(type, member)))
+            .Select(each => RouteName(slot, each.Spelled)).FirstOrDefault();
+    }
+
+    private static bool SharesRoute(ConcreteType owner, Answering answering)
+    {
+        return owner is StructType && answering is { Shadowed: true, AllDefault: true } && !Dispatched(answering.Member)
+            && TypeEmitter.RestatedAccessibility(answering.Member, owner) != Accessibility.Private;
     }
 
     private static List<Answering> Members(

@@ -511,7 +511,7 @@ internal static partial class AbstractDispatch
                 writer.WriteBlankLine();
             }
 
-            TypeEmitter.WriteHeader($"private {route}", constraints, writer);
+            TypeEmitter.WriteHeader($"{(SharesRoute(owner, answering) ? "internal" : "private")} {route}", constraints, writer);
         }
         else
         {

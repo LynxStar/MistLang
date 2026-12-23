@@ -21,6 +21,8 @@ internal sealed class AsyncCallGraph
 
     public HashSet<object> AccessorContracts { get; } = [];
 
+    public DropHierarchies Drops { get; }
+
     public AsyncCallGraph(Model model)
     {
         foreach(var dropping in model.TaskDrops.Dropping)
@@ -80,7 +82,14 @@ internal sealed class AsyncCallGraph
             }
         }
 
+        Drops = new DropHierarchies(model);
+        foreach(var (drop, other) in Drops.Linked())
+        {
+            Register(drop, other);
+        }
+
         Close(Promoted);
+        Drops.Settle(Promoted);
         ThroughSpecial.UnionWith(Promoted.Where(IsSpecial));
         Close(ThroughSpecial);
         if(Promoted.Any(member => member is PropertyAccessor))

@@ -127,6 +127,8 @@ internal static class TypeDisplay
             FunctionType function => $"{(function.IsPure ? "pure " : string.Empty)}func<{string.Join(", ", function.TypeArgumentsInSourceOrder().Select(mist))}>",
             AnonymousType anonymous => anonymous.FullyQualifiedName,
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
+            RefinedType refined when WrittenClosing(refined) is { Count: > 0 } written =>
+                $"{MistType.StripArity(refined.Name)}<{string.Join(", ", written.Select(argument => Slot(argument, mist)))}>",
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
             MethodGroupType => "method group",
             DeclaredType declared when qualified && Keyword(declared) == declared.Name => Qualify(declared, MistType.StripArity(declared.Name), mist),
@@ -148,14 +150,27 @@ internal static class TypeDisplay
     {
         var argument = closing.TypeArguments[ordinal];
 
-        return spell?.Invoke(argument, closing, ordinal) ?? (argument switch
+        return spell?.Invoke(argument, closing, ordinal) ?? Slot(argument, render);
+    }
+
+    private static string Slot(IMistType argument, Func<IMistType, string> render)
+    {
+        return argument switch
         {
             LiftedType lifted => lifted.Name,
             CapturedValue captured => captured.WrittenName,
             ParameterValue held => held.Parameter.Name,
             RefinementArgument refinement => refinement.Name,
             _ => render(argument),
-        });
+        };
+    }
+
+    private static IReadOnlyList<IMistType> WrittenClosing(RefinedType refined)
+    {
+        return refined.Closing.Keys.Select(parameter => parameter.DeclaringType).OfType<TypeAlias>().FirstOrDefault() is { TypeParametersList: var parameters }
+            && parameters.TrueForAll(refined.Closing.ContainsKey)
+                ? [.. parameters.Select(parameter => refined.Closing[parameter])]
+                : [];
     }
 
     private static bool IsSlot(ConstructedType constructed, int position)

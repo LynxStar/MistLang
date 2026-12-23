@@ -78,8 +78,7 @@ public sealed class FieldEffectLiftedReturnTests
         Assert.Equal(low is { } from && high is { } to ? Admitted.Between(from, to) : null, new LiftedReturns().Of(property));
     }
 
-    // Requirement 18.1: a use reads the lift of the member it names. Two getters sharing a name on
-    // different types each lift their own expression-bodied return, through either form of read.
+    // Requirement 18.1: a use reads the lift of the member it names.
     [Fact]
     [Trait("Tier", "1")]
     public void EachPropertyReadLiftsTheReturnOfTheGetterItNames()
@@ -133,8 +132,7 @@ public sealed class FieldEffectLiftedReturnTests
         Assert.Equal(expected is { } exact ? Admitted.Exactly(exact) : null, new LiftedReturns().Of(value));
     }
 
-    // Requirement 18.5: an async member lifts nothing, whether its use is a call or the member itself.
-    // The same body on a member that is not async lifts its constant, so the refusal is the async one.
+    // Requirement 18.5, whether the use is a call or the member itself.
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(true, null)]

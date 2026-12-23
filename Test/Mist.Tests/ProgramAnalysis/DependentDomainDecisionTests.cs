@@ -13,9 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What fills a dependent slot, decided against the slot's domain: a value of its kind and in its range,
-/// or a parameter whose own domain widens to it. The rule is <see cref="RefinementAnalyzer.DomainFinding"/>,
-/// called with hand-built parameters; where it is judged in a program is <see cref="DependentClosingSiteTests"/>.
+/// What fills a dependent slot: a value of its kind and in its range, or a parameter whose own domain widens
+/// to it (<see cref="RefinementAnalyzer.DomainFinding"/>). Where it is judged in a program is
+/// <see cref="DependentClosingSiteTests"/>.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class DependentDomainDecisionTests

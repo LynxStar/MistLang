@@ -10,10 +10,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Construction;
 
 /// <summary>
-/// The C# suffix convention the attributes spec adopts: <c>[Mark]</c> may name <c>Mark</c> or
-/// <c>MarkAttribute</c>, only a class deriving from <c>System.Attribute</c> counts, and a generic
-/// attribute is looked up at the arity it is written with. Arguments keep the value shape the
-/// attributes spec's Requirement 4 gives them: a written type is a type literal, a constant stays a constant.
+/// The attributes spec adopts the C# suffix convention: <c>[Mark]</c> may name <c>Mark</c> or
+/// <c>MarkAttribute</c>, and only a class deriving from <c>System.Attribute</c> counts. Argument values
+/// follow its Requirement 4.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AttributeClassResolutionTests

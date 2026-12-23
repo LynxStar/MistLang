@@ -13,15 +13,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// The value positions no proof site of their own visits, where a value still meets a closing
-/// (runtime-dependent-values Requirement 2.1 to 2.3 and 2.8, and design "A place moves onto the chain where the
-/// flow graph has a step for it"): a switch arm's result, the right of <c>??</c>, a tuple literal's element typed by
-/// the tuple it builds, an expression-bodied lambda's result, a property initializer and an indexer's or property's
-/// expression getter. Each is judged where the flow evaluates the value, so it is proven where the facts or the
-/// refinements make the slots fit and refused at the value where they do not. Each value here is placed where nothing
-/// else judges it, so the closing it meets is recorded only by the position itself. A call's result refused at such a
-/// position still says what each side holds, but no fix is offered, since it is not a local's initializer, an assignment,
-/// a return or an argument (<see cref="NestedHolding"/>).
+/// The value positions no proof site of their own visits (runtime-dependent-values Requirement 2.1 to 2.3 and 2.8),
+/// which <see cref="ClosingSites.Of"/> finds. Each value here is placed where nothing else judges it, so the closing it
+/// meets is recorded only by the position itself. A call's result refused there is offered no fix, since it is not a
+/// local's initializer, an assignment, a return or an argument (<see cref="NestedHolding"/>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ClosingSiteValuePositionTests

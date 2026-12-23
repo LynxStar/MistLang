@@ -15,7 +15,7 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// ownership-v3 Requirement 11: which members .NET declares, and the tier an argument passed to one is taken at.
+/// ownership-v3 Requirement 11.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ForeignMemberDecisionTests

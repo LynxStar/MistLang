@@ -37,8 +37,7 @@ public sealed class LifetimeOwnersDecisionTests
     }
 
     /// <summary>
-    /// A write through a ref local refills the storage it names. Once the ref is rebound it names other
-    /// storage, so the write no longer marks the moved-from local as holding a value again.
+    /// A write through a ref local refills the storage it names now, not the storage it was declared over.
     /// </summary>
     [Theory]
     [InlineData(false)]

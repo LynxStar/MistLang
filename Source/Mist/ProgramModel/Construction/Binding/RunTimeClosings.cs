@@ -11,12 +11,11 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// A closing whose value CLR code may hand back from another closing of the same C# type, so that it comes back as
 /// <c>T | void</c> and narrowing it checks the value it carries (runtime-dependent-values design, <em>A run-time
 /// closing at the .NET boundary</em>). A class or abstract closing qualifies when any of its dependent slots, or an
-/// enclosing type's, holds anything but a literal, whatever the backend routes the declaration by, as the owner ruled
-/// on 2026-12-08 ("Always"). A struct closing written with captures or refinements is its own C# type for each
-/// refinement and comes back as itself; one written with a dependent parameter, which stands for one value no C# type
-/// can name when the backend routes it by value, comes back as <c>T | void</c> whatever the routing, as the owner ruled
-/// on 2026-12-10 ("Yes, always"), and so does one written with a refinement no member of which can be named, the
-/// fallback <em>The refinement meaning</em> states.
+/// enclosing type's, holds anything but a literal, whatever the backend routes the declaration by. A struct closing
+/// written with captures or refinements is its own C# type for each refinement and comes back as itself; one written
+/// with a dependent parameter, which stands for one value no C# type can name when the backend routes it by value,
+/// comes back as <c>T | void</c> whatever the routing, and so does one written with a refinement no member of which can
+/// be named, the fallback <em>The refinement meaning</em> states.
 /// </summary>
 internal static class RunTimeClosings
 {

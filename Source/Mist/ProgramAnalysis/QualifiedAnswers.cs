@@ -12,15 +12,13 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What members qualified by a closing answer (explicit-closing-implementations). Stage 5 asks it which member
-/// fills a slot at one closing and whether a call on the type is ambiguous, and the emitter asks it which
-/// closing a call on the type goes through, so the three never disagree. A qualified member is found nearest
-/// on the receiver's base chain first, as C# finds an explicit implementation. <see cref="Call"/> counts every
-/// closing's answer, a `with` mapping's included, and is null where the receiver qualifies no slot of the
-/// abstract, which leaves the call to the rules that held before. <see cref="Splits"/> holds where the type reaches
-/// the abstract at more than one closing and qualifies a slot of it: no one restated default could then answer
-/// every closing, so each closing reaches its default through that closing alone, and a call on the type of it
-/// is ambiguous.
+/// What members qualified by a closing answer (explicit-closing-implementations). Stage 5 and the emitter both ask
+/// here, so slot filling, ambiguity and the closing a call goes through never disagree. A qualified member is found
+/// nearest on the receiver's base chain first, as C# finds an explicit implementation. <see cref="Call"/> counts every
+/// closing's answer, a `with` mapping's included, and is null where the receiver qualifies no slot of the abstract,
+/// which leaves the call to the rules for unqualified members. <see cref="Splits"/> holds where the type reaches the
+/// abstract at more than one closing and qualifies a slot of it: no one restated default could answer every closing, so
+/// each closing reaches its default through that closing alone, and a call to the default on the type is ambiguous.
 /// <see cref="Claims"/> covers a qualified member refused for itself, so its slot is not also reported unfilled.
 /// </summary>
 internal static class QualifiedAnswers

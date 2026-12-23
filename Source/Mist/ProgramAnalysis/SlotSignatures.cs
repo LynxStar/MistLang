@@ -21,8 +21,9 @@ namespace Mist.ProgramAnalysis;
 /// with anything because missing arguments/fillers belong to <see cref="ConformanceAnalyzer"/>;
 /// errors also suppress disagreement. <see cref="Strengthened"/> judges constraints separately.
 /// Refinements are transparent at the top and in constructed arguments; the refinement rule
-/// judges stronger restrictions. Tuple, union and function components remain nominal, except that
-/// tuple element names never count (assembly-type-provider 7.7). Ownership is separate from passing; <see cref="ReturnsOwned"/> judges owned returns.
+/// judges stronger restrictions. Tuple and function components remain nominal outside CLR dispatch and union
+/// constituents everywhere, except that tuple element names never count (assembly-type-provider 7.7). Owned
+/// returns are judged separately, by <see cref="ReturnsOwned"/>.
 /// </summary>
 internal static class SlotSignatures
 {

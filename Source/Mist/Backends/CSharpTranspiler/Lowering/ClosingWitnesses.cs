@@ -29,10 +29,15 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// type takes a witness too, and so does each parameter that passes it a length. Its witness holds the lengths apart
 /// from the values, because static storage is one per closing and a test does not ask an array's length. A type witnessed
 /// only on account of lengths keeps the constructors C# would have without them, <see cref="UnwitnessedConstructor"/>.
+/// A struct CLR code zeroed has no witness, and reads the shared one where its argument is an ordinary type. A type
+/// whose closing needs a witness of its own carries the <see cref="Mark"/> attribute, by which the runtime tells it
+/// apart: a zeroed struct closed with it has lost the values, and no answer would be right.
 /// </summary>
 internal sealed class ClosingWitnesses : IDisposable
 {
     public const string Runtime = "MistClosing";
+
+    private const string Marker = "MistDescribed";
 
     [ThreadStatic]
     private static ClosingWitnesses? current;
@@ -355,6 +360,35 @@ internal sealed class ClosingWitnesses : IDisposable
         return current?.plain.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
     }
 
+    private static bool ReadsZeroed => SlotRoutes.RoutesAny && current?.witnessed.Any(parameter => !current.plain.Contains(parameter)) == true;
+
+    public static string? Unwitnessed(TypeParameter parameter, MemberType type)
+    {
+        return IsPlain(parameter) ? type is ConcreteType ? "Plain" : null
+            : type is StructType && IsWitnessed(parameter) && ReadsZeroed ? "Zeroed" : null;
+    }
+
+    public static string? Mark(MemberType type, ConstructedType? instance)
+    {
+        return SlotRoutes.ValueRouted(type).Count > 0 || (instance is not null && SlotSensitivity.RoutedClosings(instance).Count > 0) ? Mark(nested: true) : null;
+    }
+
+    public static string? Mark(UnionType union)
+    {
+        return Mark(nested: SlotSensitivity.RoutedClosings(union).Count > 0);
+    }
+
+    public static string? Mark(bool nested)
+    {
+        if(!ReadsZeroed)
+        {
+            return null;
+        }
+
+        used = true;
+        return $"[{TypeNames.Attribute(Marker)}({(nested ? "true" : "false")})]";
+    }
+
     public static string Field(TypeParameter parameter)
     {
         return $"{Name(parameter)}{SlotAnchors.Stored}";
@@ -385,6 +419,13 @@ internal sealed class ClosingWitnesses : IDisposable
         {
             writer.WriteLine($"public static readonly {Runtime}<T> Plain = new {Runtime}<T>({TypeNames.Of("System.Array")}.Empty<object>(), static (value, values) => value is T, null);");
             writer.WriteBlankLine();
+
+            if(ReadsZeroed)
+            {
+                writer.WriteLine($"public static readonly {Runtime}<T> Zeroed = {Marker}Attribute.On(typeof(T), false) ? null : Plain;");
+                writer.WriteBlankLine();
+            }
+
             writer.WriteLine("public readonly object[] Values;");
             writer.WriteBlankLine();
 
@@ -392,7 +433,7 @@ internal sealed class ClosingWitnesses : IDisposable
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp) {{ Lengths = lengths }};");
+                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths }};");
                 writer.WriteBlankLine();
             }
 
@@ -400,13 +441,36 @@ internal sealed class ClosingWitnesses : IDisposable
             writer.WriteBlankLine();
             writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
             writer.WriteBlankLine();
-            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp)");
+            var enters = HeldUnions.Reenters;
+            var enter = $"{TypeNames.Of("System.Func")}<object, object[], object> enter";
+            if(enters)
+            {
+                writer.WriteLine($"private readonly {enter};");
+                writer.WriteBlankLine();
+            }
+
+            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp{(enters ? $", {enter} = null" : "")})");
 
             using(writer.Block())
             {
                 writer.WriteLine("Values = values;");
                 writer.WriteLine("this.test = test;");
                 writer.WriteLine("this.stamp = stamp;");
+                if(enters)
+                {
+                    writer.WriteLine("this.enter = enter;");
+                }
+            }
+
+            if(enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public object Enter(object value)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("return enter == null ? value : enter(value, Values);");
+                }
             }
 
             writer.WriteBlankLine();
@@ -497,6 +561,73 @@ internal sealed class ClosingWitnesses : IDisposable
 
                 writer.WriteBlankLine();
                 writer.WriteLine("return hash.ToHashCode();");
+            }
+        }
+
+        if(ReadsZeroed)
+        {
+            EmitMarker(writer);
+        }
+    }
+
+    private static void EmitMarker(CSharpWriter writer)
+    {
+        var type = TypeNames.Of("System.Type");
+        writer.WriteBlankLine();
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"internal sealed class {Marker}Attribute : {TypeNames.Of("System.Attribute")}");
+
+        using(writer.Block())
+        {
+            writer.WriteLine("private readonly bool nested;");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public {Marker}Attribute(bool nested)");
+
+            using(writer.Block())
+            {
+                writer.WriteLine("this.nested = nested;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static bool On({type} type, bool inside)");
+
+            using(writer.Block())
+            {
+                writer.WriteLine("if (type.HasElementType)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("return On(type.GetElementType(), true);");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine($"foreach (var mark in type.GetCustomAttributes(typeof({Marker}Attribute), false))");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine($"if (!inside || (({Marker}Attribute)mark).nested)");
+
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("return true;");
+                    }
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("foreach (var argument in type.GetGenericArguments())");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("if (On(argument, true))");
+
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("return true;");
+                    }
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("return false;");
             }
         }
     }

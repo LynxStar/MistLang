@@ -52,6 +52,8 @@ internal sealed class Parameter(
 
     public ArgumentReading Reading { get; init; }
 
+    public bool ClrHidesAttribute { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

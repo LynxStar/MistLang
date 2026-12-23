@@ -130,6 +130,7 @@ internal static class PropertyProjector
             IsInit = isInit,
             Accessibility = ClrAccessibilityMap.FromMethod(setMethod),
             IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(setMethod),
+            HasNativeBody = setMethod.DeclaringType is { IsInterface: true } && !setMethod.IsStatic && !setMethod.IsAbstract,
         };
     }
 }

@@ -54,6 +54,7 @@ internal static class ParameterProjector
                 ClrLeavesNull = modifier.Direction == ByRefDirection.Out && ClrNullability.OutMayBeNull(param),
                 IsClrProjected = true,
                 Reading = trusted?.ReadingOf(param) ?? ArgumentReading.Unknown,
+                ClrHidesAttribute = ClrAttributes.AnyUnreadable(param.GetCustomAttributesData()),
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);
             parameters.Add(projected);

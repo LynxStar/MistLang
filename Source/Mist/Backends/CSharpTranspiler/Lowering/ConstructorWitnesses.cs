@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -155,12 +156,17 @@ internal static partial class ConstructorWitnesses
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
         ConstructorFactoryWitness witness, TypeSubstitution substitution)
     {
-        var product = ClosedProduct(substitution.Apply(witness.Parameter, interner: null));
+        var product = Built(ClosedProduct(substitution.Apply(witness.Parameter, interner: null)));
         var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
         var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter)
             ? Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
         return (product, signature, forwarded);
+    }
+
+    private static IMistType Built(IMistType product)
+    {
+        return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner) : product;
     }
 
     private static IMistType ClosedProduct(IMistType type)
@@ -171,6 +177,41 @@ internal static partial class ConstructorWitnesses
     public static List<string> DefaultArguments(IReadOnlyList<ConstructorFactoryWitness> witnesses)
     {
         return witnesses.Select(witness => Native(witness.Parameter, witness.Signature, 0)).ToList();
+    }
+
+    public static string Callable(ConstructorFactoryWitness witness, string factory)
+    {
+        return ClosingWitnesses.IsFactored(witness.Parameter) || !ZeroedFactories.Possible ? factory
+            : $"({factory} ?? {ZeroedFactories.Read(DelegateType(witness.Parameter, witness.Signature))}({Native(witness.Parameter, witness.Signature, 0)}))";
+    }
+
+    public static IEnumerable<FactorySupply> Supplies(IMistType holder)
+    {
+        var closing = TypeSubstitution.ForReceiver(ClosedProduct(holder) as ConstructedType);
+
+        foreach(var witness in RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)))
+        {
+            var (product, signature, _) = Bind(witness, closing);
+
+            if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
+            {
+                yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, signature),
+                    Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0), Refusal(product, signature));
+            }
+        }
+    }
+
+    private static bool NeedsSupply(IMistType product, HashSet<string> visiting)
+    {
+        if(Defaultability.DeclarationOf(product) is not { } declaration || !visiting.Add(product.FullyQualifiedName))
+        {
+            return false;
+        }
+
+        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
+        return DefaultWitnesses.ConstructionOf(declaration).Count > 0 || SlotRoutes.ValueRouted(declaration).Count > 0
+            || ClosingWitnesses.Stored(declaration).Count > 0
+            || Stored(declaration).Any(witness => NeedsSupply(Bind(witness, closing).Product, visiting));
     }
 
     public static ConstructorFactoryWitness? For(TypeParameter parameter, int arity)
@@ -233,6 +274,11 @@ internal static partial class ConstructorWitnesses
         if(product is TypeParameter parameter && IsNativeAbstractParameter(parameter))
         {
             return Native(product, signature, depth);
+        }
+
+        if(product is ITupleType)
+        {
+            return $"({LambdaParameters(signature, depth)}) => default({TypeNameEmitter.Emit(product)})";
         }
 
         var key = FactoryKey(product, signature);
@@ -299,6 +345,11 @@ internal static partial class ConstructorWitnesses
         return $"{product.FullyQualifiedName}({string.Join(",", signature.Select(type => type.FullyQualifiedName))})";
     }
 
+    private static string Refusal(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        return $"({LambdaParameters(signature, 0)}) => throw new {TypeNames.Of("System.InvalidOperationException")}(\"A zero-filled struct does not say which closing of {TypeNameEmitter.Emit(product)} it builds.\")";
+    }
+
     private static string Native(IMistType product, IReadOnlyList<IMistType> signature, int depth)
     {
         if(product is TypeParameter built && ClosingWitnesses.ClrBuilds(built))
@@ -355,3 +406,5 @@ internal static partial class ConstructorWitnesses
 }
 
 internal sealed record ConstructorFactoryWitness(TypeParameter Parameter, IReadOnlyList<IMistType> Signature, int Index);
+
+internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal);

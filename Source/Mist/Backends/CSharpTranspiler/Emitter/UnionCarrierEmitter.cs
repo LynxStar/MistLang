@@ -25,6 +25,12 @@ internal static class UnionCarrierEmitter
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+
+        if(ClosingWitnesses.Mark(union) is { } mark)
+        {
+            writer.WriteLine(mark);
+        }
+
         var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union);
         writer.WriteLine($"{access}{modifier}struct {name}{(HeldUnions.Used ? $" : {HeldUnions.Contract}" : "")}");
 
@@ -71,6 +77,13 @@ internal static class UnionCarrierEmitter
             foreach(var entry in entries)
             {
                 EmitEntry(name, union, entry.Member, entry.Tag, writer);
+            }
+
+            if(HeldUnions.Enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"object {HeldUnions.Contract}.Enter(object value)");
+                writer.WriteLine($"    => {string.Concat(entries.Select(entry => EnteringArm(name, union, entry)))}value;");
             }
 
             // A union widens into any union holding every constituent of it, as the binder already
@@ -354,6 +367,13 @@ internal static class UnionCarrierEmitter
             ? $"public static {name} {UnionCarrierNames.EntryFactory(constituent, union)}({typeName} value)"
             : $"public static implicit operator {name}({typeName} value)");
         writer.WriteLine($"    => new {name}({tag}, value);");
+    }
+
+    private static string EnteringArm(string name, UnionType union, UnionStorage.Entry entry)
+    {
+        var test = UnknownClosings.Of(entry.Member) is { } unknown ? UnknownClosings.Test(unknown, "value")
+            : TestsPayload(union, entry.Member) ? $"value is {PayloadPattern(union, entry.Member)}" : null;
+        return test is null ? "" : $"{test} ? new {name}({entry.Tag}, ({TypeNameEmitter.EmitErased(entry.Member)})value) : ";
     }
 
     private static List<string>? WideningArms(

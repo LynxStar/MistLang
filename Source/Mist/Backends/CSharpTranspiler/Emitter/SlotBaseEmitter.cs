@@ -119,6 +119,12 @@ internal static partial class SlotBaseEmitter
         }
 
         writer.WriteBlankLine();
+
+        if(ClosingWitnesses.Mark(nested: true) is { } mark)
+        {
+            writer.WriteLine(mark);
+        }
+
         writer.WriteLine($"{accessibility}interface {SlotBases.Declared(type)}");
 
         using(writer.Block())

@@ -46,6 +46,139 @@ public sealed class SlotBridgeEmissionTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Theory]
+    [InlineData("declared", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);")]
+    [InlineData("inherited", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);")]
+    [InlineData("hidden", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => ((Parent)this).Again(input);")]
+    [InlineData("overload", "")]
+    [InlineData("absent", "")]
+    [InlineData("qualified", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.__Again_IntConverter0(input);")]
+    public void ADefaultedSlotReturn_IsBridgedOnlyToAMemberThatFillsTheSlot(string filler, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
+        var (implementor, nested) = Implementor(converter);
+        var parent = HandBuiltModel.Class("Parent");
+        implementor.BaseType = parent;
+        var result = new ConstructedType(nested, [built.Type("String")]);
+
+        if(filler is "inherited" or "hidden")
+        {
+            _ = Member(parent, "Again", result, new Parameter("input", built.Type("Int32")));
+        }
+
+        if(filler is "hidden" or "overload")
+        {
+            _ = Member(implementor, "Again", result, new Parameter("input", built.Type("Int64")));
+        }
+
+        if(filler is "declared")
+        {
+            _ = Member(implementor, "Again", result, new Parameter("input", built.Type("Int32")));
+        }
+
+        if(filler is "qualified")
+        {
+            implementor.MethodsList.Add(new Method("Again", result, [new Parameter("input", built.Type("Int32"))], Public)
+            {
+                DeclaringType = implementor,
+                ImplementedClosing = implementor.BaseAbstractTypes[0],
+            });
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("another type", false)]
+    [InlineData("another type", true)]
+    [InlineData("another closing", false)]
+    [InlineData("another closing", true)]
+    [InlineData("optional", false)]
+    [InlineData("optional", true)]
+    public void ADefaultedSlotReturn_IsNotBridgedToAMemberWhoseReturnTypeDiffers(string returned, bool inherited)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
+        var (implementor, nested) = Implementor(converter);
+        var parent = HandBuiltModel.Class("Parent");
+        implementor.BaseType = parent;
+        IMistType result = returned switch
+        {
+            "another type" => built.Type("String"),
+            "another closing" => new ConstructedType(nested, [built.Type("Int32")]),
+            _ => Optional(new ConstructedType(nested, [built.Type("String")])),
+        };
+        _ = Member(inherited ? parent : implementor, "Again", result, new Parameter("input", built.Type("Int32")));
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal("", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("String", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);")]
+    [InlineData("Int32", "")]
+    public void ADefaultedSlotReturn_IsClosedThroughAnAliasThatFillsTheSlot(string closing, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
+        var (implementor, _) = Implementor(converter);
+        implementor.NestedTypes.Clear();
+        var crate = new ClassType("Crate<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        crate.TypeParametersList.Add(new TypeParameter("V", 0, crate.Scope, crate));
+        var alias = new TypeAlias("Converted<>", "Probe", implementor.Scope, implementor, null!);
+        alias.TypeParametersList.Add(new TypeParameter("W", 0, implementor.Scope, implementor));
+        alias.AliasedType = new ConstructedType(crate, [alias.TypeParametersList[0]]);
+        implementor.NestedTypes.Add(alias);
+        _ = Member(implementor, "Again", new ConstructedType(crate, [built.Type(closing)]), new Parameter("input", built.Type("Int32")));
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ADefaultedSlotReturn_NamedThroughAConstrainedParameter_IsBridgedAsTheBoundTheInterfaceDeclares()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (receiver, nested) = Implementor(converter);
+        var user = new AbstractType("IUse<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var used = new TypeParameter("T", 0, user.Scope, user);
+        var closing = new ConstructedType(converter, [built.Type("Int32")]);
+        used.ConstraintsList.Add(new TypeConstraint(closing));
+        user.TypeParametersList.Add(used);
+        Defaulted(user, "Again", new AssociatedType(used, slot, closing, [built.Type("String")]));
+        var implementor = HandBuiltModel.Class("User");
+        implementor.BaseAbstractTypes.Add(new ConstructedType(user, [receiver]));
+        _ = Member(implementor, "Again", new ConstructedType(nested, [built.Type("String")]));
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IUse<IntConverter>.Again() => this.Again();", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ADefaultedSlot_IsBridgedWhereADerivedClassImplementsItsAbstractAgain()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
+        var (parent, nested) = Implementor(converter);
+        var derived = HandBuiltModel.Class("Derived", parent);
+        _ = Member(derived, "Again", new ConstructedType(nested, [built.Type("String")]), new Parameter("input", built.Type("Int32")));
+
+        var (bridge, diagnostics) = Bridge(derived, reimplemented: InheritedDefaultConformances.ReimplementedBy(derived).ToList());
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
     [Fact]
     public void ASlotReturnAStructsBaseAnswers_IsBridgedOnTheDerivedStruct()
     {
@@ -687,7 +820,8 @@ public sealed class SlotBridgeEmissionTests
         return method;
     }
 
-    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ConcreteType implementor, bool everyEmitter = false, bool packs = false)
+    private (string Bridge, DiagnosticBag Diagnostics) Bridge(
+        ConcreteType implementor, bool everyEmitter = false, bool packs = false, IReadOnlyList<IMistType>? reimplemented = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
@@ -702,7 +836,7 @@ public sealed class SlotBridgeEmissionTests
                 DistinctAnswerEmitter.Emit(implementor, writer, diagnostics, ref any);
             }
 
-            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any, reimplemented: reimplemented);
             if(packs)
             {
                 PackSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);

@@ -237,7 +237,8 @@ internal static partial class BodyEmitter
             return hidden;
         }
 
-        hidden.AddRange(OwnerSlotArguments(method, invocation.Receiver is MemberAccessExpression access ? access.Receiver : null, diagnostics));
+        hidden.AddRange(OwnerSlotArguments(
+            method, invocation.Receiver is MemberAccessExpression access ? access.Receiver : null, diagnostics, selected: invocation.DefaultClosing));
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -290,7 +291,7 @@ internal static partial class BodyEmitter
         return RoutedCallSlots(typeArguments, parameters).Any()
             || WitnessedCallSlots(typeArguments, parameters).Any()
             || (AbstractDispatch.HiddenSlots(method).Count > 0 && (AbstractDispatch.RouteName(method, reference.Receiver) is not null
-                || AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType)) is null))
+                || AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType), reference.Receiver) is null))
             || AbsorbingStaticHolder(method, reference.Receiver) is not null
             || (method is { Modifiers.IsStatic: true, DeclaringType: MemberType owner } && SlotRoutes.Carried(owner).Count > 0);
     }
@@ -299,7 +300,7 @@ internal static partial class BodyEmitter
         FunctionReferenceExpression reference, IReadOnlyList<string> arguments, string? receiver, IReadOnlyList<string>? absorbingArguments = null)
     {
         var (typeArguments, parameters, method) = CallTypeArguments(reference.Method, reference.TypeArguments);
-        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver, absorbingArguments);
+        var hidden = OwnerSlotArguments(method, reference.Receiver, diagnostics: null, receiver, absorbingArguments, reference.DefaultClosing);
 
         foreach(var (slot, argument) in RoutedCallSlots(typeArguments, parameters))
         {
@@ -328,9 +329,10 @@ internal static partial class BodyEmitter
     }
 
     private static List<string> OwnerSlotArguments(
-        Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingArguments = null)
+        Method method, Expression? receiver, DiagnosticBag? diagnostics, string? bound = null, IReadOnlyList<string>? absorbingArguments = null,
+        IMistType? selected = null)
     {
-        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound);
+        var hidden = AbstractDispatch.Values(method, receiver, EnclosingType, diagnostics, bound, selected);
 
         if(method is not { Modifiers.IsStatic: true, DeclaringType: MemberType declaring })
         {

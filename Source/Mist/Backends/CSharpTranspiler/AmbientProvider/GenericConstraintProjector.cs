@@ -32,13 +32,15 @@ internal static class GenericConstraintProjector
                 parameter.ConstraintsList.Add(new ConstructorConstraint([]));
             }
 
-            var named = clrParameter.GetCustomAttributesData()
-                .Select(attribute => (attribute.AttributeType.FullName, attribute.ConstructorArguments.FirstOrDefault().Value)).ToList();
-            var unreferenced = clrParameter.DeclaringMethod?.GetCustomAttributesData().Any(attribute =>
-                attribute.AttributeType.FullName == ClrConstruction.Unreferenced) == true;
-            parameter.ClrMaySkipConstructor = unreferenced || named.Exists(attribute => ClrConstruction.NamesHiddenConstructors(attribute.FullName, attribute.Value));
+            var own = clrParameter.GetCustomAttributesData();
+            var onMethod = clrParameter.DeclaringMethod?.GetCustomAttributesData() ?? [];
+            var unreadable = ClrAttributes.AnyUnreadable(own) || ClrAttributes.AnyUnreadable(onMethod);
+            var members = unreadable ? null : own.FirstOrDefault(attribute => attribute.AttributeType.FullName == ClrConstruction.AccessedMembers)
+                ?.ConstructorArguments.FirstOrDefault().Value;
+            parameter.ClrMaySkipConstructor = unreadable || ClrAttributes.Contain(onMethod, ClrConstruction.Unreferenced)
+                || ClrConstruction.NamesHiddenConstructors(ClrConstruction.AccessedMembers, members);
             parameter.ClrConstructs = parameter.ClrMaySkipConstructor || (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
-                || named.Exists(attribute => ClrConstruction.NamesConstructors(attribute.FullName, attribute.Value));
+                || ClrConstruction.NamesConstructors(ClrConstruction.AccessedMembers, members);
 
             foreach(var constraint in constraints)
             {

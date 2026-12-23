@@ -82,6 +82,17 @@ public sealed class ClrConstructionDecisionTests
     }
 
     [Fact]
+    public void AnAttributeWithNoNameToReadStandsForEveryAnnotation()
+    {
+        var hidden = new Parameter("type", typeValue, new ParameterModifier()) { ClrHidesAttribute = true };
+        var plain = new Parameter("type", typeValue, new ParameterModifier());
+        var clr = new MemberModifiers { IsStatic = true, IsClrProjected = true };
+
+        Assert.Equal([new ClrConstructed(built, true)], ClrConstruction.ByTypeValue([Call(new Method("Make", UnknownType.Instance, [hidden], clr), Literal())]));
+        Assert.Equal([new ClrConstructed(built, true)], ClrConstruction.ByTypeValue([Call(new Method("Make", UnknownType.Instance, [plain], clr) { ClrHidesAttribute = true }, Literal())]));
+    }
+
+    [Fact]
     public void AMemberWithoutTheAnnotationOrDeclaredInMistConstructsNothing()
     {
         Assert.Empty(ClrConstruction.ByTypeValue([Call(Taking(), Literal())]));

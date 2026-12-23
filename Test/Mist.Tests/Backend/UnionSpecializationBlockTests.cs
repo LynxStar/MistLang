@@ -28,6 +28,8 @@ public sealed class UnionSpecializationBlockTests
 
     private readonly TypeParameter item;
 
+    private readonly CompilationUnit unit = new() { SourcePath = "extensions.mist" };
+
     public UnionSpecializationBlockTests()
     {
         rows.TypeParametersList.Add(new TypeParameter("R", 0, rows.Scope, rows));
@@ -36,7 +38,6 @@ public sealed class UnionSpecializationBlockTests
         item = new TypeParameter("U", 0, block.Scope, null);
         block.TypeParametersList.Add(item);
         block.ResolvedReceiverType = Construct(rows, item);
-        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
         built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
         unit.Extensions.Add(block);
     }
@@ -103,6 +104,30 @@ public sealed class UnionSpecializationBlockTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnswerIsCopiedForTheMemberThatCallsItsSlot_WhereASiblingCallsTheAnswerItself(bool siblingIsCalled)
+    {
+        var contract = new AbstractType("IHas", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        var answering = HandBuiltModel.Class("Answering");
+        answering.BaseAbstractTypes.Add(contract);
+        var slot = Has(contract, body: null);
+        var answer = Has(answering, HandBuiltModel.Block());
+        var dispatching = Declare("Dispatching", item, Calling(slot));
+        var direct = Declare("Direct", item, Calling(answer));
+        built.Model.GenericCalls.Record(Closed(dispatching, built.Type("Int32")), []);
+        if(siblingIsCalled)
+        {
+            built.Model.GenericCalls.Record(Closed(direct, built.Type("String")), []);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(["Int32"], Instances(slot));
+        Assert.Equal(siblingIsCalled ? ["Int32", "String"] : ["Int32"], Instances(answer).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
     [InlineData("Boolean", "Run__Standard_Boolean__o0", "Run__Standard_Boolean__o1")]
     [InlineData("Int32", "Run__Standard_Int32", "Run__Standard_Int32")]
     public void OverloadsTakingTheSameTypesAtAClosingAreCopiedApart_AndAConditionalCallNamesTheOneItReaches(string closing, string first, string second)
@@ -153,6 +178,29 @@ public sealed class UnionSpecializationBlockTests
         Assert.EndsWith($".{expected}(rows)", BodyEmitter.Render(read, diagnostics), StringComparison.Ordinal);
         Assert.Contains(union ? $"{expected}(this Probe.Rows<int> self)" : "get_Head<U>(this Probe.Rows<U> self)", writer.ToString(), StringComparison.Ordinal);
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private Method Has(MemberType owner, Block? body)
+    {
+        var taken = new TypeParameter("T", 0, owner.Scope, null);
+        var method = new Method("Has", built.Type("Void"), [new Parameter("value", Union(taken, built.Type("Boolean")))], Public)
+        {
+            DeclaringType = owner,
+            Body = body,
+        };
+        taken.DeclaringMethod = method;
+        method.TypeParametersList.Add(taken);
+        owner.MethodsList.Add(method);
+        unit.Types.Add(owner);
+        _ = built.Model.RegisterType(owner);
+        return method;
+    }
+
+    private ExpressionStatement Calling(Method callee)
+    {
+        built.Model.GenericCalls.Record(callee, [item]);
+        return new ExpressionStatement(new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, [item]), [], built.Type("Void"), callee, null));
     }
 
     private static List<string> Instances(Method method)

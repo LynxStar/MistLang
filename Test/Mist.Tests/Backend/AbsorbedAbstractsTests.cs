@@ -370,18 +370,20 @@ public sealed class AbsorbedAbstractsTests
     [Theory]
     [InlineData("Byte")]
     [InlineData("String")]
-    public void AnOverloadOfTheDerivedStruct_LeavesACallOfTheBasesDefaultToItsGeneratedName(string parameter)
+    public void AnOverloadOfTheDerivedStruct_LeavesACallMistResolvedToTheBasesDefaultToItsGeneratedName(string parameter)
     {
         var shown = Abstract("IShow");
         var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
         var root = Struct("Root", null, shown);
         var middle = Struct("Middle", root);
-        middle.MethodsList.Add(Overload(middle, new Parameter("value", model.Type(parameter))));
+        var overload = Overload(middle, new Parameter("value", model.Type(parameter)));
+        middle.MethodsList.Add(overload);
 
         foreach(var type in new[] { middle, Struct("Leaf", middle) })
         {
             var called = QualifiedCall.Name(type, label);
             Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
+            Assert.Null(QualifiedCall.Name(type, overload));
             var text = Emit(type);
             Assert.Contains($"public int {called}(int value)", text, StringComparison.Ordinal);
             Assert.DoesNotContain("int Label(int value)", text, StringComparison.Ordinal);

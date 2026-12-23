@@ -47,6 +47,7 @@ internal static partial class BodyEmitter
     private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var fallback = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type))) ?? coalesce.Type;
+        using var viewed = ThroughAncestor(coalesce.Right, fallback);
 
         if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
         {

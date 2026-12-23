@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
@@ -17,11 +18,13 @@ internal static partial class BodyEmitter
     {
         private readonly List<Observation> reads = [];
 
-        public bool HasReads => reads.Count != 0;
+        public bool HasReads => Cells.Any();
+
+        private IEnumerable<Observation> Cells => reads.Where(read => !read.Inline);
 
         public void Declare(CSharpWriter writer)
         {
-            foreach(var read in reads)
+            foreach(var read in Cells)
             {
                 writer.WriteLine($"bool {read.Seen} = false;");
                 writer.WriteLine($"{ValueType(read)} {read.Value} = default!;");
@@ -30,7 +33,7 @@ internal static partial class BodyEmitter
 
         public string Declarations(string subject)
         {
-            return string.Join(" && ", reads.Select(read => $"default(bool) is var {read.Seen} && {Unread(read, subject)} is var {read.Value}"));
+            return string.Join(" && ", Cells.Select(read => $"default(bool) is var {read.Seen} && {Unread(read, subject)} is var {read.Value}"));
         }
 
         /// <summary>
@@ -49,15 +52,17 @@ internal static partial class BodyEmitter
             return read.Type is { } type ? TypeNameEmitter.EmitInferable(type) : "int";
         }
 
-        public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings)
+        public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings, bool opensCarrier = false)
         {
-            return Plan(arm.Pattern, type, bindings);
+            return Plan(arm.Pattern, type, bindings, opensCarrier && TypeNameEmitter.Closed(type) is UnionType ? Within(null, type, "") : null);
         }
 
         private Decision? Plan(Pattern pattern, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input = null)
         {
             return pattern switch
             {
+                TypeTestPattern or PropertyPattern or ComparisonPattern or RegexPattern or ListPattern or TuplePattern
+                    when CarrierOf(input) is { } union => PlanConstituent(pattern, union, bindings, input!),
                 PropertyPattern property => PlanProperty(property, type, bindings, input),
                 ConjunctionPattern conjunction => PlanGroup(conjunction.Operands, type, bindings, input, all: true),
                 DisjunctionPattern disjunction => PlanGroup(disjunction.Operands, type, bindings, input, all: false),
@@ -122,9 +127,9 @@ internal static partial class BodyEmitter
             return new Group(parts, All: true);
         }
 
-        private Observation ObserveTupleElement(Observation? input, IMistType receiver, IMistType slot, int position)
+        private Observation ObserveTupleElement(Observation? input, IMistType receiver, IMistType slot, int position, bool located = false)
         {
-            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, "." + ValueTupleNesting.Path(position));
+            return Observe(input, position, Unaliased(TypeNameEmitter.Closed(receiver)), [], slot, "." + ValueTupleNesting.Path(position), located);
         }
 
         private Decision? PlanGroup(IReadOnlyList<Pattern> patterns, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input, bool all)
@@ -138,6 +143,10 @@ internal static partial class BodyEmitter
                 }
 
                 parts.Add(part);
+                if(all && CarrierOf(input) is { } union && PatternConstituent(pattern) is { } constituent)
+                {
+                    (type, input) = (constituent, Payload(input!, constituent, union));
+                }
             }
 
             return new Group(parts, all);
@@ -205,21 +214,22 @@ internal static partial class BodyEmitter
                 return IntrinsicLength(receiver);
             }
 
+            var located = observesCasts && member.Member is FieldResult && TypeNameEmitter.IsValueKind(member.MemberType) && WritesPatternReceiver(member.Pattern);
             var receiverType = Unaliased(TypeNameEmitter.Closed(property.NarrowedType));
             var namedTuple = receiverType as NamedTupleType;
             var tuple = namedTuple?.Underlying ?? receiverType as TupleType;
             if(member.Member is FieldResult { Field: var field } && tuple is not null &&
                 !tuple.ElementTypes.Any(type => type is SpreadType) && tuple.DeclaredIndex(field, namedTuple?.ElementNames) is { } position)
             {
-                return ObserveTupleElement(receiver, receiverType, member.MemberType, position);
+                return ObserveTupleElement(receiver, receiverType, member.MemberType, position, located);
             }
 
             var access = ClosingProperties.Through(member.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient)
                 ?? $".{BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName)}";
-            return ObserveMember(receiver, member.Member, member.MemberType, access);
+            return ObserveMember(receiver, member.Member, member.MemberType, access, located);
         }
 
-        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string access)
+        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string access, bool located = false)
         {
             var identity = member switch
             {
@@ -233,23 +243,35 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access);
+            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access, located);
         }
 
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,
-            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access)
+            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access, bool located = false)
         {
+            located &= !OpensCopy(receiver);
             var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
                 Equals(read.Member, member) && read.Type == type &&
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
             if(previous is not null)
             {
+                previous.Inline |= located;
                 return ReferenceEquals(previous.Receiver, receiver) ? previous : previous with { Receiver = receiver };
             }
 
-            var read = new Observation(receiver, member, declaringType, baseConstructions, type, access);
+            var read = new Observation(receiver, member, declaringType, baseConstructions, type, access) { Inline = located };
             reads.Add(read);
             return read;
+        }
+
+        /// <summary>
+        /// The value an optional or a union holds is reached through a copy C# makes at each read. A member written in place
+        /// there would lose the write before the next member is read, so the arms share one copy of that member instead.
+        /// </summary>
+        private static bool OpensCopy(Observation? input)
+        {
+            var opened = OptionalPayload(input) ?? (input is { Member: IMistType, Type: { } constituent } ? constituent : null);
+            return opened is not null && TypeNameEmitter.IsValueKind(opened);
         }
 
         private static string? Origin(Observation? input)
@@ -288,6 +310,11 @@ internal static partial class BodyEmitter
         {
             using var receiver = Subject(leaf.Input?.Type ?? leaf.Pattern.NarrowedType);
             var value = Value(leaf.Input, subject);
+            if(CarrierOf(leaf.Input) is { } union)
+            {
+                return RenderPatternCondition(leaf.Pattern, value, diagnostics, union);
+            }
+
             return EnumVariantTested(leaf.Pattern) is { } variant
                 ? $"({VariantTest(value, variant, diagnostics)})"
                 : RenderPatternCondition(leaf.Pattern, value, diagnostics);
@@ -297,7 +324,7 @@ internal static partial class BodyEmitter
         {
             var read = demand.Read;
             var test = Render(demand.Test, subject, diagnostics);
-            if(subject is null && StackInput(read.Receiver))
+            if(read.Inline || (subject is null && StackInput(read.Receiver)))
             {
                 return test;
             }
@@ -328,7 +355,7 @@ internal static partial class BodyEmitter
 
         private static string Value(Observation? input, string? subject, bool unwrapOptional = false)
         {
-            var value = input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
+            var value = input is { Inline: true } ? Value(input.Receiver, subject) + input.Access : input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
             return unwrapOptional && OptionalPayload(input) is { } payload && TypeNameEmitter.IsValueKind(payload)
                 ? $"{value}.GetValueOrDefault()" : value;
         }
@@ -336,9 +363,21 @@ internal static partial class BodyEmitter
         public sealed record Observation(Observation? Receiver, object Member, IMistType? DeclaringType,
             IReadOnlyList<ConstructedType> BaseConstructions, IMistType? Type, string Access)
         {
+            private readonly StrongBox<bool> inline = new();
+
             public string Seen { get; } = TemporaryName();
 
             public string Value { get; } = TemporaryName();
+
+            /// <summary>
+            /// Every copy of an observation shares this, so an arm that writes the member in place moves the reads the
+            /// earlier arms already planned there too.
+            /// </summary>
+            public bool Inline
+            {
+                get => inline.Value;
+                set => inline.Value = value;
+            }
         }
 
         public abstract record Decision;

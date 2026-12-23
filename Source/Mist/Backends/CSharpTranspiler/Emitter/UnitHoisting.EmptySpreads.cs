@@ -1,8 +1,11 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -67,13 +70,33 @@ internal static partial class UnitHoisting
         });
     }
 
+    internal static bool ChangesLater(Expression value, IEnumerable<Expression> following)
+    {
+        if(value is not LocalReferenceExpression { Local: var local })
+        {
+            return false;
+        }
+
+        var later = following.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
+        return later.Exists(node => Writes(node, local)) || StructWrites.To(local, following)
+            || (later.Exists(node => RunsCode(node) || UnseenWrites.Stores(node).Any())
+                && (local.IsRef || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter)) || MayBeWrittenElsewhere(local)));
+    }
+
+    private static bool RunsCode(object node)
+    {
+        return node is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer: not null }
+            or MemberAccessExpression { Member: PropertyResult } or BinaryExpression { Operator.Modifiers.IsIntrinsic: false }
+            or UnaryExpression { Operator.Modifiers.IsIntrinsic: false } or PropertySubpattern { Member: PropertyResult { Property.Getter.IsAuto: false } };
+    }
+
     private static bool MayBeWrittenElsewhere(LocalVariable local)
     {
         return body is not null && BodyWalker.DescendantsAndSelf(body).Any(node => node switch
         {
             LocalDeclarationStatement { Local.IsRef: true } alias => Mentions(alias, local),
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
-                => BodyWalker.DescendantsAndSelf(node).Any(inner => Writes(inner, local)),
+                => BodyWalker.DescendantsAndSelf(node).Any(inner => Writes(inner, local)) || StructWrites.To(local, [node]),
             _ => false,
         });
     }

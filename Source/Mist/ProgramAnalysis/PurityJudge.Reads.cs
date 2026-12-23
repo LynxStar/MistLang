@@ -56,7 +56,7 @@ internal static partial class PurityJudge
             }
 
             var origin = HolderOf(field, receiver);
-            var holder = new Held(origin, origin, receiver is not null && IsValueStorage(receiver));
+            var holder = new Held(origin, origin, receiver is not null && (IsValueStorage(receiver) || SelectsCopy(receiver)));
             JudgeFieldRead(field, holder, receiver?.Type, at.Node, at, receiver);
         }
 
@@ -66,6 +66,14 @@ internal static partial class PurityJudge
             {
                 JudgeStorageRead(holder.Storage, $"field '{field.Name}'", at, [about], chain);
             }
+        }
+
+        // A selection copies the value out of the storage it chooses, and that storage's own read is judged where it stands.
+        private bool SelectsCopy(Expression expression)
+        {
+            return Operands.Unwrapped(expression) is SwitchExpression or CoalesceExpression
+                && OwnedTypes.IsValueHolder(expression.Type) && !Origins.IsView(expression.Type)
+                && Operands.Selected(expression).All(leaf => IsValueStorage(leaf) || origins.OfStorage(leaf) is Origin.Own);
         }
 
         private void JudgeBackingFieldRead(BackingFieldReferenceExpression backing)
@@ -347,7 +355,7 @@ internal static partial class PurityJudge
 
         private void JudgePattern(Pattern? pattern, Expression scrutinee)
         {
-            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), IsValueStorage(scrutinee)), scrutinee, scrutinee.Type);
+            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), IsValueStorage(scrutinee) || SelectsCopy(scrutinee)), scrutinee, scrutinee.Type);
         }
 
         private void JudgePattern(Pattern? pattern, Held scrutinee, Expression about, IMistType? level)

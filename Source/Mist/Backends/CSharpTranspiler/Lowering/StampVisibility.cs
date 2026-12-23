@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// that both mentions it and lies inside the domain of every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
 /// it. A body whose enclosing type the emitter does not track, an accessor's, is trusted on its mention
 /// alone for the same reason. Such a body also has to spell the type (<see cref="Spells"/>): one that derives from a
-/// generic declaring type names it through its own closing of that type, never by that type's parameters. A type emitted
+/// generic declaring type, or an extension of one, names it through its own closing of that type, never by that type's parameters. A type emitted
 /// once per closing hides a nested type of one copy from every other, so each copy registers what it can name
 /// (<see cref="UnionSpecialization.CanName"/>).
 /// </summary>
@@ -67,14 +67,9 @@ internal static class StampVisibility
 
     public static bool Spells(IMistType? enclosing, object body, IMistType type)
     {
-        if(enclosing is null)
-        {
-            return TypeParameterReach.Collect(type).Count == 0;
-        }
-
         return TypeParameterReach.Spelled(type).All(parameter => parameter.DeclaringMethod is { } method
             ? ReferenceEquals(method.Body, body)
-            : Declares(Owner(enclosing), parameter));
+            : ReceiverSpelling.Extension?.TypeParametersList.Contains(parameter) == true || Declares(Owner(enclosing), parameter));
     }
 
     private static bool Declares(MistType? owner, TypeParameter parameter)
@@ -90,7 +85,7 @@ internal static class StampVisibility
         return false;
     }
 
-    private static MistType? Owner(IMistType enclosing)
+    private static MistType? Owner(IMistType? enclosing)
     {
         return enclosing is ConstructedType { Definition: MistType definition } ? definition : enclosing as MistType;
     }

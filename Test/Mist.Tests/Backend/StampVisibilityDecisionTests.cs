@@ -208,6 +208,48 @@ public sealed class StampVisibilityDecisionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void AnExtensionBody_SpellsANestedTypeOnlyThroughItsOwnBlocksTypeParameters()
+    {
+        var body = Body(HandBuiltModel.Literal(shapes.Integer, 0L));
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var disc = Nested("Disc", generic, Accessibility.Public);
+        var (block, carried) = Extension();
+        var own = new ConstructedType(disc, [], Construct(generic, carried));
+
+        Assert.False(StampVisibility.Spells(null, body, own));
+        using var extension = ReceiverSpelling.EnterExtension(block);
+        Assert.True(StampVisibility.Spells(null, body, own));
+        Assert.True(StampVisibility.Spells(null, body, new ConstructedType(disc, [], Construct(generic, shapes.Integer))));
+        Assert.False(StampVisibility.Spells(null, body, disc));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnExtensionBody_RegistersANestedTypeInItsBlocksTermsAndNeverInTheDeclaringTypes()
+    {
+        var model = new ProgramModelClass();
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var disc = Nested("Disc", generic, Accessibility.Public);
+        _ = Slot(disc, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 9L));
+        var (block, carried) = Extension();
+        var own = new ConstructedType(disc, [], Construct(generic, carried));
+        var blank = Generic("Blank");
+        model.GenericCalls.Record(blank, [disc]);
+        model.GenericCalls.Record(blank, [own]);
+
+        using(StorageStamping.Enter(model))
+        using(ReceiverSpelling.EnterExtension(block))
+        {
+            Assert.Equal(
+                ["MistDefault<Probe.Generic<U>.Disc>.Ensure(() => Probe.Generic<U>.Disc.__CreateDefault());"],
+                StorageStamping.Registrations(Body(Reference(blank, [own])), null));
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void AMethodsOwnTypeParameter_IsSpelledOnlyByThatMethodsBody()
     {
         var body = Body(HandBuiltModel.Literal(shapes.Integer, 0L));
@@ -333,6 +375,14 @@ public sealed class StampVisibilityDecisionTests
         {
             Modifiers = new MemberModifiers { Accessibility = link },
         };
+    }
+
+    private static (ExtensionBlock Block, TypeParameter Parameter) Extension()
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null);
+        var parameter = new TypeParameter("U", 0, block.Scope, null);
+        block.TypeParametersList.Add(parameter);
+        return (block, parameter);
     }
 
     private Method Generic(string name)

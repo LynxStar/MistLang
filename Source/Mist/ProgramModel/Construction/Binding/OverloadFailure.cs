@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -133,26 +134,37 @@ internal static class OverloadFailure
 
     /// <summary>
     /// The tied candidates as parameter lists, spelled the way source spells types, so the reader can
-    /// match them against what they wrote. Internal rather than private because
-    /// <see cref="OverloadResolution"/> decides whether to refuse an ambiguous call by asking whether
-    /// this renders two of them alike.
+    /// match them against what they wrote.
     /// </summary>
     internal static string DescribeSignatures<T>(IReadOnlyList<T> candidates)
         where T : class, IOverload
     {
-        return string.Join(", ", candidates.Select(DescribeSignature));
+        return string.Join(", ", candidates.Select(candidate => DescribeSignature(candidate)));
     }
 
-    private static string DescribeSignature(IOverload candidate)
+    internal static IEnumerable<IReadOnlyList<T>> PrintAlike<T>(IReadOnlyList<T> candidates)
+        where T : class, IOverload
     {
-        var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => TypeDisplay.Mist(parameter.Type)))})";
+        return candidates.GroupBy(candidate => DescribeSignature(candidate), StringComparer.Ordinal)
+            .Where(alike => alike.Count() > 1)
+            .Select(alike => alike.ToList());
+    }
+
+    private static string DescribeSignature(IOverload candidate, bool qualified = false)
+    {
+        string spell(IMistType type)
+        {
+            return qualified ? TypeDisplay.QualifiedMist(type, writtenArguments: null) : TypeDisplay.Mist(type);
+        }
+
+        var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => spell(parameter.Type)))})";
         if(candidate is not Method method || (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0))
         {
             return signature;
         }
 
         var clauses = method.TypeParametersList.Concat(method.EnclosingConditions).Where(parameter => parameter.ConstraintsList.Count > 0)
-            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint is TypeConstraint bound ? TypeDisplay.Mist(bound.ConstraintType) : constraint.Kind.ToString().ToLowerInvariant()))}");
+            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint is TypeConstraint bound ? spell(bound.ConstraintType) : constraint.Kind.ToString().ToLowerInvariant()))}");
         return signature + string.Concat(clauses);
     }
 
@@ -165,16 +177,18 @@ internal static class OverloadFailure
     private static SequenceValue SnapshotTied<T>(IReadOnlyList<T> tied)
         where T : class, IOverload
     {
+        var qualified = PrintAlike(tied).Any();
+
         return tied.Any(candidate => ExtensionRanking.InDifferentNamespaces(tied[0], candidate))
             ? new SequenceValue(SlotKind.Symbol, [.. tied.OfType<Method>().Select(method =>
-                DiagnosticSnapshot.Symbol(method, $"{method.ReceiverBlock?.NamespaceName}.{method.Name}{DescribeSignature(method)}"))])
-            : SnapshotSignatures(tied);
+                DiagnosticSnapshot.Symbol(method, $"{method.ReceiverBlock?.NamespaceName}.{method.Name}{DescribeSignature(method, qualified)}"))])
+            : SnapshotSignatures(tied, qualified);
     }
 
-    private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates)
+    private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates, bool qualified = false)
         where T : class, IOverload
     {
         return new SequenceValue(SlotKind.Symbol,
-            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate)))]);
+            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate, qualified)))]);
     }
 }

@@ -36,7 +36,9 @@ internal sealed class ForeignReads(Changeability changeability)
 
     private static ArgumentReading ReadingOf(Parameter parameter)
     {
-        return parameter is { IsClrProjected: false, Modifier: { IsReadonly: true, IsRef: false } } ? ArgumentReading.Elements : parameter.Reading;
+        return parameter is not { IsClrProjected: false, Modifier: { IsReadonly: true, IsRef: false } } ? parameter.Reading
+            : parameter.Type is UnknownType ? ArgumentReading.Text
+            : ArgumentReading.Elements;
     }
 
     private static bool IsReadonly(IMistType type, string name)

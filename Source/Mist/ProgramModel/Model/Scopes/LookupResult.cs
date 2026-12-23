@@ -5,7 +5,12 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Scopes;
 
-internal abstract record LookupResult;
+internal abstract record LookupResult
+{
+    public IMistType? Encloser { get; init; }
+
+    public bool IsWithinEncloser { get; init; }
+}
 
 internal sealed record VariableResult(LocalVariable Variable) : LookupResult;
 

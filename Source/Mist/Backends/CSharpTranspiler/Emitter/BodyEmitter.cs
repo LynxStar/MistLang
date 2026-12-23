@@ -634,7 +634,7 @@ internal static partial class BodyEmitter
     {
         if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
             && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
+                ?? InheritedStructOperands.Conversion(operand, closed?[position] ?? declared.ParametersList[position].Type)
                 ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
         {
             writer.Append($"(({pinned})");
@@ -1389,7 +1389,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } written:
+                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1718,6 +1718,10 @@ internal static partial class BodyEmitter
 
             case ThisExpression:
                 writer.Append(ReceiverSpelling.This);
+                break;
+
+            case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
+                EmitExpression(WrittenStatic.Of(expression), writer, diagnostics);
                 break;
 
             case FieldReferenceExpression fieldRef:

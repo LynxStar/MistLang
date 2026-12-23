@@ -274,9 +274,12 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Named(Method method)
     {
+        // A conversion's own name spells its target as Mist writes it, which need not be a C# identifier.
+        var name = method is CastOperator ? Encoded(method.Name) : Unslotted(method);
+
         return method.ParametersList.Count == 0
-            ? $"{Unslotted(method)}{Mark}"
-            : string.Join(Mark, [Unslotted(method), .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+            ? $"{name}{Mark}"
+            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
     }
 
     public static string Encoded(string spelled)

@@ -45,22 +45,22 @@ public sealed class ExpressionBodyOperandTests
 
     [Theory]
     [InlineData("struct", true)]
+    [InlineData("struct", false)]
     [InlineData("ref-struct", false)]
-    public void AnAsyncLambdaOutsideABodyHoldsAReceiverAcrossItsAwaitUnlessItIsStackOnly(string shape, bool held)
+    public void AnAsyncLambdaOutsideABodyDropsTheReceiverItReadsAroundItsAwait(string shape, bool isReadFirst)
     {
         var tasks = new PendingTaskFragments();
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
         var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = (MemberType)type };
         var called = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Fresh(type), bump.Name, f.Int32), [], f.Int32, bump, []);
         var pending = tasks.Await(Ref(f.Local("pending", tasks.Task)));
-        var body = new BinaryExpression(HandBuiltModel.Node(), called, BinaryOperatorKind.Add, pending, f.Int32);
+        var body = new BinaryExpression(HandBuiltModel.Node(), isReadFirst ? called : pending, BinaryOperatorKind.Add, isReadFirst ? pending : called, f.Int32);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], body, null, false, f.Model.Interner.GetOrCreateFunctionType([], tasks.TaskOf(f.Int32))) { IsAsync = true };
 
         var emitted = Standing(lambda);
 
         Assert.Contains("await pending", emitted, StringComparison.Ordinal);
-        Assert.Equal(held, emitted.Contains("MistOwnership.", StringComparison.Ordinal));
-        Assert.Equal(held, emitted.Contains(".Drop();", StringComparison.Ordinal));
+        _ = Assert.Single(Regex.Matches(emitted, @"\.Drop\(\);"));
     }
 
     private LambdaExpression Lambda(Expression body)

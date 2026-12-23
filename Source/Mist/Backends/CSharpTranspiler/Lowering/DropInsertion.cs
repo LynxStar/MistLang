@@ -250,7 +250,7 @@ internal static partial class DropInsertion
 
     private static IMistType? DropReturns(IMistType type)
     {
-        for(IMistType? current = type; current is not null && Definition(current) is MemberType member;)
+        for(var current = type; current is not null && Definition(current) is MemberType member;)
         {
             if(member.MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) is { } drop)
             {

@@ -28,6 +28,9 @@ internal static partial class TypeNameEmitter
     private static bool unnamed;
 
     [ThreadStatic]
+    private static bool signing;
+
+    [ThreadStatic]
     private static bool spellingCase;
 
     [ThreadStatic]
@@ -74,6 +77,17 @@ internal static partial class TypeNameEmitter
         var outer = oblivious;
         oblivious = true;
         return new ObliviousScope(outer);
+    }
+
+    /// <summary>
+    /// Spells every type C# reads as one in a signature the same way, whichever of its names Mist wrote: no nullable
+    /// annotation, no tuple element name, <c>object</c> for <c>dynamic</c>, and the CLR struct a <c>?</c> or a tuple stands for.
+    /// </summary>
+    public static IDisposable Signing()
+    {
+        var outer = (oblivious, unnamed, signing);
+        (oblivious, unnamed, signing) = (true, true, true);
+        return new SigningScope(outer);
     }
 
     internal static bool IsOblivious()
@@ -363,6 +377,12 @@ internal static partial class TypeNameEmitter
             && SlotBases.Eligible(definition);
     }
 
+    /// <summary>Whether C# has a name for the type, which it has not for a closing holding <c>unknown</c>.</summary>
+    internal static bool IsNamed(IMistType type)
+    {
+        return !ContainsUnknown(Closed(type)) && !ReachesUnknownValue(type);
+    }
+
     private static bool ReachesUnknownValue(IMistType type)
     {
         return Closed(type) switch
@@ -378,6 +398,11 @@ internal static partial class TypeNameEmitter
 
     private static string MapMemberType(MemberType memberType)
     {
+        if(signing && memberType.FullyQualifiedName == "System.Object")
+        {
+            return Emit(UnknownType.Instance);
+        }
+
         if(ClrSpelling.Spelling(memberType) is { } substituted)
         {
             return substituted;
@@ -459,6 +484,14 @@ internal static partial class TypeNameEmitter
         public void Dispose()
         {
             oblivious = outer;
+        }
+    }
+
+    private sealed class SigningScope((bool Oblivious, bool Unnamed, bool Signing) outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            (oblivious, unnamed, signing) = outer;
         }
     }
 

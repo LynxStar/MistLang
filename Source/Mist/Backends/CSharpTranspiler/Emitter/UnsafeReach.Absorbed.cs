@@ -21,8 +21,9 @@ internal sealed partial class UnsafeReach
 
     public static AbsorbingScope Absorbing(MemberType type, DiagnosticBag diagnostics)
     {
-        var scope = new AbsorbingScope(absorber);
+        var scope = new AbsorbingScope(absorber, hiding);
         absorber = null;
+        hiding = Hiding(type, diagnostics);
         if(current is null && type is StructType { BaseType: not null } home)
         {
             IMistType itself = home.TypeParametersList.Count == 0 ? home : new ConstructedType(home, home.TypeParametersList);
@@ -35,6 +36,7 @@ internal sealed partial class UnsafeReach
     public static void EmitAbsorbed(CSharpWriter writer)
     {
         absorber?.Emit(writer);
+        hiding?.Emit(writer);
     }
 
     /// <summary>
@@ -222,11 +224,12 @@ internal sealed partial class UnsafeReach
         }
     }
 
-    internal readonly struct AbsorbingScope(UnsafeReach? outer) : IDisposable
+    internal readonly struct AbsorbingScope(UnsafeReach? outer, UnsafeReach? hidden) : IDisposable
     {
         public void Dispose()
         {
             absorber = outer;
+            hiding = hidden;
         }
     }
 }

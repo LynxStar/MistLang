@@ -54,8 +54,6 @@ internal sealed partial class UnsafeReach : IDisposable
         previous = current;
     }
 
-    public static bool IsActive => current is not null;
-
     public IReadOnlyList<IReadOnlyList<string>> Declarations => accessors.Declarations;
 
     public static UnsafeReach Enter(ConcreteType home, CastOperator conversion, string prefix, DiagnosticBag diagnostics)
@@ -148,7 +146,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static (string Open, string Close)? Call(InvocationExpression invocation, Func<Expression, string> render)
     {
-        if(current is not { } reach || invocation.Method is not { } method)
+        if(Reaching(invocation) is not { } reach || invocation.Method is not { } method)
         {
             return null;
         }
@@ -165,9 +163,10 @@ internal sealed partial class UnsafeReach : IDisposable
             return null;
         }
 
-        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result))
+        var witnesses = PassesWitnesses(invocation);
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result), witnessed: witnesses)
             + (typeArguments.Count == 0 ? "" : $"<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>");
-        var separator = invocation.Arguments.Count > 0 ? ", " : "";
+        var separator = invocation.Arguments.Count > 0 && !witnesses ? ", " : "";
 
         if(explicitReceiver is not { IsConditional: true })
         {
@@ -267,18 +266,18 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay, bool discarded)
     {
-        if(current is not { } reach)
+        if(Reaching(assignment.Target) is not { } reach)
         {
             return null;
         }
 
-        if(assignment.Target is IndexExpression { Indexer: { } indexer } index
+        if(assignment.Target is IndexExpression { Indexer: { Modifiers.IsRef: false } indexer } index
             && !reach.Reaches(reach.Used(indexer, reads: assignment.IsCoalescing, writes: true), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            if(reach.absorbs)
+            if(reach.absorbs || (reach.hides && assignment.IsCoalescing))
             {
                 return reach.Stored(assignment, replay(), target => $"{reach.accessors.Indexer(indexer, owner, isSetter: false)}({target})", $"{set}(__t, __k, __v)", render(assignment.Value));
             }
@@ -338,21 +337,21 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate, Func<Replay> replay)
     {
-        if(current is not { } reach)
+        if(Reaching(compound.Target) is not { } reach)
         {
             return null;
         }
 
         var postfix = compound.IncrementForm == IncrementForm.Postfix ? "true" : "false";
 
-        if(compound.Target is IndexExpression { Indexer: { } indexer } index
+        if(compound.Target is IndexExpression { Indexer: { Modifiers.IsRef: false } indexer } index
             && !reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            if(reach.absorbs)
+            if(reach.absorbs || reach.hides)
             {
                 return reach.Updated(compound, replay(), target => $"{get}({target})", $"{set}(__t, __k, __v)", operate);
             }
@@ -412,7 +411,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Index(IndexExpression index, Func<Expression, string> render)
     {
-        if(current is not { } reach
+        if(Reaching(index) is not { } reach
             || index.Indexer is not { } indexer
             || reach.Reaches(reach.Used(indexer, reads: true, writes: false), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
@@ -431,9 +430,10 @@ internal sealed partial class UnsafeReach : IDisposable
     public static string? Function(FunctionReferenceExpression function, Func<Expression, string> render)
     {
         var method = function.Method;
-        var receiverType = function.Receiver is { } held ? current?.Held(held) : null;
+        var reaching = Reaching(function);
+        var receiverType = function.Receiver is { } held ? reaching?.Held(held) : null;
 
-        if(current is not { } reach
+        if(reaching is not { } reach
             || (function.Receiver is null && reach.Copies(method))
             || reach.Reaches(method, receiverType ?? reach.receiver))
         {
@@ -549,9 +549,9 @@ internal sealed partial class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
-        if(isApart)
+        if(isApart || hides)
         {
-            return true;
+            return isApart;
         }
 
         if(relocatedTo is not null)

@@ -108,6 +108,7 @@ internal static partial class TypeEmitter
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : UnsafeReach.EnterApart(type, diagnostics);
         using var absorbing = UnsafeReach.Absorbing(type, diagnostics);
+        using var relaying = HiddenSlotRelays.Enter();
         using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
@@ -173,6 +174,7 @@ internal static partial class TypeEmitter
             }
 
             SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
+            UnknownPlaceRelays.EmitAnswers(type, writer, ref anyEmitted);
             AbstractFactoryEmitter.Emit(type, writer, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
@@ -502,6 +504,7 @@ internal static partial class TypeEmitter
             EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             relocatedReach?.Emit(writer);
             UnsafeReach.EmitAbsorbed(writer);
+            HiddenSlotRelays.Emit(writer);
             AccessorHolder.WritePending(type, writer);
         }
 

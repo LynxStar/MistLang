@@ -176,7 +176,8 @@ internal static partial class BodyEmitter
         var operands = Conjuncts(conjunction).ToList();
         var first = operands.FindIndex(operand => PatternConstituent(operand) is not null);
         if(hoisted is not null && first >= 0 && !BooleanPatternConditions.ContainsUnselectedVoid(conjunction)
-            && operands.GetRange(first, operands.Count - first) is var held && StructBesideSlot(held) is (0, _))
+            && operands.GetRange(first, operands.Count - first) is var held
+            && (StructBesideSlot(held) is (0, _) || ReadsThroughView(new ConjunctionPattern(conjunction.Node, conjunction.NarrowedType, held), union)))
         {
             operands.RemoveRange(first, held.Count);
             operands.Add(new ConjunctionPattern(conjunction.Node, conjunction.NarrowedType, held));

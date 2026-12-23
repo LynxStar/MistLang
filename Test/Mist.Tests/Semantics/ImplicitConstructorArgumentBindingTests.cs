@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -139,6 +140,42 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
     }
 
+    [Theory]
+    [InlineData("Int32", "MIST0390")]
+    [InlineData("String, Int32", "MIST0390")]
+    [InlineData("Int32, Int32, Int32, Int32", "MIST0385")]
+    [InlineData("Char, Int32", null)]
+    [InlineData("Char[]", null)]
+    [InlineData("String", null)]
+    public void ArgumentsToAnIntrinsicDeclaringNoConstructor_AreJudgedAgainstItsRuntimeOnes(string given, string? expected)
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        text.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        f.Register(f.Built.Type("Array<,>"));
+        var letter = f.Built.Type("Char");
+        var letters = f.Builder.Resolver.ConstructArray(letter, length: null);
+        var span = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("ReadOnlySpan<,>"), [letter, UnknownType.Instance]);
+        text.RuntimeConstructors = new(() => [Runtime(text, letter, f.Built.Type("Int32")), Runtime(text, letters), Runtime(text, span)]);
+        var types = given.Split(", ");
+        for(var i = 0; i < types.Length; i++)
+        {
+            _ = f.Local($"value{i}", types[i] == "Char[]" ? letters : f.Built.Type(types[i]));
+        }
+
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+        creation.Arguments = BindingFragments.Arguments([.. types.Select((_, i) => Value($"value{i}"))]);
+
+        Expression bound;
+        using(f.Binding.PushTargetType(text))
+        {
+            bound = f.Bind(creation);
+        }
+
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
+    }
+
     [Fact]
     public void AConstructorNamedThroughAConstructedBaseUsesItsEnclosingArgument()
     {
@@ -166,6 +203,14 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Same(derived.BaseType, Assert.IsType<ConstructedType>(bound.Type).Enclosing);
         Assert.Same(integer, Assert.Single(bound.ParameterTypes!));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static Constructor Runtime(ConcreteType owner, params IMistType[] parameters)
+    {
+        return new Constructor(owner.Name, owner, [.. parameters.Select((type, i) => new Parameter($"p{i}", type))], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+        };
     }
 
     private static ConcreteType Bag(BindingFragments f, string shape)

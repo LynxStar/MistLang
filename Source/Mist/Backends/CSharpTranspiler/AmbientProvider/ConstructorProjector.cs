@@ -7,8 +7,13 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class ConstructorProjector
 {
-    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
     public static void Project(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
+    {
+        concreteType.ConstructorsList.AddRange(Of(concreteType, clrType, resolver));
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    public static IEnumerable<Constructor> Of(ConcreteType concreteType, Type clrType, AmbientTypeResolver resolver)
     {
         var constructors = clrType.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
 
@@ -40,7 +45,7 @@ internal static class ConstructorProjector
                 ClrHidesAttribute = ClrAttributes.AnyUnreadable(ctor.GetCustomAttributesData()),
             };
             AttributeProjector.Project(ctor, projected.AttributesList, concreteType.Scope, resolver);
-            concreteType.ConstructorsList.Add(projected);
+            yield return projected;
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -87,11 +88,13 @@ internal sealed class OverloadNames : IDisposable
                 markers[member] = marker;
             }
 
-            foreach(var method in type is StructType { BaseType: not null } derived ? CoincidingAsClosed(derived).Concat(AbsorbedOverloads.Rechosen(derived)) : [])
+            foreach(var method in type is StructType { BaseType: not null } derived ? AbsorbedOverloads.Rechosen(derived) : [])
             {
                 _ = names.TryAdd(method, Named(method));
             }
         }
+
+        NameApartInherited([.. (types ?? []).OfType<StructType>().Where(type => type.BaseType is not null)], names);
 
         current = new OverloadNames(names, markers, current);
         return current;
@@ -260,16 +263,52 @@ internal sealed class OverloadNames : IDisposable
         return Key(method);
     }
 
-    // A generic base's parameter is spelled in the derived struct as the base clause closes it, so signatures that differ as declared can coincide there.
-    private static IEnumerable<Method> CoincidingAsClosed(StructType derived)
+    /// <summary>
+    /// A derived struct declares the overloads it inherits beside its own, so C# chooses among all of them as it does among
+    /// one type's. A generic base's parameter is spelled there as the base clause closes it, so signatures that differ as
+    /// declared can coincide, and two types can spell a parameter of each alike, where the declaring type tells them apart.
+    /// </summary>
+    private static void NameApartInherited(List<StructType> derived, Dictionary<Method, string> names)
     {
-        return ConformanceAnalyzer.ReceiverChain(derived)
-            .SelectMany(link => link.Type.MethodsList.Where(method => method.ImplementedClosing is null).Select(method => (Method: method, link.Substitution)))
-            .GroupBy(entry => $"{entry.Method.Name}\n{ClosedKey(entry.Method, entry.Substitution)}", StringComparer.Ordinal)
-            .Where(alike => alike.DistinctBy(entry => entry.Method.DeclaringType).Skip(1).Any()
-                && alike.DistinctBy(entry => Named(entry.Method), StringComparer.Ordinal).Count() == alike.Count()
-                && alike.DistinctBy(entry => Named(entry.Method, entry.Substitution), StringComparer.Ordinal).Count() == alike.Count())
-            .SelectMany(alike => alike.Select(entry => entry.Method));
+        var overloaded = derived.Select(type => Overloads(type).ToList()).ToList();
+
+        foreach(var method in overloaded.SelectMany(sets => sets).SelectMany(Rechosen))
+        {
+            _ = names.TryAdd(method, Named(method));
+        }
+
+        var tied = overloaded.SelectMany(sets => sets)
+            .SelectMany(set => set.Where(entry => names.ContainsKey(entry.Method)).GroupBy(entry => names[entry.Method], StringComparer.Ordinal))
+            .Where(SpansTypes)
+            .SelectMany(alike => alike.Select(entry => entry.Method))
+            .ToHashSet<Method>(ReferenceEqualityComparer.Instance);
+
+        foreach(var method in tied)
+        {
+            names[method] = $"{names[method]}{Mark}{Encoded(method.DeclaringType!.FullyQualifiedName)}";
+        }
+    }
+
+    private static IEnumerable<IEnumerable<(Method Method, TypeSubstitution Closing)>> Overloads(StructType derived)
+    {
+        var flattened = new StructFlattener(new DiagnosticBag()).Flatten(derived);
+
+        return flattened.Methods.Where(method => method.ImplementedClosing is null)
+            .Select(method => (Method: method, TypeSubstitution.ForPath(receiver: null, flattened.MethodPaths.GetValueOrDefault(method), interner: null)))
+            .GroupBy(entry => Unslotted(entry.Method), StringComparer.Ordinal)
+            .Where(SpansTypes);
+    }
+
+    private static IEnumerable<Method> Rechosen(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)
+    {
+        return overloads.Where(entry => ErasedSlots.Rechosen(entry.Method))
+            .Concat(overloads.GroupBy(entry => ClosedKey(entry.Method, entry.Closing), StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike))
+            .Select(entry => entry.Method);
+    }
+
+    private static bool SpansTypes(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)
+    {
+        return overloads.DistinctBy(entry => entry.Method.DeclaringType).Skip(1).Any();
     }
 
     public static string Spelled(Method method)
@@ -332,17 +371,12 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Named(Method method)
     {
-        return Named(method, TypeSubstitution.Empty);
-    }
-
-    private static string Named(Method method, TypeSubstitution substitution)
-    {
         // A conversion's own name spells its target as Mist writes it, which need not be a C# identifier.
         var name = method is CastOperator ? Encoded(method.Name) : Unslotted(method);
 
         return method.ParametersList.Count == 0
             ? $"{name}{Mark}"
-            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(substitution.Apply(parameter.Type, interner: null))))]);
+            : string.Join(Mark, [name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
     }
 
     public static string Encoded(string spelled)

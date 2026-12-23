@@ -197,8 +197,6 @@ internal static class ConformanceAnswers
     /// The mapping that answers <paramref name="slot"/> where a class reaches the abstract again: the nearest class
     /// on the base chain answers, by its mapping before its own member, because that is how C# finds an
     /// implementation. A mapping on a base of the class declaring <paramref name="answer"/> therefore yields to it.
-    /// A struct that lists the closing again answers it with its own members, inherited ones included, so there a
-    /// mapping farther up the chain answers nothing (abstract-type-unification 14.9).
     /// </summary>
     public static MethodMapping? Mapped(
         IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, Method answer, TypeInterner? interner)
@@ -215,7 +213,7 @@ internal static class ConformanceAnswers
 
     private static IEnumerable<T> Mappings<T>(IMistType receiver, IMistType closing, string slot, MemberType? last) where T : MemberMapping
     {
-        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(receiver))
         {
             foreach(var mapping in owner.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<T>())
             {
@@ -225,7 +223,7 @@ internal static class ConformanceAnswers
                 }
             }
 
-            if(ReferenceEquals(owner, last) || (owner is StructType && QualifiedAnswers.Lists(owner, chain, closing)))
+            if(ReferenceEquals(owner, last))
             {
                 yield break;
             }

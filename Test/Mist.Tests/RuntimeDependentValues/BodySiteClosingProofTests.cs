@@ -14,7 +14,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// Each place a body writes a type declares its captures in the flow (MIST-1373), so a closing it meets is judged by the
-/// refinement each capture keeps. <c>n</c> has a wider refinement than <c>m</c>, so only <c>n == m</c> proves the closing.
+/// refinement each capture keeps. <c>n</c> has a wider refinement than <c>m</c>, so the closing is refused
+/// on its own and proven under <c>n == m</c>.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class BodySiteClosingProofTests

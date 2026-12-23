@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
@@ -94,9 +96,18 @@ internal sealed class StackSuspensionFlow(
 
     public static IEnumerable<Expression> LostOperands(State state, FlowStep step)
     {
-        return step is { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop }
-            ? Iterates(loop) && state.Lost.Contains(loop) ? [loop.Collection] : []
-            : Operands(step).Where(state.Lost.Contains);
+        return step switch
+        {
+            { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } => Iterates(loop) && state.Lost.Contains(loop) ? [loop.Collection] : [],
+            { Kind: FlowStepKind.End, Node: ForEachStatement loop } => state.Lost.Contains(loop) && Disposes(loop) ? [loop.Collection] : [],
+            _ => Operands(step).Where(state.Lost.Contains),
+        };
+    }
+
+    private static bool Disposes(ForEachStatement loop)
+    {
+        return Iterates(loop) && loop.GetEnumerator is { ReturnType: var enumerator } && (ClrCallbacks.Implements(enumerator, "System.IDisposable")
+            || (ClrCallbacks.Answering(enumerator, "Dispose", 0) is { Modifiers.Accessibility: not Accessibility.Private } dispose && OptionalUnion.IsVoid(dispose.ReturnType)));
     }
 
     /// <summary>

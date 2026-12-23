@@ -311,6 +311,57 @@ public sealed class StackSuspensionTests
     }
 
     [Theory]
+    [InlineData("public", "break after the await", 1)]
+    [InlineData("public", "return after the await", 1)]
+    [InlineData("internal", "break after the await", 1)]
+    [InlineData("interface", "break after the await", 1)]
+    [InlineData("none", "break after the await", 0)]
+    [InlineData("private", "break after the await", 0)]
+    [InlineData("static", "break after the await", 0)]
+    [InlineData("with a result", "break after the await", 0)]
+    [InlineData("with a parameter", "break after the await", 0)]
+    [InlineData("public", "break before the await", 0)]
+    public void ARefStructEnumeratorIsKeptAcrossTheAwaitOfABodyThatLeavesOnlyToBeDisposed(string dispose, string body, int expected)
+    {
+        var walk = HandBuiltModel.Struct("Walk");
+        walk.Modifiers = new MemberModifiers { IsRef = true };
+        if(dispose == "interface")
+        {
+            walk.BaseAbstractTypes.Add(new AbstractType("IDisposable", "System", new ProgramModel.Model.Scopes.Scope(null), null, null));
+        }
+        else if(dispose != "none")
+        {
+            var accessibility = dispose switch
+            {
+                "private" => Accessibility.Private,
+                "internal" => Accessibility.Internal,
+                _ => Accessibility.Public,
+            };
+            walk.MethodsList.Add(new Method("Dispose", dispose == "with a result" ? f.Integer : f.Model.Type("Void"),
+                dispose == "with a parameter" ? [new Parameter("n", f.Integer)] : [],
+                new MemberModifiers { Accessibility = accessibility, IsStatic = dispose == "static" })
+            { DeclaringType = walk });
+        }
+
+        Statement[] statements = body switch
+        {
+            "break after the await" => [Run(Slow()), new BreakStatement()],
+            "return after the await" => [Run(Slow()), Return(HandBuiltModel.Literal(f.Integer, 1L))],
+            _ => [new BreakStatement()],
+        };
+        var loop = new ForEachStatement(Local("x", f.Integer), Ref(Local("q", f.Box), 37), HandBuiltModel.Block(statements))
+        {
+            GetEnumerator = new Method("GetEnumerator", walk, [], default) { DeclaringType = f.Box },
+        };
+
+        var found = Judge([loop, Run(Slow())]);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'q' across an await: the loop that iterates it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("read before the await", 1)]
     [InlineData("lent before the await", 1)]
     [InlineData("read for the awaited argument", 1)]

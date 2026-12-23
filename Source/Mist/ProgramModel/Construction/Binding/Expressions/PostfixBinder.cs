@@ -486,11 +486,6 @@ internal static partial class PostfixBinder
                 ? blockClosing.Apply(extensionProperty.Property.Type, interner)
                 : extensionProperty.Property.Type;
 
-            if(extensionProperty.Block is { DeclarationNode: not null, TypeParametersList.Count: > 0 })
-            {
-                context.ProgramModel.GenericCalls.RecordRead(extensionProperty.Property, extensionProperty.BlockClosing ?? TypeSubstitution.Empty);
-            }
-
             return new ExtensionPropertyAccessExpression(
                 node,
                 receiver,

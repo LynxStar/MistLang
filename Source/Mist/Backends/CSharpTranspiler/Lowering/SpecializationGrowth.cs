@@ -15,9 +15,10 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
     public bool Unbounded { get; private set; }
 
     public bool Reaches(
-        IHasTypeParameters declaration, IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
-        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths)
+        IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
+        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths, IReadOnlyList<TypeParameter>? parameters = null)
     {
+        parameters ??= declaration.TypeParametersList;
         var targetWidths = Widths(parameters, TypeSubstitution.ForParameters(parameters, closed));
 
         foreach(var (parameter, argument) in parameters.Zip(arguments))

@@ -127,6 +127,42 @@ public sealed class QualifiedDefaultRestatementTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ATiedDefaultCalledOnThisByARestatedOne_RunsOnTheStructUnlessItHandsOutItsReceiver(bool shares, bool rival)
+    {
+        var shape = new QualifiedFixture();
+        var (first, second) = (shape.Fragment.Abstract("IFirst"), shape.Fragment.Abstract("ISecond"));
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([first, second]);
+        first.Assembly = new MistAssembly("Refusal", MistAssemblyKind.Self);
+        var held = DeclarationFragments.Method(first, "Held", shape.Integer);
+        if(rival)
+        {
+            var wide = new HandBuiltModel().Type("Int64");
+            held.ParametersList.Add(new Parameter("value", wide));
+            _ = CloneFragments.Method(structure, "Held", shape.Integer, HandBuiltModel.Block(), null, new Parameter("value", wide));
+            _ = CloneFragments.Method(structure, "Held", shape.Integer, HandBuiltModel.Block(), null, new Parameter("value", shape.Integer));
+        }
+
+        Expression answer = shares ? new ThisExpression(HandBuiltModel.Node(), first)
+            : CloneFragments.Call(held, receiver: null, 40, rival ? [HandBuiltModel.Literal(shape.Integer, 1L)] : []);
+        var note = CloneFragments.Method(first, "Note", answer.Type, DeclarationFragments.Returning(answer));
+        _ = CloneFragments.Method(second, "Note", answer.Type, DeclarationFragments.Returning(answer));
+        var add = CloneFragments.Method(first, "Add", answer.Type, DeclarationFragments.Returning(CloneFragments.Call(note, receiver: null, 30)));
+
+        var copy = DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry => ReferenceEquals(entry.Method, note));
+
+        Assert.Equal(shares, copy is null);
+        Assert.Equal(!shares, copy is { AnswersClosing: true });
+        Assert.Equal(rival, copy?.SelfName is not null);
+        using var restating = QualifiedCall.Restating(structure, add, []);
+        Assert.Equal(copy?.GeneratedName, QualifiedCall.Name(structure, note));
+        Assert.Same(shares ? first : null, QualifiedCall.Through(structure, note));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ADefaultAConstraintSeparates_IsNotCopiedWhereATiedDefaultItCallsNeedsTheReceiversStorage(bool writes)

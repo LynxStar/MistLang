@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
@@ -13,20 +12,16 @@ namespace Mist.ProgramModel.Model;
 internal sealed class GenericCallRegistry
 {
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> calls = [];
-    private readonly List<Method> extended = [];
-    private readonly List<(Property Property, TypeSubstitution Closing)> read = [];
 
-    public IReadOnlyList<Method> Extended => extended;
-
-    public IReadOnlyList<(Property Property, TypeSubstitution Closing)> Read => read;
+    private readonly List<Method> blockCalls = [];
 
     public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
     {
         if(method.TypeParametersList.Count == 0)
         {
-            if(method.DeclaringBlock is { DeclarationNode: not null, TypeParametersList.Count: > 0 })
+            if(method.DeclaringBlock is { TypeParametersList.Count: > 0 })
             {
-                extended.Add(method);
+                blockCalls.Add(method);
             }
 
             return;
@@ -41,9 +36,13 @@ internal sealed class GenericCallRegistry
         recorded.Add(typeArguments);
     }
 
-    public void RecordRead(Property property, TypeSubstitution closing)
+    /// <summary>
+    /// The calls of an extension method that declares no type parameter in a block that does. The called method holds
+    /// what the receiver closed the block's parameters with.
+    /// </summary>
+    public IReadOnlyList<Method> OfBlocks()
     {
-        read.Add((property, closing));
+        return blockCalls;
     }
 
     public IEnumerable<(Method Method, IReadOnlyList<IMistType> TypeArguments)> All()

@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -185,10 +186,7 @@ public sealed class UnionSpecializationAdmissionTests
     [InlineData("optional", false)]
     public void AnExtensionMethodWritingAUnionOverItsOwnParameterIsEmittedPerInstantiation(string written, bool specializes)
     {
-        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
-        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
-        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = built.Type("String") };
-        unit.Extensions.Add(block);
+        var block = Extension();
         var method = new Method("Run", built.Type("Void"), [], Public) { DeclaringBlock = block };
         var own = new TypeParameter("T", 0, block.Scope, null) { DeclaringMethod = method };
         method.TypeParametersList.Add(own);
@@ -209,116 +207,81 @@ public sealed class UnionSpecializationAdmissionTests
     }
 
     [Theory]
-    [InlineData("union", true)]
-    [InlineData("construction", true)]
-    [InlineData("optional", false)]
-    public void AnExtensionBlockWritingAUnionOverItsOwnParameterCopiesEveryMemberPerInstantiation(string written, bool copies)
+    [InlineData("void", null, true)]
+    [InlineData("default", null, true)]
+    [InlineData("conditional", null, true)]
+    [InlineData("discarded", null, false)]
+    [InlineData("value", null, false)]
+    [InlineData("void", TypeParameterConstraintKind.Class, false)]
+    [InlineData("void", TypeParameterConstraintKind.Struct, false)]
+    [InlineData("void", TypeParameterConstraintKind.Type, false)]
+    public void AnExtensionMethodProducingAbsenceOfItsUnconstrainedParameterIsEmittedPerInstantiation(
+        string returned, TypeParameterConstraintKind? constraint, bool specializes)
     {
-        var (block, key) = GenericBlock();
-        var result = written == "construction"
-            ? HoldingAUnion(key)
-            : built.Interner.GetOrCreateUnionType([key, built.Type(written == "union" ? "String" : "Void")]);
-        var writes = new Method("Text", result, [], Public) { DeclaringBlock = block };
-        var sibling = new Method("Same", key, [new Parameter("other", key)], Public) { DeclaringBlock = block };
-        var overload = new Method("Same", key, [new Parameter("other", built.Type("Boolean"))], Public) { DeclaringBlock = block };
-        var property = new Property("Head", result, Public) { Getter = new PropertyAccessor() };
-        block.MethodsList.AddRange([writes, sibling, overload]);
-        block.PropertiesList.Add(property);
-        var closing = TypeSubstitution.ForParameters([key], [built.Type("Boolean")]);
-        var calls = block.MethodsList.ConvertAll(method => ExtensionSpecialization.Close(method, block, [built.Type("Boolean")], built.Interner));
-        calls.ForEach(call => built.Model.GenericCalls.Record(call, []));
-        built.Model.GenericCalls.RecordRead(property, closing);
-        var getter = new ExtensionGetter(property, result) { DeclaringBlock = block, ClosedBlock = block, BlockClosing = closing };
-        var diagnostics = new DiagnosticBag();
-
-        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
-        var writer = new CSharpWriter();
-        var emitted = false;
-        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
-        var names = calls.Append(getter).Select(call =>
+        var block = Extension();
+        var own = new TypeParameter("T", 0, block.Scope, null);
+        if(constraint is { } kind)
         {
-            var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(call, []);
-            return (TypeNameEmitter.SpecializedCallName(arguments, parameters, out _) ?? call.Name) + BodyEmitter.EmitTypeArguments(arguments, parameters);
-        }).ToList();
+            own.ConstraintsList.Add(kind == TypeParameterConstraintKind.Type ? new TypeConstraint(HandBuiltModel.Class("Animal")) : new KeywordConstraint(kind));
+        }
 
-        Assert.Equal(copies
-            ? ["Text__Standard_Boolean", "Same__Standard_Boolean__o1", "Same__Standard_Boolean__o2", "get_Head__Standard_Boolean"]
-            : ["Text<bool>", "Same<bool>", "Same<bool>", "get_Head<bool>"], names);
-        Assert.All(names, name => Assert.Contains($"{(copies ? name : name.Replace("<bool>", "<A>"))}(this {(copies ? "bool" : "A")} self", writer.ToString()));
-        Assert.Empty(diagnostics.ToImmutableArray());
+        var optional = built.Interner.GetOrCreateUnionType([own, built.Type("Void")]);
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", optional));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), held, "Value", optional, null, isConditional: true);
+        var method = new Method("Maybe", optional, [], Public)
+        {
+            DeclaringBlock = block,
+            Body = HandBuiltModel.Block(returned switch
+            {
+                "void" => new ReturnStatement(new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional), optional),
+                "default" => new ReturnStatement(new DefaultExpression(HandBuiltModel.Node(), optional), optional),
+                "conditional" => new ReturnStatement(access, optional),
+                "discarded" => new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), access, [], optional, null, null)),
+                _ => new ReturnStatement(held, optional),
+            }),
+        };
+        own.DeclaringMethod = method;
+        method.TypeParametersList.Add(own);
+        block.MethodsList.Add(method);
+        built.Model.GenericCalls.Record(method, [built.Type("Int32")]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(specializes ? ["Int32"] : [], UnionSpecialization.InstancesOf(method).SelectMany(arguments => arguments).Select(argument => argument.Name));
     }
 
     [Theory]
-    [InlineData("String", new[] { "value?.Text__Standard_Boolean()", "value?.Same__Standard_Boolean__o1()", "value?.Same__Standard_Boolean__o2()" })]
-    [InlineData("Void", new[] { "value?.Text()", "value?.Same()", "value?.Same()" })]
-    public void AConditionalCallNamesTheCopyOfTheBlockMemberItReaches(string beside, string[] expected)
+    [InlineData("construction", true)]
+    [InlineData("optional", false)]
+    public void AMethodConstructingACopiedTypeOverItsParametersSlotIsCopiedWithIt(string written, bool specializes)
     {
-        var (block, key) = GenericBlock();
-        var flag = built.Type("Boolean");
-        var writes = new Method("Text", built.Interner.GetOrCreateUnionType([key, built.Type(beside)]), [], Public) { DeclaringBlock = block };
-        var sibling = new Method("Same", key, [new Parameter("other", key)], Public) { DeclaringBlock = block };
-        var overload = new Method("Same", key, [new Parameter("other", flag)], Public) { DeclaringBlock = block };
-        block.MethodsList.AddRange([writes, sibling, overload]);
-        var calls = block.MethodsList.ConvertAll(method => ExtensionSpecialization.Close(method, block, [flag], built.Interner));
-        calls.ForEach(call => built.Model.GenericCalls.Record(call, []));
-        var node = HandBuiltModel.Node();
-        var receiver = new LocalReferenceExpression(node, new LocalVariable("value", built.Interner.GetOrCreateUnionType([flag, built.Type("Void")])));
-        var diagnostics = new DiagnosticBag();
+        var store = new AbstractType("IStore", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Key", 0, store.Scope, store);
+        store.TypeSlotsList.Add(slot);
+        var tool = HandBuiltModel.Class("Tool");
+        var go = new Method("Go", built.Type("Void"), [], Public) { DeclaringType = tool };
+        var own = new TypeParameter("T", 0, tool.Scope, null) { DeclaringMethod = go };
+        own.ConstraintsList.Add(new TypeConstraint(store));
+        go.TypeParametersList.Add(own);
+        tool.MethodsList.Add(go);
+        var filler = HandBuiltModel.Class("Shop");
+        filler.BaseAbstractTypes.Add(store);
+        filler.NestedTypes.Add(new TypeAlias("Key", "Probe", filler.Scope, filler, null!) { AliasedType = built.Type("Boolean") });
+        Register(store, tool, filler);
+        var key = new AssociatedType(own, slot, store, []);
+        var holding = written == "construction" ? HoldingAUnion(key) : null;
+        if(holding is null)
+        {
+            _ = built.Interner.GetOrCreateUnionType([key, built.Type("Void")]);
+        }
 
-        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
-        var rendered = calls.ConvertAll(call => BodyEmitter.Render(
-            new InvocationExpression(node, new MemberAccessExpression(node, receiver, call.Name, call.ReturnType, isConditional: true), [], call.ReturnType, call, null),
-            diagnostics));
+        built.Model.GenericCalls.Record(go, [filler]);
 
-        Assert.Equal(expected, rendered);
-        Assert.Empty(diagnostics.ToImmutableArray());
-    }
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
 
-    [Fact]
-    public void APropertyOfABlockDeclaringNoParameterKeepsItsOneGetter()
-    {
-        var (block, key) = GenericBlock();
-        block.TypeParametersList.Clear();
-        block.ResolvedReceiverType = built.Type("Int32");
-        var property = new Property("Head", built.Type("Boolean"), Public) { Getter = new PropertyAccessor() };
-        block.PropertiesList.Add(property);
-        built.Model.GenericCalls.RecordRead(property, TypeSubstitution.ForParameters([key], [built.Type("Boolean")]));
-        var diagnostics = new DiagnosticBag();
-
-        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
-        var writer = new CSharpWriter();
-        var emitted = false;
-        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
-
-        Assert.Contains("get_Head(this int self", writer.ToString(), StringComparison.Ordinal);
-        Assert.Empty(diagnostics.ToImmutableArray());
-    }
-
-    [Fact]
-    public void ABlockMemberCallingItselfAtAGrowingArgumentIsRefused()
-    {
-        var (block, key) = GenericBlock();
-        var method = new Method("Text", built.Interner.GetOrCreateUnionType([key, built.Type("String")]), [], Public) { DeclaringBlock = block };
-        block.MethodsList.Add(method);
-        built.Model.GenericCalls.Record(ExtensionSpecialization.Close(method, block, [built.Type("Boolean")], built.Interner), []);
-        built.Model.GenericCalls.Record(ExtensionSpecialization.Close(method, block, [HoldingAUnion(key)], built.Interner), []);
-        var diagnostics = new DiagnosticBag();
-
-        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
-
-        Assert.Equal("MIST0027", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
-    }
-
-    private (ExtensionBlock Block, TypeParameter Key) GenericBlock()
-    {
-        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
-        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
-        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { CarrierName = "AExtensions" };
-        var key = new TypeParameter("A", 0, block.Scope, null);
-        block.TypeParametersList.Add(key);
-        block.ResolvedReceiverType = key;
-        unit.Extensions.Add(block);
-        return (block, key);
+        Assert.Equal(specializes, UnionSpecialization.Specializes(go));
+        Assert.Equal(specializes ? ["Boolean"] : [],
+            holding is null ? [] : UnionSpecialization.InstancesOf((MemberType)holding.Definition).Select(instance => instance.TypeArguments[0].Name));
     }
 
     [Theory]
@@ -355,6 +318,26 @@ public sealed class UnionSpecializationAdmissionTests
         }
 
         Assert.Same(closedNode, Assert.Single(arguments));
+    }
+
+    [Fact]
+    public void AMethodOfACopiedGenericCalledAtItsOwnNestedTypeIsCopiedAtThatTypeInEachCopyOfTheGeneric()
+    {
+        var outer = Generic("Outer<>", "T");
+        var node = new ClassType("Node", "Probe", outer.Scope, outer, null);
+        outer.NestedTypes.Add(node);
+        Writes(outer.TypeParametersList[0]);
+        var show = new Method("Show", built.Type("Void"), [], Public) { DeclaringType = outer };
+        show.TypeParametersList.Add(new TypeParameter("K", 0, outer.Scope, null) { DeclaringMethod = show });
+        Writes(show.TypeParametersList[0]);
+        outer.MethodsList.Add(show);
+        Register(outer, node);
+        _ = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Boolean")]);
+        built.Model.GenericCalls.Record(show, [node]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(["Outer<bool>.Node"], UnionSpecialization.InstancesOf(show).Select(arguments => TypeDisplay.Mist(Assert.Single(arguments))));
     }
 
     [Fact]
@@ -562,6 +545,15 @@ public sealed class UnionSpecializationAdmissionTests
         _ = built.Interner.GetOrCreateConstructedType(maker, [built.Type("Int64")]);
         built.Model.GenericCalls.Record(pick, [built.Type("Boolean")]);
         return (pair, pick);
+    }
+
+    private ExtensionBlock Extension()
+    {
+        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = built.Type("String") };
+        unit.Extensions.Add(block);
+        return block;
     }
 
     private static ClassType Generic(string name, params string[] parameters)

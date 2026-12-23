@@ -100,6 +100,31 @@ public sealed class SlotOptionalTests
     }
 
     [Theory]
+    [InlineData("call", true)]
+    [InlineData("index", true)]
+    [InlineData("call inside a lambda", true)]
+    [InlineData("call that takes no optional", false)]
+    public void ADefaultThatHandsAPresentValueToAnOptional_IsStatedByEachConformer(string form, bool closes)
+    {
+        var optional = Optional(item);
+        var taken = form.EndsWith("no optional", StringComparison.Ordinal) ? (IMistType)item : optional;
+        var node = HandBuiltModel.Node();
+        var truth = built.Type("Boolean");
+        var held = new ThisExpression(node, source);
+        Expression handed = form == "index"
+            ? new IndexExpression(node, held, HandBuiltModel.Literal(item), truth) { ParameterType = taken }
+            : new InvocationExpression(node, new MemberAccessExpression(node, held, "Has", truth), [HandBuiltModel.Literal(item)], truth, null, [taken]);
+        var named = Slot("Try", built.Type("Void"), DeclarationFragments.Returning(form.EndsWith("lambda", StringComparison.Ordinal)
+            ? new LambdaExpression(node, [], handed, null, false, new FunctionType([], truth))
+            : handed));
+        _ = Filling("Points", HandBuiltModel.Struct("Point"));
+
+        using var scope = Lifting();
+
+        Assert.Equal(closes, SlotOptionals.Closes(named));
+    }
+
+    [Theory]
     [InlineData("with block", false)]
     [InlineData("with block", true)]
     [InlineData("inheriting", false)]
@@ -172,6 +197,8 @@ public sealed class SlotOptionalTests
     [InlineData("void in a method emitted per closing", false)]
     [InlineData("present", false)]
     [InlineData("the element a .NET member may not find", true)]
+    [InlineData("the element a .NET member may not store", true)]
+    [InlineData("the element a .NET member exchanges", false)]
     public void AGenericNeedsTheParameterOnlyWhereItReadsTheEmptyValueAtItsOwnParameter(string form, bool expected)
     {
         var body = HandBuiltModel.Block();
@@ -188,7 +215,8 @@ public sealed class SlotOptionalTests
         {
             "present" => HandBuiltModel.Literal(optional),
             "void" or "void in a method emitted per closing" => Absent(optional),
-            _ => FirstOrDefault(optional),
+            "the element a .NET member may not find" => FirstOrDefault(optional),
+            _ => Storing(optional, form.EndsWith("store", StringComparison.Ordinal) ? ByRefDirection.Out : ByRefDirection.Ref),
         })];
 
         Assert.Equal(expected, Lifts());
@@ -321,6 +349,14 @@ public sealed class SlotOptionalTests
         var element = new TypeParameter("TSource", 0, new Scope(null), null);
         var called = new Method("FirstOrDefault", optional, [], projected) { SourceDeclaration = new Method("FirstOrDefault", element, [], projected) };
         return new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(optional), [], optional, called, null);
+    }
+
+    private InvocationExpression Storing(UnionType optional, ByRefDirection direction)
+    {
+        var projected = new MemberModifiers { IsClrProjected = true, IsStatic = true };
+        var element = new TypeParameter("TValue", 0, new Scope(null), null);
+        var called = new Method("TryGetValue", built.Type("Boolean"), [new Parameter("value", element, new ParameterModifier(false, true, OwnershipKind.Unrestricted, direction))], projected);
+        return new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(optional), [HandBuiltModel.Literal(optional)], called.ReturnType, called, null);
     }
 
     private UnionType Optional(IMistType type)

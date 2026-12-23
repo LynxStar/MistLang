@@ -38,10 +38,13 @@ internal sealed class SlotOptionals : IDisposable
 
     private readonly Dictionary<TypeSlot, UnionType> optionals = new(ReferenceEqualityComparer.Instance);
 
+    private readonly ProgramModelClass model;
+
     private bool lifts;
 
     private SlotOptionals(ProgramModelClass model)
     {
+        this.model = model;
         var named = new HashSet<TypeSlot>(ReferenceEqualityComparer.Instance);
         foreach(var union in model.TypeInterner.UnionTypes)
         {
@@ -137,22 +140,25 @@ internal sealed class SlotOptionals : IDisposable
 
         if(!scope.closing.TryGetValue(method, out var closes))
         {
-            closes = MethodEmitter.SignatureTypes(method).Concat(BodyWalker.DescendantsAndSelf(body).Select(Named).OfType<IMistType>()).Any(type => Mentions(type, slot => Lifted(slot) is not null));
+            closes = MethodEmitter.SignatureTypes(method).Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(scope.Named)).Any(type => Mentions(type, slot => Lifted(slot) is not null));
             scope.closing.Add(method, closes);
         }
 
         return closes;
     }
 
-    private static IMistType? Named(object node)
+    // A present value converts to the optional where it is handed over, with no expression of the optional's own type.
+    private IEnumerable<IMistType> Named(object node)
     {
-        return node switch
+        var own = node switch
         {
             Expression expression => expression.Type,
             LocalDeclarationStatement declaration => declaration.Local.Type,
             ForEachStatement loop => loop.Variable.Type,
             _ => null,
         };
+        var taken = ValueTargets.Of(node, model.TypeInterner).Select(target => target.To);
+        return own is null ? taken : taken.Prepend(own);
     }
 
     public static bool Mentions(IMistType type, Func<TypeSlot, bool> asked)

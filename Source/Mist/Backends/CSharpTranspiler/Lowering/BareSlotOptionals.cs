@@ -19,7 +19,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// fills the slot with a value. C# runs such a program as long as every optional over the parameter is present, so the
 /// bare spelling fails only where the empty value is read in code that keeps the parameter, or where closed code, which
 /// spells the optional itself, meets the interface: a conformer that states the slot's member, or a call a cast takes to it.
-/// A .NET member that answers an element, as <c>FirstOrDefault</c> does, reads the empty value too where none is there.
+/// A .NET member that answers an element, as <c>FirstOrDefault</c> and <c>TryGetValue</c> do, reads the empty value too where none is there.
 /// </summary>
 internal sealed class BareSlotOptionals(ProgramModelClass model, HashSet<TypeSlot> valued)
 {
@@ -98,9 +98,19 @@ internal sealed class BareSlotOptionals(ProgramModelClass model, HashSet<TypeSlo
 
     private bool YieldsElementOrNone(InvocationExpression call)
     {
-        return call.Method is { Modifiers.IsClrProjected: true } method
-            && (method.SourceDeclaration ?? method).ReturnType is TypeParameter
-            && OptionalUnion.InnerType(BodyEmitter.Unaliased(call.Type)) is TypeParameter present && IsKept(present);
+        if(call.Method is not { Modifiers.IsClrProjected: true } method)
+        {
+            return false;
+        }
+
+        var declared = method.SourceDeclaration ?? method;
+        return (declared.ReturnType is TypeParameter && isKeptOptional(call.Type))
+            || call.Arguments.Zip(declared.ParametersList).Any(pair => pair.Second is { Modifier.Direction: ByRefDirection.Out, Type: TypeParameter } && isKeptOptional(pair.First.Type));
+
+        bool isKeptOptional(IMistType type)
+        {
+            return OptionalUnion.InnerType(BodyEmitter.Unaliased(type)) is TypeParameter present && IsKept(present);
+        }
     }
 
     private bool IsDefaultCall(object node)

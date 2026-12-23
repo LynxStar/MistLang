@@ -83,6 +83,19 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void ConversionsApartOnlyInAnOptionalReferenceTakeNamesCSharpCanDeclare()
+    {
+        var text = Text();
+        var required = HandBuiltModel.Conversion(show, show, text);
+        var optional = HandBuiltModel.Conversion(show, show, SizedSequenceTypes.OptionalOf(text));
+        using var names = OverloadNames.Enter([show.CastOperatorsList]);
+        string[] spelled = [OperatorMethods.Name(required), OperatorMethods.Name(optional)];
+
+        Assert.NotEqual(spelled[0], spelled[1]);
+        Assert.All(spelled, name => Assert.All(name, character => Assert.True(char.IsLetterOrDigit(character) || character == '_', name)));
+    }
+
+    [Fact]
     public void ANameDoesNotChangeWhenAnotherOverloadIsAdded()
     {
         var three = Declare("Name", Ring(3));

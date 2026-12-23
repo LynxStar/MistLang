@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -47,6 +48,17 @@ public sealed class UnionCarrierEmissionTests
         Assert.Contains("public bool IsInt32Array5 => _tag == 2;", emitted);
         Assert.Contains("public int[] AsInt32Array5OrNull => _value is int[] { Length: 5 } matched ? matched : null;", emitted);
         Assert.Contains("public string AsStringOrNull => _value is string matched ? matched : null;", emitted);
+    }
+
+    [Fact]
+    public void UnionsThatShareACarrierName_DeclareItOnce()
+    {
+        using var carriers = UnionCarriers.Enter([new UnionType([IntegerType, StringType]), new UnionType([IntegerType, StringType])]);
+        var writer = new CSharpWriter();
+
+        UnionCarriers.EmitGlobal(writer);
+
+        _ = Assert.Single(Regex.Matches(writer.ToString(), "readonly struct Union_Int32_String"));
     }
 
     [Fact]

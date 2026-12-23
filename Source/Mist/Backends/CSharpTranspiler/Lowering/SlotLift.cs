@@ -293,6 +293,16 @@ internal static class SlotLift
             : TypeSlots.Closing(conformer, AbstractInheritance.Reached([definition], interner: null).Select(reached => reached.Definition));
     }
 
+    /// <summary>
+    /// An inherited slot's constraint is written over the type parameters of the abstract that declares it, so it is
+    /// spelled once for each closing <paramref name="type"/> inherits that abstract at.
+    /// </summary>
+    public static IEnumerable<TypeSubstitution> InheritedClosings(AbstractType type, TypeSlot slot)
+    {
+        return AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+            .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Select(reached => reached.Substitution);
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)

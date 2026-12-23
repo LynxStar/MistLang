@@ -228,7 +228,7 @@ internal static class ExtensionLookup
     /// or its project imports, and the global one. Walked outward from the use rather than read off
     /// the enclosing type, so a block declared beside a caller is reachable without an import.
     /// </summary>
-    private static HashSet<string> VisibleNamespaces(Scope callSite)
+    internal static HashSet<string> VisibleNamespaces(Scope callSite)
     {
         var visible = EnclosingNamespaces(callSite);
 
@@ -246,7 +246,7 @@ internal static class ExtensionLookup
         return visible;
     }
 
-    private static HashSet<string> EnclosingNamespaces(Scope callSite)
+    internal static HashSet<string> EnclosingNamespaces(Scope callSite)
     {
         var enclosing = new HashSet<string>(StringComparer.Ordinal) { "" };
 

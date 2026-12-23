@@ -75,7 +75,7 @@ internal static class ImplicitConversions
 
         var direct = TupleLiteralConversion.Slots(tuple, target, interner);
         constituent ??= direct is null && ConversionClassifier.Normalized(target, interner) is UnionType
-            && !ConversionClassifier.IsImplicit(tuple.Type, target, interner)
+            && (!ConversionClassifier.IsImplicit(tuple.Type, target, interner) || ConversionClassifier.ConvertsByRefinement(tuple.Type, target, interner))
             ? (losslessOnly ? CastOperatorSelection.LosslessTupleTarget(tuple, target, interner) : TupleLiteralConversion.Target(tuple, target, interner))
             : null;
         var slots = direct ?? (constituent is null ? null : TupleLiteralConversion.Slots(tuple, constituent, interner));

@@ -32,6 +32,7 @@ internal static class StructStamp
 
     private static string? Of(IMistType element, DiagnosticBag diagnostics, Use use)
     {
+        using var leaving = SlotReach.OfPassed(element);
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
@@ -59,6 +60,7 @@ internal static class StructStamp
 
     public static bool Stamps(IMistType element)
     {
+        using var leaving = SlotReach.OfPassed(element);
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
 
         return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed) || HoldsRefused(closed);
@@ -88,8 +90,9 @@ internal static class StructStamp
 
     public static IEnumerable<ConstructorInput> FactoryInputs(IMistType element)
     {
+        using var leaving = SlotReach.OfPassed(element);
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
+        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).ToList() : [];
     }
 
     private static IEnumerable<ConstructorInput> PartFactoryInputs(IMistType type, HashSet<IMistType> seen)
@@ -149,6 +152,12 @@ internal static class StructStamp
     public static bool Needed(IMistType type)
     {
         return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true);
+    }
+
+    public static bool HoldsByValue(IMistType written)
+    {
+        using var leaving = SlotReach.OfPassed(written);
+        return HeldByValue(BodyEmitter.Unaliased(TypeNameEmitter.Closed(written))) is not null;
     }
 
     public static ConstructedType? HeldByValue(IMistType type)
@@ -296,7 +305,9 @@ internal static class StructStamp
                 && !Valid(constructed, valid)
                 ? constructed
                 : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen, inner),
-            StructType definition => HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
+            StructType definition => valid == Checked.Never && SlotSensitivity.ReachesEnclosing(definition) && SlotRoutes.Closing(definition) is { } own
+                ? own
+                : HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
             TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
             NamedTupleType named => named.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
             _ => null,

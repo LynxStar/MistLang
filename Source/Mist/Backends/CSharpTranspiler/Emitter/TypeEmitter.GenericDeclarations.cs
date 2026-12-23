@@ -111,7 +111,7 @@ internal static partial class TypeEmitter
             return null;
         }
 
-        var (substitution, reach) = SlotReach.OfSpecialized(slot, arguments);
+        var (substitution, reach) = SlotReach.OfSpecialized(slot, arguments, answer);
         var closed = answer is null ? substitution : substitution.Extend(TypeSubstitution.ForMethod(answer, arguments));
         return new Both(UnionSpecialization.For(slot, arguments, answer), TypeNameEmitter.Substituting(closed), reach);
     }

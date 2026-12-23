@@ -93,7 +93,7 @@ internal static partial class DefaultWitnesses
             : [];
         return stored.Concat(method.TypeParametersList.Zip(typeArguments)
             .Where(pair => DefaultConstraintWitness.Constrains(pair.First)).Select(pair => pair.Second))
-            .SelectMany(ConstructorWitnesses.DefaultInputs);
+            .SelectMany(ConstructorWitnesses.WitnessInputs);
     }
 
     public static List<string?> MethodArguments(
@@ -102,7 +102,8 @@ internal static partial class DefaultWitnesses
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
             .Select(argument => (string?)argument).ToList();
-        var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
+        var (called, calledParameters) = ExtensionBlockEmitter.CallTypeArguments(method, typeArguments);
+        var namesCopy = TypeNameEmitter.SpecializedCallName(called, calledParameters, out _) is not null;
         var declared = method.TypeParametersList.Zip(typeArguments)
             .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
         var parameters = declared.ConvertAll(pair => pair.First);

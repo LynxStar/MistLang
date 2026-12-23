@@ -85,6 +85,13 @@ internal static class ConstraintEmitter
         return lines;
     }
 
+    public static IEnumerable<IMistType> Types(IEnumerable<TypeParameter> declared)
+    {
+        var constraints = declared.SelectMany(parameter => parameter.ConstraintsList).ToList();
+        return constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
+            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+    }
+
     private static List<string> InheritedParts(TypeSlot slot, AbstractType inheriting, bool liftSlots)
     {
         var parts = new List<string>();

@@ -44,11 +44,11 @@ internal static class StatementHost
     /// A value that already stands where statements may run -- a constructor body's own initializer or chain
     /// call -- ends what it lends and holds there, with no method to host it.
     /// </summary>
-    public static void EmitInPlace(Expression value, CSharpWriter writer, Action emit)
+    public static void EmitInPlace(Expression value, CSharpWriter writer, DiagnosticBag diagnostics, Action emit)
     {
         using var lifetimes = !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null
             : Lends(value) || EndsMatches(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value, handsOn: true)) : LifetimeLowering.EnterSwitchFields([value]);
-        BodyEmitter.EmitOwning(value, writer, emit);
+        BodyEmitter.EmitOwning(value, writer, diagnostics, emit);
     }
 
     public static void EmitTelling(Expression value, ChainOperands.Owing owing, Constructor constructor, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -184,7 +184,7 @@ internal static class StatementHost
         }
 
         using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
-        BodyEmitter.EmitOwning(method.Value, writer, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+        BodyEmitter.EmitOwning(method.Value, writer, diagnostics, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
             construction: method.Construction, constructionValue: method.ConstructionValue));
     }
 

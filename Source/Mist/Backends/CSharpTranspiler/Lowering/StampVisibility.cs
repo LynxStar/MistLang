@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Where a stamped default can be registered. The generated registrar sits at the top level, so it can
-/// name only types whose every declaring link is public or internal; a type behind a private or
-/// protected link is registered instead by a body that both mentions it and lies inside the domain of
-/// every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
+/// name only types whose every declaring link is public or internal and whose enclosing generics are closed; a
+/// type behind a private or protected link, or nested in a generic still open, is registered instead by a body
+/// that both mentions it and lies inside the domain of every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
 /// it. A body whose enclosing type the emitter does not track, an accessor's, is trusted on its mention
 /// alone for the same reason. Such a body also has to spell the type (<see cref="Spells"/>): one that derives from a
 /// generic declaring type names it through its own closing of that type, never by that type's parameters. A type emitted
@@ -131,7 +131,11 @@ internal static class StampVisibility
         switch(type)
         {
             case ConstructedType constructed:
-                Collect(constructed.Definition, found, seen);
+                if(constructed.Definition is ConcreteType definition)
+                {
+                    CollectDeclaration(definition, constructed.Enclosing, found);
+                }
+
                 constructed.TypeArguments.ToList().ForEach(argument => Collect(argument, found, seen));
 
                 if(constructed.Enclosing is { } enclosing)
@@ -150,16 +154,23 @@ internal static class StampVisibility
                 break;
 
             case ConcreteType declaration:
-                for(MistType? link = declaration; link is not null; link = link.DeclaringType)
-                {
-                    if(Hides(link))
-                    {
-                        found.Add(declaration);
-                        break;
-                    }
-                }
-
+                CollectDeclaration(declaration, enclosing: null, found);
                 break;
+        }
+    }
+
+    private static void CollectDeclaration(ConcreteType declaration, IMistType? enclosing, List<ConcreteType> found)
+    {
+        var isHidden = (enclosing is null ? TypeParameterReach.Spelled(declaration) : TypeParameterReach.Carried(enclosing)).Count > 0;
+
+        for(MistType? link = declaration; link is not null && !isHidden; link = link.DeclaringType)
+        {
+            isHidden = Hides(link);
+        }
+
+        if(isHidden && !found.Contains(declaration))
+        {
+            found.Add(declaration);
         }
     }
 }

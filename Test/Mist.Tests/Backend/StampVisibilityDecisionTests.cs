@@ -148,6 +148,46 @@ public sealed class StampVisibilityDecisionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void PublicType_NestedInAGenericStillOpen_IsHidden()
+    {
+        var generic = Top("Generic");
+        _ = Parameter(generic);
+        var bare = Nested("Bare", generic, Accessibility.Public);
+        var coin = Nested("Coin", generic, Accessibility.Public);
+        _ = Parameter(coin);
+        var derived = Top("Derived");
+        var carried = Parameter(derived, "U");
+
+        Assert.Equal<ConcreteType>([bare], StampVisibility.Hidden(bare));
+        Assert.Equal<ConcreteType>([coin], StampVisibility.Hidden(Construct(coin, shapes.Integer)));
+        Assert.Equal<ConcreteType>([bare], StampVisibility.Hidden(new ConstructedType(bare, [], Construct(generic, carried))));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APublicTypeNestedInAnOpenGeneric_IsRegisteredByTheBodyThatMentionsItAndNotByTheRegistrar()
+    {
+        var model = new ProgramModelClass();
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var disc = Nested("Disc", generic, Accessibility.Public);
+        _ = Slot(disc, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 9L));
+        var blank = Generic("Blank");
+        model.GenericCalls.Record(blank, [disc]);
+        var runtime = new CSharpWriter();
+
+        using(StorageStamping.Enter(model))
+        {
+            _ = StorageStamping.Fill(blank.TypeParametersList[0], onStack: false);
+            Assert.Equal(["MistDefault<Disc>.Ensure(() => Disc.__CreateDefault());"], StorageStamping.Registrations(Body(Reference(blank, [disc])), generic));
+            StorageStamping.Emit(runtime);
+        }
+
+        Assert.DoesNotContain("Disc", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void ABody_SpellsANestedTypeOnlyThroughTypeParametersItsOwnTypeDeclares()
     {
         var body = Body(HandBuiltModel.Literal(shapes.Integer, 0L));

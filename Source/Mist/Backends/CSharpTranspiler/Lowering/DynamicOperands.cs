@@ -8,8 +8,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Which expressions C# types <c>dynamic</c>: one whose own type is spelled so, and one computed from such a value, whatever
-/// type Mist gives it. C# binds the operation holding one at run time, and with that gives up three things: a bare lambda as
-/// another argument, a constructor initializer, and the variables an operand of <c>&amp;&amp;</c> assigns.
+/// type Mist gives it. C# binds the operation holding one at run time, and the emitter has to restore what that costs it.
 /// </summary>
 internal static class DynamicOperands
 {

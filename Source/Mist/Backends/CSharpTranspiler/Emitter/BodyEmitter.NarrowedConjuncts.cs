@@ -59,7 +59,6 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    // A guard over a nominal base names the type each of its property tests reads from.
     private static bool CastsItsReceiver(Pattern operand, IMistType held, IMistType narrower)
     {
         return operand is NegatedPattern or DisjunctionPattern && BooleanPatternConditions.Requires(operand, narrower, narrower)

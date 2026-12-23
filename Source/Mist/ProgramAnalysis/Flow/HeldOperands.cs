@@ -40,10 +40,11 @@ internal static class HeldOperands
             return [];
         }
 
-        return Operands.Unwrapped(operands[index]) switch
+        var taken = CloneCalls.Taken(operands[index]);
+        return Operands.Unwrapped(taken) switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(operands[index]).SelectMany<Expression, Expression>(leaf =>
-                PatternBindings.Temporary(leaf) ? [leaf] : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(operands[index], leaf) : []),
+            SwitchExpression or CoalesceExpression => Operands.Selected(taken).SelectMany<Expression, Expression>(leaf =>
+                PatternBindings.Temporary(leaf) ? [leaf] : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(taken, leaf) : []),
             var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression
                 or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } ? [whole] : [],
         };

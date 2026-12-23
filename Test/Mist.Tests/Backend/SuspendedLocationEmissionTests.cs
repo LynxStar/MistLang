@@ -563,6 +563,56 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Theory]
+    [InlineData("method", false, "replaced", true)]
+    [InlineData("method", true, "replaced", true)]
+    [InlineData("property", false, "replaced", true)]
+    [InlineData("property", true, "replaced", true)]
+    [InlineData("indexer", false, "replaced", true)]
+    [InlineData("indexer", true, "replaced", true)]
+    [InlineData("method", false, "left alone", false)]
+    [InlineData("property", false, "left alone", true)]
+    [InlineData("property", false, "readonly", false)]
+    public void APlaceInAnObjectTheValueMayReplaceIsNotFoundAgain(string member, bool compounded, string owner, bool refused)
+    {
+        var node = HandBuiltModel.Node();
+        var held = new Field("Held", f.Holder, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = owner == "readonly" }) { DeclaringType = f.Box };
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var place = new MemberAccessExpression(node, Ref(held), count.Name, f.Int32, member: new FieldResult(count, f.Holder, []));
+        var modifiers = new MemberModifiers { IsRef = true };
+        var body = HandBuiltModel.Block(new ReturnStatement(place, f.Int32, isRef: true));
+        var getter = new PropertyAccessor { Body = body };
+        var slot = new Method("Slot", f.Int32, [], modifiers) { DeclaringType = f.Box, Body = body };
+        var property = new Property("Slot", f.Int32, modifiers) { DeclaringType = f.Box, Getter = getter };
+        var box = Ref(f.Local("box", f.Box));
+        Expression target = member switch
+        {
+            "method" => new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, box, slot.Name, f.Int32), [], f.Int32, slot, []),
+            "indexer" => new IndexExpression(HandBuiltModel.Node(37), box, HandBuiltModel.Literal(f.Int32, 0L), f.Int32) { Indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = f.Box, Getter = getter } },
+            _ => new MemberAccessExpression(HandBuiltModel.Node(37), box, property.Name, f.Int32, member: new PropertyResult(property, f.Box, [])),
+        };
+        var swap = new Method("Swap", f.Int32, [], default)
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block([.. owner == "replaced" ? [Run(Store(held, Made(f.Holder)))] : Array.Empty<Statement>(), Return(HandBuiltModel.Literal(f.Int32, 5L))]),
+        };
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        var pick = new Method("Pick", f.Int32, [new Parameter("u", unit), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var swapped = new InvocationExpression(node, new MemberAccessExpression(node, box, swap.Name, f.Int32), [], f.Int32, swap, []);
+        var value = f.Call(pick, Drop(f.Local("pending", f.ValueTaskOf(unit))), swapped);
+        Expression write = compounded
+            ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None)
+            : new AssignmentExpression(node, target, value, f.Int32);
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(write, null, new CSharpWriter(), diagnostics);
+
+        var findings = diagnostics.ToImmutableArray();
+        Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("ref before the await", true)]
     [InlineData("ref readonly before the await", true)]
     [InlineData("field by ref before the await", true)]

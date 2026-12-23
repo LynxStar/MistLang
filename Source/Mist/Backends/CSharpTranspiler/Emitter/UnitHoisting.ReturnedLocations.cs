@@ -39,7 +39,8 @@ internal static partial class UnitHoisting
 
     /// <summary>
     /// Whether <paramref name="location"/> can be looked up again after the value, as ownership-v3 Requirement 21.7 has a store
-    /// do: the member returns a field or an element by name and runs nothing, so a second or a later call is not observed.
+    /// do: the member returns a field or an element by name and runs nothing, so a second or a later call is not observed. The
+    /// later look must also find the same place, so nothing read on the way to it may change while the value is evaluated.
     /// </summary>
     internal static bool OnlyNamesPlace(Expression location, Expression value)
     {
@@ -54,8 +55,20 @@ internal static partial class UnitHoisting
             _ => (null, [], null),
         };
         var named = body is Block { Statements: [ReturnStatement { Value: { } returned }] } ? returned : body as Expression;
-        return named is not null && NamesPlace(named) && arguments.Prepend(receiver).OfType<Expression>().All(operand => NamesPlace(operand)
-            && !BodyWalker.DescendantsAndSelf(operand).OfType<LocalReferenceExpression>().Any(local => ChangesLater(local, [value])));
+        if(named is null || !NamesPlace(named) || !arguments.Prepend(receiver).OfType<Expression>().All(operand => NamesPlace(operand)
+            && !BodyWalker.DescendantsAndSelf(operand).OfType<LocalReferenceExpression>().Any(local => ChangesLater(local, [value]))))
+        {
+            return false;
+        }
+
+        var reads = PlaceReads.Before(named).ToList();
+        if(receiver is not null)
+        {
+            reads.AddRange(reads.Count == 0 && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(receiver.Type)) ? PlaceReads.Before(receiver) : PlaceReads.Of(receiver));
+        }
+
+        reads.AddRange(arguments.SelectMany(PlaceReads.Of));
+        return reads.Count == 0 || (location is InvocationExpression && !PlaceReads.MayChange(reads, value));
     }
 
     private static bool NamesPlace(Expression expression)

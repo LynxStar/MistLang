@@ -366,7 +366,13 @@ public sealed class AbsorbedAbstractsTests
     {
         var shown = Abstract("IShow");
         var label = Default(shown, "Label");
-        var leaf = Struct(taken == "type" ? "Label" : "Leaf", Struct("Root", null, shown));
+        var root = Struct("Root", null, shown);
+        root.MethodsList.Add(new Method("Again", label.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(CloneFragments.Return(CloneFragments.Call(label, new ThisExpression(HandBuiltModel.Node(), root), 40))),
+        });
+        var leaf = Struct(taken == "type" ? "Label" : "Leaf", root);
         if(taken == "field")
         {
             leaf.FieldsList.Add(new Field("Label", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
@@ -381,6 +387,7 @@ public sealed class AbsorbedAbstractsTests
         Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
         var text = Emit(leaf);
         Assert.Contains($"int {called}()", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{called}();", text, StringComparison.Ordinal);
         Assert.DoesNotContain("int Label()", text, StringComparison.Ordinal);
     }
 

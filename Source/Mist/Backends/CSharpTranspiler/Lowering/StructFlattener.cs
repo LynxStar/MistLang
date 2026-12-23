@@ -1,10 +1,13 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -86,8 +89,10 @@ internal sealed class StructFlattener
                 // A redeclared signature is an override, and the derived one wins. Flattened
                 // structs are not polymorphic -- a base-typed value holding a converted derived
                 // value IS a base value, by copy -- so static dispatch to the derived body is the
-                // correct reading rather than a limitation.
-                if(!DeclaresSignature(structType, path, inheritedMethod, methodPaths.GetValueOrDefault(inheritedMethod)))
+                // correct reading rather than a limitation. A base's qualified member stays where an
+                // inherited body's call on `this` spells its hidden name.
+                if(!DeclaresSignature(structType, path, inheritedMethod, methodPaths.GetValueOrDefault(inheritedMethod))
+                    || KeepsHiddenName(structType, inheritedMethod, inheritedMethod.ImplementedClosing))
                 {
                     methods.Add(inheritedMethod);
                 }
@@ -95,7 +100,8 @@ internal sealed class StructFlattener
 
             foreach(var inheritedProperty in inheritedProperties)
             {
-                if(DeclaresProperty(structType, path, inheritedProperty, propertyPaths.GetValueOrDefault(inheritedProperty)))
+                if(DeclaresProperty(structType, path, inheritedProperty, propertyPaths.GetValueOrDefault(inheritedProperty))
+                    && !KeepsHiddenName(structType, inheritedProperty, inheritedProperty.ImplementedClosing))
                 {
                     continue;
                 }
@@ -260,6 +266,38 @@ internal sealed class StructFlattener
         }
 
         return false;
+    }
+
+    private static bool KeepsHiddenName(StructType structType, object inherited, IMistType? closing)
+    {
+        if(closing is null)
+        {
+            return false;
+        }
+
+        var name = QualifiedCall.HiddenName(inherited);
+
+        if(structType.MethodsList.Exists(own => own.ImplementedClosing is not null && QualifiedCall.HiddenName(own) == name)
+            || structType.PropertiesList.Exists(own => own.ImplementedClosing is not null && QualifiedCall.HiddenName(own) == name))
+        {
+            return false;
+        }
+
+        return CollectAncestors(structType).SelectMany(ancestor => SourceBodies.OfMembers(ancestor.Definition))
+            .SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root)).Select(SelectedOnThis)
+            .Any(call => call.Self is { } self && QualifiedAnswers.Call(self.Type, call.Selected, call.Closing) is [{ Qualified: true } only]
+                && QualifiedCall.HiddenName(only.Member) == name);
+    }
+
+    private static (ThisExpression? Self, object? Selected, IMistType? Closing) SelectedOnThis(object node)
+    {
+        return node switch
+        {
+            InvocationExpression call => (Operands.ReceiverOf(call) as ThisExpression, call.Method, call.DefaultClosing),
+            FunctionReferenceExpression group => (group.Receiver as ThisExpression, group.Method, group.DefaultClosing),
+            MemberAccessExpression { Member: PropertyResult property } access => (access.Receiver as ThisExpression, property.Property, null),
+            _ => default,
+        };
     }
 
     private static string? Closing(IMistType? implemented, IReadOnlyList<ConstructedType>? path)

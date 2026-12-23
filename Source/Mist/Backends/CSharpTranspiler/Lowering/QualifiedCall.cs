@@ -75,15 +75,17 @@ internal static class QualifiedCall
             return null;
         }
 
+        var emitted = target is ThisExpression && restating is null ? BodyEmitter.EnclosingType ?? type : type;
+
         return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
             ? only switch
             {
                 { Qualified: true } => HiddenName(only.Member),
                 { Member: Method { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
                 { Member: Property { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
-                _ => InheritedDefaultName(type, selected),
+                _ => InheritedDefaultName(emitted, selected),
             }
-            : InheritedDefaultName(type, selected) ?? PlainName(receiver, selected);
+            : InheritedDefaultName(emitted, selected) ?? PlainName(receiver, selected);
     }
 
     private static string? PlainName(IMistType? receiver, object? selected)

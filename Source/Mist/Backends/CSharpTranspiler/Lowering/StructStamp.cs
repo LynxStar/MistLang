@@ -65,7 +65,7 @@ internal static class StructStamp
     public static IEnumerable<ConstructorInput> FactoryInputs(IMistType element)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return Needed(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
+        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
     }
 
     private static IEnumerable<ConstructorInput> PartFactoryInputs(IMistType type, HashSet<IMistType> seen)

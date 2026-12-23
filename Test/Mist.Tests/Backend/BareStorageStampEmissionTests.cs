@@ -161,6 +161,59 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void OpenStructThatOnlyMentionsItsParameter_IsFilledWithTheDefaultTheBodyWrites()
+    {
+        var top = Construct(Top(), Parameter(shapes.Type("Bank")));
+
+        var (array, runtime) = EmitWithRuntime(Creation(top));
+
+        Assert.Equal("MistStamp.Array(new Probe.Top<T>[2], Probe.Top<T>.__CreateDefault())", array);
+        Assert.DoesNotContain("Probe.Top", runtime, StringComparison.Ordinal);
+        Assert.Equal("MistStamp.Span(stackalloc Probe.Top<T>[2], Probe.Top<T>.__CreateDefault())", Emit(Stackalloc(top)));
+        Assert.Equal(
+            "MistStamp.Array(new (Probe.Top<T>, Zero)[2], (Probe.Top<T>.__CreateDefault(), Zero.__CreateDefault()))",
+            Emit(Creation(new TupleType([top, Zero()]))));
+    }
+
+    [Fact]
+    public void OpenElementHoldingItsParameter_ReadsTheHolderForTheWholeValue()
+    {
+        var parameter = Parameter(shapes.Type("Bank"));
+        var (top, box) = (Construct(Top(), parameter), Construct(shapes.Box(isStruct: true), parameter));
+
+        Assert.Equal("MistStamp.Array(new Probe.Box<T>[2])", Emit(Creation(box)));
+        Assert.Equal("MistStamp.Array(new (Probe.Top<T>, T)[2])", Emit(Creation(new TupleType([top, parameter]))));
+    }
+
+    [Fact]
+    public void OpenStructOfAZeroDefault_KeepsThePlainAllocation()
+    {
+        var phantom = shapes.Type("Phantom", isStruct: true);
+        _ = Parameter(phantom);
+        _ = Slot(phantom, "Y", Intrinsic());
+
+        Assert.Equal("new Probe.Phantom<T>[2]", Emit(Creation(Construct(phantom, Parameter(shapes.Type("Bank"))))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StorageInAStructsLambda_ReadsTheDefaultWitnessTheMethodCaptured(bool onStack)
+    {
+        var top = shapes.Type("Top", isStruct: true);
+        _ = Parameter(top, defaultConstrained: true);
+        _ = Slot(top, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        var host = Assert.IsType<StructType>(shapes.Type("Host", isStruct: true));
+        var element = Construct(top, Parameter(host, defaultConstrained: true));
+        Expression storage = onStack ? Stackalloc(element) : Creation(element);
+        var function = new FunctionType([], storage.Type);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(
+            new LocalVariable("f", function), new LambdaExpression(HandBuiltModel.Node(), [], storage, null, false, function)));
+
+        Assert.Equal(["T"], BodyEmitter.StructDefaultCaptures(body, host).Select(parameter => parameter.Name));
+    }
+
+    [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {
         var (emitted, _) = EmitHiddenBody(hidden => Creation(hidden));
@@ -206,6 +259,14 @@ public sealed class BareStorageStampEmissionTests
         var seven = shapes.Type("Seven", isStruct: true);
         _ = Slot(seven, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
         return seven;
+    }
+
+    private ConcreteType Top()
+    {
+        var top = shapes.Type("Top", isStruct: true);
+        _ = Parameter(top);
+        _ = Slot(top, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+        return top;
     }
 
     private ConcreteType Zero()

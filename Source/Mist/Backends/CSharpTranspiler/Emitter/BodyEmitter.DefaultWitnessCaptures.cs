@@ -29,7 +29,7 @@ internal static partial class BodyEmitter
 
     internal static IEnumerable<TypeParameter> DefaultReads(object node)
     {
-        return DirectDefaultReads(node).Concat(node is NewExpression or DefaultExpression ? Defaults(HiddenInputs(node)) : CallDefaultReads(node));
+        return DirectDefaultReads(node).Concat(node is NewExpression or DefaultExpression or ArrayCreationExpression or StackallocExpression ? Defaults(HiddenInputs(node)) : CallDefaultReads(node));
     }
 
     private static IEnumerable<TypeParameter> DirectDefaultReads(object node)

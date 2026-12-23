@@ -4,6 +4,7 @@
 
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -63,6 +64,7 @@ public sealed class ExitDropReachabilityTests
     [InlineData("an intrinsic comparison", false)]
     [InlineData("a logical and of a negation", false)]
     [InlineData("a comparison of enums", false)]
+    [InlineData("a comparison of enums nested in a generic", false)]
     [InlineData("a pattern of a constant", false)]
     [InlineData("a pattern of a type", false)]
     [InlineData("a pattern that reads a property", true)]
@@ -206,6 +208,7 @@ public sealed class ExitDropReachabilityTests
     private Expression Condition(string condition)
     {
         var suit = HandBuiltModel.Enum("Suit", f.Int32);
+        var nested = new ConstructedType(new EnumType("Kind", "Probe", null, null, null) { UnderlyingType = f.Int32, Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) }, [f.Int32]);
         var size = new Property("Size", f.Int32, default) { DeclaringType = f.Int32, Getter = new PropertyAccessor() };
         var compared = Compared(isIntrinsic: condition != "a declared comparison");
         return condition switch
@@ -214,6 +217,7 @@ public sealed class ExitDropReachabilityTests
             "a logical and of a negation" => new BinaryExpression(
                 HandBuiltModel.Node(), new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, f.Condition(), f.Boolean), BinaryOperatorKind.LogicalAnd, compared, f.Boolean),
             "a comparison of enums" => new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(suit), BinaryOperatorKind.Equal, HandBuiltModel.Literal(suit), f.Boolean),
+            "a comparison of enums nested in a generic" => new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(nested), BinaryOperatorKind.Equal, HandBuiltModel.Literal(nested), f.Boolean),
             "a pattern of a constant" => Matches(new ComparisonPattern(HandBuiltModel.Node(), f.Int32, ComparisonKind.Equal, One())),
             "a pattern of a type" => Matches(new TypeTestPattern(HandBuiltModel.Node(), f.Int32, null)),
             "a pattern that reads a property" => Matches(new PropertyPattern(HandBuiltModel.Node(), f.Int32,

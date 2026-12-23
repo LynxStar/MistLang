@@ -41,7 +41,7 @@ internal static class StatementExits
         return evaluated switch
         {
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null } => true,
-            BinaryExpression { Operator: null, Left.Type: EnumType, Right.Type: EnumType } => true,
+            BinaryExpression { Operator: null, Left.Type: var left, Right.Type: var right } => EnumClosings.Declared(left) is not null && EnumClosings.Declared(right) is not null,
             BinaryExpression { Operator: { } op } => op.Modifiers.IsIntrinsic,
             UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot or UnaryOperatorKind.Negate, Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },
             ImplicitConversionExpression { Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },

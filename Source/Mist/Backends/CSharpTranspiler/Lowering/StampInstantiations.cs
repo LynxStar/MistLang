@@ -17,8 +17,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// source names. A method answering an abstract slot is bound to whatever the slot is, since a call
 /// through the slot runs its body. Stampable parameters are followed, because only a stampable argument
 /// reaches one, and so is what closes a struct that keeps a construction factory: that parameter need not
-/// be stampable, yet the factory has to build what it is bound to. A body that registers a closing itself can also
-/// name its own type parameters, so <see cref="Candidates"/> adds each type as written, those parameters left open.
+/// be stampable, yet the factory has to build what it is bound to. <see cref="DefaultClosings"/> adds the closings of a
+/// struct that declares a default. A body that registers a closing itself can also name its own type parameters, so
+/// <see cref="Candidates"/> adds each type as written, those parameters left open.
 /// </summary>
 internal static class StampInstantiations
 {
@@ -54,7 +55,11 @@ internal static class StampInstantiations
         var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
-        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)))
+        var declared = open is null && follows is null
+            ? DefaultClosings.Of(model, allocated, Edges(model).Select(edge => edge.Argument))
+            : [];
+
+        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)).Concat(declared))
         {
             _ = instances.TryAdd(TypeNameEmitter.Emit(instance) + Owners(instance, open), instance);
         }
@@ -150,10 +155,8 @@ internal static class StampInstantiations
             return found;
         }
 
-        var closings = SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
-            .SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
-            .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
-                .SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList.Cast<IMistType>())))
+        var closings = Fills(model)
+            .SelectMany(fill => fill.Parameters.Zip(fill.Arguments))
             .ToLookup(fill => fill.First, fill => fill.Second, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
         var followed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
 
@@ -178,7 +181,15 @@ internal static class StampInstantiations
         return found;
     }
 
-    private static bool IsStamped(TypeParameter parameter)
+    private static IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)> Fills(ProgramModelClass model)
+    {
+        return SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+            .Select(closing => ((IReadOnlyList<TypeParameter>)closing.Definition.TypeParametersList, closing.Arguments))
+            .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
+                .Select(answer => ((IReadOnlyList<TypeParameter>)answer.Answer.TypeParametersList, (IReadOnlyList<IMistType>)answer.Slot.TypeParametersList)));
+    }
+
+    internal static bool IsStamped(TypeParameter parameter)
     {
         return parameter is { IsPack: false, IsDependent: false }
             && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);

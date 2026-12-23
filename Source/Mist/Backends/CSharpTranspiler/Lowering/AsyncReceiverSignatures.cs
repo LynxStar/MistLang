@@ -22,6 +22,9 @@ internal static class AsyncReceiverSignatures
     [ThreadStatic]
     private static IReadOnlyDictionary<object, bool>? lent;
 
+    [ThreadStatic]
+    private static IReadOnlySet<object>? writingDefaults;
+
     public static bool Writes(object member, StructType receiver)
     {
         return inScope?.GetValueOrDefault((member, receiver)) == true;
@@ -35,6 +38,11 @@ internal static class AsyncReceiverSignatures
     public static bool LosesWrites(object member, StructType receiver)
     {
         return losing?.Contains((member, receiver)) == true;
+    }
+
+    public static bool IsWritingDefault(Method method)
+    {
+        return writingDefaults?.Contains(method) == true;
     }
 
     public static bool TakesLoan(object member)
@@ -155,8 +163,10 @@ internal static class AsyncReceiverSignatures
     internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures,
         IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null, IReadOnlySet<(object Member, StructType Receiver)>? losses = null)
     {
-        var scope = new Scope(inScope, rebinding, losing, lent, StoredDefaults.InScope);
+        var scope = new Scope(inScope, rebinding, losing, lent, StoredDefaults.InScope, writingDefaults);
         inScope = signatures;
+        writingDefaults = signatures.Where(entry => entry.Value).Select(entry => entry.Key.Member)
+            .Where(member => member is Method { DeclaringType: AbstractType }).ToHashSet(ReferenceEqualityComparer.Instance);
         rebinding = rebinds;
         losing = losses;
         lent = null;
@@ -185,7 +195,7 @@ internal static class AsyncReceiverSignatures
 
     private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
         IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<(object Member, StructType Receiver)>? outerLosing,
-        IReadOnlyDictionary<object, bool>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored) : IDisposable
+        IReadOnlyDictionary<object, bool>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored, IReadOnlySet<object>? outerDefaults) : IDisposable
     {
         public void Dispose()
         {
@@ -194,6 +204,7 @@ internal static class AsyncReceiverSignatures
             losing = outerLosing;
             lent = outerLent;
             StoredDefaults.InScope = outerStored;
+            writingDefaults = outerDefaults;
         }
     }
 }

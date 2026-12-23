@@ -60,10 +60,4 @@ internal sealed partial class UnsafeReach
             yield return encloser;
         }
     }
-
-    private static IMistType Itself(MemberType type)
-    {
-        var enclosing = type.DeclaringType is MemberType declaring ? Itself(declaring) as ConstructedType : null;
-        return type.TypeParametersList.Count == 0 && enclosing is null ? type : new ConstructedType(type, type.TypeParametersList, enclosing);
-    }
 }

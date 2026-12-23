@@ -418,8 +418,10 @@ internal static partial class TypeNameEmitter
     internal static string Qualified(DeclaredType type)
     {
         var carried = type is MemberType generic ? generic.TypeParametersList.Where(parameter => !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)).ToList() : [];
-        var name = MistType.StripArity(type.Name);
-        var parameters = carried.Count > 0 ? $"<{string.Join(", ", carried.Concat(SlotLift.Synthesized(carried)).Select(DependentCarrierNames.Parameter))}>" : "";
+        var expansions = MonomorphReference.Expansions(carried);
+        var name = expansions.Count == 0 ? MistType.StripArity(type.Name) : MonomorphSet.SpecializedName(type.Name, [.. expansions.Values.Select(expansion => expansion.Count)]);
+        var spelled = carried.SelectMany(parameter => expansions.GetValueOrDefault(parameter) ?? [parameter]).Concat(SlotLift.Synthesized(carried)).ToList();
+        var parameters = spelled.Count > 0 ? $"<{string.Join(", ", spelled.Select(DependentCarrierNames.Parameter))}>" : "";
 
         if(type.DeclaringType is DeclaredType declaring)
         {

@@ -39,7 +39,7 @@ public sealed class ConvertedViewCopyTests
     [InlineData("lambda of a tuple", true)]
     public void ABaseConstructorHandedAConvertedViewIsCopiedWhereTheProgramHoldsAnotherClosing(string handed, bool another)
     {
-        Chain(parent, handed);
+        _ = Chain(parent, handed);
         HoldAnother(another);
 
         Assert.Equal(another, Copied(parent));

@@ -1,12 +1,15 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -61,10 +64,17 @@ internal static class PositionDecision
             LocalReferenceExpression { Local: { IsRef: true } local } when local.IsReadonly || local.Parameter is { Modifier.IsReadonly: true } => local.Name,
             InvocationExpression { Signature: { Modifiers.ReturnsReadonlyRef: true } method } => method.Name,
             IndexExpression { Indexer.Modifiers.ReturnsReadonlyRef: true } => "this[]",
+            _ when IsReadonlySpanElement(expression) => "this[]",
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.ReturnsReadonlyRef: true } property } } => property.Name,
             PropertyReferenceExpression { Property: { Modifiers.ReturnsReadonlyRef: true } property } => property.Name,
             _ => null,
         };
+    }
+
+    public static bool IsReadonlySpanElement(Expression expression)
+    {
+        return expression is IndexExpression index && !Indexability.IsRange(index.Index.Type)
+            && Requirement.Unrefined(index.Receiver.Type) is ConstructedType { Definition.FullyQualifiedName: var name } && name == WellKnownTypes.ReadOnlySpan.FullyQualifiedName;
     }
 
     public static string? ByReferenceArgument(ParameterModifier parameter)

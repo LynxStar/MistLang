@@ -401,7 +401,7 @@ internal static class ConstructorEmitter
 
         var accessibility = declaringType is StructType && constructor.ParametersList.Count == 0
             ? Accessibility.Public
-            : StructAccessibility.Of(constructor.Modifiers.Accessibility, declaringType, constructor)
+            : MemberAccessibility.Of(constructor.Modifiers.Accessibility, declaringType, constructor)
             ;
 
 

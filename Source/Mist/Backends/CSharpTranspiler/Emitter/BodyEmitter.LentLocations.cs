@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false, bool absentable = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -77,6 +77,11 @@ internal static partial class BodyEmitter
             }
 
             return $"await {call};";
+        }
+
+        if(LifetimeLowering.Active.TaskOf(local) is { } held)
+        {
+            return TaskReleases.Held(LocalSlot(local), local.Type, held, !AwaitsReleases, dropsResult, absentable);
         }
 
         return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);
@@ -268,7 +273,7 @@ internal static partial class BodyEmitter
         return LocationOperand(source) switch
         {
             SwitchExpression choice => SwitchHoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0)
-                || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+                || PackTuplePatterns.Reached(choice).Any(arm => SelectionOwnsScrutinee(arm.Result)),
             CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
             _ => false,
         };
@@ -304,7 +309,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(expression) switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SuspendsWithPayload(arm.Result)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => SuspendsWithPayload(arm.Result)),
             CoalesceExpression coalesce when ReachedField(coalesce, readOnly: false) is { } field =>
                 HoldsValuePayload(field.Receiver) ? ContainsAwait(coalesce.Right) : SuspendsWithPayload(coalesce.Right),
             CoalesceExpression coalesce => ContainsAwait(coalesce.Right) || SuspendsWithPayload(coalesce.Left),
@@ -317,7 +322,7 @@ internal static partial class BodyEmitter
         source = LocationOperand(source);
         var (kind, mayHoldSource) = source switch
         {
-            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
+            SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection)
                 .Any(arm => PlanLocation(arm.Result, selection.Type).MayHoldSource)),
             CoalesceExpression coalesce => (LocationKind.Coalesce, CoalesceMayHoldSource(coalesce)),
             MemberAccessExpression { IsConditional: false } access when SelectedField(access) is not null
@@ -478,7 +483,7 @@ internal static partial class BodyEmitter
         return PlanStorageArgument(source, acrossAwait).KindFor(source, readOnly: false) switch
         {
             LocationKind.Temporary => [source],
-            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms)
+            LocationKind.Switch when source is SwitchExpression choice => PackTuplePatterns.Reached(choice)
                 .SelectMany(arm => PrivateLocations(arm.Result, acrossAwait: false)),
             LocationKind.Coalesce when source is CoalesceExpression coalesce =>
                 ReachedField(coalesce, readOnly: false) is null

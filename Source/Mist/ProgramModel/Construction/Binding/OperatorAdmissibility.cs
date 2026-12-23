@@ -158,8 +158,7 @@ internal static class OperatorAdmissibility
 
     internal static bool Accepts(IMistType parameter, IMistType argument)
     {
-        return parameter is TypeParameter
-            || ConversionClassifier.Classify(argument, parameter) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified;
+        return ConversionClassifier.Classify(argument, parameter) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified;
     }
 
     internal static IMistType Underlying(IMistType type)

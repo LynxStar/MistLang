@@ -22,7 +22,7 @@ internal static partial class BodyEmitter
     private static (SwitchObservations Reads, Dictionary<SwitchArm, SwitchObservations.Decision> Tests)? ObserveRepeatedReads(
         SwitchExpression choice, PatternStorage storage, bool ordered = false)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
+        var arms = PackTuplePatterns.Reached(choice).ToArray();
         var held = HeldType(choice, storage);
         var whole = SameLocationType(held, choice.Scrutinee.Type);
         if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsBesideSlot(arm.Pattern, choice.Scrutinee.Type) || WritesOpenedCopy(arm.Pattern))

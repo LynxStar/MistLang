@@ -103,9 +103,13 @@ internal static partial class UnionCarrierEmitter
             return other.Site is null && (CarrierVisibility.IsPublic(other.Union) || !CarrierVisibility.IsPublic(carrier.Union));
         }
 
-        return carrier.Access() == Accessibility.Private && !site.AssemblyAccess
-            ? other.Site is null || site.CanName(other.Site, other.Access())
-            : other.Site is null ? CarrierVisibility.IsPublic(other.Union) : other.Site == site;
+        if(carrier.Access() == Accessibility.Private && !site.AssemblyAccess)
+        {
+            return other.Site is null || site.CanName(other.Site, other.Access());
+        }
+
+        return other.Site is not { } target ? site.IsAssemblyOnly || CarrierVisibility.IsPublic(other.Union)
+            : target == site || (site.IsAssemblyOnly && target with { IsAssemblyOnly = true } == site);
     }
 
     private static List<WideningArm>? ReachingArms(

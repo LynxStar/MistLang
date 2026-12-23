@@ -12,7 +12,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The abstract bounds of a type parameter that answer one call on it alike. The bound call names a single slot
+/// The abstracts that answer one call alike, on a type parameter through its bounds or on a value held as an abstract
+/// through those it inherits. The bound call names a single slot
 /// however many bounds declare it: lookup keeps one of several slots with one open signature, and overload
 /// resolution binds the first of a tie whose signatures read the same, as those of two generic abstracts do.
 /// Slots are therefore compared closed, at the closing the call's path reaches. A slot an inheriting abstract
@@ -26,14 +27,16 @@ internal static class BoundSlots
         IMistType receiver, object? selected, IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null,
         IReadOnlyList<IMistType>? typeArguments = null, TypeInterner? interner = null)
     {
-        if(Ancestry.Unwrap(OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter
+        var held = Ancestry.Unwrap(OptionalUnion.InnerType(receiver) ?? receiver);
+
+        if(held is not (TypeParameter or AbstractType or ConstructedType { Definition: AbstractType })
             || selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner)
         {
             return [];
         }
 
         var slot = method.SourceDeclaration ?? method;
-        var answers = Answers(parameter, slot.Name, typeArguments ?? [], interner ?? new());
+        var answers = Answers(held, slot.Name, typeArguments ?? [], interner ?? new());
         var origins = answers.FindAll(answer => ReferenceEquals(answer.Slot, slot));
         var reached = path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner)
             ? TypeSubstitution.ForPath(null, path, interner: null).Apply(path[^1], interner: null)
@@ -71,12 +74,35 @@ internal static class BoundSlots
         return closings;
     }
 
-    private static List<Answer> Answers(TypeParameter parameter, string name, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
+    /// <summary>
+    /// The slots a call would share its name and signature with if only the constraints <paramref name="reads"/> keeps
+    /// decided what it meets.
+    /// </summary>
+    public static IEnumerable<Method> Rechosen(
+        IMistType receiver, Method selected, IReadOnlyList<IMistType> typeArguments, TypeInterner interner, Func<TypeParameterConstraint, bool> reads)
+    {
+        var held = Ancestry.Unwrap(OptionalUnion.InnerType(receiver) ?? receiver);
+
+        if(held is not (TypeParameter or AbstractType or ConstructedType { Definition: AbstractType }))
+        {
+            return [];
+        }
+
+        var slot = selected.SourceDeclaration ?? selected;
+        var answers = Answers(held, slot.Name, typeArguments, interner, reads);
+        var admitted = Answers(held, slot.Name, typeArguments, interner);
+        return answers.Where(answer => !admitted.Exists(each => ReferenceEquals(each.Slot, answer.Slot))
+                && answers.Exists(origin => ReferenceEquals(origin.Slot, slot) && origin.Signature == answer.Signature && !Hides(origin, answer) && !Hides(answer, origin)))
+            .Select(answer => answer.Slot);
+    }
+
+    private static List<Answer> Answers(
+        IMistType held, string name, IReadOnlyList<IMistType> typeArguments, TypeInterner interner, Func<TypeParameterConstraint, bool>? reads = null)
     {
         var closings = new List<IMistType>();
         var answers = new List<Answer>();
 
-        foreach(var (closing, definition, substitution) in AbstractInheritance.Reached(Bounds(parameter, []), interner: null))
+        foreach(var (closing, definition, substitution) in AbstractInheritance.Reached(held is TypeParameter parameter ? Bounds(parameter, []) : [held], interner: null))
         {
             if(closings.Exists(seen => ContextKeys.Same(seen, closing)))
             {
@@ -88,7 +114,7 @@ internal static class BoundSlots
             foreach(var candidate in definition.MethodsList.Where(each => !each.Modifiers.IsStatic && each.Name == name))
             {
                 if(OverloadSignature.Of(candidate, substitution, interner: null) is { } signature
-                    && Admits(candidate, substitution.WithAssociatedTypes(parameter, interner), typeArguments, interner))
+                    && Admits(candidate, substitution.WithAssociatedTypes(held, interner), typeArguments, interner, reads))
                 {
                     answers.Add(new Answer(closing, candidate, signature, ValuePack.Expand(candidate.ParametersList, substitution, interner: null)));
                 }
@@ -98,13 +124,14 @@ internal static class BoundSlots
         return answers;
     }
 
-    private static bool Admits(Method slot, TypeSubstitution substitution, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
+    internal static bool Admits(
+        Method slot, TypeSubstitution substitution, IReadOnlyList<IMistType> typeArguments, TypeInterner interner, Func<TypeParameterConstraint, bool>? reads = null)
     {
         var closing = substitution.Extend(TypeSubstitution.ForMethod(slot, typeArguments));
 
         return slot.TypeParametersList.Take(typeArguments.Count).Concat(slot.EnclosingConditions).All(condition => ConstraintAnalyzer.Admits(
             new TypeArgumentClosing(condition, closing.Apply(condition.EnclosingParameter ?? condition, interner), slot.DeclarationNode!, closing),
-            interner, FlowGraphs.Shared.Clones));
+            interner, FlowGraphs.Shared.Clones, reads));
     }
 
     private static IEnumerable<IMistType> Bounds(TypeParameter parameter, HashSet<TypeParameter> seen)

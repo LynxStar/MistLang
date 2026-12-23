@@ -17,6 +17,27 @@ internal static class DependentCarrierNames
     [ThreadStatic]
     private static IReadOnlyDictionary<TypeParameter, string>? parameterNames;
 
+    [ThreadStatic]
+    private static IReadOnlySet<string>? writerNames;
+
+    /// <summary>
+    /// A member written into <paramref name="writer"/> from another declaration can spell the writer's own type
+    /// parameters, its declaration's being closed over them, so none of the member's own may hide one.
+    /// </summary>
+    public static IDisposable WritingInto(MemberType writer)
+    {
+        var enclosing = writerNames;
+        writerNames = null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for(var type = writer; type is not null; type = type.DeclaringType as MemberType)
+        {
+            names.UnionWith(type.TypeParametersList.Select(Parameter));
+        }
+
+        writerNames = names;
+        return new WriterNamesScope(enclosing);
+    }
+
     public static IDisposable RenamingParameters(IReadOnlyDictionary<TypeParameter, string> names)
     {
         var enclosing = parameterNames;
@@ -92,7 +113,8 @@ internal static class DependentCarrierNames
         }
 
         // A nested declaration must still be able to spell its enclosing construction after shadowing a parameter.
-        return shadowed || NamesAbsorbedMember(parameter) ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+        var spelled = shadowed || NamesAbsorbedMember(parameter) ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+        return parameter.DeclaringMethod is not null && writerNames?.Contains(spelled) == true ? IdentifierSpelling.Generated(spelled, "own") : spelled;
     }
 
     /// <summary>
@@ -240,6 +262,14 @@ internal static class DependentCarrierNames
             default:
                 var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0";
                 return text.StartsWith('-') ? $"Neg{text[1..]}" : text;
+        }
+    }
+
+    private sealed class WriterNamesScope(IReadOnlySet<string>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            writerNames = enclosing;
         }
     }
 

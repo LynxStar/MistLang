@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,6 +39,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// (<see cref="OverloadedAhead"/>), a call keeps that name and C# picks the overload if it takes the arguments, as it does
 /// for a class: the copy written beside it has a lower priority, and is not public so that it cannot implement the interface.
 /// </para>
+/// <para>
+/// A default that only its constraints separate from its rivals is copied into a struct under a generated name. A default it
+/// calls on <c>this</c> may tie with a rival, and a cast to the closing would write to a boxed copy, so that one is copied
+/// too (<see cref="CalledOnThis"/>). A call that would need an async receiver's storage leaves the first default uncopied.
+/// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
 {
@@ -52,6 +58,8 @@ internal static class DefaultMemberDuplication
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
     {
         var restated = new List<RestatedDefault>();
+        var decided = new List<RestatedDefault>();
+        var tied = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
@@ -137,17 +145,25 @@ internal static class DefaultMemberDuplication
                         continue;
                     }
 
-                    if(selectedClosing is not null && !throughWith && DefaultSlots.IsDecidedByConstraints(type, method, closing))
+                    if(selectedClosing is not null && !throughWith)
                     {
-                        if(!method.Modifiers.IsAsync || !AsyncStructReceiver.RequiresLocation(method, type))
+                        var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
+                        if(!DefaultSlots.IsDecidedByConstraints(type, method, closing))
                         {
-                            restated.Add(new RestatedDefault(method, path, closing,
+                            tied.Add(new RestatedDefault(method, path, closing, NeedsAsyncStorage: needsStorage));
+                        }
+                        else if(needsStorage)
+                        {
+                            restated.Add(new RestatedDefault(method, path, closing, NeedsAsyncStorage: true));
+                        }
+                        else
+                        {
+                            decided.Add(new RestatedDefault(method, path, closing,
                                 GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
                                 AnswersClosing: !QualifiedAnswers.AnsweredByWith(type, closing) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                            restated.Add(decided[^1]);
                             continue;
                         }
-
-                        restated.Add(new RestatedDefault(method, path, closing, NeedsAsyncStorage: true));
                     }
 
                     if(includeExplicit)
@@ -191,6 +207,24 @@ internal static class DefaultMemberDuplication
             }
         }
 
+        var called = new List<RestatedDefault>();
+        foreach(var root in decided)
+        {
+            var reachable = CalledOnThis(type, root, [.. tied, .. restated]);
+            if(reachable.Exists(entry => entry.NeedsAsyncStorage))
+            {
+                restated[restated.IndexOf(root)] = new RestatedDefault(root.Method, root.Path, root.Closing, NeedsAsyncStorage: true);
+                if(includeExplicit && BodyEmitter.NeedsClosedConstruction(root.Method, TypeSubstitution.ForPath(null, root.Path, interner: null)))
+                {
+                    restated.Add(new RestatedDefault(root.Method, root.Path, root.Closing, Explicit: true));
+                }
+
+                continue;
+            }
+
+            called.AddRange(reachable.Where(entry => tied.Contains(entry) && !called.Contains(entry)));
+        }
+
         if(listed is not null)
         {
             foreach(var entry in restated.FindAll(entry => entry.GeneratedName is not null && OverloadedAhead((StructType)type, entry)))
@@ -203,7 +237,39 @@ internal static class DefaultMemberDuplication
             }
         }
 
+        restated.AddRange(called.Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }));
         return restated;
+    }
+
+    private static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
+    {
+        var called = new List<RestatedDefault> { root };
+        for(var i = 0; i < called.Count; i++)
+        {
+            var closings = ConformanceAnalyzer.ReachedTypes([called[i].Closing], interner: null, type).ToList();
+            foreach(var slot in BodyWalker.DescendantsAndSelf(called[i].Method.Body!).Select(NamedOnThis).OfType<Method>().Distinct())
+            {
+                var closing = closings.Find(each => ReferenceEquals(each.Abstract, slot.DeclaringType)).Type;
+                if(closing is not null
+                    && candidates.Find(entry => ReferenceEquals(entry.Method, slot) && ContextKeys.Same(entry.Closing, closing)) is { } next && !called.Contains(next))
+                {
+                    called.Add(next);
+                }
+            }
+        }
+
+        return called;
+    }
+
+    private static Method? NamedOnThis(object node)
+    {
+        var named = node switch
+        {
+            InvocationExpression call when QualifiedCall.OnSelf(Operands.ReceiverOf(call)) => call.Method,
+            FunctionReferenceExpression group when QualifiedCall.OnSelf(group.Receiver) => group.Method,
+            _ => null,
+        };
+        return named?.SourceDeclaration ?? named;
     }
 
     private static bool OverloadedAhead(StructType derived, RestatedDefault entry)

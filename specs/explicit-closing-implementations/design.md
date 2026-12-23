@@ -245,8 +245,7 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   - it stores a value it awaits in a property or an indexer whose accessor awaits, or uses such an indexer
     at an index it awaits;
   - it calls, with an argument it awaits, a method of the struct that returns by `ref` or that reads a value
-    parameter from its arguments (`int[N] data`), or that takes by `ref` what another `ref`-returning member
-    returns.
+    parameter from its arguments (`int[N] data`).
 
   Awaiting into a local first compiles, except where `this` is passed by `ref` to a member that awaits. A
   call has no storage to lend on a parameter, on a pattern variable, on `this` or a field of `this` in a

@@ -1516,15 +1516,20 @@ internal static partial class BodyEmitter
 
             case ArrayLiteralExpression arrayLiteral:
                 // Emitted with an explicit element type rather than as a C# collection
-                // expression so the target type is never required at the use site. An ANONYMOUS element
-                // is the exception it cannot be: C# has no name for that type, so the only spelling is
-                // the implicit one, which reads the element type back off the elements.
-                writer.Append(arrayLiteral.ElementType is AnonymousType
+                // expression so the target type is never required at the use site. An element that is or
+                // holds an ANONYMOUS value is the exception it cannot be: C# has no name for that type, so the
+                // only spelling is the implicit one, which reads the element type back off the elements.
+                var inferred = AnonymousReach.Mentions(arrayLiteral.ElementType);
+                writer.Append(inferred
                     ? "new[]"
                     : $"new {TypeNameEmitter.Emit(arrayLiteral.ElementType)}[]");
                 writer.Append(arrayLiteral.Elements.Count == 0 ? " { }" : " { ");
                 EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitArgumentHandoff(
-                    element, arrayLiteral.ElementType, "", () => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics), writer));
+                    element, arrayLiteral.ElementType, "", () =>
+                    {
+                        using var spelled = inferred ? SpellingSlots(element) : null;
+                        EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics);
+                    }, writer));
 
                 if(arrayLiteral.Elements.Count > 0)
                 {

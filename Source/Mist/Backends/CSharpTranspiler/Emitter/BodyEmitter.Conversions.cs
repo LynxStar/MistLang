@@ -319,6 +319,9 @@ internal static partial class BodyEmitter
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
 
     [ThreadStatic]
+    private static Expression? inferredElement;
+
+    [ThreadStatic]
     private static IReadOnlySet<TypeParameter>? released;
 
     internal static IDisposable Releasing(IReadOnlySet<TypeParameter> parameters)
@@ -580,6 +583,33 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static SpelledScope SpellingSlots(Expression element)
+    {
+        var outer = inferredElement;
+        inferredElement = element;
+        return new SpelledScope(outer);
+    }
+
+    /// <summary>
+    /// The cast that gives a tuple's part the type of its slot where C# infers the tuple's type from its parts: a part
+    /// of another type would otherwise give an array literal over an anonymous type an element type of its own.
+    /// </summary>
+    private static string? SlotCast(Expression part, IMistType? slot)
+    {
+        var written = part is ImplicitConversionExpression conversion ? conversion.Operand.Type : part.Type;
+        return slot is null || AnonymousReach.Mentions(slot) || written.FullyQualifiedName == slot.FullyQualifiedName
+            ? null
+            : $"({TypeNameEmitter.Emit(slot)})";
+    }
+
+    private sealed class SpelledScope(Expression? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            inferredElement = outer;
+        }
+    }
+
     private static void EmitTupleLiteral(
         TupleLiteralExpression tupleLiteral,
         CSharpWriter writer,
@@ -593,6 +623,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append("(");
+        var inferred = ReferenceEquals(inferredElement, tupleLiteral);
 
         for(var i = 0; i < tupleLiteral.Elements.Count; i++)
         {
@@ -607,7 +638,11 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
+            using var spelled = inferred ? SpellingSlots(element) : null;
+            var cast = inferred ? SlotCast(element, slot) : null;
+            writer.Append(cast is null ? "" : $"({cast}(");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
+            writer.Append(cast is null ? "" : "))");
         }
 
         writer.Append(")");

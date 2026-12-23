@@ -17,14 +17,14 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Where a value-routed slot's value reaches in the C# being written. A bare read names the hidden field or
 /// the hidden parameter of the member it sits in, which every member of the declaring type, of the method
 /// or block declaring the slot, every type nested in that type, which carries the slot as its own, and every
-/// local function and lambda inside them has. Four positions have neither, and each enters a reach around
+/// local function and lambda inside them has. A position that has neither enters a reach around
 /// what it writes so that <see cref="DependentCarrierNames.ValueRead"/> finds the innermost: a C# operator or
 /// conversion takes no hidden parameter, so it reads the owner's slot from the first operand whose type carries
 /// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>); an
 /// attribute argument is a constant; an abstract's default body
 /// restated in an implementing type reads the abstract's slot as that type's closing supplies it; a
 /// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
-/// a type argument, <c>Holder&lt;Ring&lt;N&gt;&gt;</c> or Ring's own <c>Same&lt;Ring&lt;N&gt;&gt;</c>, is one
+/// a type argument, another declaration's or the closing's own, is one
 /// C# copy for every value of that closing's slot, which belongs to whatever named the instance and not to
 /// the copy's receiver or hidden parameter. When the argument and the body name the same slot, the
 /// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies

@@ -77,6 +77,12 @@ internal static class AbsorbedAbstracts
             && (type is ClassType || Mappings(type).Contains(mapping));
     }
 
+    public static bool AnswersExplicitly(ConcreteType type, IMistType closing, Method slot, TypeSubstitution substitution, Method answer)
+    {
+        return AnswersByMapping(type, closing, slot, substitution, answer)
+            || QualifiedAnswers.Method(type, closing, slot, substitution, interner: null) is not null;
+    }
+
     public static bool Implements(MemberType type, IMistType closing, object member)
     {
         return InheritedAbstracts.Holds(type, closing) && QualifiedAnswers.IsAnswer(type, closing, member);

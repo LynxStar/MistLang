@@ -1,19 +1,21 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// An absorbed body is a C# struct's own, where no lambda may read <c>this</c> or a parameter passed by reference, so a
-/// write keeps every operand of the program outside the one lambda it passes, which only names the accessor.
+/// An absorbed body is a C# struct's own, where no lambda may read <c>this</c> or a parameter passed by reference, and a body
+/// reaching a hidden member may await, so a write keeps every operand of the program outside the one lambda it passes, which
+/// only names the accessor.
 /// </summary>
 internal sealed partial class UnsafeReach
 {
     public static bool RefusesConditional(InvocationExpression call)
     {
-        return current is { absorbs: true } reach && call is { Method: { } method, Receiver: MemberAccessExpression { IsConditional: true } access }
-            && OptionalUnion.IsVoid(method.ReturnType) && reach.IsRefused(method, reach.Held(access.Receiver));
+        return call is { Method: { } method, Receiver: MemberAccessExpression { IsConditional: true } access } && OptionalUnion.IsVoid(method.ReturnType)
+            && (current ?? Reaching(call)) is { } reach && (reach.absorbs || reach.hides) && reach.IsRefused(method, reach.Held(access.Receiver));
     }
 
     public static string Entered(IMistType slot, string value)
@@ -95,6 +97,24 @@ internal sealed partial class UnsafeReach
 
         var key = BodyEmitter.TemporaryName();
         return ($"({position} is var {key} ? {key} : default)", key);
+    }
+
+    /// <summary>
+    /// Whether a type around the moved body still derives from the one declaring the protected member. C# admits an instance
+    /// member there only through a receiver of that type.
+    /// </summary>
+    private bool Inherits(MemberType declaring, bool isStatic, IMistType? receiverType)
+    {
+        var body = BodyEmitter.EnclosingType is { } enclosing ? Definition(enclosing) as MistType : null;
+        for(var place = body ?? home; place is not null; place = ReferenceEquals(place, home) ? relocatedTo : place.DeclaringType)
+        {
+            if(DerivesFrom(place, declaring) && (isStatic || ReferenceEquals(receiverType, receiver) || DerivesFrom(receiverType, place)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal sealed record Replay(string Receiver, string Again, string? Position);

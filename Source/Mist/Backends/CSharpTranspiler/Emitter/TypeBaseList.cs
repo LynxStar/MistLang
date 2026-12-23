@@ -46,6 +46,8 @@ internal static class TypeBaseList
             bases.Add(slotBase);
         }
 
+        bases.AddRange(UnknownPlaceRelays.Bases(type));
+
         if(SlotAnchors.DeclaresView(type))
         {
             bases.Add(SlotAnchors.ViewDeclared(type));

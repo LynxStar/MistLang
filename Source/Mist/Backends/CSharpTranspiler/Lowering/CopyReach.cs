@@ -20,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// around its own declaration from there. A bare name passes over an inherited private member to an overload, or to a
 /// member of a type around the body, and C# would stop at the widened one. So a private method is written under a
 /// generated name (<see cref="OverloadNames"/>), and a static that a widened field or property would hide is named
-/// through its type (<see cref="Hides"/>). Through a receiver Mist refuses the private member it finds, and it refuses a
+/// through its type (<see cref="HiddenOwner"/>). Through a receiver Mist refuses the private member it finds, and it refuses a
 /// field or property a base already declares, so nothing else is passed over.
 /// </summary>
 internal sealed class CopyReach : IDisposable
@@ -62,24 +62,26 @@ internal sealed class CopyReach : IDisposable
         return current?.crossed.Value.Keys ?? (IEnumerable<object>)[];
     }
 
-    public static bool Hides(IMistType? site, MemberType declaring, string name)
+    public static IMistType? HiddenOwner(IMistType? site, MemberType declaring, string name)
     {
         var hiding = Members().Where(member => member is Field or Property && NameOf(member) == name).Select(Declaring).OfType<ClassType>().ToList();
 
         if(hiding.Count == 0)
         {
-            return false;
+            return null;
         }
 
-        for(var place = (site as ConstructedType)?.Definition as MistType ?? site as MistType; place is not null && !UnsafeReach.DerivesFrom(place, declaring); place = place.DeclaringType)
+        var emitted = (site as ConstructedType)?.Definition as MistType ?? site as MistType;
+
+        for(var place = emitted; place is not null && !UnsafeReach.DerivesFrom(place, declaring); place = place.DeclaringType)
         {
             if(hiding.Exists(owner => UnsafeReach.DerivesFrom(place, owner)))
             {
-                return true;
+                return UnsafeReach.Around((MemberType)emitted!, declaring)?.Closing;
             }
         }
 
-        return false;
+        return null;
     }
 
     public static bool IsRenamed(Method method)

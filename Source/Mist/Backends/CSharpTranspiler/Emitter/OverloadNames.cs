@@ -24,7 +24,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// which no Mist member can be spelled with. A member the binder can choose without the slot keeps its own name, and
 /// C# chooses among those as the binder does. Operators are one family across the program, because C# looks for an
 /// operator in the type of each operand. The sets are found once, before anything is emitted, so a name never
-/// depends on the scope a use is written in. In a name a letter or a digit stands for itself and every other character
+/// depends on the scope a use is written in. The copies of a generic method keep its own name, except one another copy of
+/// its type reaches (<see cref="CopyReach"/>). In a name a letter or a digit stands for itself and every other character
 /// for an escape that begins with an underscore, so two spellings never encode alike: a closing at 3 and one at -3
 /// stay apart.
 /// </summary>
@@ -37,10 +38,12 @@ internal sealed class OverloadNames : IDisposable
 
     private readonly Dictionary<Method, string> names;
     private readonly Dictionary<object, string> markers;
+    private readonly HashSet<Method> widened;
     private readonly OverloadNames? outer;
 
-    private OverloadNames(Dictionary<Method, string> names, Dictionary<object, string> markers, OverloadNames? outer)
+    private OverloadNames(Dictionary<Method, string> names, Dictionary<object, string> markers, HashSet<Method> widened, OverloadNames? outer)
     {
+        this.widened = widened;
         this.names = names;
         this.markers = markers;
         this.outer = outer;
@@ -94,12 +97,14 @@ internal sealed class OverloadNames : IDisposable
             }
         }
 
-        foreach(var method in widened ?? [])
+        var renamed = new HashSet<Method>(widened ?? [], ReferenceEqualityComparer.Instance);
+
+        foreach(var method in renamed)
         {
             _ = names.TryAdd(method, Named(method));
         }
 
-        current = new OverloadNames(names, markers, current);
+        current = new OverloadNames(names, markers, renamed, current);
         return current;
     }
 
@@ -196,6 +201,12 @@ internal sealed class OverloadNames : IDisposable
     {
         var declared = method?.SourceDeclaration ?? method;
         return declared is null ? null : current?.Distinct(declared) ?? declared.ConstraintOverloadName;
+    }
+
+    public static string Copied(Method method)
+    {
+        var declared = method.SourceDeclaration ?? method;
+        return current?.widened.Contains(declared) == true ? current.names[declared] : method.Name;
     }
 
     public static string Answered(Method qualified, IMistType closing)

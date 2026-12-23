@@ -67,6 +67,23 @@ public sealed class CopyReachTests
         Assert.Null(OverloadNames.Of(idle));
     }
 
+    [Fact]
+    public void ACopyOfAPrivateGenericMethodAnotherCopyReaches_IsDeclaredAndNamedApartFromItsOverloads()
+    {
+        var hidden = Generic("Pick", Accessibility.Private);
+        var chosen = Generic("Pick", Accessibility.Public);
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), Closed(built.Type("String"))), "Pick", integer);
+        outer.MethodsList.AddRange([hidden, chosen, Method(outer, "Peek", new InvocationExpression(HandBuiltModel.Node(), reached, [], integer, hidden, []))]);
+
+        using var copies = CopyReach.Enter(built.Model, [outer, outer]);
+        using var names = OverloadNames.Enter(built.Model);
+
+        Assert.Equal(UnionSpecialization.Name(hidden, [integer]), DeclaredCopy(hidden));
+        Assert.StartsWith("Pickǀ", DeclaredCopy(hidden), StringComparison.Ordinal);
+        Assert.Equal(UnionSpecialization.Name("Pick", [integer]), DeclaredCopy(chosen));
+        Assert.Equal(DeclaredCopy(chosen), UnionSpecialization.Name(chosen, [integer]));
+    }
+
     [Theory]
     [InlineData("Size", "Host.Size")]
     [InlineData("Other", "Other")]
@@ -86,6 +103,42 @@ public sealed class CopyReachTests
         BodyEmitter.EmitMethodBody(ask, ask.Body!, writer, new DiagnosticBag(), owner: leaf);
 
         Assert.Contains($"return {written};", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStaticOfAGenericBaseAroundABody_IsNamedThroughThatBaseAsItsHeirClosesIt()
+    {
+        var size = Property(outer, "Size", Accessibility.Private);
+        var reached = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), Closed(built.Type("String"))), "Size", integer,
+            member: new PropertyResult(size, outer, []));
+        outer.MethodsList.Add(Method(outer, "Peek", reached));
+        var hostBase = Declared(new ClassType("HostBase<>", "Probe", new Scope(null), null, null));
+        _ = DeclarationFragments.Parameter(hostBase, hostBase.Scope, "U");
+        var host = Declared(new ClassType("Host<>", "Probe", new Scope(null), null, null));
+        host.BaseType = built.Interner.GetOrCreateConstructedType(hostBase, [DeclarationFragments.Parameter(host, host.Scope, "V")]);
+        var leaf = new ClassType("Leaf", "Probe", new Scope(host.Scope), host, null) { BaseType = Closed(built.Type("String")) };
+        host.NestedTypes.Add(leaf);
+        var ask = Method(leaf, "Ask", new PropertyReferenceExpression(HandBuiltModel.Node(), Property(hostBase, "Size", Accessibility.Public)));
+        var writer = new CSharpWriter();
+
+        using var copies = CopyReach.Enter(built.Model, [outer, outer]);
+        BodyEmitter.EmitMethodBody(ask, ask.Body!, writer, new DiagnosticBag(), owner: leaf);
+
+        Assert.Contains("HostBase<V>.Size;", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private string DeclaredCopy(Method method)
+    {
+        using var copy = UnionSpecialization.For(method, [integer]);
+        _ = MethodEmitter.EmitSignature(method, new DiagnosticBag(), out var name);
+        return name;
+    }
+
+    private Method Generic(string name, Accessibility access)
+    {
+        var method = new Method(name, integer, [], Static(access)) { DeclaringType = outer };
+        method.TypeParametersList.Add(new TypeParameter("X", 0, new Scope(null), null) { DeclaringMethod = method });
+        return method;
     }
 
     private ConstructedType Closed(IMistType argument)

@@ -67,9 +67,9 @@ internal static class ReceiverSpelling
             return TypeNameEmitter.Emit(enclosing) + ".";
         }
 
-        if(isStatic && declaringType is not null && name is not null && CopyReach.Hides(BodyEmitter.EnclosingType ?? FieldReceiver.Emitting, declaringType, name))
+        if(isStatic && declaringType is not null && name is not null && CopyReach.HiddenOwner(BodyEmitter.EnclosingType ?? FieldReceiver.Emitting, declaringType, name) is { } hidden)
         {
-            return TypeNameEmitter.Emit(RespelledGroups.OpenOwner(declaringType)) + ".";
+            return TypeNameEmitter.Emit(hidden) + ".";
         }
 
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))

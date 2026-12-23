@@ -172,6 +172,7 @@ internal static partial class TypeEmitter
             }
 
             SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
+            AbstractFactoryEmitter.Emit(type, writer, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.
@@ -414,9 +415,12 @@ internal static partial class TypeEmitter
                     }
                     else
                     {
-                        if(inherited is { AnswersClosing: true, GeneratedName: { } generated })
+                        var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? generated
+                            : inherited is { Explicit: false, GeneratedName: null } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
+                                ? AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method) : null;
+                        if(forwarded is not null)
                         {
-                            EmitClosingForwarder(inherited.Method, inherited.Closing, concrete!, generated, explicitDispatchers, writer, diagnostics);
+                            EmitClosingForwarder(inherited.Method, inherited.Closing, concrete!, forwarded, explicitDispatchers, writer, diagnostics);
                         }
 
                         EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
@@ -495,13 +499,16 @@ internal static partial class TypeEmitter
     {
         var self = EmitTypeName(type);
         var members = StructAncestorFactory.Members(flattened);
+        var confined = StructAncestorFactory.MemberTypes(flattened)
+            .Select(member => !UnionSpecialization.Admits(member, Accessibility.Internal, type)).ToList();
         var defaults = DefaultWitnesses.Stored(type);
         var constructors = ConstructorWitnesses.Stored(type);
         var routed = SlotRoutes.Carried(type);
-        var parameters = string.Join(", ", SlotRoutes.HiddenParameters(routed).Concat(defaults.Select(DefaultConstraintWitness.Parameter))
-            .Concat(ConstructorWitnesses.Parameters(constructors)).Append(StructAncestorFactory.Parameters(members)));
+        var hidden = SlotRoutes.HiddenParameters(routed).Concat(defaults.Select(DefaultConstraintWitness.Parameter))
+            .Concat(ConstructorWitnesses.Parameters(constructors)).ToList();
+        var parameters = string.Join(", ", hidden.Append(StructAncestorFactory.Parameters(members)));
         var arguments = string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(defaults.Select(DefaultConstraintWitness.Name))
-            .Concat(ConstructorWitnesses.Names(constructors)).Append(StructAncestorFactory.Arguments(members)));
+            .Concat(ConstructorWitnesses.Names(constructors)).Append(StructAncestorFactory.Arguments(members, confined)));
         var name = StructAncestorFactory.Name(flattened);
 
         SeparateMember(writer, ref anyEmitted);
@@ -517,7 +524,7 @@ internal static partial class TypeEmitter
         }
 
         SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine($"internal static {self} {name}({parameters})");
+        writer.WriteLine($"internal static {self} {name}({string.Join(", ", hidden.Append(StructAncestorFactory.Parameters(members, confined)))})");
         using(writer.Block())
         {
             writer.WriteLine($"return new {self}({arguments});");
@@ -548,7 +555,7 @@ internal static partial class TypeEmitter
             return;
         }
 
-        var accessibility = explicitClosing is null ? "public " : "";
+        var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
         if(generatedName is not null)
         {
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
@@ -563,6 +570,12 @@ internal static partial class TypeEmitter
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
         EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
             abstractSignature: explicitClosing is not null || routedName is not null);
+    }
+
+    private static Accessibility RestatedAccessibility(Method method, MemberType owner)
+    {
+        return new[] { Accessibility.Public, Accessibility.Internal }.Where(access =>
+            MethodEmitter.SignatureTypes(method).All(type => UnionSpecialization.Admits(type, access, owner))).DefaultIfEmpty(Accessibility.Private).First();
     }
 
     /// <summary>

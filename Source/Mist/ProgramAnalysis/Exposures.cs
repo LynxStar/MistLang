@@ -141,17 +141,17 @@ internal static class Exposures
 }
 
 internal sealed record ExposureSite(
-    MistType? Owner, MistAssembly? Assembly, SyntaxNode? At, Accessibility Reach, string Kind, string Name)
+    MistType? Owner, MistAssembly? Assembly, SyntaxNode? At, Accessibility Reach, string Kind, string Name, Accessibility? Declared = null)
 {
     public ExposureSite Member(SyntaxNode? at, MemberModifiers modifiers, string kind, string name)
     {
-        return this with { At = at, Reach = Declarations.Narrowest(modifiers.Accessibility, Reach), Kind = kind, Name = name };
+        return this with { At = at, Reach = Declarations.Narrowest(modifiers.Accessibility, Reach), Kind = kind, Name = name, Declared = modifiers.Accessibility };
     }
 }
 
 internal sealed record Exposure(ExposureSite By, string Position, IMistType Exposed)
 {
     public bool IsRefused => By.At is not null
-        && !Declarations.IsAtLeast(Declarations.Effective(Exposed), By.Reach)
+        && (!Declarations.IsAtLeast(Declarations.Effective(Exposed), By.Reach) || !ExposureDomains.Covers(Exposed, By))
         && AccessDomains.Reaches(By.Owner, By.Assembly, Exposed);
 }

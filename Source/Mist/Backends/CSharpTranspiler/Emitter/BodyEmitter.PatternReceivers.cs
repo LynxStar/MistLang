@@ -292,7 +292,7 @@ internal static partial class BodyEmitter
         var box = TemporaryName();
         var state = ConstructionLowering.BindLocalState(binding);
         writer.Append($"var {box} and ");
-        hoisted.Add(new HoistedTest($"{BoxedReceiverState(box)}.Copy() is var {state}"));
+        hoisted.Add(new HoistedTest($"{BoxedReceiverState(box)}.Copy() is var {state}", Binds: true));
     }
 
     private static bool EmitBoxedMemberPattern(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -352,6 +352,19 @@ internal static partial class BodyEmitter
         var receiver = TemporaryName();
         copies.Add(receiver, new HoistedTest($"{receiver}.{SlotBases.Copy} is {declaration} {LocalNames.Of(binding)}"));
         return receiver;
+    }
+
+    private static string? BindPresentOnly(LocalVariable? binding, IMistType tested, List<HoistedTest>? hoisted)
+    {
+        if(hoisted is null || binding is null or { IsDiscard: true } || LocalNames.PatternLocation(binding) is not null
+            || TypeNameEmitter.PresentOnly(tested) is not { } present || !TypeNameEmitter.IsValueKind(present))
+        {
+            return null;
+        }
+
+        var held = TemporaryName();
+        hoisted.Add(new HoistedTest($"({TypeNameEmitter.Emit(binding.Type)}){held} is var {LocalNames.Designation(binding)}"));
+        return held;
     }
 
     private sealed class BindingCopies : IDisposable

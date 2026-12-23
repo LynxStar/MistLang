@@ -152,6 +152,32 @@ public sealed class HeldUnionTests
             Is(Or(TypeTest("Int32", null), TypeTest("String", null))));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATupleElementOfAFilledParameter_AsksTheHeldObject(bool closed)
+    {
+        using var held = HeldUnions.Enter([open]);
+        using var copy = closed ? Copy(Union()) : null;
+
+        Assert.Equal("(pair is (var __e1, var _) && (MistUnion.Held(__e1) is int))", IsPair(Pair(TypeTest("Int32", null))));
+        Assert.Equal("(pair is (var __e1, var _) && !((__e1 is var __e2 && (MistUnion.Held(__e2) is int))))", IsPair(Pair(Not(TypeTest("Int32", null)))));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ANegatedTupleOfAFilledParameter_AsksTheHeldObject(bool closed)
+    {
+        using var held = HeldUnions.Enter([open]);
+        using var copy = closed ? Copy(Union()) : null;
+
+        Assert.Equal("(pair is var __e1 && !((__e1 is (var __e2, var _) && (MistUnion.Held(__e2) is int))))",
+            IsPair(new NegatedPattern(HandBuiltModel.Node(), PairType(), Pair(TypeTest("Int32", null)))));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ACombinationThatAsksNoType_StandsAsWrittenInACopy()
@@ -328,6 +354,23 @@ public sealed class HeldUnionTests
     private LocalReferenceExpression Value()
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", open));
+    }
+
+    private TupleType PairType()
+    {
+        return new TupleType([open, model.Type("Int32")]);
+    }
+
+    private TuplePattern Pair(Pattern first)
+    {
+        var node = HandBuiltModel.Node();
+        return new TuplePattern(node, [first, new CatchAllPattern(node, model.Type("Int32"), null)], PairType(), testedType: null, binding: null);
+    }
+
+    private string IsPair(Pattern pattern)
+    {
+        var pair = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("pair", PairType()));
+        return Emit(new IsPatternExpression(HandBuiltModel.Node(), pair, pattern, model.Type("Boolean")));
     }
 
     private string Is(Pattern pattern)

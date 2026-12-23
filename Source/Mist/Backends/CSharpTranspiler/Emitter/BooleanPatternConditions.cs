@@ -44,10 +44,16 @@ internal static class BooleanPatternConditions
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
                 || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject))
                 || UnknownClosings.ReadsMembers(property),
-            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
+            TuplePattern tuple => ContainsCondition(tuple, BodyEmitter.MatchedElements(tuple, subject)),
             ListPattern list => BodyEmitter.ReadsClosingProperty(list) || list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
+    }
+
+    private static bool ContainsCondition(TuplePattern tuple, IReadOnlyList<IMistType>? slots)
+    {
+        return tuple.Elements.Where((element, ordinal) =>
+            ContainsCondition(element, slots?[ordinal] is TypeParameter slot ? slot : element.NarrowedType, null)).Any();
     }
 
     public static bool ContainsUnselectedVoid(Pattern pattern)
@@ -125,7 +131,7 @@ internal static class BooleanPatternConditions
                 $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
-                || NarrowsForSlot(conjunction, subject)
+                || NarrowsForOperand(conjunction, subject)
                 => match(conjunction, value),
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
@@ -166,10 +172,10 @@ internal static class BooleanPatternConditions
         }
     }
 
-    private static bool NarrowsForSlot(ConjunctionPattern conjunction, IMistType? subject)
+    private static bool NarrowsForOperand(ConjunctionPattern conjunction, IMistType? subject)
     {
-        return BodyEmitter.ReadsSlot(conjunction) && !ContainsUnselectedVoid(conjunction)
-            && (subject is null || !BodyEmitter.SameLocationType(subject, conjunction.NarrowedType));
+        return !ContainsUnselectedVoid(conjunction) && (BodyEmitter.ReadsNarrowedType(conjunction, subject)
+            || (BodyEmitter.ReadsSlot(conjunction) && (subject is null || !BodyEmitter.SameLocationType(subject, conjunction.NarrowedType))));
     }
 
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)

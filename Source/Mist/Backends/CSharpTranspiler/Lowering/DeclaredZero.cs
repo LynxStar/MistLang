@@ -38,6 +38,12 @@ internal static class DeclaredZero
         };
     }
 
+    public static bool Declares(IMistType type)
+    {
+        return ((type as ConstructedType)?.Definition ?? type) is StructType declaration
+            && (Declares(declaration) || (declaration.BaseType is { } baseType && Declares(baseType)));
+    }
+
     private static bool Declares(StructType declaration)
     {
         return DefaultSynthesis.Assignments(declaration).Exists(assignment => assignment.Binding is not null

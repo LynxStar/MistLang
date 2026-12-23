@@ -12,8 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// C# reads a member once however many arms or alternatives test it, but it cannot see that two reads through
-/// <see cref="ClosingProperties"/>' indexer are one member, nor that a read beside a pattern repeats one inside it. Where
-/// patterns read such a member, each member they read more than once is read into a cell, found by its path from the tested
+/// <see cref="ClosingProperties"/>' indexer, or through a cast to one closing, are one member, nor that a read beside a pattern repeats one inside it.
+/// Where patterns read such a member, each member they read more than once is read into a cell, found by its path from the tested
 /// value. The cells are declared in the tested expression itself: an <c>is var</c> always matches, so C# has them assigned
 /// in every arm, and no position that takes only an expression is lost. A refinement needs none, reading only members that
 /// cannot change (MIST0175). C# runs a struct's getters on the struct it tests, so its members stay in the pattern until a
@@ -33,7 +33,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static SharedReads? sharedReads;
 
-    private static bool SplitsPatterns => ClosingProperties.Any || UnsafeReach.IsAbsorbed;
+    private static bool SplitsPatterns => ClosingProperties.Any || UnsafeReach.IsAbsorbed || QualifiedCall.AnyPropertyConstrainedInCopy();
 
     private sealed class SharedReads(bool suspends, IReadOnlyList<SwitchArm>? forwarded = null)
     {
@@ -357,14 +357,15 @@ internal static partial class BodyEmitter
             foreach(var subpattern in property.Subpatterns.Where(subpattern => !subpattern.IsMemberFailed && PatternCalls.TestsOrBinds(subpattern.Pattern)))
             {
                 var through = ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient);
-                var read = path + (through ?? Access(property, subpattern));
+                var constraint = ReadThrough(property, subpattern);
+                var read = path + (through ?? (constraint is null ? "" : $".({constraint.FullyQualifiedName})") + Access(property, subpattern));
                 if(UnsafeReach.Refuses(property, subpattern))
                 {
                     keyed = true;
                     _ = refused.Add(path);
                 }
 
-                keyed |= through is not null;
+                keyed |= through is not null || constraint is not null;
                 var within = scope is null || !RefStructs.Is(subpattern.MemberType) ? null : scope + Access(property, subpattern);
                 var forwards = scope is not null && forwarded is not null;
                 if(through is not null || IsRepeatable(property, subpattern) || (forwards && subpattern.Member is not (PropertyResult { Property.Modifiers.IsStatic: true } or FieldResult { Field.Modifiers.IsStatic: true })))
@@ -380,11 +381,12 @@ internal static partial class BodyEmitter
         {
             var counted = PatternCalls.CountOf(list) is null || HoldsAcrossWait(list.NarrowedType) ? null : list.CountMember;
             var through = ClosingProperties.Through(counted, list.NarrowedType, "", EmissionDiagnostics.Ambient);
-            keyed |= through is not null || UnsafeReach.Refuses(list);
+            var constraint = QualifiedCall.ThroughConstraint(list.NarrowedType, counted?.Property);
+            keyed |= through is not null || UnsafeReach.Refuses(list) || QualifiedCall.IsConstrainedInCopy(list.NarrowedType, counted?.Property);
             var forwards = scope is not null && forwarded is not null;
             if(counted is not null || (forwards && !AlwaysHolds(list, list.NarrowedType)))
             {
-                Record(list.Node, CountPlace, path + (through ?? $".{(counted is null ? null : BaseMembers.PatternForwarder(list.NarrowedType, counted)) ?? CountName(list)}"),
+                Record(list.Node, CountPlace, path + (through ?? $"{(constraint is null ? "" : $".({constraint.FullyQualifiedName})")}.{(counted is null ? null : BaseMembers.PatternForwarder(list.NarrowedType, counted)) ?? CountName(list)}"),
                     counted?.Property.Type, tested: null, forwards: forwards);
             }
 

@@ -94,6 +94,56 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Fact]
+    public void AWitnessSuppliesTheDeclaredDefaultOfAStructClosedOverAValueRoutedOneItDoesNotHold()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var top = Top(holdsParameter: false);
+        var closed = slots.Closed(top, slots.Closed(cell, Capture(slots, Count(slots)).Value));
+
+        Assert.EndsWith(", null) { Declared = __s => " + TypeNameEmitter.Emit(closed) + ".__CreateDefault() }", BodyEmitter.Witness(closed, null), StringComparison.Ordinal);
+        Assert.EndsWith(", null) { Declared = __s => Probe.Top<T>.__CreateDefault() }", BodyEmitter.Witness(slots.Closed(top, t), null), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnElementHoldingAWitnessedParameterKeepsItsDeclaredDefaultAroundTheParametersStamp()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var closed = slots.Closed(Top(holdsParameter: true), t);
+
+        Assert.Equal("Probe.Top<T>.__CreateDefault(() => __closing_T.Stamp())", StructStamp.Of(closed, new DiagnosticBag()));
+        Assert.EndsWith("{ Declared = __s => Probe.Top<T>.__CreateDefault(() => __closing_T.Stamp()) }", BodyEmitter.Witness(closed, null), StringComparison.Ordinal);
+        Assert.DoesNotContain("__CreateDefault", StructStamp.ForStaticStorage(closed, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessDefaultStartsArraysAndLeavesStaticStorageAtTheZero()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var closings = new CSharpWriter();
+        _ = BodyEmitter.Witness(slots.Closed(Top(holdsParameter: false), t), null);
+
+        ClosingWitnesses.Emit(closings);
+        ClosingWitnesses.Reset();
+
+        Assert.Contains("return stamp == null ? Declared == null ? default(T) : Declared(Values) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
+        Assert.Contains("return stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessOfAZeroDefaultCarriesNone()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var zero = HandBuiltModel.Struct("Zero<>");
+        zero.TypeParametersList.Add(new TypeParameter("U", 0, zero.Scope, zero));
+
+        Assert.EndsWith(", null)", BodyEmitter.Witness(slots.Closed(zero, t), null), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void StaticStorageReadThroughAWitnessTakesNoDeclaredDefault()
     {
         using var routes = SlotRoutes.Enter([n]);
@@ -139,6 +189,23 @@ public sealed class RoutedStampRegistrationTests
         using var routes = SlotRoutes.Enter([]);
 
         Assert.DoesNotContain("CellHolder", Emit(holder).Runtime, StringComparison.Ordinal);
+    }
+
+    private static StructType Top(bool holdsParameter)
+    {
+        var top = HandBuiltModel.Struct("Top<>");
+        var u = new TypeParameter("U", 0, top.Scope, top);
+        top.TypeParametersList.Add(u);
+        var number = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsIntrinsic = true } };
+        _ = GenericDefaultShapes.Slot(top, "N", number, HandBuiltModel.Literal(number, 7L));
+
+        if(holdsParameter)
+        {
+            u.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+            _ = GenericDefaultShapes.Slot(top, "V", u);
+        }
+
+        return top;
     }
 
     private (string Emitted, string Runtime, string Closings) Emit(IMistType argument)

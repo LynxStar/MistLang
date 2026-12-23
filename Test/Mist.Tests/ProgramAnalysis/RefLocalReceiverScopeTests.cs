@@ -82,6 +82,58 @@ public sealed class RefLocalReceiverScopeTests
         Assert.False(scopes.RequiresScoped(alias));
     }
 
+    [Theory]
+    [InlineData("local", "one block", true, false)]
+    [InlineData("local", "index in inner block", false, true)]
+    [InlineData("local", "both in inner block", false, true)]
+    [InlineData("literal", "one block", true, false)]
+    [InlineData("literal", "index in inner block", false, true)]
+    [InlineData("literal", "both in inner block", false, true)]
+    [InlineData("property", "one block", true, false)]
+    [InlineData("property", "index in inner block", true, false)]
+    [InlineData("widened caller storage", "one block", true, false)]
+    [InlineData("widened caller storage", "index in inner block", false, true)]
+    [InlineData("caller storage", "one block", false, false)]
+    [InlineData("caller storage", "both in inner block", false, false)]
+    [InlineData("stack span", "one block", true, false)]
+    [InlineData("stack span", "index in inner block", true, false)]
+    [InlineData("stack span", "both in inner block", true, false)]
+    public void AStructIndexerLendsNoLongerThanItsIndexArgument(string argument, string layout, bool scoped, bool outlives)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var caller = Parameter("p", frames.Integer, byRef: true);
+        var box = Local("box", inner);
+        var isSpan = argument == "stack span";
+        var held = Local("held", isSpan ? frames.Span : frames.Integer);
+        var type = argument == "widened caller storage" ? frames.Model.Type("Int64") : held.Type;
+        var parameter = isSpan ? new Parameter("s", type)
+            : new Parameter("i", type, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In));
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), new IndexExpression(HandBuiltModel.Node(), Ref(box), argument switch
+        {
+            "literal" => HandBuiltModel.Literal(frames.Integer, 5L),
+            "property" => new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true })),
+            "caller storage" or "widened caller storage" => Ref(caller),
+            _ => Ref(held),
+        }, frames.Integer)
+        {
+            Indexer = new Indexer(frames.Integer, [parameter], new MemberModifiers { IsRef = true }) { DeclaringType = inner },
+            ParameterType = type,
+        });
+        var aliased = Declare(alias, Ref(caller));
+        var boxed = Declare(box, null);
+        var holding = Declare(held, isSpan ? frames.Stackalloc() : HandBuiltModel.Literal(frames.Integer, 5L));
+
+        var scopes = RefLocalScopes.Of(layout switch
+        {
+            "one block" => HandBuiltModel.Block(aliased, boxed, holding, rebind),
+            "index in inner block" => HandBuiltModel.Block(aliased, boxed, HandBuiltModel.Block(holding, rebind)),
+            _ => HandBuiltModel.Block(aliased, HandBuiltModel.Block(boxed, holding, rebind)),
+        });
+
+        Assert.Equal(outlives, scopes.OutlivesSource(rebind));
+        Assert.Equal(scoped, scopes.RequiresScoped(alias));
+    }
+
     private void AssertScoped((Expression Source, Statement[] Before) rebound, bool scoped)
     {
         var elements = Parameter("elements", frames.Array);

@@ -62,6 +62,11 @@ internal static class ReferenceReceivers
         return OwnedTypes.IsValue(Requirement.Unrefined(source.Type)) && IsSelection(source) && Lends(source) && !Mixes(source);
     }
 
+    public static bool IsLocationOf(Expression argument, IMistType type)
+    {
+        return Same(argument.Type, type) && IsDirect(argument);
+    }
+
     private static string? Transient(Expression location)
     {
         return Operands.Unwrapped(location) switch
@@ -108,7 +113,7 @@ internal static class ReferenceReceivers
         return IntegralConstant.IsIntegral(Requirement.Unrefined(from)) && IntegralConstant.IsIntegral(Requirement.Unrefined(to)) && !Same(from, to) && !Widens(from, to);
     }
 
-    private static bool Widens(IMistType from, IMistType to)
+    public static bool Widens(IMistType from, IMistType to)
     {
         return ConversionRelation.WidensNumerically(Requirement.Unrefined(from).FullyQualifiedName, Requirement.Unrefined(to).FullyQualifiedName);
     }

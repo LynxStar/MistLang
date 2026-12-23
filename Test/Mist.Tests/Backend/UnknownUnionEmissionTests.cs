@@ -88,6 +88,25 @@ public sealed class UnknownUnionEmissionTests
         Assert.DoesNotContain(".Clone(", actual);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APropertyPatternHeadedByAUnion_ReentersTheCarrierAsItsTypeTestDoes(bool negated)
+    {
+        var union = new UnionType([model.Type("Int32"), model.Type("String")]);
+        var binding = negated ? null : new LocalVariable("k", union);
+        var node = HandBuiltModel.Node();
+
+        Assert.Equal(
+            Emit(asked(new TypeTestPattern(node, union, binding))),
+            Emit(asked(new PropertyPattern(node, union, [], binding, new TypeTestPattern(node, union, null)))));
+
+        IsPatternExpression asked(Pattern pattern)
+        {
+            return new IsPatternExpression(node, Local("x", Unknown), negated ? new NegatedPattern(node, Unknown, pattern) : pattern, model.Type("Boolean"));
+        }
+    }
+
     [Fact]
     public void RetestingUnknownAgainstAUnion_ChecksBothRefinementsBeforeRebuildingTheCarrier()
     {

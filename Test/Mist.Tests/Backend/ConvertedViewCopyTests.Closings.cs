@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -124,6 +125,122 @@ public sealed partial class ConvertedViewCopyTests
         slots.Refinements.Built.Model.GenericCalls.Record(show, [Colour()]);
 
         Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a class", true)]
+    [InlineData("a relevant class", false)]
+    [InlineData("an optional relevant class", false)]
+    [InlineData("a task", false)]
+    public void ABaseStaysGenericWhereACopyWouldReleaseWhatItsParameterHolds(string other, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        _ = slots.Closed(parent, Filler(other));
+        Does(parent, new LocalDeclarationStatement(new LocalVariable("y", parent.TypeParametersList[0]), HandBuiltRefinements.Local(parent.TypeParametersList[0], "k")));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a class", true)]
+    [InlineData("a relevant class", false)]
+    public void ABaseStaysGenericWhereAGenericMethodThatTakesItWouldReleaseItsOwnParameter(string other, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        slots.Refinements.Built.Model.GenericCalls.Record(Showing(Registered("Tool"), value => value), [Filler(other)]);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a class", true)]
+    [InlineData("a relevant class", false)]
+    public void ABaseStaysGenericWhereACopyWouldReleaseWhatAnAssociatedTypeOfItsParameterHolds(string filler, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var shelf = new AbstractType("IShelf", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Item", 0, shelf.Scope, shelf);
+        shelf.TypeSlotsList.Add(slot);
+        var item = new AssociatedType(parent.TypeParametersList[0], slot, shelf, []);
+        var filled = HandBuiltModel.Class("Shelved");
+        filled.BaseAbstractTypes.Add(shelf);
+        filled.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(null), filled, null!) { AliasedType = Filler(filler) });
+        _ = slots.Closed(parent, filled);
+        Does(parent, new LocalDeclarationStatement(new LocalVariable("y", item), HandBuiltRefinements.Local(item, "s")));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("reads the base", true)]
+    [InlineData("reads a tuple of the base", true)]
+    [InlineData("creates a list of numbers", true)]
+    [InlineData("creates a list of the base", false)]
+    [InlineData("creates a list of lists of the base", false)]
+    [InlineData("reads a function of the base", false)]
+    [InlineData("names the base", false)]
+    [InlineData("names a tuple of the base", false)]
+    [InlineData("reads a static member of a list of the base", false)]
+    [InlineData("calls a method closed with the base", false)]
+    [InlineData("derives from a list of the base", false)]
+    [InlineData("implements an abstract over the base", false)]
+    public void ABaseStaysGenericWhereATypeClosedOverItCouldPrintTheNameOfItsClass(string mention, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var based = slots.Closed(parent, slots.Int);
+        var shelf = Generic("Shelf<>");
+        var program = Registered("Program");
+        var one = HandBuiltModel.Literal(slots.Int, 1L);
+
+        if(mention == "calls a method closed with the base")
+        {
+            slots.Refinements.Built.Model.GenericCalls.Record(Inferring(program), [based]);
+        }
+
+        if(mention == "derives from a list of the base")
+        {
+            _ = Named("Shelves", slots.Closed(shelf, based));
+        }
+
+        if(mention == "implements an abstract over the base")
+        {
+            program.BaseAbstractTypes.Add(slots.Closed(Sight(), based));
+        }
+
+        Runs(program, mention switch
+        {
+            "reads the base" => HandBuiltRefinements.Local(based, "b"),
+            "reads a tuple of the base" => HandBuiltRefinements.Local(new TupleType([based, slots.Int]), "b"),
+            "creates a list of numbers" => Creation(slots.Closed(shelf, slots.Int)),
+            "creates a list of the base" => Creation(slots.Closed(shelf, based)),
+            "creates a list of lists of the base" => Creation(slots.Closed(shelf, slots.Closed(shelf, based))),
+            "reads a function of the base" => HandBuiltRefinements.Local(new FunctionType([based], slots.Int), "f"),
+            "names the base" => new TypeLiteralExpression(HandBuiltModel.Node(), based, slots.Int),
+            "names a tuple of the base" => new TypeLiteralExpression(HandBuiltModel.Node(), new TupleType([based, slots.Int]), slots.Int),
+            "reads a static member of a list of the base" => new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(shelf, based)), "Made", slots.Int),
+            _ => one,
+        });
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    private IMistType Filler(string other)
+    {
+        var named = HandBuiltModel.Class("Other");
+        named.Modifiers = new MemberModifiers { Discipline = other is "a class" or "a task" ? SubstructuralDiscipline.None : SubstructuralDiscipline.Relevant };
+        var task = new ClassType("Task<>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant } };
+        task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, task));
+
+        return other switch
+        {
+            "a task" => slots.Closed(task, slots.Int),
+            "an optional relevant class" => new UnionType([named, slots.Refinements.Built.Type("Void")]),
+            _ => named,
+        };
     }
 
     private static SwitchExpression Choice(Pattern pattern, Expression first, Expression second, Pattern? beside = null)

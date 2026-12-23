@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -20,6 +21,7 @@ internal sealed partial class UnionSpecialization
         /// Whether a declaration means the same where a copy spells its parameter as a type C# knows: an enum, an array or a class
         /// that converts. The generic hides the conversions, the overloads and the constant tests C# finds on such a type, so a
         /// value of it may only go where it keeps its own type or becomes <c>unknown</c>, with nothing beside it for C# to choose.
+        /// A copy also releases a local whose closed type owes a drop or an await, which the generic does not.
         /// </summary>
         private bool KeepsDeclaredTypes(MemberType type)
         {
@@ -40,7 +42,7 @@ internal sealed partial class UnionSpecialization
 
         private bool KeepsTypes(object node)
         {
-            return ValueTargets.Of(node, model.TypeInterner).All(KeepsType)
+            return !IsReleased(node) && ValueTargets.Of(node, model.TypeInterner).All(KeepsType)
                 && BodyWalker.ChildrenOf(node).OfType<Expression>().All(value => !IsClosed(value) || IsHeld(node, value))
                 && node switch
                 {
@@ -56,19 +58,25 @@ internal sealed partial class UnionSpecialization
                 };
         }
 
-        private bool PrintsCopy(object node)
+        private bool ClosesWithReleased()
         {
-            return node is NewExpression or DefaultExpression && PrintsCopy(((Expression)node).Type);
+            return copied.Values.SelectMany(closings => closings).SelectMany(closing => closing.TypeArguments)
+                .Concat(plan.methods.Where(entry => IsCopied(entry.Key)).SelectMany(entry => entry.Value).SelectMany(arguments => arguments))
+                .Any(argument => OwnedTypes.DisciplineOf(argument) != SubstructuralDiscipline.None);
         }
 
-        private bool PrintsCopy(IMistType type)
+        private static bool IsReleased(object node)
         {
-            return Definition(type) is { } created && IsCopied(created) && !created.MethodsList.Exists(method => method is { Name: nameof(ToString), ParametersList.Count: 0 });
-        }
-
-        private bool MakesCopyUnasked(MemberType type)
-        {
-            return type is ConcreteType { OwesDeclarations: false } concrete && !DefaultSynthesis.NeedsSentinel(concrete) && Stored(concrete).Any(PrintsCopy);
+            var held = node switch
+            {
+                Expression expression => expression.Type,
+                LocalDeclarationStatement declaration => declaration.Local.Type,
+                ForEachStatement loop => loop.Variable.Type,
+                Pattern pattern => pattern.NarrowedType,
+                _ => null,
+            };
+            return held is not null && TypeParameterReach.Carried(held).Count > 0
+                && OwnedTypes.DisciplineOf(TypeNameEmitter.Closed(held)) != OwnedTypes.DisciplineOf(held);
         }
 
         private static bool IsHeld(object node, Expression value)

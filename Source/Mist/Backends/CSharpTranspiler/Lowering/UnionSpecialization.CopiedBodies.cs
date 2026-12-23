@@ -30,11 +30,11 @@ internal sealed partial class UnionSpecialization
 
         public bool KeepMeaning()
         {
-            return copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
+            return !ClosesWithReleased() && !NamesCopy()
+                && copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
                     .All(type => KeepsDeclaredTypes(type) && (!TypeParameterOccurrences.BearsUnknown(closing) || KeepsMeaning(type))))))
                 && plan.methods.Keys.Where(IsCopied).All(KeepsMeaning)
-                && !SourceTypes.Of(model).OfType<MemberType>().Any(MakesCopyUnasked)
-                && SourceBodies.Of(model).All(root => !BodyWalker.DescendantsAndSelf(root.Root).Any(PrintsCopy) && KeepsMeaning(root));
+                && SourceBodies.Of(model).All(root => !BodyWalker.DescendantsAndSelf(root.Root).Any(NamesCopy) && KeepsMeaning(root));
         }
 
         private bool IsCopied(Method method)

@@ -272,7 +272,7 @@ internal sealed partial class NestedUnionDependencies
         return types.Select(type => receiver.Apply(type, interner: null));
     }
 
-    private static IEnumerable<IMistType> NamedTypes(object node)
+    internal static IEnumerable<IMistType> NamedTypes(object node)
     {
         return node switch
         {

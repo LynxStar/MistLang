@@ -596,13 +596,28 @@ internal sealed partial class UnionSpecialization
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
         var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
-        var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried, _ => false);
-        var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carried,
+        var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried.Of, _ => false);
+        var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carriedBy,
             constructed => constructed.Enclosing is null && constructed.Definition is MemberType { DeclaringType: not null } nested && types.ContainsKey(nested));
 
-        bool mentionsAny(IMistType type, Dictionary<TypeParameter, string> widths)
+        IEnumerable<TypeParameter> carriedBy(ConstructedType constructed)
         {
-            return carried.Of(type).Any(parameter => widths.ContainsKey(TypeParameterReach.Source(parameter)));
+            return constructed.Definition is MemberType definition && types.ContainsKey(definition)
+                ? carried.Of(constructed).Concat(carried.OfCopy(constructed))
+                : carried.Of(constructed);
+        }
+
+        var mentions = new EmittedMentions(model, declaration => declaration switch
+        {
+            MemberType type when types.TryGetValue(type, out var closings) => closings.Count > 0,
+            Method method when methods.TryGetValue(method, out var copies) => copies.Count > 0,
+            _ => true,
+        });
+        var unwritten = new List<(ConstructedType Construction, (TypeSubstitution, IHasTypeParameters, Method?) Unit)>();
+
+        bool isWritten(ConstructedType constructed)
+        {
+            return carried.OfCopy(constructed).Any(parameter => typeOwners.TryGetValue(TypeParameterReach.Source(parameter), out var owner) && mentions.Writes(owner, constructed));
         }
 
         HashSet<string> seen(object declaration)
@@ -674,6 +689,18 @@ internal sealed partial class UnionSpecialization
             }
         }
 
+        // A closing found later can emit the member that writes a construction no emitted member wrote before it.
+        bool resumes()
+        {
+            foreach(var entry in unwritten.Where(entry => isWritten(entry.Construction)).ToList())
+            {
+                _ = unwritten.Remove(entry);
+                units.Enqueue(entry.Unit);
+            }
+
+            return units.Count > 0;
+        }
+
         foreach(var constructed in interner.ConstructedTypes.ToList())
         {
             admitType(constructed);
@@ -689,9 +716,10 @@ internal sealed partial class UnionSpecialization
             .Where(entry => entry.Parameters.Count > 0)
             .ToList();
 
-        while(units.Count > 0 && !growth.Unbounded)
+        while(!growth.Unbounded && (units.Count > 0 || resumes()))
         {
-            var (substitution, owner, methodOwner) = units.Dequeue();
+            var unit = units.Dequeue();
+            var (substitution, owner, methodOwner) = unit;
             var ownerWidths = SpecializationGrowth.Widths(owner.TypeParametersList, substitution);
             var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => ownerWidths);
             if(methodOwner is not null)
@@ -710,14 +738,23 @@ internal sealed partial class UnionSpecialization
 
             foreach(var constructed in constructions.Of(sourceWidths.Keys))
             {
-                var mentions = mentionsAny(constructed, sourceWidths);
+                var isOpen = carried.Of(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter)));
+                if(!isOpen && carriedBy(constructed).Any(parameter => sourceWidths.ContainsKey(TypeParameterReach.Source(parameter))))
+                {
+                    isOpen = isWritten(constructed);
+                    if(!isOpen)
+                    {
+                        unwritten.Add((constructed, unit));
+                    }
+                }
+
                 var gainsEnclosing = constructed.Enclosing is null
                     && constructed.Definition is MemberType { DeclaringType: { } declaring } nested
                     && types.ContainsKey(nested)
                     && substitution.EnclosingInstantiation(declaring, interner: null) is not null;
-                if((mentions || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
+                if((isOpen || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
-                    if(mentions && closed.Definition is MemberType definition && types.ContainsKey(definition)
+                    if(isOpen && closed.Definition is MemberType definition && types.ContainsKey(definition)
                         && IsClosedInstance(closed, carried.Of) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
                     {
                         break;

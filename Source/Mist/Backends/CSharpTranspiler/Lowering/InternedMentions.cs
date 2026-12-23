@@ -9,7 +9,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// interned since the last one and returns a snapshot the caller can intern under.
 /// </summary>
 internal sealed class InternedMentions<T>(
-    IReadOnlyCollection<T> interned, CarriedParameters carried, Func<T, bool> alwaysIncluded)
+    IReadOnlyCollection<T> interned, Func<T, IEnumerable<TypeParameter>> carried, Func<T, bool> alwaysIncluded)
     where T : IMistType
 {
     private readonly List<T> indexed = [];
@@ -45,7 +45,7 @@ internal sealed class InternedMentions<T>(
 
         foreach(var type in interned.Skip(read))
         {
-            var parameters = carried.Of(type).Select(TypeParameterReach.Source).Distinct().ToList();
+            var parameters = carried(type).Select(TypeParameterReach.Source).Distinct().ToList();
             var included = alwaysIncluded(type);
 
             if(parameters.Count > 0 || included)

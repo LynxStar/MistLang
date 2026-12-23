@@ -61,6 +61,44 @@ public sealed class UnionSpecializationGrowthTests
         Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
     }
 
+    [Theory]
+    [InlineData("a field", true)]
+    [InlineData("a copied method that is called", true)]
+    [InlineData("a copied method that is not called", false)]
+    [InlineData("nothing", false)]
+    public void ATypeNeedingItselfOverItsOwnNestedType_IsReportedOnlyWhereEmittedCodeWritesIt(string writer, bool reported)
+    {
+        var grow = HandBuiltModel.Class("Grow<>");
+        var parameter = new TypeParameter("T", 0, grow.Scope, grow);
+        grow.TypeParametersList.Add(parameter);
+        var node = new ClassType("Node", "Probe", grow.Scope, grow, null);
+        grow.NestedTypes.Add(node);
+        _ = built.Model.RegisterType(grow);
+        _ = built.Model.RegisterType(node);
+        _ = Union(parameter, built.Type("String"));
+        _ = built.Interner.GetOrCreateConstructedType(grow, [built.Type("Int32")]);
+        var growing = built.Interner.GetOrCreateConstructedType(grow, [node]);
+        if(writer == "a field")
+        {
+            grow.FieldsList.Add(new Field("Next", growing, default, new MemberModifiers()) { DeclaringType = grow });
+        }
+        else if(writer != "nothing")
+        {
+            var copied = new Method("Copied", growing, [], new MemberModifiers()) { DeclaringType = grow, Scope = new Scope(grow.Scope) };
+            copied.TypeParametersList.Add(new TypeParameter("K", 0, copied.Scope, null) { DeclaringMethod = copied });
+            grow.MethodsList.Add(copied);
+            _ = Union(copied.TypeParametersList[0], built.Type("String"));
+            if(writer == "a copied method that is called")
+            {
+                Call(copied, built.Type("Int32"));
+            }
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Equal(reported ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(error => error.Number));
+    }
+
     [Fact]
     public void GrowthThroughTheSamePackElement_ReportsTheTypeUse()
     {

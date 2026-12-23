@@ -101,8 +101,8 @@ internal static class DependentCarrierNames
     }
 
     /// <summary>
-    /// As a type a dependent parameter is the parameter; as a VALUE it is the witness's static member,
-    /// because what the parameter is bound to is a carrier struct rather than the value itself.
+    /// A carrier-routed parameter is bound to a carrier struct rather than to the value itself, so its
+    /// value is the witness's static member.
     /// </summary>
     public static string? ValueRead(IMistType type)
     {

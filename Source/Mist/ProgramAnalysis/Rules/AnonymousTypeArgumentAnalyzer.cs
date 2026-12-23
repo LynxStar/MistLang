@@ -7,10 +7,9 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// Refuses a type argument with no denotable name (anonymous-types Requirements 4.7 and 10.3). A call is judged after
-/// the values it is made on, so a chain over one anonymous type is refused where the type first becomes an argument
-/// and the calls after it stay silent. An operator and a collection element close parameters too, and only the
-/// closure registry holds what they were closed with.
+/// A call is judged after the values it is made on, so a chain over one anonymous type is refused where the type first
+/// becomes an argument (anonymous-types Requirements 4.7 and 10.3) and the calls after it stay silent. An operator and a
+/// collection element close parameters too, and only the closure registry holds what they were closed with.
 /// </summary>
 internal sealed class AnonymousTypeArgumentAnalyzer : IProgramAnalyzer
 {

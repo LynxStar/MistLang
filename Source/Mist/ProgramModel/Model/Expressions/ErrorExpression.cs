@@ -7,8 +7,8 @@ namespace Mist.ProgramModel.Model.Expressions;
 
 /// <summary>
 /// A failed expression retains its inputs for analysis. A deferred diagnostic is a fallback, reported
-/// only if analysis finds no positive owner in its inputs. A receiver diagnostic depends on the
-/// receiver even when independent arguments are retained for analysis.
+/// only if analysis finds no failure among <see cref="FallbackInputs"/>, which leave out any argument
+/// the diagnostic does not depend on.
 /// </summary>
 internal sealed class ErrorExpression(
     SyntaxNode node, IReadOnlyList<Expression>? children = null, Diagnostic? deferredDiagnostic = null,

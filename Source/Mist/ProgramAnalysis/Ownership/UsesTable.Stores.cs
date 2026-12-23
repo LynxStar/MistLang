@@ -149,7 +149,8 @@ internal static partial class UsesTable
         return [.. stores, .. RefuseAssignmentValue(node, view)];
     }
 
-    // An assignment whose target Stage 5 refuses only reads its sides, so that refusal is its one complaint: a tuple literal on either side reads its parts.
+    // An assignment whose target Stage 5 refuses only reads its sides, a tuple literal's parts included, so that
+    // refusal is its one complaint.
     private static bool InRefusedAssignment(Expression node, BodyView view)
     {
         return view.Taker(node) switch

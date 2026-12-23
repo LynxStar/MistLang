@@ -168,7 +168,7 @@ internal static partial class PurityJudge
         var ownership = FlowGraphs.Shared.Check();
         var switchOwners = nodes.OfType<SwitchExpression>().Select(choice => ownership?.SwitchFieldOwner(choice)).OfType<Expression>();
         var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
-        foreach(var receiver in receivers.Concat(switchOwners).Distinct<Expression>(ReferenceEqualityComparer.Instance).Where(receiver => !lent.Contains(receiver)))
+        foreach(var receiver in receivers.Concat(switchOwners).DistinctBy<Expression, object>(Operands.Unwrapped, ReferenceEqualityComparer.Instance).Where(receiver => !lent.Contains(receiver)))
         {
             foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {
@@ -320,23 +320,18 @@ internal static partial class PurityJudge
 
     private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)
     {
-        foreach(var node in nodes)
+        return nodes.Any(node => Moves(node, isTarget));
+    }
+
+    internal static bool Moves(object node, Func<Expression, bool> isTarget)
+    {
+        return node switch
         {
-            var moved = node switch
-            {
-                ReturnStatement { Value: { } returned } => isTarget(returned),
-                InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Any(isTarget),
-                _ => false,
-            };
-
-            if(moved)
-            {
-                return true;
-            }
-        }
-
-        return false;
+            ReturnStatement { Value: { } returned } => isTarget(returned),
+            InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
+            NewExpression creation => creation.Arguments.Any(isTarget),
+            _ => false,
+        };
     }
 
     private static bool MovesThroughArguments(InvocationExpression invocation, Func<Expression, bool> isTarget)

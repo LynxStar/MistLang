@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
@@ -138,6 +139,29 @@ public sealed class SwitchFieldLifetimeTests
         else
         {
             Assert.Empty(found.Uses);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheStatementHoldsNoOwnerTheSwitchEndsHoweverItIsConverted(bool converted)
+    {
+        var c = new CheckFragments();
+        var slots = c.U.F;
+        slots.Rig.MethodsList.Add(new Method("Drop", slots.Int32, [], default) { DeclaringType = slots.Rig });
+        var made = UsesFragments.New(slots.Rig, null, []);
+        var choice = Switch(Access(converted ? LifetimeFragments.Converted(made, "cast") : made, slots.First), slots.Int32,
+            Arm(Any(slots.Engine), HandBuiltModel.Literal(slots.Int32, 1L)));
+        _ = c.Static("Outer", [], new LocalDeclarationStatement(new LocalVariable("n", slots.Int32), choice));
+
+        using(FlowGraphs.Enter(slots.Model.Model))
+        {
+            Assert.Same(made, c.Results(_ => Promise.None).SwitchFieldOwner(choice));
+            Assert.NotEmpty(LentValues.HeldReceivers(Run(choice)));
+            Assert.Empty(LentValues.Within(choice));
+            Assert.Empty(LentValues.Initializing(choice));
+            Assert.Empty(LentValues.InitializerReceivers(choice));
         }
     }
 

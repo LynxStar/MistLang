@@ -25,15 +25,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ConditionalLowering
 {
     [ThreadStatic]
-    private static (CoalesceExpression Choice, string Slot)? started;
+    private static (Expression Choice, string Slot)? started;
 
     /// <summary>
-    /// Declares the slot a discarded <c>??</c> leaves the task it started in, empty where it selects one held elsewhere.
+    /// Declares the slot a discarded <c>??</c> or switch leaves the task it started in, empty where it selects one held elsewhere.
     /// </summary>
-    public static IMistType DeclareStarted(CoalesceExpression coalesce, string slot, CSharpWriter writer)
+    public static IMistType DeclareStarted(Expression choice, string slot, CSharpWriter writer)
     {
-        started = (coalesce, slot);
-        var type = Present(coalesce.Type);
+        started = (choice, slot);
+        var type = Present(choice.Type);
         writer.WriteLine($"{TypeNameEmitter.EmitInferable(type)}? {slot} = null;");
         return type;
     }
@@ -145,7 +145,7 @@ internal static class ConditionalLowering
 
     private static void EmitDiscardedCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var slot = started is var (choice, into) && ReferenceEquals(choice, coalesce) ? into : null;
+        var slot = StartedSlot(coalesce);
         var release = SelectedReleaseTest(coalesce.Left);
         var present = release == "false" ? null : BodyEmitter.TemporaryName();
         writer.Write("if (");
@@ -184,14 +184,24 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            if(slot is not null && Operands.Unwrapped(coalesce.Right) is CoalesceExpression next)
-            {
-                started = (next, slot);
-            }
-
-            var starts = slot is not null && EndedValues.Discard(coalesce.Right) is DiscardedLifetime.Scope;
-            BodyEmitter.EmitSequenced(coalesce.Right, starts ? $"{slot} = " : Discarding(coalesce.Right), writer, diagnostics);
+            BodyEmitter.EmitSequenced(coalesce.Right, Starting(coalesce.Right, slot), writer, diagnostics);
         }
+    }
+
+    private static string? StartedSlot(Expression choice)
+    {
+        return started is var (declared, slot) && ReferenceEquals(declared, choice) ? slot : null;
+    }
+
+    private static string? Starting(Expression selected, string? slot)
+    {
+        if(slot is null)
+        {
+            return Discarding(selected);
+        }
+
+        started = (Operands.Unwrapped(selected), slot);
+        return EndedValues.Discard(selected) is DiscardedLifetime.Scope ? $"{slot} = " : Discarding(selected);
     }
 
     internal static void AssignSelectedRelease(Expression value, string target, CSharpWriter writer)
@@ -338,6 +348,7 @@ internal static class ConditionalLowering
         string? selectedRelease, out string? construction, SelectionTarget? location)
     {
         var result = location?.Name;
+        var slot = StartedSlot(switchExpression);
         var paired = valued && location is null && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
 
         if(valued && location is null)
@@ -365,7 +376,7 @@ internal static class ConditionalLowering
             }
             else
             {
-                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics,
+                BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Starting(arm.Result, slot), writer, diagnostics,
                     slot: switchExpression.Type, selectedRelease: selectedRelease, constructionValue: paired);
             }
         }

@@ -22,14 +22,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// operator for (<see cref="IsRefusedConversion"/>). C# keeps two conversions from
 /// one source apart by their target but two methods only by their parameters, so a conversion out of the declaring type
 /// spells the target it was declared with in its name; one into the declaring type erases to that type at every closing.
-/// A construction factory travels the same way: a C# operator reads it from an operand of the declaring type
-/// (<see cref="OperandFactories"/>), and an operator that is a method takes it from its caller. A conversion takes it only
-/// when its body reads one (<see cref="ReadsFactories"/>), because a generic type's static initializer has none to pass.
+/// A construction factory or a default witness travels the same way: a C# operator reads it from an operand of the
+/// declaring type (<see cref="OperandFactories"/>, <see cref="OperandDefaults"/>), and an operator that is a method takes
+/// it from its caller. A conversion takes one only when its body reads one (<see cref="ReadsHidden"/>), because a generic
+/// type's static initializer has none to pass.
 /// </summary>
 internal static class OperatorMethods
 {
     [ThreadStatic]
-    private static Dictionary<CastOperator, bool>? reading;
+    private static Dictionary<CastOperator, HiddenKinds>? reading;
 
     public static bool Applies(Method? op)
     {
@@ -48,32 +49,32 @@ internal static class OperatorMethods
 
         return signature is not null
             && (distinct
-                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksFactories(cast, declaring)))
+                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
     }
 
-    private static bool LacksFactories(CastOperator cast, MemberType declaring)
+    private static bool LacksHidden(CastOperator cast, MemberType declaring)
     {
-        return !IsDeclaring(cast.SourceParameter.Type, declaring) && ReadsFactories(cast);
+        return !IsDeclaring(cast.SourceParameter.Type, declaring) && ReadsHidden(cast) != HiddenKinds.None;
     }
 
-    private static bool ReadsFactories(CastOperator cast)
+    private static HiddenKinds ReadsHidden(CastOperator cast)
     {
         var declared = Declared(cast);
 
-        if(ConstructorWitnesses.StaticParameters(declared).Count == 0)
+        if(ConstructorWitnesses.StaticParameters(declared).Count == 0 && DefaultWitnesses.StaticParameters(declared).Count == 0)
         {
-            return false;
+            return HiddenKinds.None;
         }
 
         if(reading is not null)
         {
-            _ = reading.TryAdd(declared, false);
+            _ = reading.TryAdd(declared, HiddenKinds.None);
             return reading[declared];
         }
 
-        reading = new Dictionary<CastOperator, bool>(ReferenceEqualityComparer.Instance) { [declared] = false };
+        reading = new Dictionary<CastOperator, HiddenKinds>(ReferenceEqualityComparer.Instance) { [declared] = HiddenKinds.None };
 
         try
         {
@@ -81,10 +82,9 @@ internal static class OperatorMethods
 
             while(!settled)
             {
-                var known = reading.Count;
-                var found = reading.Where(entry => !entry.Value).Select(entry => entry.Key).ToList().FindAll(BodyEmitter.ReadsOwnFactories);
-                found.ForEach(conversion => reading[conversion] = true);
-                settled = found.Count == 0 && reading.Count == known;
+                var known = reading.ToList();
+                known.ForEach(entry => reading[entry.Key] = entry.Value | BodyEmitter.OwnHiddenReads(entry.Key));
+                settled = reading.Count == known.Count && known.TrueForAll(entry => reading[entry.Key] == entry.Value);
             }
 
             return reading[declared];
@@ -102,25 +102,43 @@ internal static class OperatorMethods
             return [];
         }
 
+        return [.. stored.Zip(FromOperand(op, ConstructorWitnesses.Names(stored), ConstructorWitnesses.DefaultArguments(stored)))];
+    }
+
+    public static IReadOnlyList<(TypeParameter Parameter, string Source)> OperandDefaults(Method op)
+    {
+        return DefaultWitnesses.StaticParameters(op) is { Count: > 0 } stored && !TakesDefaults(op)
+            ? [.. stored.Zip(FromOperand(op, stored.Select(DefaultConstraintWitness.Name), stored.Select(DefaultWitnesses.CompatibilityArgument)))]
+            : [];
+    }
+
+    private static IEnumerable<string> FromOperand(Method op, IEnumerable<string> names, IEnumerable<string> absent)
+    {
         var carriers = op.ParametersList.FindAll(parameter => IsDeclaring(parameter.Type, op.DeclaringType!));
         var present = carriers.Find(parameter => OptionalUnion.InnerType(BodyEmitter.Unaliased(TypeNameEmitter.Closed(parameter.Type))) is null);
 
-        return carriers.Count == 0 ? [] : [.. stored.Zip(ConstructorWitnesses.DefaultArguments(stored), (witness, native) =>
-        {
-            var name = ConstructorWitnesses.Name(witness);
-            return (witness, present is not null ? $"{IdentifierSpelling.Of(present.Name)}.{name}"
-                : $"({string.Join(" ?? ", carriers.Select(parameter => $"{IdentifierSpelling.Of(parameter.Name)}?.{name}").Append($"({native})"))})");
-        })];
+        return carriers.Count == 0 ? [] : names.Zip(absent, (name, fallback) => present is not null ? $"{IdentifierSpelling.Of(present.Name)}.{name}"
+            : $"({string.Join(" ?? ", carriers.Select(parameter => $"{IdentifierSpelling.Of(parameter.Name)}?.{name}").Append($"({fallback})"))})");
     }
 
     public static bool TakesFactories(Method op)
     {
-        return op is CastOperator cast ? ReadsFactories(cast) && (CastLowering.ByLocation(cast) || Applies(cast)) : CarriedOperator.Applies(op as Operator);
+        return ConstructorWitnesses.StaticParameters(op).Count > 0 && Takes(op, HiddenKinds.Factories);
     }
 
-    public static (Method Operation, IMistType Owner)? FactoryCall(Expression expression)
+    public static bool TakesDefaults(Method op)
     {
-        if(AsyncOperators.Called(expression) is not { } op || ConstructorWitnesses.StaticParameters(op).Count == 0 || !TakesFactories(op))
+        return DefaultWitnesses.StaticParameters(op).Count > 0 && Takes(op, HiddenKinds.Defaults);
+    }
+
+    private static bool Takes(Method op, HiddenKinds value)
+    {
+        return op is CastOperator cast ? ReadsHidden(cast).HasFlag(value) && (CastLowering.ByLocation(cast) || Applies(cast)) : CarriedOperator.Applies(op as Operator);
+    }
+
+    public static (Method Operation, IMistType Owner)? HiddenCall(Expression expression)
+    {
+        if(AsyncOperators.Called(expression) is not { } op || !(TakesFactories(op) || TakesDefaults(op)))
         {
             return null;
         }
@@ -136,9 +154,16 @@ internal static class OperatorMethods
         };
     }
 
-    public static List<string> FactoryArguments(Method op, IMistType owner)
+    public static List<string> HiddenArguments(Method op, IMistType owner)
     {
-        return TakesFactories(op) ? ConstructorWitnesses.Arguments(ConstructorWitnesses.StaticParameters(op), owner) : [];
+        var defaults = TakesDefaults(op) ? DefaultWitnesses.Arguments(DefaultWitnesses.StaticParameters(op), owner) ?? [] : [];
+        return TakesFactories(op) ? [.. defaults, .. ConstructorWitnesses.Arguments(ConstructorWitnesses.StaticParameters(op), owner)] : defaults;
+    }
+
+    public static IEnumerable<string> HiddenParameters(CastOperator cast)
+    {
+        return (TakesDefaults(cast) ? DefaultWitnesses.StaticParameters(cast).Select(DefaultConstraintWitness.Parameter) : [])
+            .Concat(TakesFactories(cast) ? ConstructorWitnesses.Parameters(ConstructorWitnesses.StaticParameters(cast)) : []);
     }
 
     public static bool HasUnknownSource(CastOperator cast)
@@ -223,7 +248,7 @@ internal static class OperatorMethods
     {
         var values = BodyEmitter.SlotValues(owner, diagnostics);
 
-        return $"{TypeNameEmitter.Emit(owner)}.{Name(op)}({string.Join(", ", values.Concat(FactoryArguments(op, owner)).Concat(arguments))})";
+        return $"{TypeNameEmitter.Emit(owner)}.{Name(op)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
     }
 
     public static IMistType Owner(Method op, IMistType? converted, TypeSubstitution closing)
@@ -250,4 +275,12 @@ internal static class OperatorMethods
             var bare => ReferenceEquals(bare, declaring),
         };
     }
+}
+
+[Flags]
+internal enum HiddenKinds
+{
+    None = 0,
+    Factories = 1,
+    Defaults = 2,
 }

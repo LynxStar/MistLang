@@ -144,6 +144,30 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
+    public ClassType MappingOntoClosed(string name, IMistType called, bool lent)
+    {
+        var contract = new AbstractType("IKeyed<>", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public };
+        Register(contract);
+        var key = new TypeParameter("K", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(key);
+        var modifier = new ParameterModifier(lent, lent, OwnershipKind.Unrestricted, lent ? ByRefDirection.In : ByRefDirection.None);
+        var slot = Run(contract, writesUnion: false, Returning(Literal(integer, 8L)));
+        slot.ParametersList.Insert(0, new Parameter("key", key, modifier));
+        var closing = built.Interner.GetOrCreateConstructedType(contract, [integer]);
+        var splitting = Declare("Keyed", Accessibility.Public);
+        splitting.BaseAbstractTypes.Add(closing);
+        Run(splitting, writesUnion: true, Returning(Literal(integer, 9L)), inBody: true).ParametersList.Insert(0, new Parameter("key", integer, modifier));
+
+        var type = Declare(name, Accessibility.Public);
+        var own = Run(type, writesUnion: false, Returning(Literal(integer, 7L)));
+        own.ParametersList.Insert(0, new Parameter("key", integer, modifier));
+        var closed = new Method(slot.Name, integer, [new Parameter("key", integer, modifier), slot.ParametersList[1]], slot.Modifiers) { DeclaringType = contract };
+        closed.TypeParametersList.AddRange(slot.TypeParametersList);
+        type.ConformancesList.Add(new ConformanceDeclaration(type, closing, "Probe", [new MethodMapping(own, closed, closing) { DeclaredSlot = slot }], [], Node()));
+        Call(slot, called);
+        return type;
+    }
+
     private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false, IMistType? closing = null)
     {
         var parameter = new TypeParameter("T", 0, owner.Scope, null);

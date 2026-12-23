@@ -226,6 +226,26 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AMemberAWithBlockMapsOntoAClosedAbstractAnswersEachCopy(bool lent, bool restricted)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.MappingOntoClosed("Taking", restricted ? declarations.Hidden : declarations.Integer, lent);
+        var copy = restricted ? "Run__Probe_Hidden" : "Run__Standard_Int32";
+
+        var lines = Lines(declarations.Emit(conformer)).ToList();
+
+        Assert.Single(lines, line => line.StartsWith($"int Probe.IKeyed<int>.{copy}(", StringComparison.Ordinal)
+            && line.Contains($"this.{copy}(", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains("int __conformance", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("called", true)]
     [InlineData("called through a generic helper", true)]
     [InlineData("not called", false)]

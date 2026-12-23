@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -31,11 +32,10 @@ internal static class ConformanceEmitter
             switch(mapping)
             {
                 case MethodMapping method:
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                     {
-                        using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitMethod(type, method, interfaceName, writer, diagnostics);
+                        EmitMethod(type, method, arguments, interfaceName, writer, diagnostics);
                     }
 
                     break;
@@ -49,7 +49,7 @@ internal static class ConformanceEmitter
     }
 
     private static void EmitMethod(
-        ConcreteType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
+        ConcreteType type, MethodMapping mapping, IReadOnlyList<IMistType>? copied, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
         if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics))
@@ -57,9 +57,10 @@ internal static class ConformanceEmitter
             return;
         }
 
-        var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
+        using var copy = TypeEmitter.Copying(contract, mapping.Source, copied);
+        var typeParams = MethodEmitter.ForwardingTypeArguments(contract, mapping.Source);
+        var name = $"{interfaceName}.{OverloadNames.Spelled(contract)}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,

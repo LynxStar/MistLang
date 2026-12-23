@@ -23,7 +23,7 @@ internal static class InheritedDefaultBridges
             switch(mapping)
             {
                 case MethodMapping method:
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
@@ -152,7 +152,7 @@ internal static class InheritedDefaultBridges
                     switch(mapping)
                     {
                         case MethodMapping method:
-                            foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                            foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                             {
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                                 EmitMapping(type, method, arguments, $"{interfaceName}.{UnionSpecialization.Copied(method.TargetName, arguments)}",
@@ -206,8 +206,8 @@ internal static class InheritedDefaultBridges
     private static void EmitMapping(ConcreteType type, MethodMapping mapping, IReadOnlyList<IMistType>? arguments, string name, string target,
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay)
     {
-        using var copy = TypeEmitter.Copying(mapping.Target, mapping.Source, arguments);
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
+        using var copy = TypeEmitter.Copying(slot, mapping.Source, arguments);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
             isRelay ? mapping.Dispatch : null);

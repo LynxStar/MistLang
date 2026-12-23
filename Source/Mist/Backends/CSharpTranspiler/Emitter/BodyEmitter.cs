@@ -70,7 +70,7 @@ internal static partial class BodyEmitter
 
         EmitRenewed(block, writer);
         suspendedOptionals?.EnterBlock(block, writer);
-        EmitStatements(block.Statements, 0, writer, diagnostics);
+        EmitStatements(LocalFunctionPlacement.Ordered(block.Statements), 0, writer, diagnostics);
     }
 
     private static void EmitRenewed(object scope, CSharpWriter writer)
@@ -325,6 +325,7 @@ internal static partial class BodyEmitter
                     continue;
                 }
 
+                hoistFunctions(i);
                 EmitWrapped(atExit(ending), 0, () => emitFrom(i), writer);
                 return;
 
@@ -349,6 +350,7 @@ internal static partial class BodyEmitter
                     }
 
                     var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later), absentable: declaration.Initializer is null));
+                    hoistFunctions(i);
                     EmitWrapped([.. replaced, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
@@ -369,6 +371,7 @@ internal static partial class BodyEmitter
                 EmitSettled(writer);
                 if(replaced.Count > 0)
                 {
+                    hoistFunctions(i);
                     EmitWrapped(replaced, 0, () => emitFrom(i + 1), writer);
                     _ = replacedTasks?.Remove(declaration.Local);
                     return;
@@ -393,6 +396,7 @@ internal static partial class BodyEmitter
                     held.Add((LifetimeLowering.Flag(target, owned: true, writer), atExit(() => ReleaseTarget(target, deconstruction, Remainder(statements, i + 1)))));
                 }
 
+                hoistFunctions(i);
                 EmitWrapped(held, 0, () =>
                 {
                     EndReadonlyArguments(deconstruction.Initializer, writer);
@@ -410,6 +414,7 @@ internal static partial class BodyEmitter
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
+                hoistFunctions(i);
                 EmitDiscardedTask(discarded, discarded.Expression, () => emitFrom(i + 1), writer, diagnostics);
                 return;
             }
@@ -423,6 +428,17 @@ internal static partial class BodyEmitter
             if(statements[i] is not (ReturnStatement or BreakStatement))
             {
                 EmitSettled(writer);
+            }
+
+            void hoistFunctions(int last)
+            {
+                var needed = LocalFunctionPlacement.NeededThrough(statements, last);
+                foreach(var function in needed)
+                {
+                    EmitStatement(function, writer, diagnostics);
+                }
+
+                statements = needed.Count == 0 ? statements : [.. statements.Where(statement => !needed.Contains(statement))];
             }
 
             T atExit<T>(Func<T> render)
@@ -1007,6 +1023,21 @@ internal static partial class BodyEmitter
         RefuseSuspendedWrite(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
+        if(!blockingAwaits && UnsafeReach.SuspendsWithinAccess(expression))
+        {
+            blockingAwaits = true;
+            try
+            {
+                EmitUnmarked(expression, writer, diagnostics);
+            }
+            finally
+            {
+                blockingAwaits = false;
+            }
+
+            return;
+        }
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
@@ -1070,6 +1101,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitViewCopy(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         EmitDirectCore(expression, writer, diagnostics);
         if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
         {
@@ -1147,7 +1183,7 @@ internal static partial class BodyEmitter
             case AsyncBlockExpression asyncBlock:
                 var awaits = !blockingAwaits && AsyncPromotion.EmitsAsync(asyncBlock);
                 writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(" : "");
-                writer.Append($"{TypeNames.Of("System.Threading.Tasks.Task")}.Run({(awaits ? "async " : "")}() =>");
+                writer.Append($"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{(awaits ? "" : TaskProjection.RunArgument(asyncBlock.Type))}({(awaits ? "async " : "")}() =>");
                 writer.AppendLine();
 
                 using(writer.Block())
@@ -1455,6 +1491,10 @@ internal static partial class BodyEmitter
             case AssignmentExpression assignment
                 when ReachedAssignment(assignment, diagnostics) is { } written:
                 writer.Append(written);
+                break;
+
+            case AssignmentExpression assignment when UnsafeReach.StoredLater(assignment, diagnostics) is { } storedLater:
+                writer.Append(storedLater);
                 break;
 
             case CompoundAssignmentExpression compound:
@@ -1833,7 +1873,7 @@ internal static partial class BodyEmitter
             case VoidLiteralExpression voidLiteral:
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
-                        ? "null"
+                        ? EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(voidLiteral.Type))
                         : $"{TypeNames.Of("Standard.Void")}.Instance");
                 break;
 
@@ -1881,7 +1921,7 @@ internal static partial class BodyEmitter
     {
         if(OptionalUnion.IsOptional(type))
         {
-            return "null";
+            return EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(type));
         }
 
         if(type is not ConcreteType { IsIntrinsic: true })
@@ -2366,6 +2406,7 @@ internal static partial class BodyEmitter
         temporaries = 0;
         captureLocals = 0;
         spreadSources = null;
+        ViewedStructs.Reset();
     }
 
     /// <summary>
@@ -2956,7 +2997,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append(UnsafeReach.Factory(newExpression) ?? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression, HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList)) ?? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -3015,7 +3056,7 @@ internal static partial class BodyEmitter
                 : $"new {TypeNameEmitter.EmitNamed(newExpression.Type)}("
             ;
 
-        var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
+        var initialized = initialize ? UnsafeReach.Initializer(newExpression, !blockingAwaits && newExpression.Initializer.Any(entry => ContainsAwait(entry.Value))) : null;
 
         var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
@@ -3093,7 +3134,8 @@ internal static partial class BodyEmitter
             foreach(var entry in newExpression.Initializer)
             {
                 var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null);
-                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, value)));
+                writer.Append(entries.Value is null ? "" : $", {value}");
+                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, entries.Value ?? value)));
             }
 
             writer.Append(entries.Close);

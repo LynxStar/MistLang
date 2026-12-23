@@ -136,6 +136,11 @@ internal static partial class SlotIdentity
         fitting = fitting with { Held = held, Meeting = meeting };
         UnprovenSlot? first = null;
 
+        if(fitting.Written is not TupleLiteralExpression && UnprovenRefinement(ref state, StructuralSlots(held, target), target, fitting) is { } apart)
+        {
+            return apart;
+        }
+
         foreach(var constituent in Constituents(target))
         {
             UnprovenSlot? unproven;
@@ -205,7 +210,7 @@ internal static partial class SlotIdentity
             }
         }
 
-        return null;
+        return UnprovenRefinement(ref state, RefinementSlots(reaching, closing), constituent, fitting);
     }
 
     private static SlotCapture? ReceiverRead(FactState state, IMistType slot, Expression? value, int ordinal)
@@ -326,13 +331,13 @@ internal static partial class SlotIdentity
     public static bool Owes(IMistType? source, IMistType? target, bool created = false)
     {
         return source is not null && target is not null
-            && Constituents(target).Any(constituent => Entered(source, target, constituent) is { } entered
+            && (StructuralSlots(source, target).Any() || Constituents(target).Any(constituent => Entered(source, target, constituent) is { } entered
                 ? Elements(entered.Source, entered.Target).Any(element => Owes(element.Source, element.Target) || Owes(element.Target, element.Source))
                 : SlotReads.Plain(constituent) is ConstructedType closing
                 && (ConversionClassifier.IntoAbstract(source, closing, created) is { } into
                     ? OwesAbstract(source, closing, into)
                     : SlotReads.Closing(source, closing.Definition) is { } reaching && reaching.TypeArguments.Count == closing.TypeArguments.Count
-                        && Pairs(reaching, closing).Any()));
+                        && OwesSlots(reaching, closing))));
     }
 
     private readonly record struct SlotProof(Proof? Proof, string? Refinement = null, Term? Left = null, Term? Right = null);

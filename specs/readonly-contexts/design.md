@@ -364,7 +364,7 @@ An argument is judged by where its value came from and not by its type (Requirem
 
 What a body does with its parameters is recorded as a `HandlingSignature`: each parameter it changes, stores or passes on, each parameter its result may come from, and each parameter it may leave in its own instance. The last is harmless where the caller follows that instance, which is a new object or a struct of the caller's own, and counts as a store everywhere else. Within a member, what it leaves in its instance is kept per field and without regard to order, because an object under construction can already be reached from elsewhere. A signature is proved from the member's own body and the signatures of what it calls. Every signature starts empty and only grows, so recursive members settle on a least fixed point. An entry can be conditional on a type parameter, and is then judged where a call closes it.
 
-A .NET member has no signature. Its list entry (`ClrReadonlyMembers`) marks a parameter it only reads as `ArgumentReading.Elements` or `ArgumentReading.Text`, and `ForeignReads` then asks the argument's own type whether reading it runs code the program could supply, and which elements the member may keep.
+A .NET member has no signature. Its list entry (`ClrReadonlyMembers`) marks a parameter it only reads as `ArgumentReading.Elements` or `ArgumentReading.Text`, and `ForeignReads` then asks the argument's own type whether reading it runs code the program could supply, and which elements the member may keep. An intrinsic member of Standard states the same in its own declaration by writing the parameter `readonly`: `Text` where the parameter is `unknown`, as `Console.WriteLine`'s is, and `Elements` otherwise.
 
 ### 7. Generic Constraints Integration
 

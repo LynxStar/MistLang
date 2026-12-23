@@ -215,6 +215,16 @@ internal static partial class ConstructorWitnesses
             ? FromConstraint(witness) : null;
     }
 
+    public static string FromInterface(NewExpression creation, IMistType product)
+    {
+        var member = $"{TypeNameEmitter.Emit(creation.Type)}.{ConstructorConstraintInterfaces.MemberName}";
+        var arity = creation.Arguments.Count;
+
+        return creation.ParameterTypes is { } signature && signature.Count == arity && arity <= DelegateCeiling.Inputs
+            && product is TypeParameter parameter && Of([parameter]).Count(witness => witness.Signature.Count == arity) > 1
+            ? $"(({DelegateType(product, signature)}){member})" : member;
+    }
+
     private static string FromConstraint(ConstructorFactoryWitness witness)
     {
         var supplied = ZeroedFactories.SuppliesStatic(witness.Parameter)

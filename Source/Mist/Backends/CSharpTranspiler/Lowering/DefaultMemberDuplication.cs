@@ -244,11 +244,21 @@ internal static class DefaultMemberDuplication
         }
 
         restated.AddRange(called.Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }));
-        if(type is StructType receiving && mapped.Count > 0)
+        if(type is StructType receiving && (tied.Count > 0 || mapped.Count > 0))
         {
-            foreach(var entry in SelfRunDefaults.Among(receiving, [.. tied, .. mapped]).Where(mapped.Contains).ToList())
+            List<RestatedDefault> kept = [.. tied, .. mapped];
+            var running = SelfRunDefaults.Among(receiving, kept).FindAll(entry => !called.Contains(entry));
+            var roots = running.FindAll(mapped.Contains).Concat(tied.Count == 0 ? [] : restated.FindAll(entry => entry is { Explicit: false, NeedsAsyncStorage: false }));
+            foreach(var entry in roots.SelectMany(root => CalledOnThis(type, root, [.. kept, .. restated])).Distinct().Where(running.Contains).ToList())
             {
-                restated.Add(entry with { SelfName = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex++}") });
+                var self = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex}");
+                restated.Add(entry.Explicit ? entry with { SelfName = self } : entry with
+                {
+                    SelfName = self,
+                    GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex}"),
+                    AnswersClosing = true,
+                });
+                splitDefaultIndex++;
             }
         }
 

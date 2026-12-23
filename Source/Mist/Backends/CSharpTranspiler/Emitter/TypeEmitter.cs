@@ -418,7 +418,7 @@ internal static partial class TypeEmitter
                 if(inherited.SelfName is not null)
                 {
                     SeparateMember(writer, ref anyEmitted);
-                    EmitSelfRunDefault(inherited, concrete!, writer, diagnostics);
+                    EmitSelfRunDefault(inherited, concrete!, explicitDispatchers, writer, diagnostics);
                     ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     continue;
                 }
@@ -580,7 +580,7 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
-        if(generatedName is not null && MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access)
+        if(generatedName is not null && GeneratedAccessibility(method) is { } access)
         {
             accessibility = MemberModifierEmitter.Spell(access);
         }
@@ -593,6 +593,11 @@ internal static partial class TypeEmitter
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
         EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
             abstractSignature: explicitClosing is not null || routedName is not null);
+    }
+
+    private static Accessibility? GeneratedAccessibility(Method method)
+    {
+        return MethodEmitter.ClosedSignatureAccessibility(method) is not (Accessibility.Private or Accessibility.Protected) and var access ? access : null;
     }
 
     private static Accessibility RestatedAccessibility(Method method, MemberType owner)

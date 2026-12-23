@@ -139,15 +139,22 @@ internal static partial class TypeEmitter
         }
     }
 
-    private static void EmitSelfRunDefault(RestatedDefault entry, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitSelfRunDefault(RestatedDefault entry, ConcreteType owner,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var method = entry.Method;
         var closing = TypeNameEmitter.Emit(SlotLift.Base(entry.Closing, owner) ?? entry.Closing);
         var arguments = MethodEmitter.ForwardingArguments(method);
         var call = entry.SelfName + AsyncSlotReceiver.WithReceiver(TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner)), MethodEmitter.ForwardingTypeArguments(method))
             + $"(ref this{(arguments.Length == 0 ? "" : ", ")}{arguments});";
-        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
+        if(entry.GeneratedName is { } generated)
         {
+            EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
+            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
+        }
+        else
+        {
+            using var slot = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
             writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{closing}.{OverloadNames.Spelled(method)}"));
         }
 

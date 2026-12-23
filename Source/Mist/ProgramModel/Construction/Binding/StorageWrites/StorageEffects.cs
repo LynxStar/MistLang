@@ -306,9 +306,9 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 Foreign(creation.Arguments.Select(argument => argument.Type).ToList(), into);
             }
         }
-        else if(ImplicitlyConstructed(creation.Type) is { } implicitlyConstructed)
+        else
         {
-            Implicit(creation.Type, implicitlyConstructed, into);
+            ConstructionOf(creation.Type, into);
         }
 
         foreach(var entry in creation.Initializer)
@@ -350,11 +350,24 @@ internal sealed class StorageEffects(ProgramModelClass model)
         }
     }
 
-    private void Implicit(IMistType created, ConcreteType built, StorageEffect into)
+    public void ConstructionOf(IMistType constructed, StorageEffect into)
+    {
+        if(Ancestry.Unwrap(constructed) is TypeParameter parameter)
+        {
+            _ = into.Constructed.Add(parameter);
+        }
+        else if(ImplicitlyConstructed(constructed) is { } built)
+        {
+            var parameterless = built.ConstructorsList.Find(constructor => constructor is { Modifiers.IsStatic: false, ParametersList.Count: 0 });
+            Implicit(constructed, built, into, parameterless);
+        }
+    }
+
+    private void Implicit(IMistType created, ConcreteType built, StorageEffect into, Constructor? constructor = null)
     {
         if(Ancestry.SubstitutionTo(created, built, interner) is { } substitution)
         {
-            into.Edges.Add(new StorageEdge(built, StorageAccess.Read, substitution));
+            into.Edges.Add(new StorageEdge((object?)constructor ?? built, StorageAccess.Read, substitution));
         }
     }
 

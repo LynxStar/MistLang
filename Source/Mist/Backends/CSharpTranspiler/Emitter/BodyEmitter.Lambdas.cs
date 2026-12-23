@@ -12,9 +12,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     /// <summary>
-    /// Whether an await inside the construct being emitted has to block. False in a method body, which
-    /// <see cref="AsyncPromotion"/> makes async so the await can be real; true inside a lambda whose
-    /// delegate type is synchronous.
+    /// Whether an await in the construct being emitted has to block, because the C# body around it is synchronous and
+    /// cannot be promoted, as a lambda filling a synchronous delegate type is. <see cref="AsyncPromotion"/> makes any
+    /// other body async.
     /// </summary>
     [ThreadStatic]
     private static bool blockingAwaits;
@@ -110,8 +110,7 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// What the lambda's delegate says it returns, which is what decides whether an await inside it can
-    /// be a real one. Falls back to the body's own type where the position fixed no delegate.
+    /// The delegate's return type rather than the body's, since it decides whether an await inside can be a real one.
     /// </summary>
     internal static IMistType ResultTypeOf(LambdaExpression lambda)
     {
@@ -122,10 +121,8 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// Parameters are always spelled with their types, even where source left them implicit. The types
-    /// are the ones the MODEL resolved, so this stops C# inferring its own from the target and reaching a
-    /// different answer -- and it costs nothing, C# accepting an explicit list wherever it accepts an
-    /// implicit one.
+    /// Parameters are always spelled with the types the model resolved, so C# cannot infer different ones from the
+    /// target.
     /// </summary>
     private static void EmitLambdaBody(
         LambdaExpression lambda, string? call, CSharpWriter writer, DiagnosticBag diagnostics,

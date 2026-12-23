@@ -84,10 +84,8 @@ internal sealed class ConstraintClosureMap
     }
 
     /// <summary>
-    /// The parameter types of the constructor a closure selects, as its own declaration writes them: a
-    /// constructed generic closes through its definition, whose factory can name only the definition's
-    /// parameters. Selected as the constraint rule admits one, by identity once the closure substitutes
-    /// them; the closed signature where no constructor is written.
+    /// Matched as the constraint rule admits a constructor, by identity once the closure substitutes its
+    /// parameter types.
     /// </summary>
     private static Constructor? Selected(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
     {
@@ -101,10 +99,6 @@ internal sealed class ConstraintClosureMap
                 ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same));
     }
 
-    /// <summary>
-    /// A constructed generic closes through its own definition, since that is the only thing with a
-    /// base list to extend.
-    /// </summary>
     private static MemberType? Definition(IMistType typeArgument)
     {
         return typeArgument switch

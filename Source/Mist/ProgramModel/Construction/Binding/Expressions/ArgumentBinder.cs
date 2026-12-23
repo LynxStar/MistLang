@@ -505,10 +505,10 @@ internal static class ArgumentBinder
     }
 
     /// <summary>
-    /// The arguments the call left unsettled, bound against the parameter the chosen overload gives each:
-    /// a lambda exactly as it would have been bound had that been the only candidate, and a target-dependent expression against the selected slot, and a group
-    /// converted by <see cref="MethodGroupConversion"/>. Where nothing was chosen the selection has
-    /// reported why, and a lambda is left as a failure rather than bound against nothing.
+    /// The arguments the call left unsettled, bound against the parameter the chosen overload gives each: a lambda
+    /// exactly as if that overload had been the only candidate, and a group by <see cref="MethodGroupConversion"/>.
+    /// Where nothing was chosen the selection has reported why, so an argument still unbound is left as a failure
+    /// rather than bound against nothing.
     /// </summary>
     internal static IReadOnlyList<Expression> Settle(
         IReadOnlyList<Expression> arguments,

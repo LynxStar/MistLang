@@ -20,10 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// constructor and a constructor stores for a closing without lengths, so that C# finds the two structs equal. A struct
 /// keeps every witness behind such a getter in a program that routes a slot by value, and the getter answers a null field
 /// only where <see cref="ClosingWitnesses"/> lets a zeroed struct be asked. Its constructor stores the witness as it came,
-/// because one equal to the shared witness may still carry a stamp the shared one lacks. Two overloads coincide when the parameter lists C# sees are the same, spelled
-/// here in the order <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them: the
-/// receiver an extension method takes, the hidden slot parameters, the witnesses and the declared parameters,
-/// each as its type alone, under the count of type parameters the method keeps.
+/// because one equal to the shared witness may still carry a stamp the shared one lacks.
 /// </summary>
 internal static class ValueRouteEmitter
 {
@@ -269,6 +266,10 @@ internal static class ValueRouteEmitter
         }
     }
 
+    /// <summary>
+    /// Two overloads coincide when the parameter lists C# sees are the same, so this follows the order
+    /// <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them in.
+    /// </summary>
     internal static string Spelled(Method method)
     {
         var block = method.DeclaringBlock;

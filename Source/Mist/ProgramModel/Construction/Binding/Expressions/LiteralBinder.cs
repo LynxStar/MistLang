@@ -279,10 +279,8 @@ internal static class LiteralBinder
         var elements = new List<Expression>();
         var recoveredThrough = 0;
 
-        // Elements are bound against the target ELEMENT type, not the array target
-        // itself: element `1` is an int, not an int[]. When there is no array target the
-        // push clears whatever outer target was in effect, so a nested literal infers
-        // from its own elements instead of inheriting an unrelated one.
+        // With no array target the push clears whatever outer target was in effect, so a nested literal
+        // infers from its own elements instead of inheriting an unrelated one.
         if(node.Elements is { } list)
         {
             using(ctx.PushTargetType(targetElementType, PriorFailure.InTypeSlot(targetElementType, ctx.TargetTypeIsFailed)))

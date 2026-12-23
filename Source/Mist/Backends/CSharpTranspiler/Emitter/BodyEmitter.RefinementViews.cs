@@ -16,10 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// own C# type, so a pattern conjoined after it still reads the struct; a value held in a box or a union is tested
 /// against the interface every refinement of the struct implements, and what is conjoined after that test reads the
 /// re-encoded value. The binding, and any slot compared at run time, is the value re-encoded to the tested closing's C#
-/// type. A test where the value is already spelled as the tested closing is left as it was. A union carrier holds a
-/// closing at its whole-domain carrier, and a box or a union carrier holds a tuple or function type holding one with that
-/// closing at its whole-domain carrier, so a value is re-encoded to that spelling where it is erased, and a test there
-/// names that spelling and re-encodes what it binds.
+/// type. A union carrier holds a closing at its whole-domain carrier, and a box or a union carrier holds a tuple or
+/// function type holding one with that closing at its whole-domain carrier, so a value is re-encoded to that spelling
+/// where it is erased, and a test there names that spelling and re-encodes what it binds.
 /// </summary>
 internal static partial class BodyEmitter
 {

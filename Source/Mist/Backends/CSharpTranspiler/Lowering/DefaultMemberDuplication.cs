@@ -112,7 +112,8 @@ internal static class DefaultMemberDuplication
                     && SlotSignatures.Answers(method, mapping.Target, substitution, TypeSubstitution.Empty, interner: null)))
                 {
                     if(!throughWith && !split && listed?.Exists(each => ContextKeys.Same(each, closing)) == false
-                        && AncestorsCalling((StructType)type, closing, method) is { } callers)
+                        && AncestorsCalling((StructType)type, closing, method) is { } callers
+                        && (callers.Count > 0 || NamedDefaults.Includes((StructType)type, method)))
                     {
                         if(!AbstractDispatch.Dispatched(method))
                         {
@@ -327,15 +328,7 @@ internal static class DefaultMemberDuplication
 
     private static bool CallsOnSelf(object node, Method slot)
     {
-        var (called, receiver) = node switch
-        {
-            MethodReferenceExpression { DefaultClosing: null } bare => (bare.Method, null),
-            FunctionReferenceExpression { DefaultClosing: null } group => (group.Method, group.Receiver),
-            InvocationExpression { DefaultClosing: null, Method: { } method, Receiver: MemberAccessExpression access } => (method, access.Receiver),
-            _ => (null, null),
-        };
-
-        return called is not null && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
+        return NamedDefaults.Call(node) is var (called, receiver) && QualifiedCall.OnSelf(receiver) && ReferenceEquals(called.SourceDeclaration ?? called, slot);
     }
 
     public static bool KeepsBody(Method method)

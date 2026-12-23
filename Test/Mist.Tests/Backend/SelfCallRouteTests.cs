@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -153,8 +154,10 @@ public sealed class SelfCallRouteTests
         Assert.Null(AbstractDispatch.RestatedCallName(size, leaf));
     }
 
-    [Fact]
-    public void ARoutedDefaultADerivedStructsWithBlockMaps_StaysCallableByName()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARoutedDefaultADerivedStructsWithBlockMaps_IsCopiedOnlyWhereTheProgramCallsItByName(bool called)
     {
         var root = Conforming(HandBuiltModel.Struct("Root"), 2);
         var leaf = HandBuiltModel.Struct("Leaf");
@@ -162,13 +165,19 @@ public sealed class SelfCallRouteTests
         leaf.BaseType = root;
         var own = Declare(leaf, "Own", HandBuiltModel.Literal(slots.Int, 3L));
         leaf.ConformancesList.Add(new ConformanceDeclaration(leaf, At(2), "Probe", [new MethodMapping(own, size, At(2))], [], HandBuiltModel.Node()));
+        Expression[] calls = called ? [Call(size, [], [], [])] : [];
         using var routes = SlotRoutes.Enter([n]);
+        using var named = NamedDefaults.Enter(calls.Select(call => new SourceRoot(call, leaf, MistAssembly.Synthetic, Member: null)));
 
-        var kept = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
-
-        Assert.Empty(kept.CalledFrom!);
-        Assert.Contains($"public int {AbstractDispatch.RestatedCallName(size, leaf)}(int __N)", Body(leaf));
         Assert.Contains("return this.Own();", Body(leaf));
+        if(!called)
+        {
+            Assert.Empty(DefaultMemberDuplication.For(leaf, leaf.MethodsList));
+            return;
+        }
+
+        Assert.Empty(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).CalledFrom!);
+        Assert.Contains($"public int {AbstractDispatch.RestatedCallName(size, leaf)}(int __N)", Body(leaf));
     }
 
     [Fact]

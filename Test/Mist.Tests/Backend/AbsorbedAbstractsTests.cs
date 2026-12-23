@@ -608,6 +608,7 @@ public sealed class AbsorbedAbstractsTests
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         Calls(middle, hold);
+        using var named = NamedDefaults.Enter(SourceBodies.OfMembers(middle).Select(body => new SourceRoot(body.Root, middle, MistAssembly.Synthetic, body.Member)));
 
         var kept = Assert.Single(DefaultMemberDuplication.For(middle, middle.MethodsList));
 

@@ -64,6 +64,7 @@ internal static partial class BodyEmitter
         }
         else if(returnStmt.Value is not null)
         {
+            KeepReturnedTask(returnStmt, writer);
             EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
                 slot: returnStmt.TargetType, lendsResult: returnStmt.IsRef);
         }

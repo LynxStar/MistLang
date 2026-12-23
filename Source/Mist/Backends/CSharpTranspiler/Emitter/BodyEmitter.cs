@@ -330,7 +330,11 @@ internal static partial class BodyEmitter
             LifetimeLowering.FlagReplaced(statements[i], writer);
             if(statements[i] is LocalDeclarationStatement declaration)
             {
-                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
+                var later = Remainder(statements, i + 1);
+                var release = LifetimeLowering.ReleaseOf(declaration, later, awaitFollows);
+                var replaced = atExit(() => DeclareReplacedTasks(declaration, later, release, writer));
+                List<(string?, string)> owing = replaced is null ? [] : [(null, replaced)];
+                if(release is not LifetimeRelease.None)
                 {
                     string? guard;
                     using(Evaluating(declaration))
@@ -339,14 +343,15 @@ internal static partial class BodyEmitter
                         guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     }
 
-                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, statements.Skip(i + 1))));
-                    EmitWrapped([(guard, ended)], 0, () =>
+                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later)));
+                    EmitWrapped([.. owing, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
                         EndInitializerLoans(declaration.Initializer, writer);
                         EmitSettled(writer);
                         emitFrom(i + 1, held: declaration.Local);
                     }, writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
                     return;
                 }
 
@@ -364,6 +369,13 @@ internal static partial class BodyEmitter
 
                 EndInitializerLoans(declaration.Initializer, writer);
                 EmitSettled(writer);
+                if(replaced is not null)
+                {
+                    EmitWrapped(owing, 0, () => emitFrom(i + 1), writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
+                    return;
+                }
+
                 continue;
             }
 
@@ -1398,7 +1410,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
-                if(EmitCapturedRebind(assignment, writer, diagnostics))
+                if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
                     break;
                 }

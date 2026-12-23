@@ -164,6 +164,54 @@ public sealed class MemberAccessibilityTests
         Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(secret));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Protected, "a base class", "internal class Heir")]
+    [InlineData(Accessibility.Protected, "a base abstract", "internal interface Heir")]
+    [InlineData(Accessibility.Protected, "a constraint", "internal class Heir")]
+    [InlineData(Accessibility.Protected, "a base class inside a protected class", "internal class Heir")]
+    [InlineData(Accessibility.Public, "a base class", "protected class Heir")]
+    public void AProtectedTypeIsNoWiderThanTheCopyItsBaseNames(Accessibility access, string naming, string written)
+    {
+        var closed = built.Interner.GetOrCreateConstructedType(box, [Item(access)]);
+        MemberType generic = naming == "a base abstract" ? new AbstractType("Holder<>", "Probe", new Scope(null), null, null) : new ClassType("Holder<>", "Probe", new Scope(null), null, null);
+        unit.Types.Add(Register(generic, Accessibility.Public));
+        generic.TypeParametersList.Add(new TypeParameter("E", 0, generic.Scope, generic));
+        var basis = built.Interner.GetOrCreateConstructedType(generic, [closed]);
+        var isInside = naming.EndsWith("inside a protected class", StringComparison.Ordinal);
+        var holder = isInside ? Register(new ClassType("Middle", "Probe", new Scope(outer.Scope), outer, null), Accessibility.Protected) : outer;
+        if(isInside)
+        {
+            outer.NestedTypes.Add(holder);
+        }
+
+        var name = naming == "a constraint" ? "Heir<>" : "Heir";
+        MemberType heir = generic is AbstractType ? new AbstractType(name, "Probe", new Scope(holder.Scope), holder, null) : new ClassType(name, "Probe", new Scope(holder.Scope), holder, null);
+        holder.NestedTypes.Add(Register(heir, isInside ? Accessibility.Public : Accessibility.Protected));
+        if(naming == "a constraint")
+        {
+            var parameter = new TypeParameter("K", 0, heir.Scope, heir);
+            parameter.ConstraintsList.Add(new TypeConstraint(basis));
+            heir.TypeParametersList.Add(parameter);
+        }
+        else if(heir is ClassType derived)
+        {
+            derived.BaseType = basis;
+        }
+        else
+        {
+            heir.BaseAbstractTypes.Add(basis);
+        }
+
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.EmitTypeBody(outer, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        Assert.Contains(written, writer.ToString(), StringComparison.Ordinal);
+    }
+
     private ClassType Item(Accessibility access)
     {
         var item = Register(new ClassType("Item", "Probe", new Scope(outer.Scope), outer, null), access);

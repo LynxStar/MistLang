@@ -167,7 +167,7 @@ internal sealed partial class UnionSpecialization
             dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving);
         }
 
-        dependencies.CoverExposures(instances);
+        dependencies.CoverExposures(model, instances);
         return dependencies;
     }
 

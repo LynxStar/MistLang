@@ -51,7 +51,7 @@ internal static partial class TypeEmitter
         var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
         var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type,
-            isAssemblyOnly: instance is not null && UnionSpecialization.IsAssemblyOnly(instance));
+            isAssemblyOnly: UnionSpecialization.IsAssemblyOnly((IMistType?)instance ?? type));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 

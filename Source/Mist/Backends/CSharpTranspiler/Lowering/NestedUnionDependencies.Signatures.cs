@@ -117,6 +117,11 @@ internal sealed partial class NestedUnionDependencies
         }
 
         var declared = UngrantedAccess(type);
+        if(IsAssemblyOnly(type) && (declared == Accessibility.Public || GrantsAssemblyAccess(type)))
+        {
+            return new(Accessibility.Internal);
+        }
+
         return declared == Accessibility.Protected ? new(declared, GrantsAssemblyAccess(type)) : new(EmittedAccess(type));
     }
 

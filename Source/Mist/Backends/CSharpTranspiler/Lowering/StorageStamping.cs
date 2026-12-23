@@ -27,6 +27,9 @@ internal static class StorageStamping
     private static List<IMistType>? open;
 
     [ThreadStatic]
+    private static List<IMistType>? witnessed;
+
+    [ThreadStatic]
     private static bool used;
 
     [ThreadStatic]
@@ -36,6 +39,7 @@ internal static class StorageStamping
     {
         program = model;
         open = null;
+        witnessed = null;
         used = false;
         hidden = null;
         return new Scope();
@@ -58,7 +62,8 @@ internal static class StorageStamping
 
         if(TypeParameterReach.Collect(closed).Count > 0)
         {
-            Reads(closed);
+            (open ??= []).Add(closed);
+            used = true;
             return (helper, null);
         }
 
@@ -71,9 +76,9 @@ internal static class StorageStamping
         return (helper, value);
     }
 
-    public static void Reads(IMistType element)
+    public static void ReadsUnwitnessed(TypeParameter element)
     {
-        (open ??= []).Add(element);
+        (witnessed ??= []).Add(element);
         used = true;
     }
 
@@ -191,7 +196,10 @@ internal static class StorageStamping
         writer.WriteLine($"public static object Default({TypeNames.Of("System.Type")} type)");
         using(writer.Block())
         {
-            var registered = program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true);
+            var registered = program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
+                .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
+                    .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0))
+                .DistinctBy(TypeNameEmitter.Emit, StringComparer.Ordinal);
 
             foreach(var type in registered)
             {
@@ -233,6 +241,7 @@ internal static class StorageStamping
         {
             program = null;
             open = null;
+            witnessed = null;
             hidden = null;
         }
     }

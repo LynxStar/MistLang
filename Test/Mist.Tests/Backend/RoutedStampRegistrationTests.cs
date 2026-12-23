@@ -83,6 +83,17 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Fact]
+    public void AClosingTheWitnessStampsIsNotRegisteredThoughItDeclaresADefault()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        _ = GenericDefaultShapes.Slot(cell, "size", slots.Int, HandBuiltModel.Literal(slots.Int, 5L));
+        var captured = Capture(slots, Count(slots));
+
+        Assert.DoesNotContain("typeof(Probe.Cell", Emit(slots.Closed(cell, captured.Value)).Runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AProgramThatRoutesNoSlotByValueRegistersNothingForTheHolder()
     {
         using var routes = SlotRoutes.Enter([]);

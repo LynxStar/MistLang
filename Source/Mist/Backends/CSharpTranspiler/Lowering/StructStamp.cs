@@ -171,7 +171,7 @@ internal static class StructStamp
 
     private static string Witnessed(TypeParameter parameter)
     {
-        StorageStamping.Reads(parameter);
+        StorageStamping.ReadsUnwitnessed(parameter);
         return $"{SlotReach.Read(parameter)}.Stamp()";
     }
 

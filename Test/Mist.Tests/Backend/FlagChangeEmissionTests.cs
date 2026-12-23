@@ -142,6 +142,24 @@ public sealed class FlagChangeEmissionTests
     }
 
     [Fact]
+    public void ALocationACallReturnsIsHeldAheadOfTheFlagAndTheValue()
+    {
+        var nothing = model.Type("Void");
+        var at = new Method("At", access, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var location = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), at), [], access, at, []);
+        var after = new Method("After", Boolean, [new Parameter("done", nothing)], new MemberModifiers { IsStatic = true });
+        var value = new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), after), [Call("Wipe", nothing)], Boolean, after, []);
+
+        AssertEmits("""
+            ref Probe.Access __e1 = ref At();
+            Probe.Access __e2 = Wanted();
+            Wipe();
+            MistFlags.Change(ref __e1, __e2, After(Standard.Void.Instance));
+            """, Change(location, Call("Wanted", access), value));
+    }
+
+    [Fact]
     public void ASuspendingAccessorIsAwaitedForItsOneReadAndItsOneWrite()
     {
         var target = Marks(Call("Load", holder));

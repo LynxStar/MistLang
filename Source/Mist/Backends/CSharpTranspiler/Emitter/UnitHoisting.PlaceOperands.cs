@@ -244,14 +244,21 @@ internal static partial class UnitHoisting
         return installed.Contains(local);
     }
 
+    private static int FirstValue(Expression? owner, List<Operand> operands)
+    {
+        return owner is CompoundAssignmentExpression { Value: FlagChangeExpression change }
+            ? operands.TakeWhile(operand => !ReferenceEquals(operand.Expression, change.Flags) && !ReferenceEquals(operand.Expression, change.On)).Count()
+            : operands.Count - 1;
+    }
+
     private sealed partial class Planner
     {
-        private IEnumerable<Step> TargetReadFirst(Expression? owner, bool findsPlaceAgain)
+        private List<Step> TargetReadFirst(Expression? owner, bool findsPlaceAgain)
         {
             var (target, value) = owner switch
             {
                 AssignmentExpression { IsCoalescing: false } assignment => (assignment.Target, assignment.Value),
-                CompoundAssignmentExpression { Value: not FlagChangeExpression } compound => (compound.Target, compound.Value),
+                CompoundAssignmentExpression compound => (compound.Target, compound.Value),
                 _ => (null, null),
             };
             if(target is null || value is null)
@@ -270,7 +277,7 @@ internal static partial class UnitHoisting
                 steps.Add(new Step(target, StepKind.SpillLocation, ReadOnly: location.ReturnsReadonlyRef, ScopedLocation: false));
             }
 
-            if(owner is CompoundAssignmentExpression update && ReadsCompoundFirst(update)
+            if(owner is CompoundAssignmentExpression { Value: not FlagChangeExpression } update && ReadsCompoundFirst(update)
                 && !Steps.Exists(step => step.Kind == StepKind.ReadCompoundTarget && ReferenceEquals(step.Expression, target)))
             {
                 steps.Add(new Step(target, StepKind.ReadCompoundTarget));

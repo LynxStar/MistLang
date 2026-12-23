@@ -441,9 +441,15 @@ internal static partial class UnitHoisting
                 return false;
             }
 
-            if(deferral >= 0 || last == operands.Count - 1)
+            var firstValue = FirstValue(owner, operands);
+            if(deferral >= 0 || last >= firstValue)
             {
-                Steps.InsertRange(starts[operands.Count - 1], TargetReadFirst(owner, findsPlaceAgain: deferral >= 0));
+                var ahead = TargetReadFirst(owner, findsPlaceAgain: deferral >= 0);
+                Steps.InsertRange(starts[firstValue], ahead);
+                for(var i = firstValue + 1; i < operands.Count; i++)
+                {
+                    starts[i] += ahead.Count;
+                }
             }
 
             starts[operands.Count] = Steps.Count;

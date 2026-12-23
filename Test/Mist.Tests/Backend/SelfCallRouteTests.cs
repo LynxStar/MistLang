@@ -157,13 +157,84 @@ public sealed class SelfCallRouteTests
         Assert.Contains(lines, line => line.Contains("() => Bump(3)", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AnInheritingStructsGetterPassesACopyOfTheSlotToAnInheritedStatic(bool call, bool own)
+    {
+        var box = Box(out var capacity);
+        var lone = new StructType("Lone", "Probe", new Scope(null), null, null) { Modifiers = Public, BaseType = slots.Closed(box, slots.Literal(3)) };
+        var bump = box.MethodsList.Single(method => method.Name == "Bump");
+        var owner = own ? lone : box;
+        owner.PropertiesList.Add(new Property("Raised", slots.Int, Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { Body = Returning(call ? Lambda(Call(bump, [], [], [])) : Raising(bump, receiver: null)) },
+        });
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        var lines = Body(lone);
+
+        Assert.Contains("var __Nǀcaptured = this.__N;", lines);
+        Assert.Contains(lines, line => line.Contains("() => Bump(__Nǀcaptured)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AStaticQualifiedInAnInheritedBodyIsPassedACopyOfTheInheritingStructsSlot(bool call, bool constructor)
+    {
+        var box = Box(out var capacity);
+        var bump = box.MethodsList.Single(method => method.Name == "Bump");
+        var written = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(box, capacity));
+        Expression raised = call ? Lambda(Through(written, bump, [], [], [])) : Raising(bump, written);
+        if(constructor)
+        {
+            box.ConstructorsList.Add(new Constructor(box.Name, box, [], Public)
+            {
+                DeclaringType = box,
+                Scope = box.Scope,
+                Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("f", raised.Type), raised)),
+            });
+        }
+        else
+        {
+            _ = Declare(box, "Written", raised);
+        }
+
+        var mid = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Mid<>"), "M", slots.Int);
+        mid.Modifiers = Public;
+        var passed = mid.TypeParametersList[0];
+        mid.BaseType = slots.Closed(box, passed);
+        using var routes = SlotRoutes.Enter([capacity, passed]);
+
+        var lines = Body(mid);
+
+        Assert.Contains("var __Mǀcaptured = this.__M;", lines);
+        Assert.Contains(lines, line => line.Contains("() => Probe.Box<TM>.Bump(__Mǀcaptured)", StringComparison.Ordinal));
+    }
+
+    private FunctionReferenceExpression Raising(Method bump, Expression? receiver)
+    {
+        return new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, bump, new FunctionType([], slots.Int));
+    }
+
+    private LambdaExpression Lambda(Expression body)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], body, null, false, new FunctionType([], slots.Int));
+    }
+
     private StructType Box(out TypeParameter capacity)
     {
         var box = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Box<>"), "N", slots.Int);
         box.Modifiers = Public;
         capacity = box.TypeParametersList[0];
         var bump = Declare(box, "Bump", HandBuiltModel.Literal(slots.Int, 1L), isStatic: true);
-        _ = Declare(box, "Raise", new FunctionReferenceExpression(HandBuiltModel.Node(), null, bump, new FunctionType([], slots.Int)));
+        _ = Declare(box, "Raise", Raising(bump, receiver: null));
         return box;
     }
 

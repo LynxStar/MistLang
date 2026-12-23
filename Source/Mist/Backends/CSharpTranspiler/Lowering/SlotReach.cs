@@ -97,10 +97,13 @@ internal sealed class SlotReach : IDisposable
         }
 
         var restated = declaring is AbstractType;
-        var routed = restated ? [.. SlotRoutes.ValueRouted(declaring).Where(IsSupplied), .. SlotRoutes.ValueRouted(owner)] : SlotRoutes.ValueRouted(declaring);
+        var copied = !ReferenceEquals(declaring, owner);
+        var routed = SlotRoutes.ValueRouted(declaring).Where(slot => !restated || IsSupplied(slot))
+            .Union<TypeParameter>(copied ? SlotRoutes.ValueRouted(owner) : [], ReferenceEqualityComparer.Instance).ToList();
         var stored = ClosingWitnesses.Stored(owner).Concat(ClosingWitnesses.Stored(declaring).Where(parameter => !restated || IsSupplied(parameter))).ToList();
         var carried = SlotRoutes.Carried(owner);
-        if(routed.Count == 0 && carried.Count == 0 && stored.Count == 0)
+        var inherited = DefaultSynthesis.FlattenedAncestors(owner).SelectMany(link => SlotRoutes.Carried(link.Ancestor)).ToList();
+        if(routed.Count == 0 && carried.Count == 0 && stored.Count == 0 && inherited.Count == 0)
         {
             return [];
         }
@@ -119,12 +122,17 @@ internal sealed class SlotReach : IDisposable
             .OfType<IMistType>()
             .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
             .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
-            .SelectMany(type => restated ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
+            .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
         if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
+        }
+
+        if(inherited.Count > 0 && grouped.Any(PassesOwnSlots))
+        {
+            captures = captures.Union<TypeParameter>(inherited, ReferenceEqualityComparer.Instance);
         }
 
         if(grouped.Count > 0)

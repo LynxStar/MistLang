@@ -127,7 +127,9 @@ internal static partial class BodyEmitter
                 || (method is Constructor constructorMember && concrete.ConstructorsList.Contains(constructorMember))) ? concrete : null;
             using var lifetimes = LifetimeLowering.Enter(body, method, holder);
             using var reach = UnitHoisting.Enter(body);
-            var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
+            var absorbed = method is Constructor { DeclaringType: StructType ancestor } && EnclosingType is StructType absorber
+                && !ReferenceEquals(absorber, ancestor) && UnsafeReach.DerivesFrom(absorber, ancestor);
+            var slotOwner = method.Modifiers.IsStatic || (method is Constructor && !absorbed) ? null : method.DeclaringType;
             using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
             var structReceiver = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor ? EnclosingType as StructType : null;
             using var factories = EnterFactoryCaptures(StructFactoryCaptures(body, structReceiver), writer);

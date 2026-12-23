@@ -20,7 +20,7 @@ internal static partial class BodyEmitter
             }
 
             var payload = OptionalPayload(input);
-            if(list.NarrowedType != (payload ?? type))
+            if(list.NarrowedType != (payload ?? type) || (payload is not null && WritesUnlocated(list, StoredPayload(input!, payload, "") is not null)))
             {
                 return null;
             }

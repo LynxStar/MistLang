@@ -89,7 +89,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(argument) is LocalReferenceExpression { IsNarrowed: false } local
             ? BorrowedCarrierName(local.Local)
-            : null;
+            : UnitHoisting.BorrowOf(argument) ?? UnitHoisting.BorrowOf(LocationOperand(argument));
     }
 
     private static void EmitGenericReadonlyLoan(Expression argument, IMistType target, CSharpWriter writer, DiagnosticBag diagnostics)

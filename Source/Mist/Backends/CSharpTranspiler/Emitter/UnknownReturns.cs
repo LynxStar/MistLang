@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
@@ -17,8 +16,7 @@ internal enum UnknownReturn
 /// <summary>
 /// The runtime binder cannot answer a location, so a member that returns one is reached through a relay that answers a delegate
 /// returning it, which the caller casts to the type it knows and invokes. The relay answers the value where no such delegate can be
-/// written: the caller has no name for a type closed with <c>unknown</c>, a closure cannot hold a by-ref parameter, and
-/// a conditional receiver may leave nothing to locate.
+/// written, which <see cref="UnknownViewReferences"/> decides.
 /// </summary>
 internal static class UnknownReturns
 {
@@ -29,10 +27,10 @@ internal static class UnknownReturns
     [field: ThreadStatic]
     public static bool Used { get; set; }
 
-    public static UnknownReturn Of(MemberModifiers modifiers, IMistType type, bool isConditional, IEnumerable<Parameter>? parameters = null, Method? method = null)
+    public static UnknownReturn Of(MemberModifiers modifiers, IMistType type, bool isConditional, IEnumerable<Parameter>? parameters = null)
     {
         return !modifiers.IsRef ? UnknownReturn.Declared
-            : isConditional || TypeParameterOccurrences.BearsUnknown(type) || parameters?.Any(parameter => !CanBeHeld(parameter, method)) == true ? UnknownReturn.Value
+            : UnknownViewReferences.IsCopied(type, isConditional, parameters ?? []) ? UnknownReturn.Value
             : modifiers.ReturnsReadonlyRef ? UnknownReturn.ReadonlyLocation : UnknownReturn.Location;
     }
 
@@ -54,12 +52,6 @@ internal static class UnknownReturns
     public static string Closing(UnknownReturn returned)
     {
         return IsLocation(returned) ? ")()" : "";
-    }
-
-    private static bool CanBeHeld(Parameter parameter, Method? method)
-    {
-        return !parameter.Modifier.IsRef && ArgumentKeywords.For(parameter, method).Length == 0
-            && !LendingConvention.PassesLocation(parameter) && !RefStructs.Is(TypeNameEmitter.Closed(parameter.Type));
     }
 
     private static string Delegate(UnknownReturn returned, IMistType type)

@@ -22,5 +22,7 @@ internal sealed class AbstractType(
     /// </summary>
     public List<(Members.Method Slot, bool IsAbstract)> NativeSlotOverridesList { get; } = [];
 
+    public List<(IMistType Closing, Members.Property Slot, bool IsAbstract)> NativeSetterOverridesList { get; } = [];
+
     IReadOnlyList<ITypeSlot> IAbstractType.TypeSlots => TypeSlotsList;
 }

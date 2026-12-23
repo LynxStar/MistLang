@@ -459,9 +459,10 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        var receiver = AbstractDispatch.Held((call.Receiver as MemberAccessExpression)?.Receiver, EnclosingType);
+        var target = (call.Receiver as MemberAccessExpression)?.Receiver;
+        var receiver = AbstractDispatch.Held(target, EnclosingType);
         return ConstructionLowering.TracksAbstractDispatch(method)
-            && AbstractDispatch.AnswerName(method, receiver) is null
+            && AbstractDispatch.AnswerName(method, receiver, target) is null
             && AbstractDispatch.RestatedCallName(method, receiver) is null
             && (ConstructionLowering.TracksReturn(method) || ConstructionLowering.TracksRefReturn(method)
                 || ConstructionLowering.TracksParameters(method)

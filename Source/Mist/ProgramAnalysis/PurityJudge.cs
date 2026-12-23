@@ -308,13 +308,13 @@ internal static partial class PurityJudge
                     break;
 
                 case IsPatternExpression test:
-                    JudgePattern(test.Pattern, origins.Of(test.Scrutinee), test.Scrutinee, test.Scrutinee.Type);
+                    JudgePattern(test.Pattern, test.Scrutinee);
                     break;
 
                 case SwitchExpression chosen:
                     foreach(var arm in chosen.Arms)
                     {
-                        JudgePattern(arm.Pattern, origins.Of(chosen.Scrutinee), chosen.Scrutinee, chosen.Scrutinee.Type);
+                        JudgePattern(arm.Pattern, chosen.Scrutinee);
                     }
 
                     break;

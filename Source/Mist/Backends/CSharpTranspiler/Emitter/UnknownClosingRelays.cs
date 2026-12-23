@@ -88,6 +88,11 @@ internal static class UnknownClosingRelays
 
     public static string? Name(IMistType? receiver, object? selected, IMistType closing)
     {
+        return Selected(receiver, selected, closing)?.Name;
+    }
+
+    public static UnknownClosingRelay? Selected(IMistType? receiver, object? selected, IMistType closing)
+    {
         if(receiver is null || !TypeParameterOccurrences.BearsUnknown(closing)
             || DefaultSlots.ConcreteReceiver(receiver) is not ConstructedType { Definition: ClassType type } construction
             || !UnknownViews.IsClosedWithUnknown(construction))
@@ -97,7 +102,7 @@ internal static class UnknownClosingRelays
 
         var substitution = TypeSubstitution.ForReceiver(construction);
         return Of(type).Find(relay => ReferenceEquals(relay.Method, selected)
-            && ContextKeys.Same(substitution.Apply(relay.Closing, interner: null), closing))?.Name;
+            && ContextKeys.Same(substitution.Apply(relay.Closing, interner: null), closing));
     }
 
     public static void Emit(ClassType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
@@ -139,7 +144,7 @@ internal static class UnknownClosingRelays
     {
         var access = MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
         var restricted = method.ParametersList.FindAll(parameter =>
-            !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
+            !lent.Contains(parameter) && !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
         var reference = GenericReadonlyLoan.RefPrefix(method);
         var erasure = new SignatureErasure([.. restricted, .. lent], Returned: reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType));
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
@@ -147,9 +152,10 @@ internal static class UnknownClosingRelays
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
             lent.Contains(parameter) ? Lend(parameter)
                 : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
+        var located = lent.Where(parameter => parameter.Modifier.IsRef).ToList();
         var declaration = $"{MemberModifierEmitter.Spell(access)}{signature}{constraints}";
         var call = $"{reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});";
-        if(lent.Count == 0)
+        if(located.Count == 0)
         {
             writer.WriteLine($"{declaration} => {call}");
             return;
@@ -159,10 +165,9 @@ internal static class UnknownClosingRelays
         writer.WriteLine(declaration);
         using(writer.Block())
         {
-            foreach(var parameter in lent)
+            foreach(var parameter in located)
             {
-                var (type, location) = (TypeNameEmitter.Emit(parameter.Type), IdentifierSpelling.Of(parameter.Name));
-                writer.WriteLine($"var {Held(parameter)} = {(HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({location})" : $"({type}){location}")};");
+                writer.WriteLine($"var {Held(parameter)} = {Entering(parameter, IdentifierSpelling.Of(parameter.Name))};");
                 writer.WriteLine($"object {Entered(parameter)} = {Held(parameter)};");
             }
 
@@ -175,9 +180,11 @@ internal static class UnknownClosingRelays
             writer.WriteLine("finally");
             using(writer.Block())
             {
-                foreach(var parameter in lent)
+                foreach(var parameter in located)
                 {
-                    writer.WriteLine($"if (!{unchanged}({Entered(parameter)}, {Held(parameter)})) {{ {IdentifierSpelling.Of(parameter.Name)} = {Stored(parameter)}; }}");
+                    var (location, value) = (IdentifierSpelling.Of(parameter.Name), Held(parameter));
+                    var stored = HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({value})" : value;
+                    writer.WriteLine($"if (!{unchanged}({Entered(parameter)}, {value})) {{ {location} = {stored}; }}");
                 }
             }
         }
@@ -185,19 +192,28 @@ internal static class UnknownClosingRelays
 
     private static string Lend(Parameter parameter)
     {
-        var (type, asked) = (TypeNameEmitter.Emit(parameter.Type), TypeNameEmitter.EmitUnannotated(parameter.Type));
-        var location = $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {type}>(ref {IdentifierSpelling.Of(parameter.Name)})";
-        return $"ref (typeof({asked}) == typeof(object) ? ref {location} : ref {Held(parameter)})";
+        if(!parameter.Modifier.IsRef)
+        {
+            return Entering(parameter, IdentifierSpelling.Of(parameter.Name));
+        }
+
+        return $"ref ({IsObject(parameter)} ? ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {TypeNameEmitter.Emit(parameter.Type)}>(ref {IdentifierSpelling.Of(parameter.Name)}) : ref {Held(parameter)})";
+    }
+
+    private static string Entering(Parameter parameter, string value)
+    {
+        var type = TypeNameEmitter.Emit(parameter.Type);
+        return HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({value})" : $"({type}){value}";
+    }
+
+    private static string IsObject(Parameter parameter)
+    {
+        return $"typeof({TypeNameEmitter.EmitUnannotated(parameter.Type)}) == typeof(object)";
     }
 
     private static string Held(Parameter parameter)
     {
         return IdentifierSpelling.Generated("__held", parameter.Name);
-    }
-
-    private static string Stored(Parameter parameter)
-    {
-        return HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({Held(parameter)})" : Held(parameter);
     }
 
     private static string Entered(Parameter parameter)

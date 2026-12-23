@@ -23,7 +23,7 @@ public sealed class UnknownLocationRelayTests
         var call = Call(View(box), bump);
         using var relays = UnknownLocationRelays.Enter([call]);
 
-        var name = UnknownLocationRelays.Name(View(box), bump);
+        var name = UnknownLocationRelays.Name(Call(View(box), bump));
         var written = Emit(box);
 
         Assert.NotNull(name);
@@ -50,7 +50,7 @@ public sealed class UnknownLocationRelayTests
         bump.ParametersList.Add(Lent("item", UnknownType.Instance));
         using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
 
-        Assert.Null(UnknownLocationRelays.Name(View(box), bump));
+        Assert.Null(UnknownLocationRelays.Name(Call(View(box), bump)));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class UnknownLocationRelayTests
         two.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [UnknownType.Instance]));
         using var relays = UnknownLocationRelays.Enter([Call(View(two), shape.Slot)]);
 
-        Assert.Null(UnknownLocationRelays.Name(View(two), shape.Slot));
+        Assert.Null(UnknownLocationRelays.Name(Call(View(two), shape.Slot)));
     }
 
     [Fact]
@@ -150,9 +150,51 @@ public sealed class UnknownLocationRelayTests
         var known = new ConstructedType(box, [shape.Text]);
         using var relays = UnknownLocationRelays.Enter([Call(known, bump), Call(View(box), tally)]);
 
-        Assert.Null(UnknownLocationRelays.Name(known, bump));
-        Assert.Null(UnknownLocationRelays.Name(View(box), tally));
+        Assert.Null(UnknownLocationRelays.Name(Call(known, bump)));
+        Assert.Null(UnknownLocationRelays.Name(Call(View(box), tally)));
         Assert.Empty(Emit(box));
+    }
+
+    [Fact]
+    public void AValueHeldAsUnknownEntersTheClosingInsideTheRelay()
+    {
+        var box = Box(out var element, out _);
+        var look = Look(box, element);
+        var call = Call(View(box), look, [Local("held", UnknownType.Instance), HandBuiltModel.Literal(shape.Integer)]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Name(call);
+
+        Assert.NotNull(name);
+        Assert.StartsWith($"view.{name}(held, ", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Equal($"public {TypeNameEmitter.Emit(shape.Integer)} {name}(object item, {TypeNameEmitter.Emit(shape.Integer)} count) => this.Look(({element.Name})item, count);", Emit(box));
+    }
+
+    [Fact]
+    public void AnArgumentTheRuntimeBinderReadsAsDynamicIsLeftToIt()
+    {
+        var box = Box(out var element, out _);
+        var look = Look(box, element);
+        var count = HandBuiltModel.Literal(shape.Integer);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", View(box)), "Value", UnknownType.Instance);
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), look, [read, count]), Call(View(box), look, [Local("text", shape.Text), count])]);
+
+        Assert.Empty(Emit(box));
+    }
+
+    [Fact]
+    public void ADefaultSelectedAtOneOfTwoClosingsTakesTheValueAtThatClosing()
+    {
+        shape.Slot.ParametersList.Add(new Parameter("item", shape.Slot.ReturnType));
+        var two = shape.Fragment.Class("Two");
+        var element = DeclarationFragments.Parameter(two, two.Scope, "S");
+        var closing = new ConstructedType(shape.Contract, [element]);
+        two.BaseAbstractTypes.AddRange([closing, shape.OfInt]);
+        var call = Call(View(two), shape.Slot, [Local("held", UnknownType.Instance)], new ConstructedType(shape.Contract, [UnknownType.Instance]));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.StartsWith($"view.{UnknownLocationRelays.Name(call)}(held", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.EndsWith($"(object item) => (({TypeNameEmitter.Emit(closing)})this).Pick(({element.Name})item);", Emit(two), StringComparison.Ordinal);
     }
 
     private string Carrier()
@@ -189,12 +231,27 @@ public sealed class UnknownLocationRelayTests
         return new Parameter(name, type, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
     }
 
+    private Method Look(ClassType box, TypeParameter element)
+    {
+        var look = DeclarationFragments.Method(box, "Look", shape.Integer);
+        look.ParametersList.AddRange([new Parameter("item", element), new Parameter("count", shape.Integer)]);
+        return look;
+    }
+
+    private static LocalReferenceExpression Local(string name, IMistType type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type));
+    }
+
     private InvocationExpression Call(IMistType receiver, Method method)
     {
-        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", receiver));
-        var item = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("lent", UnknownType.Instance));
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), view, method.Name, shape.Integer);
-        return new InvocationExpression(HandBuiltModel.Node(), callee, [item], shape.Integer, method, parameterTypes: null);
+        return Call(receiver, method, [Local("lent", UnknownType.Instance)]);
+    }
+
+    private InvocationExpression Call(IMistType receiver, Method method, Expression[] arguments, IMistType? closing = null)
+    {
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", receiver), method.Name, shape.Integer);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, parameterTypes: null) { DefaultClosing = closing };
     }
 
     private static string Emit(ClassType type)

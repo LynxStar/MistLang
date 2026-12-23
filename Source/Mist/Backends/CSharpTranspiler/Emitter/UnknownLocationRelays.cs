@@ -9,12 +9,13 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IReadOnlyList<Parameter> Lent, string Name);
+internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMistType? Closing, IReadOnlyList<Parameter> Lent, string Name);
 
 /// <summary>
-/// A location lent to a parameter typed by the closing of a receiver closed with <c>unknown</c> is spelled
-/// <c>object</c>, and the runtime binder matches a by-ref argument only on its exact type. The call names a relay
-/// that takes the location as <c>object</c> inside the class, where the closing has a name. Only a closing that is
+/// A value or a location passed to a parameter typed by the closing of a receiver closed with <c>unknown</c> is spelled
+/// <c>object</c>, and the runtime binder matches an argument that is not <c>dynamic</c> by that static type. The call names
+/// a relay that takes <c>object</c> inside the class, where the closing has a name, and casts there. An argument the binder
+/// already reads as <c>dynamic</c> is left to it. Only a closing that is
 /// <c>object</c> itself is lent the caller's own location; for any other the relay lends a typed copy, because a closure
 /// may store another type in the location during the call. The copy is stored back only if its bits changed, so a write
 /// made to the location meanwhile is lost only to a member that also wrote; until the call ends, a member lent a copy
@@ -34,10 +35,9 @@ internal static class UnknownLocationRelays
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method, DefaultClosing: null }
-                && Lending(access.Receiver.Type, method) is var (owner, lent) && Find(relays, owner, method, lent) is null)
+            if(node is InvocationExpression { Method: { } method } call && Lending(call) is var (owner, closing, lent) && Find(relays, owner, method, closing, lent) is null)
             {
-                relays.Add(new UnknownLocationRelay(owner, method, lent, IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}")));
+                relays.Add(new UnknownLocationRelay(owner, method, closing, lent, IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}")));
             }
         }
 
@@ -45,17 +45,16 @@ internal static class UnknownLocationRelays
         return new Scope(enclosing);
     }
 
-    public static string? Name(IMistType? receiver, object? selected)
+    public static string? Name(InvocationExpression call)
     {
-        return current is { Count: > 0 } relays && receiver is not null && selected is Method method
-            && Lending(receiver, method) is var (owner, lent) ? Find(relays, owner, method, lent)?.Name : null;
+        return current is { Count: > 0 } relays && Lending(call) is var (owner, closing, lent) ? Find(relays, owner, call.Method!, closing, lent)?.Name : null;
     }
 
     public static void Emit(ClassType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Owner, type)) ?? [])
         {
-            UnknownClosingRelays.EmitCopies(relay.Method, Closing(relay.Owner, relay.Method), type, relay.Name, relay.Lent, writer, diagnostics, ref anyEmitted);
+            UnknownClosingRelays.EmitCopies(relay.Method, relay.Closing, type, relay.Name, relay.Lent, writer, diagnostics, ref anyEmitted);
         }
     }
 
@@ -65,39 +64,67 @@ internal static class UnknownLocationRelays
             ? QualifiedAnswers.Reached(owner).First(each => ReferenceEquals(each.Abstract, contract)).Closing : null;
     }
 
-    private static IMistType Written(ClassType owner, Method method, IMistType type)
+    private static IMistType Written(IMistType? closing, IMistType type)
     {
-        return Closing(owner, method) is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
+        return closing is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
     }
 
     private static bool IsObject(IMistType type)
     {
-        return TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.Emit(type) is "object" or TypeNameEmitter.Dynamic;
+        return TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.Emit(type) is "object" or "object?" or TypeNameEmitter.Dynamic;
     }
 
-    private static (ClassType Owner, IReadOnlyList<Parameter> Lent)? Lending(IMistType receiver, Method method)
+    private static (ClassType Owner, IMistType? Closing, IReadOnlyList<Parameter> Lent)? Lending(InvocationExpression call)
     {
-        if(method is { Modifiers: { IsStatic: true } or { IsRef: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
-            || method.DeclaringType is not { } declaring
-            || !method.ParametersList.Exists(parameter => parameter.Modifier.IsRef)
-            || DefaultSlots.ConcreteReceiver(receiver) is not ConstructedType { Definition: ClassType viewed } view
+        if(call is not { Receiver: MemberAccessExpression access, Method: { DeclaringType: { } declaring } method }
+            || method is { Modifiers: { IsStatic: true } or { IsRef: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
+            || Reached(call, method) is not { Count: > 0 } reached
+            || DefaultSlots.ConcreteReceiver(access.Receiver.Type) is not ConstructedType { Definition: ClassType viewed } view
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
-            || Ancestry.SubstitutionTo(view, declaring, interner: null) is not { } closing
-            || AsyncPromotion.EmitsAsync(method) || ConstructionLowering.TracksCall(method))
+            || ConstructionLowering.TracksCall(method))
         {
             return null;
         }
 
-        var lent = method.ParametersList.FindAll(parameter => parameter.Modifier.IsRef
-            && ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method)
-            && IsObject(closing.Apply(parameter.Type, interner: null)) && !IsObject(Written(owner, method, parameter.Type)));
-        return lent.Count == 0 ? null : (owner, lent);
+        var written = call.DefaultClosing is { } selected ? UnknownClosingRelays.Selected(view, method, selected)?.Closing : Closing(owner, method);
+        var viewing = call.DefaultClosing is null ? Ancestry.SubstitutionTo(view, declaring, interner: null)
+            : written is null ? null : TypeSubstitution.ForReceiver(call.DefaultClosing as ConstructedType);
+        var lent = viewing is null ? []
+            : reached.FindAll(parameter => IsObject(viewing.Apply(parameter.Type, interner: null)) && !IsObject(Written(written, parameter.Type)));
+        return lent.Count == 0 ? null : (owner, written, lent);
     }
 
-    private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, ClassType owner, Method method, IReadOnlyList<Parameter> lent)
+    private static List<Parameter> Reached(InvocationExpression call, Method method)
     {
-        return relays.Find(relay => ReferenceEquals(relay.Owner, owner) && ReferenceEquals(relay.Method, method) && relay.Lent.SequenceEqual(lent));
+        var parameters = method.ParametersList;
+        var held = Enumerable.Range(0, call.Arguments.Count).Where(i => IsHeldAsObject(call.Arguments[i]))
+            .Select(i => parameters.ElementAtOrDefault(ValuePack.SlotOf(parameters, call.Arguments.Count, i))).ToList();
+        return parameters.FindAll(parameter => parameter.Modifier.IsRef
+            ? call.DefaultClosing is null && LendsLocation(parameter, method)
+            : !parameter.IsFlattened && held.Contains(parameter) && !LendingConvention.PassesLocation(parameter) && !AsyncLentLocations.TakesCell(method, parameter));
+    }
+
+    private static bool LendsLocation(Parameter parameter, Method method)
+    {
+        return ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method);
+    }
+
+    private static bool IsHeldAsObject(Expression argument)
+    {
+        return IsObject(argument.Type) && !BindsAtRunTime(argument);
+    }
+
+    private static bool BindsAtRunTime(object node)
+    {
+        return (node is Expression { Type: var type } && TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.Emit(type) == TypeNameEmitter.Dynamic)
+            || (node is not (NewExpression or LambdaExpression) && BodyWalker.ChildrenOf(node).Any(BindsAtRunTime));
+    }
+
+    private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, ClassType owner, Method method, IMistType? closing, IReadOnlyList<Parameter> lent)
+    {
+        return relays.Find(relay => ReferenceEquals(relay.Owner, owner) && ReferenceEquals(relay.Method, method)
+            && (closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, closing)) && relay.Lent.SequenceEqual(lent));
     }
 
     private sealed class Scope(List<UnknownLocationRelay>? enclosing) : IDisposable

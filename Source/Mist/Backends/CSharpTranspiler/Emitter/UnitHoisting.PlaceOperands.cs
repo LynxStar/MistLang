@@ -269,12 +269,16 @@ internal static partial class UnitHoisting
             var steps = new List<Step>();
             if(!findsPlaceAgain && BodyEmitter.LocationResult(target) is { } location)
             {
-                if(BodyEmitter.ContainsAwait(value) || Substitution(target) is not null || !spilled.Add(target))
+                var awaits = BodyEmitter.ContainsAwait(value);
+                if((awaits && !OnlyNamesPlace(target, value)) || Substitution(target) is not null || !spilled.Add(target))
                 {
                     return [];
                 }
 
-                steps.Add(new Step(target, StepKind.SpillLocation, ReadOnly: location.ReturnsReadonlyRef, ScopedLocation: false));
+                if(!awaits)
+                {
+                    steps.Add(new Step(target, StepKind.SpillLocation, ReadOnly: location.ReturnsReadonlyRef, ScopedLocation: false));
+                }
             }
 
             if(owner is CompoundAssignmentExpression { Value: not FlagChangeExpression } update && ReadsCompoundFirst(update)

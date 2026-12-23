@@ -43,7 +43,7 @@ internal static class StorageStamping
 
     public static bool Used()
     {
-        return used;
+        return program is not null && used;
     }
 
     public static (string Helper, string? Value)? Fill(IMistType elementType, bool onStack)

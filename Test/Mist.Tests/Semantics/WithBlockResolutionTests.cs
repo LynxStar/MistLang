@@ -323,6 +323,35 @@ public sealed class WithBlockResolutionTests
         Assert.Equal(["Compare"], conformance.UnresolvedTargets);
     }
 
+    [Theory]
+    [InlineData("String", null)]
+    [InlineData("Int32", "MIST0402")]
+    [InlineData(null, "MIST0402")]
+    public void ASlotTypedByAnAssociatedTypeIsMappedThroughTheTypeThatFillsIt(string? filler, string? refusal)
+    {
+        var text = fragment.Built.Type("String");
+        var contract = new AbstractType("IMade", "Probe", fragment.Types, null, null);
+        var slot = new TypeSlot("Made", 0, contract.Scope, contract);
+        contract.TypeSlotsList.Add(slot);
+        _ = BindingFragments.Member(contract, "Make", slot, slot);
+        fragment.Register(contract);
+        var conformer = HandBuiltModel.Class("Half");
+        var whole = BindingFragments.Member(conformer, "Whole", text, text);
+        if(filler is not null)
+        {
+            conformer.NestedTypes.Add(new TypeAlias("Made", "Probe", conformer.Scope, conformer, null!) { AliasedType = fragment.Built.Type(filler) });
+        }
+
+        fragment.Register(conformer);
+
+        Build(Block("Half", "IMade", "Whole", "Make"));
+
+        Assert.Equal(refusal, fragment.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        var mappings = Assert.Single(conformer.ConformancesList).Mappings.Cast<MethodMapping>().ToList();
+        Assert.Equal<Method>(refusal is null ? [whole] : [], mappings.Select(mapping => mapping.Source));
+        Assert.All(mappings, mapping => Assert.Same(text, mapping.Target.ReturnType));
+    }
+
     private ClassType ProjectedComparerWithOverride(bool includeOverload = false)
     {
         var integer = fragment.Built.Type("Int32");

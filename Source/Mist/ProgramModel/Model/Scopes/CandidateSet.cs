@@ -62,9 +62,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     /// <summary>
-    /// One surviving kind wins, several are ambiguous, none is a miss. Ambiguity is per unit, not
-    /// global: an inner scope's single answer beats an outer scope's conflict, because the outer
-    /// scope is never asked.
+    /// Ambiguity is per unit, not global: an inner scope's single answer beats an outer scope's
+    /// conflict, because the outer scope is never asked.
     /// </summary>
     public LookupResult Resolve(IMistType? receiver = null, TypeInterner? nativeSlotInterner = null)
     {
@@ -337,9 +336,6 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         return OverloadSignature.Of(candidate.Method, substitution, interner: null);
     }
 
-    /// <summary>
-    /// More than one means a single type declared the same name twice.
-    /// </summary>
     private List<LookupResult> NearestOfKind(CandidateKind kind)
     {
         var nearestDepth = int.MaxValue;

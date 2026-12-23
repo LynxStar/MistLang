@@ -287,7 +287,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
         // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
-        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent.
+        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent,
+        // so an optional is refused only where C# is certain to refuse the pattern.
         if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
@@ -295,7 +296,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         if(input is UnionType && !isNewtype)
         {
-            return OptionalFinding(comparison, held);
+            return OptionalFinding(comparison, held, interner);
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
@@ -326,9 +327,17 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return null;
     }
 
-    private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held)
+    private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
     {
-        return Comparability.Represents(held, comparison.Bound) ? null : ProgramAnalysisDiagnostics.PatternConstantMismatch;
+        var orders = comparison.Kind != ComparisonKind.Equal;
+        var meets = Comparability.MayReach(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
+
+        if(meets && !(orders && Comparability.IsUnordered(held)))
+        {
+            return null;
+        }
+
+        return orders && !Comparability.Supports(held) ? ProgramAnalysisDiagnostics.PatternNotComparable : ProgramAnalysisDiagnostics.PatternConstantMismatch;
     }
 
     private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)

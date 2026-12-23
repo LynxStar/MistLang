@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -77,6 +78,44 @@ internal static class Comparability
             && (from == WellKnownTypes.Int32.FullyQualifiedName
                 || (from == WellKnownTypes.Int64.FullyQualifiedName && to == WellKnownTypes.UInt64.FullyQualifiedName))
             && (IntegralConstant.Fold(bound) is not { } value || IntegralConstant.Fits(value, Requirement.Unrefined(input)));
+    }
+
+    public static bool MayReach(IMistType held, Expression bound, TypeInterner interner)
+    {
+        if(bound.Type is EnumType || LiteralFamily(bound.Type) is not { } constant)
+        {
+            return true;
+        }
+
+        var scalar = Scalar(held);
+
+        return LiteralFamily(scalar) is { } family ? family == constant
+            : Requirement.Unrefined(held) is EnumType || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar))
+                || HoldsConstant(scalar, bound, interner) || StandardConversion.Exists(bound.Type, scalar, interner);
+    }
+
+    public static bool IsUnordered(IMistType type)
+    {
+        return LiteralFamily(Scalar(type)) is { } family && family != WellKnownTypes.Int32;
+    }
+
+    private static IMistType Scalar(IMistType type)
+    {
+        return Requirement.Unrefined(type) is EnumType { UnderlyingType: { } underlying } ? Scalar(underlying) : Requirement.Unrefined(type);
+    }
+
+    private static WellKnownType? LiteralFamily(IMistType type)
+    {
+        return Supports(type) ? WellKnownTypes.Int32
+            : type.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName ? WellKnownTypes.String
+            : type.FullyQualifiedName == WellKnownTypes.Boolean.FullyQualifiedName ? WellKnownTypes.Boolean
+            : null;
+    }
+
+    private static bool IsDeclared(IMistType type)
+    {
+        return EmittedType.Definition(type) is MemberType { Assembly.Kind: not MistAssemblyKind.Synthetic }
+            && type.FullyQualifiedName is not ("System.IntPtr" or "System.UIntPtr");
     }
 
     public static bool Compares(ComparisonPattern comparison, IMistType input, TypeInterner? interner)

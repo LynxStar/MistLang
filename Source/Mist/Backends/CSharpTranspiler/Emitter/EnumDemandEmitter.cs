@@ -22,15 +22,16 @@ internal static class EnumDemandEmitter
 
     public static void EmitState(EnumType type, EnumMemberDemand demand, CSharpWriter writer)
     {
-        var flags = type.MembersList.Where(member => member.Value is not null).SelectMany(member => Flags(member, demand)).ToList();
+        var members = type.MembersList.FindAll(member => member.Value is not null);
+        var flags = members.SelectMany(member => Flags(member, demand)).ToList();
 
         if(flags.Count == 0)
         {
             return;
         }
 
-        // Nested because reading a flag of the enum itself would run its initializer, and a flag is read
-        // from another enum's value while this one may not have started.
+        // Nested because touching the enum itself would run its initializer. Whether a value must wait is told
+        // from the flags alone, and only a value that must reads the field, so no other enum starts early.
         writer.WriteBlankLine();
         writer.WriteLine($"internal static class {Holder}");
         using(writer.Block())
@@ -39,6 +40,26 @@ internal static class EnumDemandEmitter
             {
                 writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}] internal static bool {flag};");
             }
+
+            foreach(var member in members.Where(member => demand.Waiting(member).Count > 0))
+            {
+                writer.WriteBlankLine();
+                EmitBlocks(type, member, demand, writer);
+            }
+        }
+    }
+
+    private static void EmitBlocks(EnumType type, EnumMember member, EnumMemberDemand demand, CSharpWriter writer)
+    {
+        var blockers = demand.Blockers(member);
+
+        writer.WriteLine($"internal static bool {IdentifierSpelling.Generated(member.Name, "Blocks")}({Walk} {Walked})");
+        using(writer.Block())
+        {
+            writer.WriteLine($"if({string.Join(" || ", Flags(member, demand))}) return {Field(type, member)} is null;");
+            writer.WriteLine(blockers.Count == 0
+                ? "return false;"
+                : $"return {Walked}.Add(\"{Field(type, member)}\") && ({string.Join(" || ", blockers.Select(blocker => Blocks(blocker, demand)))});");
         }
     }
 
@@ -71,12 +92,12 @@ internal static class EnumDemandEmitter
                 writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.Emit(other)}).TypeHandle);");
             }
 
-            if(ahead.Count > 0)
+            emitWait();
+
+            if(ahead.Count > 0 || demand.Blockers(member).Any(blocker => !ReferenceEquals(declaring(blocker), type)))
             {
                 writer.WriteLine($"if({field} is not null) return {field};");
             }
-
-            emitWait();
 
             if(waiting.Count > 0)
             {
@@ -106,13 +127,19 @@ internal static class EnumDemandEmitter
                 return;
             }
 
-            var unset = blockers.Select(blocker => $"({string.Join(" || ", Flags(blocker, demand).Select(flag => $"{State(declaring(blocker))}.{flag}"))}) && {Field(declaring(blocker), blocker)} is null");
-            writer.WriteLine($"if({string.Join(" || ", unset)})");
+            writer.WriteLine($"var {Walked} = new {Walk}();");
+            writer.WriteLine($"if({string.Join(" || ", blockers.Select(isUnset))})");
             using(writer.Block())
             {
                 writer.WriteLine($"{Flag(type, member, "Waits")} = true;");
                 writer.WriteLine($"return {field}!;");
             }
+        }
+
+        string isUnset(EnumMember blocker)
+        {
+            var (isNull, blocks) = ($"{Field(declaring(blocker), blocker)} is null", Blocks(blocker, demand));
+            return ReferenceEquals(declaring(blocker), type) ? $"({isNull} && {blocks})" : $"({blocks} && {isNull})";
         }
 
         void emitMade()
@@ -166,6 +193,11 @@ internal static class EnumDemandEmitter
         }
     }
 
+    private static string Blocks(EnumMember member, EnumMemberDemand demand)
+    {
+        return $"{State(demand.DeclaringOf(member))}.{IdentifierSpelling.Generated(member.Name, "Blocks")}({Walked})";
+    }
+
     private static string Flag(EnumType type, EnumMember member, string suffix)
     {
         return $"{State(type)}.{IdentifierSpelling.Generated(member.Name, suffix)}";
@@ -185,6 +217,10 @@ internal static class EnumDemandEmitter
     {
         return IdentifierSpelling.Generated(member.Name, "Made");
     }
+
+    private static readonly string Walk = $"{TypeNames.Of("System.Collections.Generic.HashSet")}<string>";
+
+    private static readonly string Walked = IdentifierSpelling.Generated("walked", "");
 
     private static readonly string Holder = IdentifierSpelling.Generated("", "Demand");
 }

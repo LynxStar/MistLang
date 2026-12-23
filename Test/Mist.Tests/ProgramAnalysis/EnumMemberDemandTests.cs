@@ -232,6 +232,16 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AValueWaitsForAMemberThatAMemberWrittenOutInItConverts()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
+        p.Value = Read(y, Member(y, "S", Sum(Read(y, q), Read(x, r))));
+
+        Assert.Equal([q, r], Demand(x)!.Blockers(p));
+    }
+
+    [Fact]
     public void AValueThatKeepsTheVariantReadsItInAnArmOrConvertsARepeatableMemberDoesNotWait()
     {
         var (p, five) = (Member(x, "P"), Member(x, "F", Five()));
@@ -257,6 +267,16 @@ public sealed class EnumMemberDemandTests
     private static LambdaExpression Lambda(Expression result)
     {
         return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, result.Type);
+    }
+
+    private BinaryExpression Sum(Expression left, Expression right)
+    {
+        return new BinaryExpression(HandBuiltModel.Node(), Number(left), BinaryOperatorKind.Add, Number(right), integer);
+    }
+
+    private CastExpression Number(Expression value)
+    {
+        return new CastExpression(HandBuiltModel.Node(), value, integer, [], integer);
     }
 
     private static CoalesceExpression Fallback(Expression left, Expression right)

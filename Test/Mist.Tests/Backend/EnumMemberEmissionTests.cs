@@ -107,12 +107,28 @@ public sealed class EnumMemberEmissionTests
         var made = Emit(words);
         var released = Emit(other);
 
-        Assert.Contains("if((Probe.Other.\u03bbDemand.Q\u03bbBusy) && Probe.Other.Q is null)", made, StringComparison.Ordinal);
+        Assert.Contains("if((Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb) && Probe.Other.Q is null))", made, StringComparison.Ordinal);
         Assert.Contains("Probe.Words.\u03bbDemand.P\u03bbWaits = true;", made, StringComparison.Ordinal);
         Assert.Contains("[System.ThreadStatic] internal static bool P\u03bbWaits;", made, StringComparison.Ordinal);
         Assert.True(
             Position(released, "Probe.Other.\u03bbDemand.Q\u03bbBusy = false;") < Position(released, "Probe.Words.\u03bbDemand.P\u03bbWaits = false;"));
         Assert.True(Position(released, "Probe.Words.\u03bbDemand.P\u03bbWaits = false;") < Position(released, "_ = Probe.Words.P\u03bbMade();"));
+    }
+
+    [Fact]
+    public void AMemberThatHasNotAskedToWaitYetBlocksWhereAMemberItConvertsDoes()
+    {
+        var (words, other) = EnumsThatNeedEachOther();
+        var last = new EnumMember("T", false, Call(Read(other, other.MembersList[1])));
+        other.MembersList[1].Value = Call(Read(other, other.MembersList[0]));
+        words.MembersList.Add(last);
+        other.MembersList[0].Value = Call(Read(words, words.MembersList[1]));
+
+        var emitted = Emit(other);
+
+        Assert.Contains("Probe.Other.\u03bbDemand.S\u03bbBlocks(walked\u03bb) && Probe.Other.S is null", Emit(words), StringComparison.Ordinal);
+        Assert.Contains("if(S\u03bbBusy || S\u03bbWaits) return Probe.Other.S is null;", emitted, StringComparison.Ordinal);
+        Assert.Contains("return walked\u03bb.Add(\"Probe.Other.S\") && (Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb));", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -167,9 +183,10 @@ public sealed class EnumMemberEmissionTests
         return (words, other);
     }
 
-    private InvocationExpression Call()
+    private InvocationExpression Call(params Expression[] arguments)
     {
-        return new InvocationExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), [], integer, method: null, []);
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), arguments, integer, method: null, [.. arguments.Select(_ => integer)]);
     }
 
     private EnumType Enum(MistAssemblyKind kind, string name = "Words")

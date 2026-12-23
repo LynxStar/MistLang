@@ -14,8 +14,8 @@ namespace Mist.ProgramAnalysis;
 /// before any other effect, or one whose initializer cannot succeed until this member is set. A lookup cast may
 /// read every variant of its enum, so where one leads back to these enums, a
 /// member it reaches is left to its own initializer and nothing is initialized ahead of the value. A value that
-/// certainly converts a member left unset because it is being made, or because it waits itself, would stop its
-/// initializer, so it waits for that member and is made as soon as the member is.
+/// certainly converts a member left unset because it is being made, or because its own value would have to wait,
+/// would stop its initializer, so it waits for that member and is made as soon as the member is.
 /// </summary>
 internal sealed class EnumMemberDemand
 {
@@ -153,10 +153,13 @@ internal sealed class EnumMemberDemand
 
     private List<EnumMember> Converted(EnumMember member)
     {
-        var from = declaring[member];
+        return [.. Converted(member, declaring[member], inlinedBy[declaring[member]]).Where(declaring.ContainsKey).Distinct()];
+    }
 
-        return [.. EnumValueReads.Of(member, from).Where(read => read.IsCertain && !inlinedBy[from].Contains(read.Access))
-            .Select(read => read.Member).Where(declaring.ContainsKey).Distinct()];
+    private static IEnumerable<EnumMember> Converted(EnumMember member, EnumType from, IReadOnlySet<MemberAccessExpression> inlined)
+    {
+        return EnumValueReads.Of(member, from).Where(read => read.IsCertain)
+            .SelectMany(read => inlined.Contains(read.Access) ? Converted(read.Member, read.Declaring, inlined) : [read.Member]);
     }
 
     private bool IsOnLoop(EnumMember member)

@@ -135,6 +135,25 @@ public sealed class InheritedDropLifetimeTests
         Assert.Same(binding, owner);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnIsPatternHandsItsTemporaryToABindingWhoseDropIsInherited()
+    {
+        var type = f.Inheriting(isStruct: false);
+        var parent = ((ConcreteType)type).BaseType!;
+        var made = f.Call(new Method("Make", parent, [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink });
+        var binding = f.Local("f", type, OwnershipKind.Owned);
+        var taken = Ref(binding);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(
+            new IfStatement(Moving(made, binding), HandBuiltModel.Block(Run(f.Call(Taking(type), taken))), null)));
+
+        var handoff = Assert.Single(plan.Handoffs);
+        Assert.Same(binding, handoff.Site.Binding);
+        Assert.Same(made, handoff.Holder);
+        Assert.Equal([new LifetimeMark(binding, Owned: false)], plan.MarksAfter(taken));
+    }
+
     private Method Taking(MemberType type)
     {
         return new Method("Take", f.Void, [Owned("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };

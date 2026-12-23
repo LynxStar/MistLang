@@ -288,10 +288,15 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
         // C# compares more with an optional than Comparability lists, such as a constant with System.IComparable?.
-        // Those stay silent.
-        if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
+        // Those stay silent, so an optional is refused only where C# is certain to refuse the pattern.
+        if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
+        }
+
+        if(input is UnionType && !isNewtype)
+        {
+            return OptionalFinding(comparison, held, interner);
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
@@ -304,7 +309,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             var holds = isNewtype
                 ? comparison.Bound.Type is EnumType constant
                     && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
-                : Comparability.HoldsConstant(held, comparison.Bound, interner);
+                : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
             return holds
                 ? null
@@ -315,12 +320,36 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         {
             return ProgramAnalysisDiagnostics.PatternNotComparable;
         }
-        else if(!Comparability.Supports(comparison.Bound.Type))
+        else if(!Comparability.Supports(comparison.Bound.Type) || !Comparability.Represents(held, comparison.Bound))
         {
             return ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
 
         return null;
+    }
+
+    private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
+    {
+        var orders = comparison.Kind != ComparisonKind.Equal;
+
+        if(orders && !ReadsItsValue(held) && Comparability.IsReadAtRunTime(comparison.Bound))
+        {
+            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+        }
+
+        var meets = Comparability.MayReach(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
+
+        if(meets && !(orders && Comparability.IsUnordered(held)))
+        {
+            return null;
+        }
+
+        return orders && !Comparability.Supports(held) ? ProgramAnalysisDiagnostics.PatternNotComparable : ProgramAnalysisDiagnostics.PatternConstantMismatch;
+    }
+
+    private static bool ReadsItsValue(IMistType held)
+    {
+        return held is UnionType || Requirement.Unrefined(held) is EnumType { Assembly.HasMistSource: true };
     }
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)

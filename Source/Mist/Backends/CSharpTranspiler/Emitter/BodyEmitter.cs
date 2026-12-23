@@ -2649,6 +2649,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(matchedSubject is { } matched && UnknownUnions.Carrier(TypeNameEmitter.Closed(matched)) is not null
+            && UnknownUnions.Carrier(TypeNameEmitter.Closed(comparison.NarrowedType)) is { } union)
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(union, union.Name));
+            writer.Append("var _");
+            return;
+        }
+
         if(comparison.Kind != ComparisonKind.Equal)
         {
             writer.Append($"{MapComparison(comparison.Kind)} ");
@@ -2889,7 +2898,11 @@ internal static partial class BodyEmitter
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
-        var target = constructionFactory is not null
+        var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
+            && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
+        var target = creatingMethod is not null
+            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
@@ -2900,7 +2913,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        var callsFactory = constructionFactory is not null || constraintFactory;
+        var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
         if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {

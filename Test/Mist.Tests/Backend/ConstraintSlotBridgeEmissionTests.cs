@@ -86,6 +86,27 @@ public sealed class ConstraintSlotBridgeEmissionTests
         Assert.Equal(expected, Bridge(picker));
     }
 
+    [Theory]
+    [InlineData(false, false, false, "")]
+    [InlineData(false, true, false, "")]
+    [InlineData(true, false, false, "")]
+    [InlineData(true, true, false, "")]
+    [InlineData(true, true, true, "string Probe.IPicker.Pick<T>(T value) => this.Pick<T>(value);")]
+    public void ASlotAMappingAnswers_IsBridgedOnlyOnAStructThatListsTheAbstractAgainAndFillsIt(bool isStruct, bool listed, bool fills, string expected)
+    {
+        var contract = new AbstractType("IPicker", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var slot = Generic(contract, "T", "class");
+        ConcreteType mapping = isStruct ? HandBuiltModel.Struct("Picker") : HandBuiltModel.Class("Picker");
+        ConcreteType deriving = isStruct ? HandBuiltModel.Struct("Deriving") : HandBuiltModel.Class("Deriving");
+        _ = Generic(fills ? deriving : mapping, "U", "");
+        var other = DeclarationFragments.Method(mapping, "Other", built.Type("String"));
+        mapping.ConformancesList.Add(new ConformanceDeclaration(mapping, contract, "Probe", [new MethodMapping(other, slot, contract)], [], HandBuiltModel.Node()));
+        deriving.BaseType = mapping;
+        deriving.BaseAbstractTypes.Add(contract);
+
+        Assert.Equal(expected, Bridge(listed ? deriving : mapping));
+    }
+
     [Fact]
     public void AnInterfaceSlotDeclaresItsMethodTypeParametersConstraints()
     {
@@ -134,7 +155,7 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return method;
     }
 
-    private string Bridge(ClassType picker)
+    private string Bridge(ConcreteType picker)
     {
         var writer = new CSharpWriter();
         var any = false;

@@ -128,7 +128,7 @@ internal static class MethodEmitter
                 writer.WriteLine("finally");
                 using(writer.Block())
                 {
-                    writer.WriteLine("base.Drop();");
+                    writer.WriteLine(DropInsertion.TaskOfDrop(drop) is null ? "base.Drop();" : "await base.Drop();");
                 }
             }
             else if(method.Body is not null)

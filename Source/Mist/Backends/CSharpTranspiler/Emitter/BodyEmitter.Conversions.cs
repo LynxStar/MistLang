@@ -98,6 +98,12 @@ internal static partial class BodyEmitter
             ReportUnboundRefinement(asExpression.TargetType, asExpression.Refinement, asExpression.Node, diagnostics);
         }
 
+        if(asExpression.Kind is AsConversionKind.Narrowing && UnknownUnions.Carrier(asExpression.TargetType) is { } rebuilt)
+        {
+            writer.Append(RenderRebuilt(asExpression, rebuilt, diagnostics));
+            return;
+        }
+
         var accessor = Accessor(asExpression);
 
         if(checkedAtRuntime)
@@ -172,6 +178,16 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+    }
+
+    private static string RenderRebuilt(AsExpression asExpression, UnionType union, DiagnosticBag diagnostics)
+    {
+        var bound = new LocalVariable($"__as{asExpression.Node.Span.Start}", union);
+        var operand = Render(asExpression.Operand, diagnostics);
+        var held = UnknownUnions.Entering(asExpression.Operand, UnknownType.Instance, operand) ?? operand;
+        var test = RenderPatternCondition(new TypeTestPattern(asExpression.Node, union, bound), held, diagnostics);
+
+        return $"({test} ? ({TypeNameEmitter.Emit(asExpression.Type)}){bound.Name} : {DefaultSynthesis.Expression(asExpression.Type)})";
     }
 
     private static bool IsWidened(Expression value)

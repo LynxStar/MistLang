@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -53,6 +54,29 @@ public sealed class UniversalToStringInvariantCultureEmissionTests
     }
 
     [Theory]
+    [InlineData(false, "value.ToString();")]
+    [InlineData(true, "MistInvariant.Text(value);")]
+    public void ATypeNestedInAGenericIsClassifiedInACopyThatClosesTheGeneric(bool formattable, string expected)
+    {
+        var model = new HandBuiltModel();
+        var outer = HandBuiltModel.Class("Outer<>");
+        var parameter = new TypeParameter("T", 0, outer.Scope, outer);
+        outer.TypeParametersList.Add(parameter);
+        var node = SourceClass(formattable, outer);
+        var method = new Method("ToString", model.Type("String"), [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = new ExtensionBlock("self", "Standard", new Scope(null), new ExtensionBlockDeclarationNode())
+            {
+                ResolvedReceiverType = UnknownType.Instance,
+                CarrierName = "UnknownExtensions",
+            },
+        };
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [model.Type("Int32")]));
+
+        Assert.Equal(expected, Emit(node, method));
+    }
+
+    [Theory]
     [InlineData(1, "value.ToString(format);")]
     [InlineData(2, "value.ToString(format, provider);")]
     public void FormattingOverloadsKeepTheirExplicitArguments(int arity, string expected)
@@ -69,10 +93,9 @@ public sealed class UniversalToStringInvariantCultureEmissionTests
         Assert.False(InvariantCulture.Used());
     }
 
-    private static ClassType SourceClass(bool formattable)
+    private static ClassType SourceClass(bool formattable, ClassType? enclosing = null)
     {
-        var owner = HandBuiltModel.Class("Temp");
-        owner.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var owner = new ClassType("Temp", "Probe", new Scope(enclosing?.Scope), enclosing, null) { Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) };
         if(formattable)
         {
             owner.BaseAbstractTypes.Add(new AbstractType("IFormattable", "System", new Scope(null), null, null));

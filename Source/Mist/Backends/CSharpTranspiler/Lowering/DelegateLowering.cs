@@ -38,6 +38,18 @@ internal static class DelegateLowering
                 : null;
     }
 
+    /// <summary>
+    /// A type that remembers its CLR delegate is already that delegate in C#, and a lambda or a method group converts
+    /// by itself, so wrapping either would only change the identity of the delegate that arrives.
+    /// </summary>
+    public static bool CrossesEntering(Expression value, IMistType? slot)
+    {
+        return value is not (LambdaExpression or FunctionReferenceExpression)
+            && value.Type is not FunctionType { ClrDelegateType: not null }
+            && slot is not FunctionType { ClrDelegateType: not null }
+            && NeedsConstruction(value.Type, slot);
+    }
+
     private static bool IsNominal(IMistType type)
     {
         return type is not IFunctionType;

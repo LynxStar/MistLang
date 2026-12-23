@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -54,16 +53,7 @@ internal sealed partial class UnsafeReach
     private string Assigned(Property property, IMistType payload, string target, IMistType slot, string value)
     {
         var setter = accessors.Property(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, payload, result), isSetter: true);
-        var helper = accessors.Helper("Assigned", name =>
-        [
-            $"private static __T {name}<__TTarget, __T>(__TTarget target, __T value, {TypeNames.Of("System.Action")}<__TTarget, __T> set)",
-            "{",
-            "    set(target, value);",
-            "    return value;",
-            "}",
-        ]);
-
-        return $"{helper}<{TypeNameEmitter.Emit(payload)}, {TypeNameEmitter.Emit(slot)}>({target}, {value}, (__t, __v) => {setter}(__t, __v))";
+        return $"{Assigned(inPlace: false)}<{TypeNameEmitter.Emit(payload)}, object?, {TypeNameEmitter.Emit(slot)}>({target}, null, {value}, (__t, __k, __v) => {setter}(__t, __v))";
     }
 
     /// <summary>

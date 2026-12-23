@@ -30,6 +30,7 @@ internal static class DistinctDeclarations
             (FunctionType first, FunctionType second) => Among(first.ReturnType, second.ReturnType)
                 || AmongAny(first.ParameterTypes, second.ParameterTypes),
             (UnionType first, UnionType second) => !HoldsEach(first, second) || !HoldsEach(second, first),
+            (RefinedType first, RefinedType second) => first.SlotsApartFrom(second).Any(apart => apart is { Argument: LiftedType, Slot: LiftedType }),
             (DeclaredType first, DeclaredType second) => !NamesOneType(first, second),
             _ => false,
         };

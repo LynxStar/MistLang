@@ -87,7 +87,8 @@ internal static partial class TypeNameEmitter
             {
                 if(SlotRoutes.IsAnchored(slot))
                 {
-                    spelled.Add(whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal]));
+                    spelled.Add((asking ? UnknownClosings.StandIn(slot, constructed.TypeArguments[ordinal]) : null)
+                        ?? (whole ? SlotAnchors.Canonical(slot) : SlotAnchors.Carrier(slot, constructed.TypeArguments[ordinal])));
                 }
             }
             else if(!anchorsOnly)

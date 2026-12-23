@@ -1798,21 +1798,47 @@ until the owner rules on each:
   safe there, since a CLR body that hands back a zeroed reference hands back
   null. A struct closing is not: `ArrayPool<Cell<7>>.Shared.Rent(2)[0].Size()`
   prints 0 once `Cell` is value-routed, and any CLR generic may hand back a
-  zeroed value.
+  zeroed value. A parameter filled through an associated type is judged by the
+  type that fills it: `Rent<Source>()`, where `Rent<T>` passes `T.Item` to a
+  CLR generic and `Source` declares `type Item = Cell<7>`, is refused as
+  `Rent<Cell<7>>()` is where `Rent<T>` passes `T`.
 
 A struct closed with a plain type is safe there too, even where another closing
 gives its parameter a witness: `Tester<int>` has no slot to tell apart, so a
 zeroed one, whose hidden field is null, reads the shared witness of the plain
 type. The types that need a witness of their own, a value-routed declaration
-and a carried union, are marked in the C#, and a zeroed struct closed with one
-is given no answer. A program that routes no slot by value has no marks and
-keeps its C#.
+and a carried union, are marked in the C#, and a zeroed struct closed with a
+value-routed declaration is given no answer. A union that holds no slot has
+lost nothing: its carrier answers with the union's own witness, so a zeroed
+`Tester<int | string>` tests as a constructed one does. A carrier two unions
+share answers only where both ask the same question, which `int | string` and
+`ZeroOrPositiveInt | string` do not. None of this waits for a slot to be routed
+by value, since a union alone gives a parameter its witness. A program whose
+witnessed types are all classes has no marks and keeps its C#.
 
-`new T[k]` in a generic body also zeroes an ordinary struct whose declared
-default is not zero: `Blank<Pt>()` with `X = 5` prints 0 at ad262e7e, against
-definite-assignment Requirement 4.1b. The stamp a witness carries would fix
-it, and it changes the C# of existing programs, so it is a delivery of its
-own.
+The hidden field is not one the program declares, so it must not tell two
+structs apart that C# compares by their fields. A struct keeps its witness in a
+small struct of its own, whose equality and hash are those of the witness it is
+read as: a zeroed `Tester<int>` equals `new Tester<int>()`, and the witness is
+still stored as it came, with any stamp it carries.
+
+`new T[k]` in a generic body starts an ordinary struct from its declared
+default, as definite-assignment Requirement 4.1b asks: `Blank<Pt>()` with
+`X = 5` holds 5, whether or not another closing gives `T` a witness. The
+default comes from the holder kept for each C# type, `MistDefault<T>`, which a
+witness that carries no stamp reads too.
+
+A struct that holds a closing in a field, `struct CellHolder { Cell<7> cell; }`,
+mentions no slot, and its C# type alone decides its default. It takes no
+witness, and the same holder answers for it, so
+`Blank<CellHolder>()[1].cell.Size()` is 7 whatever else fills `T`.
+
+Requirement 4.1b is about arrays. A static with no initializer starts from the
+zero, so `static T Last` at `Pt` holds 0 as `static Pt Last` does, whatever
+other code creates. Only a slot the zero would lose is kept: at `CellHolder` a
+`static T Last` read through a witness has `cell.Size()` 7, as
+`static CellHolder Last` has. A private nested struct, which the shared lookup
+cannot name, is not kept there.
 
 The delivery hands in the list `SlotSensitivity` already implies, each entry
 marked as above: every reason a parameter is marked, and for each the way its

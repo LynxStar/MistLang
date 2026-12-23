@@ -60,6 +60,44 @@ public sealed class SpecializedSlotBaseEmissionTests
         _ = Assert.Single(lines, line => line == "ref int \u01C0Ref_Own { get; }");
     }
 
+    [Theory]
+    [InlineData("union", true)]
+    [InlineData("optional", true)]
+    [InlineData("parameter", false)]
+    public void TheBaseIsWrittenPerOrdinaryArgumentWhereAForwardedMemberHasNoSpellingOverAnOpenOne(string written, bool separate)
+    {
+        var built = slots.Refinements.Built;
+        var wide = Class("Wide<,>");
+        var ordinary = new TypeParameter("T", 0, wide.Scope, wide);
+        wide.TypeParametersList.Add(ordinary);
+        wide.TypeParametersList.Add(new TypeParameter("N", 1, wide.Scope, wide) { Domain = (MistType)slots.Int, IsDependent = true });
+        var text = built.Type("String");
+        var type = written switch
+        {
+            "union" => built.Interner.GetOrCreateUnionType([ordinary, text]),
+            "optional" => built.Interner.GetOrCreateUnionType([ordinary, built.Type("Void")]),
+            _ => ordinary,
+        };
+        _ = built.Interner.GetOrCreateUnionType([ordinary, text]);
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, Public) { DeclaringType = wide };
+        wide.FieldsList.Add(slot);
+        var number = new StructType("Int32", "Standard", null, null, null);
+        _ = slots.Closed(wide, number, slots.Literal(5));
+        _ = slots.Closed(wide, number, slots.Literal(6));
+        var truth = built.Type("Boolean");
+        var asked = slots.Closed(wide, truth, UnknownType.Instance);
+        var forwarded = new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance) { [wide] = [new Forwarded(slot, null)] };
+        using var routes = SlotRoutes.Enter(Array.Empty<TypeParameter>());
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        var closings = SlotBases.Separate(built.Interner, forwarded);
+        using var bases = SlotBases.Enter([wide], [], forwarded: forwarded, separate: closings);
+
+        Assert.Equal(separate ? 2 : 0, SlotBases.Separate(wide).Count);
+        Assert.Equal(separate ? "Probe.Wide\u01C02\u01C0Any__Standard_Boolean" : "Probe.Wide\u01C02\u01C0Any<bool>", SlotBases.Spelled(asked));
+        Assert.Equal(written == "union", built.Interner.UnionTypes.Any(union => union.Constituents.Contains(truth) && union.Constituents.Contains(text)));
+    }
+
     [Fact]
     public void AUnionHasNoCarrierWhereAConstituentIsSpelledDynamic()
     {

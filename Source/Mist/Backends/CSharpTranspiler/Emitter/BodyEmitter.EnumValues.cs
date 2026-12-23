@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
@@ -35,7 +34,7 @@ internal static partial class BodyEmitter
 
     private static void EmitUnderlying(Expression value, IMistType? underlying, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitEntering(value, ClrEnumNumber.Has(value.Type) ? underlying : null, writer, diagnostics);
+        EmitEntering(value, Unaliased(TypeNameEmitter.Closed(value.Type)) is EnumType ? underlying : null, writer, diagnostics);
     }
 
     private static string? DemandedVariant(MemberAccessExpression read)

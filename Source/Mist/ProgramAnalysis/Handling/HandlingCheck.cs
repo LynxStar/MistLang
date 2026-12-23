@@ -25,10 +25,11 @@ internal sealed record HandlingUse(HandlingKind Kind, ImmutableHashSet<Held> Hel
     public bool IsInOwnInstance { get; init; }
 }
 
-internal sealed class HandlingCheck(object member, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+internal sealed partial class HandlingCheck(object member, IReadOnlyList<object> roots, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
     Func<IMistType, IEnumerable<TypeParameter?>> formattedBy)
 {
     private readonly ForeignReads foreign = new(changeability);
+    private ImmutableHashSet<InstancePart>? unfollowed;
 
     public IEnumerable<HandlingUse> Of(object root)
     {
@@ -39,6 +40,38 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
     private IEnumerable<HandlingUse> At(object node)
     {
         return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(values.CallsAt(node).SelectMany(called => Passes(called, node as Expression)).Select(use => node is Expression call ? use with { Site = call.Node } : use));
+    }
+
+    /// <summary>
+    /// What a method called on this instance changes in one part of it. A part this body used where it is not followed, or let
+    /// unseen code reach, may have been put in any field, so each of those counts too.
+    /// </summary>
+    private ImmutableHashSet<Held> ReachedIn(InstancePart part)
+    {
+        var linked = values.LinkedTo([part]);
+
+        if(values.Stored.IsSubsetOf(linked))
+        {
+            return linked;
+        }
+
+        if(unfollowed is null)
+        {
+            unfollowed = [];
+            unfollowed = [.. roots.SelectMany(BodyWalker.DescendantsAndSelf).SelectMany(UsesElsewhere)
+                .Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held).Select(held => held.Source).OfType<InstancePart>()];
+        }
+
+        var isAnything = Unseen.Any(held => ReferenceEquals(held.Source, Held.Anything));
+        var reached = values.LinkedTo(unfollowed.Union(Unseen.Select(held => held.Source).OfType<InstancePart>()).Add(isAnything ? Held.This : part));
+
+        return reached.Union(values.Stored.Where(held => isAnything || Unseen.Any(handed => ReferenceEquals(handed.Source, held.Source))));
+    }
+
+    private IEnumerable<HandlingUse> UsesElsewhere(object node)
+    {
+        return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(values.CallsAt(node)
+            .SelectMany(called => HeldValues.IsOnOwnInstance(called) ? PassesArguments(called) : Passes(called, node as Expression)));
     }
 
     private ImmutableHashSet<Held> HeldBy(Expression value)
@@ -96,15 +129,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
 
     private IEnumerable<HandlingUse> Stores(object node)
     {
-        var stores = node switch
-        {
-            AssignmentExpression assignment => Deconstructions.Pairs(assignment),
-            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
-            CompoundAssignmentExpression compound => [(compound.Target, compound)],
-            _ => [],
-        };
-
-        foreach(var (target, value) in stores)
+        foreach(var (target, value) in StoresAt(node))
         {
             if(Written(target) is { } written)
             {
@@ -128,6 +153,17 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StoragesOf(target).Count > 0 };
             }
         }
+    }
+
+    private static IEnumerable<(Expression Target, Expression Value)> StoresAt(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression assignment => Deconstructions.Pairs(assignment),
+            SwapExpression or ReplaceExpression => Exchanges.Stores(node),
+            CompoundAssignmentExpression compound => [(compound.Target, compound)],
+            _ => [],
+        };
     }
 
     private HandlingUse? Written(Expression target)
@@ -168,6 +204,11 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
 
     private IEnumerable<HandlingUse> Passes(CalledMember called, Expression? at = null)
     {
+        return PassesArguments(called).Concat(ChangesInstance(called, at));
+    }
+
+    private IEnumerable<HandlingUse> PassesArguments(CalledMember called)
+    {
         foreach(var argument in called.Arguments)
         {
             if(argument.IsByWritableReference && Written(argument.Value) is { } written)
@@ -205,7 +246,10 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 }
             }
         }
+    }
 
+    private IEnumerable<HandlingUse> ChangesInstance(CalledMember called, Expression? at)
+    {
         if(called.Member is not Constructor && (called.RunsOnInstance || called.Building is not null) && (called.Receiver ?? at ?? called.Arguments.Select(argument => argument.Value).FirstOrDefault()) is { } receiver)
         {
             var own = OwnCopyOf(called);
@@ -230,10 +274,10 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 yield break;
             }
 
-            foreach(var misuse in signature.Misuses.Where(misuse => ReferenceEquals(misuse.Source, Held.This)))
-            {
-                yield return new HandlingUse(HandlingKind.Changed, Closed(misuse, called, own), receiver.Node, receiver.Node, receiver, $"call '{called.Name}'");
-            }
+            ImmutableHashSet<Held> changed = [.. signature.Misuses.SelectMany(misuse => misuse.Source is InstancePart part
+                ? Closed(misuse, called, HeldValues.IsOnOwnInstance(called) ? ReachedIn(part) : own) : [])];
+
+            yield return new HandlingUse(HandlingKind.Changed, changed, receiver.Node, receiver.Node, receiver, $"call '{called.Name}'");
         }
     }
 
@@ -242,7 +286,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
         var held = HeldBy(receiver);
 
         return held.IsEmpty || signatureOf(called) is not { } signature ? []
-            : signature.Misuses.Where(misuse => ReferenceEquals(misuse.Source, Held.This) && misuse.Kind is HandlingKind.Kept or HandlingKind.PassedOn)
+            : signature.Misuses.Where(misuse => misuse is { Source: InstancePart } && misuse.Kind is HandlingKind.Kept or HandlingKind.PassedOn)
                 .Select(misuse => new HandlingUse(HandlingKind.Changed, Closed(misuse, called, held), receiver.Node, receiver.Node, receiver, $"call '{called.Name}'"));
     }
 

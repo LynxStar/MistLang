@@ -175,7 +175,7 @@ internal static class StandardConversion
         return type is IFunctionType || MistType.StripArity(EmittedType.Definition(type)!.FullyQualifiedName) is "System.Func" or "System.Action";
     }
 
-    private static bool WidensNumerically(string from, string to)
+    internal static bool WidensNumerically(string from, string to)
     {
         var source = from switch
         {

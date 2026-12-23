@@ -281,6 +281,25 @@ public sealed class ClosingWitnessEmissionTests
     }
 
     [Fact]
+    public void AStampThatReadsTheWitnessOfTheCallingBodyIsNotAStaticLambda()
+    {
+        var (inner, i) = Owned("Inner");
+        var holder = GenericStruct("Holder<>");
+        var cell = HandBuiltSlots.Generic(HandBuiltModel.Struct("Cell<>"), "N", slots.Int);
+        holder.FieldsList.Add(new Field("cell", slots.Closed(cell, slots.Literal(4)), OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = holder });
+        using var routes = SlotRoutes.Enter([capacity, cell.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([t, i]);
+
+        string stamped(IMistType argument)
+        {
+            return Emit(Call(inner, [slots.Closed(holder, argument)], [HandBuiltRefinements.Local(UnknownType.Instance, "x")], [UnknownType.Instance]));
+        }
+
+        Assert.Contains(", __s => Probe.Holder<T>.__FromParts(__closing_T.Stamp(), ", stamped(t), StringComparison.Ordinal);
+        Assert.Contains(", static __s => Probe.Holder<Probe.Ring>.__CreateDefault(", stamped(slots.Closed(ring, slots.Literal(5))), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnOperatorReadsTheWitnessThroughTheOperandThatCarriesIt()
     {
         var less = new Operator(OperatorKind.LessThan, slots.Refinements.Bool, [new Parameter("left", slots.Closed(tester, t)), new Parameter("other", UnknownType.Instance)], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true })

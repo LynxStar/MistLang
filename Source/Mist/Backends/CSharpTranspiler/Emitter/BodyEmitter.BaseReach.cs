@@ -28,6 +28,9 @@ internal static partial class BodyEmitter
     private static HashSet<Expression>? located;
 
     [ThreadStatic]
+    private static Expression? copiedView;
+
+    [ThreadStatic]
     private static object? emitted;
 
     private static Reach? Based(object node)
@@ -275,7 +278,7 @@ internal static partial class BodyEmitter
 
     private static IDisposable? LocatingElement(Expression target)
     {
-        if((target is not IndexExpression element || !CopiesElement(element)) && BoxedTuples.Copied(target) is null)
+        if((target is not IndexExpression element || !CopiesElement(element)) && !ViewedStructs.Shares(target) && BoxedTuples.Copied(target) is null)
         {
             return null;
         }
@@ -309,6 +312,30 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(BoxedTuples.Copy(type, read.ToString(), expression is LocalReferenceExpression ? null : $"ǀt{expression.Node.Span.Start}"));
+        return true;
+    }
+
+    private static CopiedViewScope? CopyingView(Expression value)
+    {
+        var place = Unlocated(value);
+        return ViewedStructs.Shares(place) && !IsLocated(place) ? new CopiedViewScope(place) : null;
+    }
+
+    private static bool EmitViewCopy(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ReferenceEquals(copiedView, expression) || IsLocated(expression))
+        {
+            return false;
+        }
+
+        var read = new CSharpWriter();
+
+        using(new CopiedViewScope(null))
+        {
+            EmitDirect(expression, read, diagnostics);
+        }
+
+        writer.Append(ViewedStructs.Copy(read.ToString()));
         return true;
     }
 
@@ -443,7 +470,7 @@ internal static partial class BodyEmitter
             return LocatingElement(Unlocated(argument));
         }
 
-        if(Unlocated(argument) is not LocalReferenceExpression top || (!SlotBases.Copies(top) && BoxedTuples.Copied(top) is null))
+        if(Unlocated(argument) is not LocalReferenceExpression top || (!SlotBases.Copies(top) && !ViewedStructs.Shares(top) && BoxedTuples.Copied(top) is null))
         {
             return null;
         }
@@ -467,6 +494,21 @@ internal static partial class BodyEmitter
             }
 
             expression = next;
+        }
+    }
+
+    private sealed class CopiedViewScope : IDisposable
+    {
+        private readonly Expression? enclosing = copiedView;
+
+        public CopiedViewScope(Expression? place)
+        {
+            copiedView = place;
+        }
+
+        public void Dispose()
+        {
+            copiedView = enclosing;
         }
     }
 

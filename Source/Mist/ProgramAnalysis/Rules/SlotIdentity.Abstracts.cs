@@ -85,8 +85,8 @@ internal static partial class SlotIdentity
         }
 
         return into.Closings.Count == 0
-            ? SlotReads.Closing(source, closing.Definition) is { } reaching && reaching.TypeArguments.Count == closing.TypeArguments.Count && Pairs(reaching, closing).Any()
-            : into.Closings.Count > 1 || Pairs(into.Closings[0].Closing, closing).Any();
+            ? SlotReads.Closing(source, closing.Definition) is { } reaching && reaching.TypeArguments.Count == closing.TypeArguments.Count && OwesSlots(reaching, closing)
+            : into.Closings.Count > 1 || OwesSlots(into.Closings[0].Closing, closing);
     }
 
     private static UnprovenSlot Refusal(FactState state, UnprovenKind kind, IMistType target, Fitting fitting)

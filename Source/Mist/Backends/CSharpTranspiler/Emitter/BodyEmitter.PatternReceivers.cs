@@ -76,6 +76,8 @@ internal static partial class BodyEmitter
         Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
         bool readReceiver = false, bool copyOptional = false, bool retainOptional = false)
     {
+        using var copied = CopyingView(scrutinee);
+
         if(retainOptional)
         {
             var original = TemporaryName();

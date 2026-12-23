@@ -69,6 +69,27 @@ public sealed class ClrDefaultInterfaceProjectionTests(AmbientTypeProviderV2Inte
         Assert.All(restated, each => Assert.Equal("Mark", each.Slot.Name));
     }
 
+    [Fact]
+    public void AnInterfacesExplicitIndexer_IsRecordedAgainstTheOverloadItRestates()
+    {
+        var shelf = Interface("IShelf<>");
+        var restated = Interface("ILabelledShelf").NativeIndexerSetterOverridesList;
+
+        Assert.All(restated, each => Assert.Equal("Int32", Assert.Single(Assert.IsType<ConstructedType>(each.Closing).TypeArguments).Name));
+        Assert.All(restated, each => Assert.Contains(each.Slot, shelf.IndexersList));
+        Assert.Equal(["slot:True", "label:False"], restated.Select(each => $"{Assert.Single(each.Slot.ParametersList).Name}:{each.IsAbstract}").OrderDescending(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnIndexersInitAccessor_IsProjectedAsOne()
+    {
+        var shelf = (ClassType)fixture.Model.TypesByFQN["Mist.Tests.InteropFixtures.InitShelf"];
+
+        Assert.Equal(
+            ["label:False", "slot:True"],
+            shelf.IndexersList.Select(indexer => $"{Assert.Single(indexer.ParametersList).Name}:{indexer.Setter!.IsInit}").Order(StringComparer.Ordinal));
+    }
+
     private AbstractType Interface(string name)
     {
         return (AbstractType)fixture.Model.TypesByFQN[$"Mist.Tests.InteropFixtures.{name}"];

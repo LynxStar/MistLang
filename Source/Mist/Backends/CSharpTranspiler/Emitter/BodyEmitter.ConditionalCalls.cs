@@ -11,6 +11,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -35,8 +36,18 @@ internal static partial class BodyEmitter
             && OwnedTypes.IsValue(Requirement.Unrefined(Unaliased(payload)))
             && (ExtensionCalls.Carrier(method) is not null
                 ? StructReceivers.ByLocation(method)
-                : (method.SourceDeclaration ?? method).DeclaringType is StructType && StructReceivers.Level(method) == ThisTier.Borrowed
+                : (((method.SourceDeclaration ?? method).DeclaringType is StructType && StructReceivers.Level(method) == ThisTier.Borrowed)
+                        || WritesStoredPayload(call, method, receiver, payload))
                     && (!AwaitsConditionalArguments(call) || ResumesConditionalReceiver(receiver)));
+    }
+
+    private static bool WritesStoredPayload(InvocationExpression call, Method method, Expression receiver, IMistType payload)
+    {
+        return (method.SourceDeclaration ?? method).DeclaringType is StructType or AbstractType
+            && PurityJudge.DefinitionOf(payload) is not MemberType { IsReadonly: true }
+            && StructReceivers.Level(method) is ThisTier.None or ThisTier.Borrowed && !StructReceivers.KeepsReceiver(method)
+            && !NeedsWritableTemporary(Operands.Unwrapped(receiver))
+            && (PlanLocation(receiver).MayHoldSource || ChainedOptionalField(receiver, AwaitsConditionalArguments(call)) is not null);
     }
 
     private static IMistType? ConditionalPayload(Expression receiver)

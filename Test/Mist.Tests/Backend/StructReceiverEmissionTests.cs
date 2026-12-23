@@ -107,6 +107,37 @@ public sealed class StructReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData("struct", "(MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 ? __e1[0].Hit() : default(int?))")]
+    [InlineData("abstract", "(MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1 ? __e1[0].Hit() : default(int?))")]
+    [InlineData("keeps its receiver", "maybe?.Hit()")]
+    [InlineData("readonly struct", "maybe?.Hit()")]
+    [InlineData("readonly local", "maybe?.Hit()")]
+    [InlineData("temporary", "Make()?.Hit()")]
+    public void AnOrdinaryStructIsLentToAMemberThatMayWriteIt(string receiver, string expected)
+    {
+        var built = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var type = new StructType("S", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsReadonly = receiver == "readonly struct" } };
+        var integer = new StructType("Int32", "Standard", new Scope(null), null, null);
+        MemberType declaring = receiver == "abstract" ? new AbstractType("IHit", "Probe", new Scope(null), null, null) : type;
+        var hit = new Method("Hit", integer, [], default) { DeclaringType = declaring };
+        var optional = new UnionType([type, built.Type("Void")]);
+        var make = new Method("Make", optional, [], new MemberModifiers { IsStatic = true });
+        Expression maybe = receiver == "temporary"
+            ? new InvocationExpression(node, new MethodReferenceExpression(node, make), [], optional, make, [])
+            : CloneFragments.Ref(new LocalVariable("maybe", optional) { IsReadonly = receiver == "readonly local" });
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, maybe, "Hit", integer, isConditional: true), [],
+            new UnionType([integer, built.Type("Void")]), hit, []);
+        var signature = MemberSignature.Nothing with { Level = receiver == "abstract" ? ThisTier.Borrowed : ThisTier.None, Readonly = receiver == "keeps its receiver" };
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [hit] = signature },
+            new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
     [InlineData(false, "__e2[0].Bump(__e3)")]
     [InlineData(true, "GaugeExtensions.Bump(ref __e2[0], __e3)")]
     public void AConditionalCallReachesTheLocalPayloadAfterAnAwaitingArgument(bool extension, string presentCall)

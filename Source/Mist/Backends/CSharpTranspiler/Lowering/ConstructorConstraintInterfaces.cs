@@ -125,9 +125,13 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static string Arguments(ConstructorWitness witness)
     {
-        return string.Join(", ", witness.Factory.Select((type, i) => witness.Answer is { } answer
-            ? GenericReadonlyLoan.Lent(converted(type, i), answer.ParametersList[i], answer, witness.Declared[i])
-            : converted(type, i)));
+        var arguments = witness.Factory.Select((type, i) => witness.Constructor is { } constructor
+            ? GenericReadonlyLoan.Lent(converted(type, i), constructor.ParametersList[i], constructor, witness.Declared[i])
+            : converted(type, i));
+
+        return string.Join(", ", OverloadNames.Marker(witness.Constructor) is { } marker
+            ? arguments.Prepend(OverloadNames.MarkerArgument(marker))
+            : arguments);
 
         string converted(IMistType type, int i)
         {

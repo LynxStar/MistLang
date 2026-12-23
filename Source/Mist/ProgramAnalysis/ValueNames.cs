@@ -59,6 +59,7 @@ internal sealed class ValueNames
         if(owners.Count > 0 && Nodes.Any(node => Given(node).Any(given => IsTracked(given.Local) && (given.Owner is null || node is not (LocalDeclarationStatement or IsPatternExpression)))))
         {
             flow = new ValueFlow(this, body);
+            flow.Solve();
             holds = flow.Holds;
         }
     }
@@ -141,7 +142,8 @@ internal sealed class ValueNames
         if(member is Method nested && !ValueBody.IsMember(nested))
         {
             var outer = holds;
-            if(Under(reference => outer(reference) && flow?.HoldsAt(access, reference) != false, () => ReturnedWithin(nested, byReference)) is { } captured)
+            var isChained = returning.Count > 0;
+            if(Under(reference => (!isChained || outer(reference)) && flow?.HoldsAt(access, reference) != false, () => ReturnedWithin(nested, byReference)) is { } captured)
             {
                 return captured;
             }
@@ -171,6 +173,14 @@ internal sealed class ValueNames
         if(callee is null)
         {
             yield break;
+        }
+
+        if(callee.ClrReceiver is { Direction: ByRefDirection.Ref } && Operands.ReceiverOf((InvocationExpression)node) is { } lending)
+        {
+            foreach(var owner in Operands.Selected(lending).Select(PlaceOf).OfType<object>())
+            {
+                yield return (null, owner, true);
+            }
         }
 
         for(var i = 0; i < arguments.Count; i++)

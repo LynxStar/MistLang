@@ -51,6 +51,12 @@ internal static class IndexBinder
         var indexers = reachable.Count == 0 ? declared : reachable;
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
         var choice = indexers.Count == 0 ? null : tried?.Choice ?? Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
+
+        if(choice is not null && ArrayArguments.IsUnanswered(choice) && ArrayArguments.IsNonEmpty(index))
+        {
+            choice = Indexability.Select(indexers, receiver.Type, index, context, ctx, paths, retypesArrays: true);
+        }
+
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
         var arrayElement = Indexability.ArrayElement(Indexability.Unwrapped(receiver.Type));
@@ -160,7 +166,7 @@ internal static class IndexBinder
             }
         }
 
-        var settled = index is TupleLiteralExpression
+        var settled = index is TupleLiteralExpression or ArrayLiteralExpression
             ? ArgumentBinder.Settle([index], selected.ParametersList, choice.Substitution, ctx, context)[0]
             : index;
         var converted = ImplicitConversions.At(settled, parameterTypes.FirstOrDefault(), interner, (ctx.Scope, context));

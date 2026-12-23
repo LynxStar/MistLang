@@ -109,7 +109,7 @@ internal sealed class ConstraintClosureMap
 
 /// <param name="Signature">The declaration's, which names the interface.</param>
 /// <param name="Closed">The same signature as a closing use fills it.</param>
-internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Answer = null)
+internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null)
 {
     public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
         AppliedSlotLifts.Erased(type) is { } bound ? View(Declared[i], SlotLift.Definition(bound))

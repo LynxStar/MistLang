@@ -36,7 +36,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A default a struct reaches only through its base has a generated name, which a call on the struct uses. The struct may
 /// declare any member of the default's own name, and through the abstract C# runs the interface's body. For a default with
 /// the signature of a member of <c>object</c>, C# would take the member the struct inherits instead, so that one answers
-/// its closing explicitly.
+/// its closing explicitly, as does one <see cref="ReceiverDefaults"/> runs on the struct. A call Mist resolved to the default
+/// keeps the generated name beside an overload the struct declares, since C# would choose between the two again.
 /// </para>
 /// <para>
 /// C# never runs an interface's body for a ref struct, so each default one takes answers its closing. No Mist value holds a
@@ -145,7 +146,7 @@ internal static class DefaultMemberDuplication
                     var needsStorage = !isRefStruct && method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
                     restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage,
-                        AnswersClosing: (isRefStruct || HidesObjectMember(method, substitution)) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                        AnswersClosing: (isRefStruct || HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method, closing)) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
                     continue;
                 }
 
@@ -172,7 +173,9 @@ internal static class DefaultMemberDuplication
                 var selectedClosing = type is StructType ? closing : null;
                 if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
-                    if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)) && !QualifiedAnswers.AnsweredByWith(type, closing))
+                    if(type is StructType && !throughWith && (isRefStruct || HidesObjectMember(method, substitution)
+                            || (!DefaultSlots.IsDecidedByConstraints(type, method, closing) && ReceiverDefaults.RunOn(type, method, closing)))
+                        && !QualifiedAnswers.AnsweredByWith(type, closing))
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
@@ -231,7 +234,9 @@ internal static class DefaultMemberDuplication
                 if(inheritsClosing)
                 {
                     restated.Add(new RestatedDefault(method, path, closing,
-                        GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: hidesObjectMember || isRefStruct));
+                        GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
+                        AnswersClosing: hidesObjectMember || isRefStruct || (ReceiverDefaults.RunOn(type, method, closing) && !QualifiedAnswers.AnsweredByWith(type, closing)
+                            && !AnswersInterface(type, closing, method, substitution, declared, restated))));
                 }
                 else if(ClaimsRestatement(type, method, substitution, declared, restated))
                 {

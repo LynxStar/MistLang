@@ -175,6 +175,40 @@ public sealed class ConformanceInitAccessorTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("readonly struct", false, "set", true, true)]
+    [InlineData("readonly struct", true, "set", true, true)]
+    [InlineData("readonly struct", false, "set", false, false)]
+    [InlineData("readonly struct", true, "set", false, false)]
+    [InlineData("readonly struct", false, "get", true, false)]
+    [InlineData("readonly struct", true, "get", true, false)]
+    [InlineData("struct", false, "set", true, false)]
+    [InlineData("struct", true, "set", true, false)]
+    [InlineData("class", false, "set", true, false)]
+    public void AReadonlyStructsAutomaticSetterDoesNotAnswerASetSlot(string kind, bool isInherited, string required, bool isAuto, bool refused)
+    {
+        var contract = fragment.Abstract("IContract");
+        contract.PropertiesList.Add(Automatic(contract, required == "set" ? new PropertyAccessor { IsAuto = true } : null));
+        var thing = Type(kind, "Thing", native: false);
+        var declaring = isInherited ? fragment.Struct("Base") : thing;
+        declaring.BaseAbstractTypes.Add(contract);
+        thing.BaseType = isInherited ? declaring : null;
+        declaring.PropertiesList.Add(Automatic(declaring, new PropertyAccessor { IsAuto = isAuto, Body = isAuto ? null : HandBuiltModel.Block() }));
+
+        Assert.Equal(refused ? ["MIST0188"] : [], fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
+    private Property Automatic(MemberType owner, PropertyAccessor? setter)
+    {
+        return new Property("Label", fragment.Built.Type("String"), DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = setter,
+        };
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("nothing", 1)]
     [InlineData("a native base", 0)]
     [InlineData("a native base below the indexer's", 0)]

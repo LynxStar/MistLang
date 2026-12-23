@@ -21,7 +21,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null,
-        bool packs = false, IReadOnlySet<int>? exact = null, Expression? receiver = null)
+        bool packs = false, IReadOnlySet<int>? exact = null, Expression? receiver = null,
+        bool initializes = false)
     {
         if(callee?.SourceDeclaration is not null)
         {
@@ -45,7 +46,7 @@ internal static partial class BodyEmitter
             : exact?.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
             : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
-        var dispatched = arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
+        var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;
         var written = 0;
         for(var i = 0; i < count; i++)
@@ -86,6 +87,9 @@ internal static partial class BodyEmitter
             }
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
+            var taking = parameter ?? (collected is var (last, _) && index > last ? parameters![last] : null);
+            var bound = initializes && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
+            writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {
                 writer.Append($"{construction}.Argument({i}, ");
@@ -112,6 +116,8 @@ internal static partial class BodyEmitter
                     writer.Append($", ref {flag ?? $"{construction}.Fallback({i})"}");
                 }
             }
+
+            writer.Append(bound is null ? "" : ")");
         }
 
         if(collection is not null && collected is var (first, _))
@@ -327,6 +333,13 @@ internal static partial class BodyEmitter
         if(parameter is not null && OverloadPinning.CastForSwitch(argument, parameter, closedTarget ?? parameter.Type, callee) is { } chosen)
         {
             EmitPinnedArgument(argument, closedTarget ?? parameter.Type, chosen, writer, diagnostics);
+            return;
+        }
+
+        if(parameter is not null && callee is not null && arguments is not null
+            && OverloadPinning.CastBesideConstant(arguments, index, callee) is { } widened)
+        {
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, widened, writer, diagnostics);
             return;
         }
 

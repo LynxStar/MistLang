@@ -95,6 +95,27 @@ public sealed class ExitDropEndedValueTests
         Assert.Contains(exits, exit => exit.Name == "binding" && ReferenceEquals(exit.At, pattern.Node));
     }
 
+    [Theory]
+    [InlineData("if", true, 1)]
+    [InlineData("switch", true, 1)]
+    [InlineData("if", false, 0)]
+    [InlineData("switch", false, 0)]
+    public void APatternsNameForARelevantCallResultIsAnExitDrop(string form, bool fresh, int drops)
+    {
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        Expression matched = fresh ? f.Call(new Method("MakeShared", f.Shared, [], new MemberModifiers { IsStatic = true })) : Ref(f.Local("kept", f.Shared));
+        var zero = HandBuiltModel.Literal(f.Int32, 0);
+        Statement statement = form == "if"
+            ? new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), matched, pattern, f.Boolean), HandBuiltModel.Block(), null)
+            : Return(new SwitchExpression(HandBuiltModel.Node(), matched, [new SwitchArm(HandBuiltModel.Node(), pattern, null, zero)], f.Int32));
+
+        var exits = PurityJudge.ExitDropEffects(HandBuiltModel.Block(statement), member: null).Where(exit => ReferenceEquals(exit.At, pattern.Node)).ToList();
+
+        Assert.Equal(drops, exits.Count);
+        Assert.All(exits, exit => Assert.Same(f.Shared.MethodsList.Single(method => method.Name == "Drop"), exit.Drop));
+    }
+
     [Fact]
     public void AFreshReceiverOfAStatementIsOneLentReceiverExitDrop()
     {

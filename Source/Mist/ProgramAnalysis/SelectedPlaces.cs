@@ -10,10 +10,9 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// A selection (switch, coalescing) forwards one of several values without owning any, so a reader looks through it to
-/// the value each arm selects, as <see cref="Operands.Unwrapped"/> looks through a transparent conversion. A selection
-/// whose arms all name one place IS that place; one whose arms disagree, or that selects a fresh value, has no single
-/// place and stays as it is. A place is a local followed by the fields that hold an owned object or a resource.
+/// A selection (switch, coalescing) owns none of the values it forwards, so one whose arms all name one place IS that
+/// place; one whose arms disagree, or that selects a fresh value, has no single place and stays as it is. A place is a
+/// local followed by the fields that hold an owned object or a resource.
 /// </summary>
 internal static class SelectedPlaces
 {

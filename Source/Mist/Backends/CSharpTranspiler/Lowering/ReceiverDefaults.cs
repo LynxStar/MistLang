@@ -15,21 +15,21 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Whether a struct answers its closing with its own copy of a default. Through a type parameter C# runs the interface's
 /// body on a boxed copy, so a default that uses its receiver has to run on the struct for a write to last. The
 /// interface's body stays where the copy would run differently: it hands out <c>this</c>, which is the caller's box in
-/// the interface and a new one on the struct, it names something only the place around the abstract reaches, or it calls
-/// another default of which either is true.
+/// the interface and a new one on the struct, it names something only the place around the abstract reaches, C# could take
+/// another member of the struct for one it uses (<see cref="ReceiverRivals"/>), or it calls another default of which any is true.
 /// </summary>
 internal static class ReceiverDefaults
 {
     private static readonly ConditionalWeakTable<Method, Uses> Known = [];
 
-    public static bool RunOn(ConcreteType type, Method method)
+    public static bool RunOn(ConcreteType type, Method method, IMistType closing)
     {
         return type is StructType { IsReadonly: false, IsRef: false } structure && !method.Modifiers.IsReadonly
             && Known.GetValue(method, Survey).ReachesReceiver
-            && KeepsMeaning(structure, method, new HashSet<Method>(ReferenceEqualityComparer.Instance));
+            && KeepsMeaning(structure, method, closing, new HashSet<Method>(ReferenceEqualityComparer.Instance));
     }
 
-    private static bool KeepsMeaning(StructType structure, Method method, HashSet<Method> visited)
+    private static bool KeepsMeaning(StructType structure, Method method, IMistType closing, HashSet<Method> visited)
     {
         if(!visited.Add(method))
         {
@@ -40,7 +40,9 @@ internal static class ReceiverDefaults
         return !AsyncPromotion.EmitsAsync(method) && !uses.HandsOutReceiver
             && uses.Types.TrueForAll(type => CopyVisibility.Names(structure, type))
             && uses.Members.TrueForAll(member => CopyVisibility.Names(structure, member.Access, member.Owner))
-            && uses.Defaults.TrueForAll(called => KeepsMeaning(structure, called, visited));
+            && uses.Defaults.TrueForAll(called => KeepsMeaning(structure, called, closing, visited))
+            && !uses.Calls.Exists(call => ReceiverRivals.Any(structure, closing, call.Method!, call.Arguments))
+            && !uses.Indexes.Exists(access => ReceiverRivals.Any(structure, closing, access));
     }
 
     private static Uses Survey(Method method)
@@ -48,6 +50,8 @@ internal static class ReceiverDefaults
         var nodes = BodyWalker.DescendantsAndSelf(method.Body!).ToList();
         var receivers = nodes.Select(Receiver).OfType<ThisExpression>().ToHashSet<object>(ReferenceEqualityComparer.Instance);
         var members = nodes.SelectMany(Members).ToList();
+        var calls = nodes.OfType<InvocationExpression>().Where(call => call.Method is { DeclaringType: not null, DeclaringBlock: null, Modifiers.IsStatic: false }
+            && QualifiedCall.OnSelf(Operands.ReceiverOf(call))).ToList();
 
         return new Uses(
             ThisReach.Reaches(method.Body!),
@@ -55,9 +59,9 @@ internal static class ReceiverDefaults
                 || (node is LambdaExpression or AsyncBlockExpression or FunctionReferenceExpression && ThisReach.Reaches(node))),
             [.. nodes.SelectMany(NestedUnionDependencies.NamedTypes).Concat(members.Select(member => member.Owner)).OfType<IMistType>().Distinct()],
             [.. members.Where(member => member.Access is Accessibility.Private or Accessibility.Protected).Distinct()],
-            [.. nodes.OfType<InvocationExpression>().Where(call => QualifiedCall.OnSelf(Operands.ReceiverOf(call)))
-                .Select(call => call.Method?.SourceDeclaration ?? call.Method).OfType<Method>()
-                .Where(called => called is { Body: not null, Modifiers.IsStatic: false, DeclaringType: AbstractType }).Distinct()]);
+            [.. calls.Select(call => call.Method!.SourceDeclaration ?? call.Method!).Where(called => called is { Body: not null, DeclaringType: AbstractType }).Distinct()],
+            calls,
+            [.. nodes.OfType<IndexExpression>().Where(access => access.Receiver is ThisExpression)]);
     }
 
     private static Expression? Receiver(object node)
@@ -97,8 +101,8 @@ internal static class ReceiverDefaults
         {
             FieldResult found => Levels(found.Field),
             PropertyResult found => Levels(found.Property),
-            Method method => [(method.Modifiers.Accessibility, method.DeclaringType)],
-            Field field => [(field.Modifiers.Accessibility, field.DeclaringType)],
+            Method method => [(Reach(method.Modifiers.Accessibility, method.Modifiers), method.DeclaringType)],
+            Field field => [(Reach(field.Modifiers.Accessibility, field.Modifiers), field.DeclaringType)],
             Property property => Levels(property.Modifiers, property.DeclaringType, property.Getter, property.Setter),
             Indexer indexer => Levels(indexer.Modifiers, indexer.DeclaringType, indexer.Getter, indexer.Setter),
             _ => [],
@@ -107,9 +111,15 @@ internal static class ReceiverDefaults
 
     private static IEnumerable<(Accessibility Access, MistType? Owner)> Levels(MemberModifiers modifiers, MistType? owner, params PropertyAccessor?[] accessors)
     {
-        return accessors.Select(accessor => accessor?.OwnModifiers).Prepend(modifiers).OfType<MemberModifiers>().Select(each => (each.Accessibility, owner));
+        return accessors.Select(accessor => accessor?.OwnModifiers).Prepend(modifiers).OfType<MemberModifiers>().Select(each => (Reach(each.Accessibility, modifiers), owner));
+    }
+
+    private static Accessibility Reach(Accessibility declared, MemberModifiers member)
+    {
+        return declared is Accessibility.Protected && !member.IsStatic ? Accessibility.Private : declared;
     }
 
     private sealed record Uses(
-        bool ReachesReceiver, bool HandsOutReceiver, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults);
+        bool ReachesReceiver, bool HandsOutReceiver, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults,
+        List<InvocationExpression> Calls, List<IndexExpression> Indexes);
 }

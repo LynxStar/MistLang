@@ -56,7 +56,7 @@ public sealed class ReceiverDefaultsTests
             _ => Call(Default("Inner", Call(take, null, self))),
         };
 
-        Assert.Equal(runs, ReceiverDefaults.RunOn(Conformer(nested: false), Default("Label", value)));
+        Assert.Equal(runs, ReceiverDefaults.RunOn(Conformer(nested: false), Default("Label", value), contract));
     }
 
     [Theory]
@@ -94,7 +94,31 @@ public sealed class ReceiverDefaultsTests
             _ => Call(Default("Inner", Call(secret))),
         };
 
-        Assert.Equal(runs, ReceiverDefaults.RunOn(Conformer(nested), Default("Label", Call(next), value)));
+        Assert.Equal(runs, ReceiverDefaults.RunOn(Conformer(nested), Default("Label", Call(next), value), contract));
+    }
+
+    [Theory]
+    [InlineData("static method", true)]
+    [InlineData("method", false)]
+    [InlineData("field", false)]
+    [InlineData("property", false)]
+    public void AProtectedInstanceMemberIsOutOfReachOfAStructInADerivedClass(string named, bool runs)
+    {
+        var hidden = Restricted(Accessibility.Protected);
+        var instance = new DefaultExpression(Node(), outer);
+        Expression value = named switch
+        {
+            "static method" => Call(Declare(outer, "Secret", hidden with { IsStatic = true })),
+            "method" => Call(Declare(outer, "Secret", hidden), instance),
+            "field" => new MemberAccessExpression(Node(), instance, "secret", integer,
+                member: new FieldResult(new Field("secret", integer, OwnershipKind.Unrestricted, hidden) { DeclaringType = outer }, outer, [])),
+            _ => new MemberAccessExpression(Node(), instance, "Secret", integer,
+                member: new PropertyResult(new Property("Secret", integer, hidden) { DeclaringType = outer, Getter = new PropertyAccessor { IsAuto = true } }, outer, [])),
+        };
+        var structure = new StructType("Taking", "Probe", new Scope(null), Class("Derived", outer), null) { Modifiers = Public };
+        structure.BaseAbstractTypes.Add(contract);
+
+        Assert.Equal(runs, ReceiverDefaults.RunOn(structure, Default("Label", Call(next), value), contract));
     }
 
     private static MemberModifiers Restricted(Accessibility access)

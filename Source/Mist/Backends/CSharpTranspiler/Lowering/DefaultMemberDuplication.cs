@@ -103,7 +103,7 @@ internal static class DefaultMemberDuplication
                     var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
                     restated.Add(new RestatedDefault(method, path, closing, GeneratedName: name, NeedsAsyncStorage: needsStorage,
-                        AnswersClosing: (HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method)) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
+                        AnswersClosing: (HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method, closing)) && !AnswersInterface(type, closing, method, substitution, declared, restated)));
                     continue;
                 }
 
@@ -130,7 +130,7 @@ internal static class DefaultMemberDuplication
                 var selectedClosing = type is StructType ? closing : null;
                 if(throughWith || split || DefaultSlots.CompetingClosings(type, method, selectedClosing).Count > 1)
                 {
-                    if(type is StructType && !throughWith && (HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method)) && !QualifiedAnswers.AnsweredByWith(type, closing))
+                    if(type is StructType && !throughWith && (HidesObjectMember(method, substitution) || ReceiverDefaults.RunOn(type, method, closing)) && !QualifiedAnswers.AnsweredByWith(type, closing))
                     {
                         restated.Add(new RestatedDefault(method, path, closing,
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
@@ -169,7 +169,7 @@ internal static class DefaultMemberDuplication
                 {
                     restated.Add(new RestatedDefault(method, path, closing,
                         GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"),
-                        AnswersClosing: hidesObjectMember || (ReceiverDefaults.RunOn(type, method) && !QualifiedAnswers.AnsweredByWith(type, closing)
+                        AnswersClosing: hidesObjectMember || (ReceiverDefaults.RunOn(type, method, closing) && !QualifiedAnswers.AnsweredByWith(type, closing)
                             && !AnswersInterface(type, closing, method, substitution, declared, restated))));
                 }
                 else if(!ClaimsRestatement(type, method, substitution, declared, restated)

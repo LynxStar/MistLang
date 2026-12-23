@@ -57,6 +57,33 @@ public sealed class BoundSlotsTests
         Assert.Equal([left, right], BoundSlots.CompetingBounds(Bounded(child), slot));
     }
 
+    [Theory]
+    [InlineData(false, "MIST0638")]
+    [InlineData(true, null)]
+    public void AValueHeldAsAnAbstract_IsAmbiguousOnlyWhereItDeclaresNoNearerSlot(bool nearer, string? expected)
+    {
+        var slot = Slot(left, defaults: true);
+        _ = Slot(right, defaults: true);
+        var child = fragment.Abstract("IChild");
+        child.BaseAbstractTypes.AddRange([left, right]);
+        var called = nearer ? Slot(child) : slot;
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(child), "Size", number);
+
+        Assert.Equal(expected, Refusal(new InvocationExpression(HandBuiltModel.Node(40), access, [], number, called, [])));
+        Assert.Empty(BoundSlots.CompetingBounds(left, slot));
+    }
+
+    [Fact]
+    public void AGenericAbstractInheritingOneAbstractAtTwoClosings_IsAmbiguousWhenHeld()
+    {
+        var shape = new QualifiedFixture();
+        var name = QualifiedFixture.Default(shape.Contract, "Name", shape.Text);
+        var child = Generic(shape, "IChild");
+        child.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+
+        Assert.Equal([shape.OfInt, shape.OfText], BoundSlots.CompetingBounds(Closed(shape, child), name));
+    }
+
     [Fact]
     public void OneAbstractAtTwoClosings_IsAmbiguousOnlyWhereTheClosedSignaturesAgree()
     {

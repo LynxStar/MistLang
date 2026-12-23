@@ -4,6 +4,8 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -48,7 +50,7 @@ internal sealed class OverloadNames : IDisposable
     {
         var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
 
-        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types);
+        return Enter(Families(types, SourceTypes.ExtensionsOf(model)), types, ErasedConstraints.Rechosen(model, types));
     }
 
     public static IEnumerable<IEnumerable<Method>> Families(IReadOnlyList<MemberType> types, IEnumerable<ExtensionBlock> blocks)
@@ -58,7 +60,7 @@ internal sealed class OverloadNames : IDisposable
             .Concat(blocks.Select(block => (IEnumerable<Method>)block.MethodsList));
     }
 
-    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null)
+    public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null, IEnumerable<Method>? rechosen = null)
     {
         // C# overloads on no nullable annotation, so string and string? coincide.
         using var unannotated = TypeNameEmitter.Oblivious();
@@ -71,6 +73,11 @@ internal sealed class OverloadNames : IDisposable
             {
                 names[method] = name;
             }
+        }
+
+        foreach(var slot in rechosen ?? [])
+        {
+            names[slot] = $"{names.GetValueOrDefault(slot) ?? Named(slot)}{Mark}{Encoded(slot.DeclaringType!.FullyQualifiedName)}";
         }
 
         foreach(var type in types ?? [])
@@ -178,6 +185,17 @@ internal sealed class OverloadNames : IDisposable
     {
         var declared = method?.SourceDeclaration ?? method;
         return declared is null ? null : current?.Distinct(declared) ?? declared.ConstraintOverloadName;
+    }
+
+    public static string Answered(Method qualified, IMistType closing)
+    {
+        var construction = closing as ConstructedType;
+        var slot = current is { names.Count: > 0 } table && (construction?.Definition ?? closing) is AbstractType contract
+            ? contract.MethodsList.Find(candidate => candidate.Name == qualified.Name && table.names.ContainsKey(candidate)
+                && SlotSignatures.Answers(candidate, qualified, TypeSubstitution.ForReceiver(construction), TypeSubstitution.Empty, interner: null))
+            : null;
+
+        return Of(slot) ?? qualified.Name;
     }
 
     // A conformance mapping's slot, closed at the abstract's arguments, is a copy that names no source declaration.

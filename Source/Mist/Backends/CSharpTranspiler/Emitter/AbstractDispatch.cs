@@ -96,7 +96,7 @@ internal static partial class AbstractDispatch
         var kept = route is null || routing is not { } routes ? [] : routes.Kept[method.SourceDeclaration ?? method];
         var factories = routing is { } routed ? KeptFactories(kept, routed.Closing) : [];
         return [.. kept.Select(parameter => $"default({TypeNameEmitter.Emit(parameter)})!"), .. ConstructorWitnesses.Arguments(factories, closing),
-            .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => AbstractClosingEmitter.Read(closing, slot, read, diagnostics))];
+            .. AbstractClosingEmitter.Slots(closing.Definition).Select(slot => ReadSlot(closing, slot, Held(receiver, enclosing), read, diagnostics))];
     }
 
     public static bool ReadsReceiver(Method method, Expression receiver, IMistType? selected)

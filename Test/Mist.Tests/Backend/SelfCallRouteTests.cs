@@ -46,6 +46,20 @@ public sealed class SelfCallRouteTests
         Assert.DoesNotContain(lines, line => line.Contains("this.Size(", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallOnAConcreteReceiverReadsTheRunTimeSlotTheTypeStores(bool structure)
+    {
+        var flex = (ConcreteType)HandBuiltSlots.Generic(structure ? HandBuiltModel.Struct("Flex<>") : HandBuiltModel.Class("Flex<>"), "M", slots.Int);
+        var m = flex.TypeParametersList[0];
+        flex.BaseAbstractTypes.Add(slots.Closed(sized, m));
+        var held = slots.Closed(flex, slots.Capture(new LocalVariable("k", slots.Int)).Value);
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        Assert.Equal(["o.__M"], AbstractDispatch.Values(size, HandBuiltRefinements.Local(held, "o"), enclosing: null, diagnostics: null));
+    }
+
     private (AbstractType Type, TypeParameter Slot, Method Member) Sized(string name, string member)
     {
         var type = (AbstractType)HandBuiltSlots.Generic(new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public }, "N", slots.Int);

@@ -1835,7 +1835,10 @@ still stored as it came, with any stamp it carries.
 default, as definite-assignment Requirement 4.1b asks: `Blank<Pt>()` with
 `X = 5` holds 5, whether or not another closing gives `T` a witness. The
 default comes from the holder kept for each C# type, `MistDefault<T>`, which a
-witness that carries no stamp reads too.
+witness that carries no stamp reads too. A witness built for a struct or a
+tuple that declares a default carries that default, because the holder cannot
+name a captured value the C# type spells: with `struct Top<U> { int N = 7; }`,
+`Blank<Top<Cell<n>>>()` holds 7. Only an array or a stack allocation reads it.
 
 A struct that holds a closing in a field, `struct CellHolder { Cell<7> cell; }`,
 mentions no slot, and its C# type alone decides its default. It takes no

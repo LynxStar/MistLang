@@ -56,6 +56,9 @@ internal sealed partial class ClosingWitnesses : IDisposable
     [ThreadStatic]
     private static bool describes;
 
+    [ThreadStatic]
+    private static bool declares;
+
     private readonly HashSet<TypeParameter> witnessed;
 
     private readonly HashSet<TypeParameter> factored;
@@ -144,6 +147,13 @@ internal sealed partial class ClosingWitnesses : IDisposable
     {
         used = false;
         describes = false;
+        declares = false;
+    }
+
+    public static string Declaring(string create)
+    {
+        declares = true;
+        return $" {{ Declared = {create} }}";
     }
 
     public static bool Used()

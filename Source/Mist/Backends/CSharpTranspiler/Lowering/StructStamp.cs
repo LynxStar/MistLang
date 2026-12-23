@@ -16,6 +16,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class StructStamp
 {
+    [ThreadStatic]
+    private static bool building;
+
     public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
     {
         return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static);
@@ -36,6 +39,15 @@ internal static class StructStamp
         }
 
         return Needed(closed) ? Build(closed, diagnostics, use) : null;
+    }
+
+    /// <summary>
+    /// What a default that starts a witnessed parameter's storage reads while an element's stamp is built: the parameter
+    /// has no default of its own in C#, and without one the struct around it would lose the defaults it declares.
+    /// </summary>
+    public static string? Supplied(IMistType type)
+    {
+        return building && type is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter) ? $"() => {Witnessed(parameter, Use.Element)}" : null;
     }
 
     public static string WithFactories(IMistType element, DiagnosticBag diagnostics)
@@ -162,8 +174,23 @@ internal static class StructStamp
         return type switch
         {
             ITupleType tuple => Tuple(type, [.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Part(element, diagnostics, use))]),
-            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, use),
+            _ => Default(type, use) ?? FromParts(type, diagnostics, use),
         };
+    }
+
+    private static string? Default(IMistType type, Use use)
+    {
+        var enclosing = building;
+        building = use == Use.Element && DeclaredZero.Declares(type);
+
+        try
+        {
+            return DefaultSynthesis.Expression(type);
+        }
+        finally
+        {
+            building = enclosing;
+        }
     }
 
     private static string Tuple(IMistType type, string[] parts)

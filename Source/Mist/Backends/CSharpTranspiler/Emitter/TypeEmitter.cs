@@ -81,9 +81,8 @@ internal static partial class TypeEmitter
 
         if(type is StructType)
         {
-            // Half of the offset guarantee FlattenedStruct.Fields describes; the field order is the
-            // other half. Named through TypeNames rather than importing InteropServices, which would
-            // add a using to every emitted file for the sake of the ones declaring a struct.
+            // A request, not an offset guarantee: see FlattenedStruct.Fields. Named through TypeNames
+            // because importing InteropServices would add a using to every emitted file.
             writer.WriteLine(
                 $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
@@ -510,11 +509,6 @@ internal static partial class TypeEmitter
         }
     }
 
-    /// <summary>
-    /// The static abstract member that satisfies a synthesized constructor constraint interface: an
-    /// ordinary constructor call, which is what lets the constraint be granted without the CLR
-    /// needing a way to invoke a type parameter's constructor.
-    /// </summary>
     private static void EmitConstraintFactory(
         MemberType type, ConstructorWitness witness, CSharpWriter writer)
     {

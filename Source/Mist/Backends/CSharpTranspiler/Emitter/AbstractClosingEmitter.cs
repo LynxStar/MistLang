@@ -10,13 +10,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// The closing a value held as a value-routed abstract holds, found again at each use (runtime-dependent-values
 /// design, <em>Identity by value: unions and abstracts</em>). The abstract is one C# interface for every closing,
-/// so it carries no slot value: it declares a hidden test, <c>__Fits</c>, which counts the object's closings a
+/// so it carries no slot value. It declares a hidden test, <c>__Fits</c>, which counts the object's closings a
 /// predicate over the slot values admits, and for each slot a hidden read answering that slot of the closing the
-/// predicate admits. Each class or struct that implements the abstract answers both for all of its closings,
-/// those it inherits included. A use passes the predicate of the closing written where it stands, the predicate
-/// a test against a refinement emits: a test passes on exactly one closing (Requirement 11.6), and a read through
-/// a value finds the one closing it holds (Requirement 11.2). A slot written with a literal or a dependent
-/// parameter is that one value and is read as it.
+/// predicate admits. A use passes the predicate of the closing written where it stands: a test passes on exactly
+/// one closing (Requirement 11.6), and a read through a value finds the one closing it holds (Requirement 11.2).
 /// </summary>
 internal static class AbstractClosingEmitter
 {

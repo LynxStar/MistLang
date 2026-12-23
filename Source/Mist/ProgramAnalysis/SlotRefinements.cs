@@ -9,14 +9,12 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// What Stage 5 hands the backend with the model: the refinement each capture stands for where it is declared,
-/// which is where the test, creation or type argument that wrote it runs (runtime-dependent-values design,
-/// <em>Testing against a closing</em>), and what a refinement slot argument's predicate admits. The backend
-/// emits a test's slot check from it and works out no fact itself. Each answer lies inside the slot's domain,
-/// with an end the domain already imposes left open unless the answer there is one value, which a bool slot can only
-/// be compared with. A capture whose body was never solved has nothing kept,
-/// and the backend refuses to guess one. Beside them, the unrefined constituent an unproven value enters a union as,
-/// where C# would convert the value to a refined one.
+/// What Stage 5 hands the backend, which works out no fact itself: the refinement each capture stands for where it is
+/// declared, which is where the test, creation or type argument that wrote it runs (runtime-dependent-values design,
+/// <em>Testing against a closing</em>), and what a refinement slot argument's predicate admits. An end the slot's domain
+/// already imposes is left open, unless the answer is one value: a bool slot can only be compared with a value. A capture
+/// whose body was never solved has nothing kept, and the backend refuses to guess one. <see cref="EnteredAs"/> is the
+/// unrefined constituent an unproven value enters a union as, where C# would convert the value to a refined one.
 /// </summary>
 internal sealed class SlotRefinements
 {

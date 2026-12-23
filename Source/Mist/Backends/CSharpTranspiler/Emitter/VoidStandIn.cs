@@ -3,10 +3,8 @@ using Mist.Backends.CSharpTranspiler.Naming;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Standard.Void's CLR shape, supplied by the backend rather than emitted from Void.mist. What keeps
-/// it here is not the intrinsic rule -- Void.mist declares no intrinsic -- but that the C# form needs
-/// members Mist cannot spell: the equality overrides, IEquatable, and the ToString that makes a void
-/// value print as "Void" are overrides of a base object Mist does not have.
+/// Standard.Void's CLR shape, supplied by the backend rather than emitted from Void.mist because it needs
+/// members Mist cannot spell: IEquatable, and overrides of a base object Mist does not have.
 /// <para>
 /// StandardDeclarationEmissionTests holds this text to every member Void.mist declares, so a member
 /// added there cannot go unnoticed here.

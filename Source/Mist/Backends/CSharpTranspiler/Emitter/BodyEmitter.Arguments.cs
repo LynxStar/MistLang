@@ -32,9 +32,8 @@ internal static partial class BodyEmitter
         using var sequenced = BindInlineArguments(inline, diagnostics);
         EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
 
-        // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
-        // means on the value side. C# has no such convention, so the arguments the pack absorbs are
-        // packed here -- the one place that knows both how many there are and where they end.
+        // C# has no convention that collapses a flat argument list into one tuple parameter, so the arguments it absorbs
+        // are packed here.
         var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
         var collected = Collected(arguments, parameters, parameterTypes);
         if(EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, flattened, collected, writer, diagnostics))
@@ -361,9 +360,8 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The absorbed arguments as ONE tuple value. The widths C#'s tuple syntax cannot spell are
-    /// named through ValueTuple, which is also why the single case uses Create rather than a
-    /// constructor -- it infers the element type the call site never wrote.
+    /// C#'s tuple syntax cannot spell a width of zero or one, so those are named through ValueTuple. <c>Create</c>
+    /// infers the element type the call site never wrote, which a constructor would have to name.
     /// </summary>
     private static void EmitPacked(
         IReadOnlyList<Expression> arguments,

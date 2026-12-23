@@ -32,7 +32,22 @@ internal static class DefaultSlots
         return current;
     }
 
-    public static List<IMistType> CompetingClosings(IMistType receiver, object? selected, IMistType? selectedClosing = null)
+    public static List<IMistType> Answering(
+        IMistType concrete, object member, IMistType? selectedClosing = null, Func<Method, TypeSubstitution, bool>? admits = null)
+    {
+        return QualifiedAnswers.Call(concrete, member, selectedClosing, admits: admits) is { Count: > 1 } answers
+            ? answers.Select(answer => answer.Closing).ToList()
+            : CompetingClosings(concrete, member, selectedClosing, admits);
+    }
+
+    public static bool IsDecidedByConstraints(IMistType receiver, Method selected, IMistType closing)
+    {
+        return CompetingClosings(receiver, selected, closing, (slot, _) => !OverloadSignature.Conditions(slot).Any()).Count
+            < CompetingClosings(receiver, selected, closing).Count;
+    }
+
+    public static List<IMistType> CompetingClosings(
+        IMistType receiver, object? selected, IMistType? selectedClosing = null, Func<Method, TypeSubstitution, bool>? admits = null)
     {
         if(selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner
             || (method.SourceDeclaration ?? method) is not { Body: not null } slot)
@@ -59,6 +74,7 @@ internal static class DefaultSlots
 
             if(candidates.Any(candidate => candidate is { Body: not null, Modifiers.IsStatic: false } && candidate.Name == slot.Name
                 && (signature is null || signature == OverloadSignature.Of(candidate, substitution, interner: null))
+                && (admits is null || admits(candidate, substitution))
                 && (ReferenceEquals(candidate, slot) || origins.Exists(origin => SlotSignatures.Answers(slot, candidate, origin.Substitution, substitution, interner: null)))
                 && QualifiedAnswers.Method(receiver, closing, candidate, substitution, interner: null) is null
                 && ConformanceAnswers.Method(candidate, substitution, fillers, conformance, interner: null) is null))

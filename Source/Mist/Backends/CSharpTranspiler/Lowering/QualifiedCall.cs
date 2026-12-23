@@ -70,6 +70,11 @@ internal static class QualifiedCall
             return PlainName(receiver, selected);
         }
 
+        if(OnSelf(target) && KeptDefaultName(selected, target is null ? writer : BodyEmitter.ImplicitWriter) is { } kept)
+        {
+            return kept;
+        }
+
         if(CallReceiver(receiver, selected) is not { } type)
         {
             return null;
@@ -138,12 +143,21 @@ internal static class QualifiedCall
         return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) && !AsyncPromotion.IsPromoted(qualified) ? qualified : selected;
     }
 
+    private static string? KeptDefaultName(object? selected, ConcreteType? writer)
+    {
+        return restating is null && writer is StructType && QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
+            && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } derived
+            && !ReferenceEquals(derived, writer)
+            ? DefaultMemberDuplication.For(derived, derived.MethodsList)
+                .Find(entry => ReferenceEquals(entry.Method, method.SourceDeclaration ?? method) && entry.CalledFrom?.Contains(writer) == true)?.GeneratedName
+            : null;
+    }
+
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Yields && !entry.Explicit) is [var only]
-            && (ReferenceEquals(restating?.Type, derived) || !only.Overloaded)
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit && entry.CalledFrom is null) is [var only]
             ? only.GeneratedName : null;
     }
 
@@ -234,7 +248,7 @@ internal static class QualifiedCall
 
         var substitution = TypeSubstitution.ForReceiver(construction);
         return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
-            !entry.Explicit && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+            !entry.Explicit && entry.CalledFrom is null && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)

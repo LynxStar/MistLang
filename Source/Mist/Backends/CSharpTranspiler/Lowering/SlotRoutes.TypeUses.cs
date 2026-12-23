@@ -123,7 +123,7 @@ internal sealed partial class SlotRoutes
         }
     }
 
-    private static IEnumerable<TypeParameter> Holding(IMistType type)
+    internal static IEnumerable<TypeParameter> Holding(IMistType type)
     {
         switch(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)))
         {

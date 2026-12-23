@@ -49,6 +49,18 @@ internal sealed partial class SlotRoutes : IDisposable
         return Enter(model, Discover(model));
     }
 
+    public static bool Widen(ProgramModelClass model, IReadOnlyList<TypeParameter> unspelled)
+    {
+        var before = current?.valueRouted.Count ?? 0;
+        if(unspelled.Count == 0)
+        {
+            return false;
+        }
+
+        _ = Enter(model, Discover(model, unspelled));
+        return current!.valueRouted.Count > before;
+    }
+
     public static IDisposable Enter(ProgramModelClass model, IEnumerable<TypeParameter> routed)
     {
         var routes = (SlotRoutes)Enter(routed);
@@ -366,7 +378,7 @@ internal sealed partial class SlotRoutes : IDisposable
         return null;
     }
 
-    public static HashSet<TypeParameter> Discover(ProgramModelClass model)
+    public static HashSet<TypeParameter> Discover(ProgramModelClass model, IReadOnlyList<TypeParameter>? unspelledInCopies = null)
     {
         var closings = new List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)>();
 
@@ -383,7 +395,7 @@ internal sealed partial class SlotRoutes : IDisposable
             closings.Add((method, typeArguments));
         }
 
-        var reads = model.TypesByFQN.Values.OfType<AbstractType>().SelectMany(InheritedUnknown).ToList();
+        var reads = model.TypesByFQN.Values.OfType<AbstractType>().SelectMany(InheritedUnknown).Concat(unspelledInCopies ?? []).ToList();
         var inferred = new List<(IHasTypeParameters Definition, int Ordinal)>();
 
         foreach(var root in SourceBodies.Of(model))

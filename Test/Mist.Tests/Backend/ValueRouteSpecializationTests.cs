@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -86,6 +87,28 @@ public sealed class ValueRouteSpecializationTests
         Assert.Contains($"public class {UnionSpecialization.NameOf(first)}", lines);
         Assert.Contains("public readonly int __N;", lines);
         Assert.Contains($"public {UnionSpecialization.NameOf(first)}(int __N)", lines);
+    }
+
+    [Fact]
+    public void ACreationOverAMethodsParameterRoutesTheSlotACopyClosesWithUnknownAndNoOther()
+    {
+        var model = slots.Refinements.Built.Model;
+        var (holder, _) = Holder();
+        var (same, tested) = Same();
+        var root = new SourceRoot(
+            new NewExpression(HandBuiltModel.Node(), slots.Closed(holder, tested), [], null, [], []), same.DeclaringType as MistType, MistAssembly.Synthetic, same);
+
+        IReadOnlyList<TypeParameter> unspelled(IMistType argument, params TypeParameter[] routed)
+        {
+            model.GenericCalls.Record(same, [argument]);
+            using var routes = SlotRoutes.Enter(routed);
+            using var specialization = UnionSpecialization.Enter(model, new DiagnosticBag());
+            return UnionSpecialization.UnspelledInCopies([root]);
+        }
+
+        Assert.Empty(unspelled(slots.Closed(ring, slots.Literal(5))));
+        Assert.Equal([capacity], unspelled(slots.Closed(ring, new UnknownValueType(slots.Int))));
+        Assert.Empty(unspelled(slots.Closed(ring, new UnknownValueType(slots.Int)), capacity));
     }
 
     [Fact]

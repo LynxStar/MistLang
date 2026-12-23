@@ -702,7 +702,10 @@ is value-routed when any of these holds, to a fixed point:
 - a closing of its declaration that holds `unknown`, in this slot or another,
   is named by a creation or a type value, since the carrier route spells that
   closing `dynamic`, which neither can use (decided 2026-12-05, MIST-1688; a
-  test and a read no longer route, below);
+  test and a read no longer route, below). A creation or type value written over
+  a type parameter, as `new Box<T>(x)` is, names such a closing in the copy
+  `UnionSpecialization` emits for `T` = `Tag<unknown>`, so the copies are read
+  once they are known and the routes widened from them;
 - an abstract's own base list closes it with `unknown`, as in
   `abstract ISub : ISized<unknown>`, since a C# interface's base list can spell
   neither `dynamic` nor a carrier for it;

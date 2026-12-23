@@ -161,7 +161,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
-        using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var specialization = SpecializeUnions(model);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
             return null;

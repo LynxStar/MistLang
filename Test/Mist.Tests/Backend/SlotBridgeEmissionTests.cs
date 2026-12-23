@@ -564,6 +564,7 @@ public sealed class SlotBridgeEmissionTests
     [InlineData("optional", true, true, "")]
     [InlineData("required", true, true, "")]
     [InlineData("optional", false, true, "this.Make()")]
+    [InlineData("defaulted", false, true, "this.Make()")]
     [InlineData("required", false, true, "this.Make()")]
     public void AClassThatListsTheClosingAgain_BridgesItsOwnMemberOrElseTheBasesQualifiedOneWhereCSharpMatchesNeither(
         string form, bool spellsBound, bool fills, string call)

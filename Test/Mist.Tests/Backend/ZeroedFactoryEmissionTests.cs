@@ -193,6 +193,71 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.Contains("(() => throw new System.InvalidOperationException(", supplied, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void GenericTypeBuiltInItsOwnStaticStorage_TakesAFactoryFromTheConstraint()
+    {
+        var parameter = SelfBuilding();
+        _ = Close(parameter, shapes.Type("Pen"));
+
+        Assert.Equal("new Probe.Registry<T>((() => new T()))", EmitInStaticStorage(SelfCreation(parameter)).Emitted);
+        Assert.Equal("new T()", EmitInStaticStorage(Creation(parameter)).Emitted);
+    }
+
+    [Fact]
+    public void StaticStorageBuildingAProductThatTakesADefaultWitness_AsksTheRegistryFirst()
+    {
+        var parameter = SelfBuilding();
+        _ = Close(parameter, Holding(Seven("Seven")));
+
+        var (forwarded, runtime) = EmitInStaticStorage(SelfCreation(parameter));
+        var (built, _) = EmitInStaticStorage(Creation(parameter));
+
+        Assert.Equal("new Probe.Registry<T>((MistStaticFactory<System.Func<T>>.Supplied ?? (() => new T())))", forwarded);
+        Assert.Equal("(MistStaticFactory<System.Func<T>>.Supplied ?? (() => new T()))()", built);
+        Assert.Contains(
+            "return (System.Func<Probe.Holder<Seven>>)(() => new Probe.Holder<Seven>(() => Seven.__CreateDefault()));",
+            runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticStorageWhoseProductsTheRuntimeTypeDoesNotTellApart_KeepsTheConstraint()
+    {
+        var parameter = SelfBuilding();
+        var pen = shapes.Type("Pen");
+        var holder = Holder();
+        _ = Close(parameter, Construct(holder, pen));
+        _ = Close(parameter, Construct(holder, new UnionType([pen, new StructType("Void", "Standard", new Scope(null), null, null)])));
+
+        var (_, runtime) = EmitInStaticStorage(Creation(parameter));
+
+        Assert.Contains("class MistStaticFactory", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(System.Func<", runtime, StringComparison.Ordinal);
+        Assert.DoesNotContain("throw", runtime, StringComparison.Ordinal);
+    }
+
+    private TypeParameter SelfBuilding()
+    {
+        var registry = shapes.Type("Registry");
+        var parameter = Parameter(registry);
+        parameter.ConstraintsList.Add(new ConstructorConstraint([]));
+        registry.FieldsList.Add(new Field("Shared", registry, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            Initializer = SelfCreation(parameter),
+        });
+        return parameter;
+    }
+
+    private static NewExpression SelfCreation(TypeParameter parameter)
+    {
+        return new NewExpression(HandBuiltModel.Node(), Construct(parameter.DeclaringType!, parameter), [], null, [], []);
+    }
+
+    private (string Emitted, string Runtime) EmitInStaticStorage(Expression expression)
+    {
+        using var native = ConstructorWitnesses.NativeScope();
+        return EmitWithRuntime(expression);
+    }
+
     private TypeParameter Keeper()
     {
         return Parameter(shapes.Type("Keeper", isStruct: true), defaultConstrained: true);

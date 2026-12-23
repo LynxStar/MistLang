@@ -183,7 +183,7 @@ internal static partial class ConstructorWitnesses
         var passed = Stored(declaring).Select(witness => (Witness: Bind(witness, substitution).Forwarded, Source: Name(witness)))
             .Where(factory => factory.Witness is not null).Select(factory => (factory.Witness!, factory.Source)).ToList();
         var native = Stored(absorbing).Where(own => !ClosingWitnesses.IsFactored(own.Parameter))
-            .Select(own => (own, $"({Native(own.Parameter, own.Signature, 0)})"));
+            .Select(own => (own, FromConstraint(own)));
 
         return [.. passed, .. native];
     }
@@ -205,8 +205,22 @@ internal static partial class ConstructorWitnesses
 
     public static string Callable(ConstructorFactoryWitness witness, string factory)
     {
-        return ClosingWitnesses.IsFactored(witness.Parameter) || !ZeroedFactories.Possible ? factory
+        return ClosingWitnesses.IsFactored(witness.Parameter) || !ZeroedFactories.Possible || InStaticStorage(witness) is not null ? factory
             : $"({factory} ?? {ZeroedFactories.Read(DelegateType(witness.Parameter, witness.Signature))}({Native(witness.Parameter, witness.Signature, 0)}))";
+    }
+
+    public static string? InStaticStorage(ConstructorFactoryWitness witness)
+    {
+        return native && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
+            ? FromConstraint(witness) : null;
+    }
+
+    private static string FromConstraint(ConstructorFactoryWitness witness)
+    {
+        var supplied = ZeroedFactories.SuppliesStatic(witness.Parameter)
+            ? ZeroedFactories.ReadStatic(DelegateType(witness.Parameter, witness.Signature)) : "";
+        var built = $"({Native(witness.Parameter, witness.Signature, 0)})";
+        return supplied.Length == 0 ? built : $"({supplied}{built})";
     }
 
     public static IEnumerable<FactorySupply> Supplies(IMistType holder)
@@ -223,6 +237,11 @@ internal static partial class ConstructorWitnesses
                     Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0), Refusal(product, signature));
             }
         }
+    }
+
+    public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
+    {
+        return Supplies(holder).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
     }
 
     private static bool NeedsSupply(IMistType product, HashSet<string> visiting)
@@ -259,7 +278,7 @@ internal static partial class ConstructorWitnesses
 
     private static bool UsesNativeConstraint(TypeParameter parameter)
     {
-        return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter));
+        return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter) && !ZeroedFactories.SuppliesStatic(parameter));
     }
 
     private static bool IsNativeAbstractParameter(TypeParameter parameter)

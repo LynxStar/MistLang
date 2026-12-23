@@ -14,7 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// null can be forwarded to any body, so each <c>new T(...)</c> and each <c>default</c> of a <c>T</c> replaces it as it
 /// calls: with what C# itself can supply, or first with a registered delegate where some closing's product needs one.
 /// The runtime type is all a zeroed struct says of its closing, so products it does not tell apart are refused rather
-/// than guessed.
+/// than guessed. Static storage of a generic type has no hidden field to read at all, so it builds a <c>T</c> from the C#
+/// constraint and asks a registry of its own first; one that cannot tell its products apart is not asked.
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
 {
@@ -25,10 +26,13 @@ internal sealed class ZeroedFactories : IDisposable
 
     private readonly Registry? defaults;
 
-    private ZeroedFactories(Registry? factories, Registry? defaults)
+    private readonly Registry? statics;
+
+    private ZeroedFactories(Registry? factories, Registry? defaults, Registry? statics)
     {
         this.factories = factories;
         this.defaults = defaults;
+        this.statics = statics;
     }
 
     public static bool Possible => current?.factories is not null;
@@ -39,14 +43,18 @@ internal sealed class ZeroedFactories : IDisposable
 
     public static IDisposable? Enter(ProgramModelClass model)
     {
-        var structs = SourceTypes.Of(model).OfType<StructType>().ToList();
+        var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
+        var structs = types.OfType<StructType>().ToList();
         var factories = structs.Exists(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
-            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => ConstructorWitnesses.RequiredBy(type).Count > 0)) : null;
+            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType && ConstructorWitnesses.RequiredBy(type).Count > 0)) : null;
         var keeping = structs.Where(declaration => DefaultWitnesses.Stored(declaration).Count > 0).ToHashSet(ReferenceEqualityComparer.Instance);
         var defaults = keeping.Count > 0
             ? new Registry("MistDefaultFactory", DefaultWitnesses.Supplies, Holders(model, type => keeping.Contains(type.Definition))) : null;
+        var building = types.Where(ConstructorWitnesses.BuildsInStaticStorage).ToHashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var statics = building.Count > 0
+            ? new Registry("MistStaticFactory", ConstructorWitnesses.SuppliesStatic, Holders(model, type => building.Contains(type.Definition)), refuses: false) : null;
 
-        current = factories is null && defaults is null ? null : new ZeroedFactories(factories, defaults);
+        current = factories is null && defaults is null && statics is null ? null : new ZeroedFactories(factories, defaults, statics);
         return current;
     }
 
@@ -63,6 +71,16 @@ internal sealed class ZeroedFactories : IDisposable
     public static string ReadDefault(string witness)
     {
         return current?.defaults?.Read(witness) ?? "";
+    }
+
+    public static bool SuppliesStatic(TypeParameter parameter)
+    {
+        return current?.statics?.Supplies(parameter) == true;
+    }
+
+    public static string ReadStatic(string factory)
+    {
+        return current?.statics?.Read(factory) ?? "";
     }
 
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
@@ -85,13 +103,13 @@ internal sealed class ZeroedFactories : IDisposable
 
     private static IEnumerable<Registry> Registries()
     {
-        return new[] { current?.factories, current?.defaults }.OfType<Registry>();
+        return new[] { current?.factories, current?.defaults, current?.statics }.OfType<Registry>();
     }
 
     private static IReadOnlyList<IMistType> Holders(ProgramModelClass model, Func<ConstructedType, bool> keeps)
     {
         var closed = model.TypeInterner.ConstructedTypes
-            .Where(type => type.Definition is StructType && !TypeParameterOccurrences.BearsUnknown(type) && keeps(type));
+            .Where(type => !TypeParameterOccurrences.BearsUnknown(type) && keeps(type));
         return [.. StampInstantiations.Closings(model, [.. closed]).Where(type => !TypeParameterOccurrences.BearsUnknown(type))];
     }
 
@@ -105,15 +123,23 @@ internal sealed class ZeroedFactories : IDisposable
 
         private readonly IReadOnlyList<IMistType> hidden;
 
-        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, IReadOnlyList<IMistType> closings)
+        private readonly bool refuses;
+
+        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, IReadOnlyList<IMistType> closings, bool refuses = true)
         {
             this.name = name;
+            this.refuses = refuses;
             this.supplied = supplied;
             holders = [.. closings.Where(type => supplied(type).Any())];
             hidden = [.. holders.Where(type => supplied(type).Any(supply => !StampVisibility.Nameable(supply.Named)))];
         }
 
         public bool Used { get; private set; }
+
+        public bool Supplies(TypeParameter parameter)
+        {
+            return holders.Any(holder => ConstructorWitnesses.RequiredBy(holder).Any(witness => ReferenceEquals(witness.Parameter, parameter)));
+        }
 
         public string Read(string factory)
         {
@@ -186,7 +212,9 @@ internal sealed class ZeroedFactories : IDisposable
             return [.. from.SelectMany(supplied)
                 .Where(supply => StampVisibility.Nameable(supply.Named) == nameable)
                 .GroupBy(supply => supply.Delegate, StringComparer.Ordinal)
-                .Select(same => same.All(supply => supply.Factory == same.First().Factory) ? same.First() : same.First() with { Factory = same.First().Refusal })];
+                .Select(same => (Supply: same.First(), Agreed: same.All(supply => supply.Factory == same.First().Factory)))
+                .Where(same => same.Agreed || refuses)
+                .Select(same => same.Agreed ? same.Supply : same.Supply with { Factory = same.Supply.Refusal })];
         }
     }
 }

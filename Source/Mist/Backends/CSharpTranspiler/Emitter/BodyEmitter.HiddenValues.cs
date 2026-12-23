@@ -65,10 +65,10 @@ internal static partial class BodyEmitter
             : [.. stored.Where(factory => closures.Contains(factory) || nested.Contains((factory.Parameter, factory.Index)))];
     }
 
-    internal static bool ReadsStoredFactories(Expression expression, ConcreteType owner)
+    internal static bool ReadsStoredFactories(object body, ConcreteType owner)
     {
         var stored = ConstructorWitnesses.Stored(owner);
-        return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression), stored).Count > 0;
+        return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(body), stored).Count > 0;
     }
 
     internal static HiddenKinds OwnHiddenReads(Method method)
@@ -186,7 +186,7 @@ internal static partial class BodyEmitter
     internal static string ReadFactory(ConstructorFactoryWitness factory)
     {
         var name = ConstructorWitnesses.Name(factory);
-        return SlotReach.Factory(factory)
+        return SlotReach.Factory(factory) ?? ConstructorWitnesses.InStaticStorage(factory)
             ?? (capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name);
     }
 

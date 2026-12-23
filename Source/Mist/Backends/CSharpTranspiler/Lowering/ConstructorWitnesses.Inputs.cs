@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -60,6 +61,26 @@ internal static partial class ConstructorWitnesses
     {
         return inputs.Select(input => input.Factory).OfType<ConstructorFactoryWitness>()
             .Where(factory => !IsNativeAbstractParameter(factory.Parameter));
+    }
+
+    internal static bool BuildsInStaticStorage(ConcreteType declaration)
+    {
+        return Stored(declaration).Count > 0 && (StaticStorage(declaration).Any(body => BodyEmitter.ReadsStoredFactories(body, declaration))
+            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Select(ancestor => ancestor.Definition)
+                .Any(ancestor => StaticStorage(ancestor)
+                    .Concat(ancestor.MethodsList.Where(method => method.Modifiers.IsStatic).Select(method => method.Body))
+                    .OfType<object>().Any(body => BodyEmitter.ReadsStoredFactories(body, ancestor)))));
+    }
+
+    private static IEnumerable<object> StaticStorage(ConcreteType declaration)
+    {
+        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => field.Initializer)
+            .Concat(declaration.PropertiesList.Where(property => property.Modifiers.IsStatic).SelectMany(property => new object?[]
+            {
+                property.Initializer, property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
+            }))
+            .Concat(declaration.ConstructorsList.Where(constructor => constructor.Modifiers.IsStatic).Select(constructor => constructor.Body))
+            .OfType<object>();
     }
 
     private static IEnumerable<ConstructorInput> Inputs(

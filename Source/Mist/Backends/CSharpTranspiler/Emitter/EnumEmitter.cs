@@ -73,7 +73,7 @@ internal static class EnumEmitter
                 $"public static implicit operator {underlying}({IdentifierSpelling.Of(type.Name)} e) => e.Value;");
 
             writer.WriteBlankLine();
-            EmitFromUnderlying(type, underlying, writer);
+            EmitFromUnderlying(type, underlying, demand, writer);
 
             writer.WriteBlankLine();
             EmitToString(type, writer);
@@ -87,15 +87,15 @@ internal static class EnumEmitter
         }
     }
 
-    private static void EmitFromUnderlying(EnumType type, string underlying, CSharpWriter writer)
+    private static void EmitFromUnderlying(EnumType type, string underlying, EnumMemberDemand? demand, CSharpWriter writer)
     {
         writer.WriteLine($"public static explicit operator {IdentifierSpelling.Of(type.Name)}?({underlying} value)");
         using(writer.Block())
         {
             foreach(var member in Declared(type))
             {
-                writer.WriteLine(
-                    $"if(Equals(value, {Q(type, member)}.Value)) return {Q(type, member)};");
+                var compared = demand?.Waits is null ? Q(type, member) : $"({Q(type, member)} ?? {EnumDemandEmitter.Read(member, demand)})";
+                writer.WriteLine($"if(Equals(value, {compared}.Value)) return {Q(type, member)};");
             }
 
             writer.WriteLine("return null;");

@@ -39,9 +39,7 @@ internal static partial class BodyEmitter
 
     private static string? DemandedVariant(MemberAccessExpression read)
     {
-        return read.Member is EnumMemberResult { DeclaringType: EnumType declaring, Member: var variant } && enumDemand?.IsMadeWhereRead(variant) == true
-            ? EnumDemandEmitter.Call(declaring, variant)
-            : null;
+        return read.Member is EnumMemberResult { Member: var variant } && enumDemand is not null ? EnumDemandEmitter.Read(variant, enumDemand) : null;
     }
 
     private static EnumMember? InlinedVariant(MemberAccessExpression read)

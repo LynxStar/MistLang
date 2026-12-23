@@ -88,7 +88,7 @@ public sealed class EnumMemberDemandTests
 
         Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
         Assert.Equal(new HashSet<EnumType> { x, y }, Demand(y)?.Enums);
-        Assert.Equal([p], Demand(y)!.Blockers(s));
+        Assert.Equal([new EnumBlocker(p, EnumReadKind.Converted)], Demand(y)!.Waits!.Blockers(s));
         Assert.Empty(Demand(x)!.Ahead(p));
     }
 
@@ -209,12 +209,12 @@ public sealed class EnumMemberDemandTests
         var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
         var q = Member(y, "Q", Call(Call(Five()), Read(x, r)));
         p.Value = Call(Read(y, q));
-        var demand = Demand(x)!;
+        var waits = Demand(x)!.Waits!;
 
-        Assert.Equal([q], demand.Blockers(p));
-        Assert.Equal([r], demand.Blockers(q));
-        Assert.Equal([p], demand.Waiting(q));
-        Assert.Empty(demand.Blockers(r));
+        Assert.Equal([new EnumBlocker(q, EnumReadKind.Converted)], waits.Blockers(p));
+        Assert.Equal([new EnumBlocker(r, EnumReadKind.Converted)], waits.Blockers(q));
+        Assert.Equal([p], waits.Waiting(q));
+        Assert.False(waits.CanWait(r));
     }
 
     [Fact]
@@ -227,8 +227,8 @@ public sealed class EnumMemberDemandTests
         var demand = Demand(x)!;
 
         Assert.True(demand.IsRepeatable(p));
-        Assert.Equal([p], demand.Blockers(s));
-        Assert.Equal([s], demand.Waiting(p));
+        Assert.Equal([new EnumBlocker(p, EnumReadKind.Converted)], demand.Waits!.Blockers(s));
+        Assert.Equal([s], demand.Waits!.Waiting(p));
     }
 
     [Fact]
@@ -238,20 +238,33 @@ public sealed class EnumMemberDemandTests
         var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
         p.Value = Read(y, Member(y, "S", Sum(Read(y, q), Read(x, r))));
 
-        Assert.Equal([q, r], Demand(x)!.Blockers(p));
+        Assert.Equal([new EnumBlocker(q, EnumReadKind.Converted), new EnumBlocker(r, EnumReadKind.Converted)], Demand(x)!.Waits!.Blockers(p));
     }
 
     [Fact]
-    public void AValueThatKeepsTheVariantReadsItInAnArmOrConvertsARepeatableMemberDoesNotWait()
+    public void AValueWaitsForAMemberItKeepsOnlyWhereMakingThatWouldStopAndForOneItMayReadOnlyOnceAnotherWaits()
     {
-        var (p, five) = (Member(x, "P"), Member(x, "F", Five()));
-        var q = Member(y, "Q", Call(Read(x, p)));
-        p.Value = Call(y, Read(y, q));
-        var u = Member(x, "U", Call(Choice(Call(Five()), Read(y, q))));
-        var v = Member(y, "V", Call(Read(x, five)));
-        var demand = Demand(x)!;
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
+        p.Value = Call(Read(y, q));
+        var (keepsWaiting, keepsBusy) = (Member(x, "T", Call(x, Read(x, p))), Member(x, "U", Call(y, Read(y, q))));
+        var (picks, defers) = (Member(x, "V", Call(Choice(Five(), Read(x, p)))), Member(x, "W", Call(Lambda(Read(x, p)))));
+        var waits = Demand(x)!.Waits!;
 
-        Assert.All([p, u, v], member => Assert.Empty(demand.Blockers(member)));
+        Assert.Equal([new EnumBlocker(p, EnumReadKind.Kept)], waits.Blockers(keepsWaiting));
+        Assert.Equal([new EnumBlocker(q, EnumReadKind.Possible)], waits.Blockers(keepsBusy));
+        Assert.All([picks, defers], member => Assert.Equal([new EnumBlocker(p, EnumReadKind.Possible)], waits.Blockers(member)));
+        Assert.Equal([keepsWaiting, picks, defers], waits.Waiting(p));
+    }
+
+    [Fact]
+    public void NoValueWaitsWhereNoneConvertsAMemberThatIsMadeOnce()
+    {
+        var p = Member(x, "P");
+        var q = Member(y, "Q", Call(x, Read(x, p)));
+        p.Value = Call(y, Read(y, q));
+
+        Assert.Null(Demand(x)!.Waits);
     }
 
     private static EnumMemberDemand? Demand(EnumType type)

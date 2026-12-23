@@ -20,12 +20,24 @@ internal static class EnumDemandEmitter
         return $"{TypeNameEmitter.Emit(type)}.{Maker(member)}()";
     }
 
+    public static string? Read(EnumMember member, EnumMemberDemand demand)
+    {
+        return demand.Declares(member) && demand.Waits is not null ? $"{TypeNameEmitter.Emit(demand.DeclaringOf(member))}.{Maker(member)}(true)"
+            : demand.IsMadeWhereRead(member) ? Call(demand.DeclaringOf(member), member)
+            : null;
+    }
+
     public static void EmitState(EnumType type, EnumMemberDemand demand, CSharpWriter writer)
     {
         var members = type.MembersList.FindAll(member => member.Value is not null);
         var flags = members.SelectMany(member => Flags(member, demand)).ToList();
 
-        if(flags.Count == 0)
+        if(demand.Waits is not null && ReferenceEquals(type, Shared(demand)))
+        {
+            flags.AddRange([Waited, Passed]);
+        }
+
+        if(flags.Count == 0 && demand.Waits is null)
         {
             return;
         }
@@ -41,25 +53,52 @@ internal static class EnumDemandEmitter
                 writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}] internal static bool {flag};");
             }
 
-            foreach(var member in members.Where(member => demand.Waiting(member).Count > 0))
+            if(demand.Waits is not { } waits)
+            {
+                return;
+            }
+
+            foreach(var member in members.Where(member => waits.Waiting(member).Count > 0 || waits.IsLookedUp(member, type)))
             {
                 writer.WriteBlankLine();
-                EmitBlocks(type, member, demand, writer);
+                EmitBlocks(type, member, demand, waits, writer);
+            }
+
+            if(waits.Lookers(type) is { Count: > 0 } lookers)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal static bool {IdentifierSpelling.Generated("", "Blocks")}({Walk} {Walked})");
+                using(writer.Block())
+                {
+                    var unset = waits.Unset(type).Select(member => IsBlocked(member, demand));
+                    writer.WriteLine($"return {Walked}.Add(\"{TypeNameEmitter.Emit(type)}\") && ({string.Join(" || ", unset)});");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal static void {Release}()");
+                using(writer.Block())
+                {
+                    EmitReleased(lookers, demand, writer);
+                }
             }
         }
     }
 
-    private static void EmitBlocks(EnumType type, EnumMember member, EnumMemberDemand demand, CSharpWriter writer)
+    private static void EmitBlocks(EnumType type, EnumMember member, EnumMemberDemand demand, EnumMemberWaits waits, CSharpWriter writer)
     {
-        var blockers = demand.Blockers(member);
+        var certain = waits.Blockers(member).Where(blocker => blocker.Kind != EnumReadKind.Possible).Select(blocker => Stops(blocker, demand));
+        var possible = Possible(member, waits).Select(blocker => Blocks(blocker, demand)).Concat(waits.Lookups(member).Select(Blocks)).ToList();
+        var blocked = possible.Count == 0 ? certain : certain.Append($"({Group(demand, Waited)} && ({string.Join(" || ", possible)}) && {Field(type, member)} is null)");
 
         writer.WriteLine($"internal static bool {IdentifierSpelling.Generated(member.Name, "Blocks")}({Walk} {Walked})");
         using(writer.Block())
         {
-            writer.WriteLine($"if({string.Join(" || ", Flags(member, demand))}) return {Field(type, member)} is null;");
-            writer.WriteLine(blockers.Count == 0
-                ? "return false;"
-                : $"return {Walked}.Add(\"{Field(type, member)}\") && ({string.Join(" || ", blockers.Select(blocker => Blocks(blocker, demand)))});");
+            if(!demand.IsRepeatable(member))
+            {
+                writer.WriteLine($"if({IdentifierSpelling.Generated(member.Name, "Busy")}) return {Field(type, member)} is null;");
+            }
+
+            writer.WriteLine(waits.CanWait(member) ? $"return {Walked}.Add(\"{Field(type, member)}\") && ({string.Join(" || ", blocked)});" : "return false;");
         }
     }
 
@@ -70,36 +109,42 @@ internal static class EnumDemandEmitter
         var field = Field(type, member);
         var busy = Flag(type, member, "Busy");
         var isRepeatable = demand.IsRepeatable(member);
-        var waiting = demand.Waiting(member);
+        var waits = demand.Waits;
+        var waiting = waits?.Waiting(member) ?? [];
+        var isLookedUp = waits?.IsLookedUp(member, type) == true;
+        var isAwaited = waiting.Count > 0 || isLookedUp;
+        var ahead = isRepeatable ? [] : demand.Ahead(member);
         var kept = IdentifierSpelling.Generated("kept", "");
 
-        writer.WriteLine($"internal static {name} {Maker(member)}()");
+        writer.WriteLine($"internal static {name} {Maker(member)}({(waits is null ? "" : $"bool {Reads} = false")})");
         using(writer.Block())
         {
-            if(isRepeatable)
-            {
-                writer.WriteLine($"if({field} is not null) return {field};");
-                emitWait();
-                emitMade();
-                emitReleased();
-                return;
-            }
+            emitUnset();
+            emitWait();
 
-            writer.WriteLine($"if({field} is not null || {busy}) return {field}!;");
-            var ahead = demand.Ahead(member);
             foreach(var other in ahead)
             {
                 writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.Emit(other)}).TypeHandle);");
             }
 
-            emitWait();
+            if(ahead.Count > 0)
+            {
+                emitWait();
+            }
 
-            if(ahead.Count > 0 || demand.Blockers(member).Any(blocker => !ReferenceEquals(declaring(blocker), type)))
+            if(ahead.Count > 0 || waits?.CanWait(member) == true)
             {
                 writer.WriteLine($"if({field} is not null) return {field};");
             }
 
-            if(waiting.Count > 0)
+            if(isRepeatable)
+            {
+                emitMade();
+                emitReleased();
+                return;
+            }
+
+            if(isAwaited)
             {
                 writer.WriteLine($"{name} {kept};");
             }
@@ -120,26 +165,57 @@ internal static class EnumDemandEmitter
             emitReleased();
         }
 
-        void emitWait()
+        void emitUnset()
         {
-            if(demand.Blockers(member) is not { Count: > 0 } blockers)
+            var isLeft = waits is not null && !demand.IsMadeWhereRead(member) ? $"({Reads} && !{Group(demand, Waited)})" : null;
+
+            if(waits is null || (isRepeatable && isLeft is null))
             {
+                writer.WriteLine(isRepeatable ? $"if({field} is not null) return {field};" : $"if({field} is not null || {busy}) return {field}!;");
                 return;
             }
 
-            writer.WriteLine($"var {Walked} = new {Walk}();");
-            writer.WriteLine($"if({string.Join(" || ", blockers.Select(isUnset))})");
+            writer.WriteLine($"if({field} is not null) return {field};");
+            writer.WriteLine($"if({string.Join(" || ", new[] { isRepeatable ? null : busy, isLeft }.OfType<string>())})");
             using(writer.Block())
             {
-                writer.WriteLine($"{Flag(type, member, "Waits")} = true;");
+                var failure = $"throw new {TypeNames.Of("System.InvalidOperationException")}(\"{type.Name}.{member.Name} is read while its value is being computed.\");";
+                writer.WriteLine($"if({Reads} && {Group(demand, Waited)}) {failure}");
+                writer.WriteLine($"if({Reads}) {Group(demand, Passed)} = true;");
                 writer.WriteLine($"return {field}!;");
             }
         }
 
-        string isUnset(EnumMember blocker)
+        void emitWait()
         {
-            var (isNull, blocks) = ($"{Field(declaring(blocker), blocker)} is null", Blocks(blocker, demand));
-            return ReferenceEquals(declaring(blocker), type) ? $"({isNull} && {blocks})" : $"({blocks} && {isNull})";
+            if(waits?.CanWait(member) != true)
+            {
+                return;
+            }
+
+            var certain = waits.Blockers(member).Where(blocker => blocker.Kind != EnumReadKind.Possible).Select(blocker => isUnset(blocker.Member, Stops(blocker, demand))).ToList();
+            var possible = string.Join(" || ", Possible(member, waits).Select(blocker => isUnset(blocker, Blocks(blocker, demand))).Concat(waits.Lookups(member).Select(Blocks)));
+
+            writer.WriteLine($"if(!{Reads} && {(certain.Count == 0 ? Group(demand, Waited) : $"!{Group(demand, Passed)}")})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var {Walked} = new {Walk} {{ \"{field}\" }};");
+                writer.WriteLine($"{Flag(type, member, "Waits")} = true;");
+                writer.WriteLine($"if({string.Join(" || ", possible.Length == 0 ? certain : certain.Count == 0 ? [possible] : certain.Append($"({Group(demand, Waited)} && ({possible}))"))})");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"{Group(demand, Waited)} = true;");
+                    writer.WriteLine($"return {field}!;");
+                }
+
+                writer.WriteLine($"{Flag(type, member, "Waits")} = false;");
+            }
+        }
+
+        string isUnset(EnumMember blocker, string blocks)
+        {
+            var isNull = $"{Field(demand.DeclaringOf(blocker), blocker)} is null";
+            return ReferenceEquals(demand.DeclaringOf(blocker), type) ? $"({isNull} && {blocks})" : $"({blocks} && {isNull})";
         }
 
         void emitMade()
@@ -150,33 +226,38 @@ internal static class EnumDemandEmitter
             writer.Append(");");
             writer.AppendLine();
             var exchanged = $"{TypeNames.Of("System.Threading.Interlocked")}.CompareExchange(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {field}), {made}, null!) ?? {made}";
-            writer.WriteLine(waiting.Count == 0 ? $"return {exchanged};" : $"{(isRepeatable ? "var " : "")}{kept} = {exchanged};");
+            writer.WriteLine(isAwaited ? $"{(isRepeatable ? "var " : "")}{kept} = {exchanged};" : $"return {exchanged};");
         }
 
         void emitReleased()
         {
-            if(waiting.Count == 0)
+            if(!isAwaited)
             {
                 return;
             }
 
-            foreach(var waits in waiting)
+            EmitReleased(waiting, demand, writer);
+
+            if(isLookedUp)
             {
-                var flag = Flag(declaring(waits), waits, "Waits");
-                writer.WriteLine($"if({flag})");
-                using(writer.Block())
-                {
-                    writer.WriteLine($"{flag} = false;");
-                    writer.WriteLine($"_ = {Call(declaring(waits), waits)};");
-                }
+                writer.WriteLine($"{State(type)}.{Release}();");
             }
 
             writer.WriteLine($"return {kept};");
         }
+    }
 
-        EnumType declaring(EnumMember other)
+    private static void EmitReleased(IReadOnlyList<EnumMember> waiting, EnumMemberDemand demand, CSharpWriter writer)
+    {
+        foreach(var waits in waiting)
         {
-            return demand.DeclaringOf(other);
+            var flag = Flag(demand.DeclaringOf(waits), waits, "Waits");
+            writer.WriteLine($"if({flag})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{flag} = false;");
+                writer.WriteLine($"_ = {Call(demand.DeclaringOf(waits), waits)};");
+            }
         }
     }
 
@@ -187,15 +268,48 @@ internal static class EnumDemandEmitter
             yield return IdentifierSpelling.Generated(member.Name, "Busy");
         }
 
-        if(demand.Blockers(member).Count > 0)
+        if(demand.Waits?.CanWait(member) == true)
         {
             yield return IdentifierSpelling.Generated(member.Name, "Waits");
         }
     }
 
+    private static IEnumerable<EnumMember> Possible(EnumMember member, EnumMemberWaits waits)
+    {
+        return waits.Blockers(member).Where(blocker => blocker.Kind == EnumReadKind.Possible).Select(blocker => blocker.Member);
+    }
+
+    private static string Stops(EnumBlocker blocker, EnumMemberDemand demand)
+    {
+        var blocks = Blocks(blocker.Member, demand);
+        return blocker.Kind == EnumReadKind.Kept && !demand.IsRepeatable(blocker.Member)
+            ? $"(({Group(demand, Waited)} || !{Flag(demand.DeclaringOf(blocker.Member), blocker.Member, "Busy")}) && {blocks})"
+            : blocks;
+    }
+
+    private static string IsBlocked(EnumMember member, EnumMemberDemand demand)
+    {
+        return $"({Blocks(member, demand)} && {Field(demand.DeclaringOf(member), member)} is null)";
+    }
+
     private static string Blocks(EnumMember member, EnumMemberDemand demand)
     {
         return $"{State(demand.DeclaringOf(member))}.{IdentifierSpelling.Generated(member.Name, "Blocks")}({Walked})";
+    }
+
+    private static string Blocks(EnumType looked)
+    {
+        return $"{State(looked)}.{IdentifierSpelling.Generated("", "Blocks")}({Walked})";
+    }
+
+    private static string Group(EnumMemberDemand demand, string flag)
+    {
+        return $"{State(Shared(demand))}.{flag}";
+    }
+
+    private static EnumType Shared(EnumMemberDemand demand)
+    {
+        return demand.Enums.MinBy(type => type.FullyQualifiedName, StringComparer.Ordinal)!;
     }
 
     private static string Flag(EnumType type, EnumMember member, string suffix)
@@ -221,6 +335,14 @@ internal static class EnumDemandEmitter
     private static readonly string Walk = $"{TypeNames.Of("System.Collections.Generic.HashSet")}<string>";
 
     private static readonly string Walked = IdentifierSpelling.Generated("walked", "");
+
+    private static readonly string Reads = IdentifierSpelling.Generated("reads", "");
+
+    private static readonly string Waited = IdentifierSpelling.Generated("Waited", "");
+
+    private static readonly string Passed = IdentifierSpelling.Generated("Passed", "");
+
+    private static readonly string Release = IdentifierSpelling.Generated("", "Release");
 
     private static readonly string Holder = IdentifierSpelling.Generated("", "Demand");
 }

@@ -555,6 +555,50 @@ public sealed class AbsorbedAbstractsTests
         Assert.Null(QualifiedCall.Name(leaf, hold.MethodsList[0]));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABodyOfTheBase_KeepsTheDefaultItCallsWhereTheDerivedStructsWithBlockMapsIt(bool below)
+    {
+        var hold = Contract("IHold", answered: true);
+        var held = hold.MethodsList[0];
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
+        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
+        });
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        var type = below ? Struct("Leaf", middle) : middle;
+
+        var kept = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => ReferenceEquals(entry.Method, held));
+        var text = Emit(type);
+
+        Assert.Equal<StructType>([root], kept.CalledFrom!);
+        Assert.Contains($"int {kept.GeneratedName}()", text, StringComparison.Ordinal);
+        Assert.Contains($"return {kept.GeneratedName}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
+        Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultNoBodyOfTheBaseCalls_IsNotCarriedWhereTheDerivedStructsWithBlockMapsIt()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        Calls(middle, hold);
+
+        Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+    }
+
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)
     {
         var method = new Method(name, model.Type("Int32"), [.. parameters], DeclarationFragments.Public)
@@ -575,10 +619,14 @@ public sealed class AbsorbedAbstractsTests
         };
     }
 
-    private AbstractType Contract(string name)
+    private AbstractType Contract(string name, bool answered = false)
     {
         var contract = Abstract(name);
-        contract.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = contract });
+        contract.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Body = answered ? HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 6L), model.Type("Int32"))) : null,
+        });
         contract.PropertiesList.Add(new Property("Size", model.Type("Int32"), DeclarationFragments.Public)
         {
             DeclaringType = contract,

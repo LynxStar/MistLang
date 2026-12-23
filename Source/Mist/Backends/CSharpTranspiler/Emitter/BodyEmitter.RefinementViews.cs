@@ -210,7 +210,7 @@ internal static partial class BodyEmitter
         var viewed = TemporaryName();
         var bound = binding is not null ? LocalNames.Of(binding) : compared ? TemporaryName() : null;
 
-        if(binding is not null)
+        if(binding is not null && !IsBoxed(closing))
         {
             ViewedStructs.Unbox(binding);
         }

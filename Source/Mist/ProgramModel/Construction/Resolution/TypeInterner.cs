@@ -1,7 +1,9 @@
 using System.Runtime.CompilerServices;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -22,6 +24,39 @@ internal sealed class TypeInterner
     private readonly InternedSequence<ConstructedType> constructedSequence = new();
     private readonly InternedSequence<UnionType> unionSequence = new();
     private readonly InternedSequence<LiftedType> liftedSequence = new();
+    private readonly HashSet<SlotCapture> trialCaptures = new(ReferenceEqualityComparer.Instance);
+    private int trials;
+
+    public T Trying<T>(Func<T> trial)
+    {
+        trials++;
+
+        try
+        {
+            return trial();
+        }
+        finally
+        {
+            trials--;
+        }
+    }
+
+    /// <summary>
+    /// A trial's tree is dropped, so no body holds a capture made in one and nothing proves its value. A type that
+    /// mentions such a capture is interned but not listed, because the lists are the types the program holds.
+    /// </summary>
+    public void Made(SlotCapture capture)
+    {
+        if(trials > 0)
+        {
+            _ = trialCaptures.Add(capture);
+        }
+    }
+
+    private bool IsListed(IMistType type)
+    {
+        return trialCaptures.Count == 0 || !TypeParameterOccurrences.BearsCapture(type, trialCaptures.Contains);
+    }
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
     {
@@ -166,7 +201,7 @@ internal sealed class TypeInterner
 
     /// <summary>
     /// Arguments are keyed by reference, so ones that differ only by decoration, such as named and
-    /// unnamed tuples, give distinct instances; <see cref="Binding.TypeIdentity.Same"/> reads through that.
+    /// unnamed tuples, give distinct instances; <see cref="TypeIdentity.Same"/> reads through that.
     /// </summary>
     public ConstructedType GetOrCreateConstructedType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
@@ -181,7 +216,12 @@ internal sealed class TypeInterner
 
         var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         constructedTypes[key] = constructed;
-        constructedSequence.Add(constructed);
+
+        if(IsListed(constructed))
+        {
+            constructedSequence.Add(constructed);
+        }
+
         return constructed;
     }
 
@@ -210,7 +250,12 @@ internal sealed class TypeInterner
 
         var union = new UnionType(normalized);
         unionTypes[key] = union;
-        unionSequence.Add(union);
+
+        if(IsListed(union))
+        {
+            unionSequence.Add(union);
+        }
+
         return union;
     }
 

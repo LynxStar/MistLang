@@ -1101,6 +1101,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitViewCopy(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         EmitDirectCore(expression, writer, diagnostics);
         if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
         {
@@ -1548,7 +1553,7 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                if(!EmitHeldElementReceiver(elementAccess.Receiver, writer, diagnostics))
+                if(!EmitLentElementReceiver(elementAccess, writer, diagnostics))
                 {
                     using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -1960,9 +1965,9 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
-        var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod)
-            && !OwnedReceivers.Takes(invocation);
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
+        var lendSelectedReceiver = LendsInPlace(invocation)
+            && (invocation.Receiver is not MemberAccessExpression lent || !ContainsAwait(lent.Receiver) || LendsCalledReceiver(invocation));
 
         if(invocation.Method is { } local && ConstructionLowering.TracksLocalFunction(local))
         {
@@ -2028,7 +2033,7 @@ internal static partial class BodyEmitter
         }
         else if(invocation.Receiver is MemberAccessExpression callee
             && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
-                || (lendSelectedReceiver && HasLenderSelection(callee.Receiver))))
+                || (lendSelectedReceiver && (awaitFollows || SelectsLocation(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
             // rather than by its domain.
@@ -2394,6 +2399,7 @@ internal static partial class BodyEmitter
         temporaries = 0;
         captureLocals = 0;
         spreadSources = null;
+        ViewedStructs.Reset();
     }
 
     /// <summary>
@@ -3268,7 +3274,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver, awaitFollows))
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver || LendsPropertyReceiver(memberAccess), awaitFollows))
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);

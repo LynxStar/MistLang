@@ -54,6 +54,23 @@ public sealed class ResultFlowTests
         Assert.Equal(LifetimeRelease.AtExit, plan.ReleaseOf(result));
     }
 
+    [Fact]
+    public void AReturnedPropagationMakesNoExitDropOfTheResultOrItsPayload()
+    {
+        var resource = Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        resource.MethodsList.Add(new Method("Drop", shapes.Void, [], default) { DeclaringType = resource });
+        var type = shapes.Result(resource, shapes.Text);
+        var result = new LocalVariable("result", type) { Ownership = OwnershipKind.Owned };
+        var payload = new LocalVariable("payload", resource) { Ownership = OwnershipKind.Owned };
+        var taken = new LocalDeclarationStatement(payload, shapes.Propagate(new LocalReferenceExpression(Node(), result), type));
+        var wrapped = new ResultConstructionExpression(Node(), new LocalReferenceExpression(Node(), payload), type, ProgramModel.Construction.Binding.ResultCase.Success);
+
+        var body = Block(new LocalDeclarationStatement(result, Literal(type)), taken, new ReturnStatement(wrapped, type));
+
+        Assert.Empty(PurityJudge.ExitDropEffects(body, member: null));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

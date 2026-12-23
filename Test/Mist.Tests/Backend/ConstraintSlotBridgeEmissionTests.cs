@@ -88,6 +88,26 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotAnsweredByItsOwnExplicitMember_IsNotBridgedToALooserPublicOne(bool mapped)
+    {
+        var (slot, picker) = Declare("IShow", "");
+        var contract = slot.DeclaringType!;
+        if(mapped)
+        {
+            var source = picker.MethodsList.Single();
+            picker.ConformancesList.Add(new ConformanceDeclaration(picker, contract, "Probe", [new MethodMapping(source, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            _ = Generic(picker, "V", "IShow", Accessibility.Private, closing: (AbstractType)contract);
+        }
+
+        Assert.Equal("", Bridge(picker));
+    }
+
+    [Theory]
     [InlineData("class", "string Probe.IPicker.Pick<T>(T value) => ((Picker)this).Pick<T>(value);")]
     [InlineData("IShow", "")]
     public void AnInheritedAnswerBehindAnOverloadApartInItsConstraint_IsReachedThroughTheClassThatDeclaresIt(string nearer, string expected)

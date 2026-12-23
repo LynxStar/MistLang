@@ -7,6 +7,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -244,6 +245,32 @@ public sealed class UnionSpecializationAdmissionTests
             ? ["Text__Standard_Boolean", "Same__Standard_Boolean__o1", "Same__Standard_Boolean__o2", "get_Head__Standard_Boolean"]
             : ["Text<bool>", "Same<bool>", "Same<bool>", "get_Head<bool>"], names);
         Assert.All(names, name => Assert.Contains($"{(copies ? name : name.Replace("<bool>", "<A>"))}(this {(copies ? "bool" : "A")} self", writer.ToString()));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("String", new[] { "value?.Text__Standard_Boolean()", "value?.Same__Standard_Boolean__o1()", "value?.Same__Standard_Boolean__o2()" })]
+    [InlineData("Void", new[] { "value?.Text()", "value?.Same()", "value?.Same()" })]
+    public void AConditionalCallNamesTheCopyOfTheBlockMemberItReaches(string beside, string[] expected)
+    {
+        var (block, key) = GenericBlock();
+        var flag = built.Type("Boolean");
+        var writes = new Method("Text", built.Interner.GetOrCreateUnionType([key, built.Type(beside)]), [], Public) { DeclaringBlock = block };
+        var sibling = new Method("Same", key, [new Parameter("other", key)], Public) { DeclaringBlock = block };
+        var overload = new Method("Same", key, [new Parameter("other", flag)], Public) { DeclaringBlock = block };
+        block.MethodsList.AddRange([writes, sibling, overload]);
+        var calls = block.MethodsList.ConvertAll(method => ExtensionSpecialization.Close(method, block, [flag], built.Interner));
+        calls.ForEach(call => built.Model.GenericCalls.Record(call, []));
+        var node = HandBuiltModel.Node();
+        var receiver = new LocalReferenceExpression(node, new LocalVariable("value", built.Interner.GetOrCreateUnionType([flag, built.Type("Void")])));
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var rendered = calls.ConvertAll(call => BodyEmitter.Render(
+            new InvocationExpression(node, new MemberAccessExpression(node, receiver, call.Name, call.ReturnType, isConditional: true), [], call.ReturnType, call, null),
+            diagnostics));
+
+        Assert.Equal(expected, rendered);
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

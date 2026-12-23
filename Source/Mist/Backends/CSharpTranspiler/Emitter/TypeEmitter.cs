@@ -34,7 +34,11 @@ internal static partial class TypeEmitter
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 
-        if(type.DeclaringType is null)
+        var current = UnionSpecialization.Current();
+        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
+        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
+        var isTopLevel = type.DeclaringType is null && placement is null;
+        if(isTopLevel)
         {
             AccessorHolder.Forget();
         }
@@ -46,9 +50,6 @@ internal static partial class TypeEmitter
             ClassType => "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
-        var current = UnionSpecialization.Current();
-        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
-        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
         var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type,
             isAssemblyOnly: instance is not null && UnionSpecialization.IsAssemblyOnly(instance));
@@ -502,7 +503,7 @@ internal static partial class TypeEmitter
             writer.WriteLine("#pragma warning restore CS0660, CS0661");
         }
 
-        if(type.DeclaringType is null)
+        if(isTopLevel)
         {
             AccessorHolder.WritePending(home: null, writer);
         }

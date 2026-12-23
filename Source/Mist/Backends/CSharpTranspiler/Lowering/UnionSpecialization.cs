@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -132,7 +133,7 @@ internal sealed partial class UnionSpecialization
     {
         if(definition.DeclaringType is null)
         {
-            return InstancesOf(definition);
+            return InstancesOf(definition).Where(instance => DependencyPlacement(instance) is null);
         }
 
         var scope = SpecializationPath(current);
@@ -220,6 +221,11 @@ internal sealed partial class UnionSpecialization
             .Where(entry => SpecializationPath(entry.Placement.Construction) == scope)
             .DistinctBy(entry => entry.Placement.Name, StringComparer.Ordinal)
             .Select(entry => entry.Instance);
+    }
+
+    public static IReadOnlySet<MistType> InheritedInto(CompilationUnit unit)
+    {
+        return active?.dependencies?.InheritedInto(unit) ?? new HashSet<MistType>();
     }
 
     internal static string SpecializationPath(ConstructedType? instance)

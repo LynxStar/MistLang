@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,12 +16,17 @@ namespace Mist.ProgramAnalysis;
 /// already imposes is left open, unless the answer is one value: a bool slot can only be compared with a value. A capture
 /// whose body was never solved has nothing kept, and the backend refuses to guess one. <see cref="EnteredAs"/> is the
 /// unrefined constituent an unproven value enters a union as, where C# would convert the value to a refined one.
+/// <see cref="Proves"/> answers whether a tuple literal's element met a refined slot everywhere it was evaluated.
 /// </summary>
 internal sealed class SlotRefinements
 {
     private readonly Dictionary<SlotCapture, IntegralSet> kept = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<object, (IMistType Constituent, IMistType Slot)> entered = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<Expression, (IMistType Constituent, IMistType Slot)> present = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<(Expression Element, IMistType Slot), bool> proven = [];
 
     public void Enter(object position, IMistType constituent, IMistType slot)
     {
@@ -30,6 +36,26 @@ internal sealed class SlotRefinements
     public (IMistType Constituent, IMistType Slot)? EnteredAs(object position)
     {
         return entered.TryGetValue(position, out var entry) ? entry : null;
+    }
+
+    public void EnterPresent(Expression optional, IMistType constituent, IMistType slot)
+    {
+        present[optional] = (constituent, slot);
+    }
+
+    public (IMistType Constituent, IMistType Slot)? PresentEnteredAs(Expression optional)
+    {
+        return present.TryGetValue(optional, out var entry) ? entry : null;
+    }
+
+    public void Prove(Expression element, IMistType slot, bool holds)
+    {
+        proven[(element, slot)] = holds && proven.GetValueOrDefault((element, slot), true);
+    }
+
+    public bool Proves(Expression element, IMistType slot)
+    {
+        return proven.GetValueOrDefault((element, slot));
     }
 
     public void Keep(SlotCapture capture, IntegralSet values)

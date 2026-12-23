@@ -217,7 +217,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
-        var tested = test.Constituent ?? test.NarrowedType;
+        var tested = test.Constituent is null or ITupleType ? test.NarrowedType : test.Constituent;
         var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
@@ -255,7 +255,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
-            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }

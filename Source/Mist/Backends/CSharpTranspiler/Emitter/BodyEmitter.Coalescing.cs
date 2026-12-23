@@ -62,6 +62,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(SlotPredicates.EnteringTuple(coalesce.Right, fallback) is not null)
+        {
+            EmitEntering(coalesce.Right, fallback, writer, diagnostics);
+            return;
+        }
+
         if(IsDecomposed(coalesce.Right, fallback))
         {
             writer.Append(RenderDecomposed(coalesce.Right, fallback, diagnostics));

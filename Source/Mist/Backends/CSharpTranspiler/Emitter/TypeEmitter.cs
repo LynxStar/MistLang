@@ -50,7 +50,8 @@ internal static partial class TypeEmitter
         var instance = ReferenceEquals(current?.Definition, type) ? current : null;
         var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
-        var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type);
+        var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type,
+            isAssemblyOnly: instance is not null && UnionSpecialization.IsAssemblyOnly(instance));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -276,6 +277,7 @@ internal static partial class TypeEmitter
             foreach(var method in methods)
             {
                 using var inherited = Substituting(flattened?.MethodPaths.GetValueOrDefault(method));
+                using var writing = ReferenceEquals(method.DeclaringType, type) ? null : DependentCarrierNames.WritingInto(type);
                 using var reached = UnsafeReach.Within(method.DeclaringType, method.Body);
                 if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
                     && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
@@ -395,7 +397,14 @@ internal static partial class TypeEmitter
 
             foreach(var inherited in restated)
             {
+                if(inherited.GeneratedName is not null && inherited.Method.EnclosingConditions.Count > 0
+                    && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new()))
+                {
+                    continue;
+                }
+
                 using var through = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(concrete!, inherited));
+                using var written = DependentCarrierNames.WritingInto(type);
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);

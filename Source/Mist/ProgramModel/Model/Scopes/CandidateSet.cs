@@ -112,7 +112,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     /// nothing may hide, so the inherited declaration is
     /// the one that stands and the nearer one, which DeclarationShapeAnalyzer refuses where it is written,
     /// answers nothing. A derived <c>Clone</c> is the exception: every deriving class has its own, returning that class
-    /// and copying the actual class, so the nearer one stands. Same name and a different signature is another overload
+    /// and copying the actual class, so the nearer one stands, as does the one a struct declares over the one its base derives.
+    /// Same name and a different signature is another overload
     /// and both are kept, as is a signature naming a type that did not resolve, which has no identity to coincide with -- dropping
     /// one would answer a call with "no such member" on top of the unresolved type already reported.
     /// </summary>
@@ -198,7 +199,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             }
 
             if(depth > kept.Depth && method.DeclaringType is not AbstractType && kept.Method.DeclaringType is not AbstractType
-                && !(method.IsDerivedClone && kept.Method.IsDerivedClone))
+                && !(method.IsDerivedClone && (kept.Method.IsDerivedClone || kept.Method.DeclaringType is StructType)))
             {
                 standing[key] = (method, depth, path);
             }

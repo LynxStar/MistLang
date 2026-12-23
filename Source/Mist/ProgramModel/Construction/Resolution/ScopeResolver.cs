@@ -380,8 +380,8 @@ internal sealed partial class ScopeResolver
     }
 
     /// <summary>
-    /// Carries the arguments of the source's lexical parent into a clone, including through any
-    /// constructed base the lookup crossed. Ordinary lexical definitions stay open.
+    /// Carries the arguments of the source's lexical parent into a clone, and a construction's into its body bound for a
+    /// conversion, including through any constructed base the lookup crossed. Ordinary lexical definitions stay open.
     /// </summary>
     public ConstructedType? EnclosingConstruction(IMistType definition, Scope scope)
     {
@@ -390,10 +390,15 @@ internal sealed partial class ScopeResolver
             return null;
         }
 
-        var lexical = TypeSubstitution.Empty;
+        TypeSubstitution? closing = null;
+        TypeSubstitution? lexical = null;
         for(var current = scope; current is not null; current = current.Parent)
         {
-            if(current is CloneScope clone)
+            if(current is ConstructionScope closed)
+            {
+                closing = TypeSubstitution.ForReceiver(closed.Construction);
+            }
+            else if(current is CloneScope clone)
             {
                 lexical = TypeSubstitution.ForReceiver(clone.Enclosing)
                     .Extend(TypeSubstitution.ForParameters(clone.Source.TypeParametersList, clone.Arguments ?? []));
@@ -405,7 +410,9 @@ internal sealed partial class ScopeResolver
         var path = found is not null && ReferenceEquals(found.Type, nested) ? found.BaseConstructions : null;
         var interner = context.ProgramModel.TypeInterner;
 
-        return lexical.ThroughPath(path, interner).EnclosingInstantiation(declaring, interner);
+        var enclosing = (lexical ?? closing ?? TypeSubstitution.Empty).ThroughPath(path, interner).EnclosingInstantiation(declaring, interner);
+
+        return lexical is not null && closing is not null && enclosing is not null ? (ConstructedType)closing.Apply(enclosing, interner) : enclosing;
     }
 
     public IMistType? FindGenericDefinition(string stem, int arity, Scope scope)

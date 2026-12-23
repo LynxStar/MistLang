@@ -66,9 +66,9 @@ internal static class OperatorSelection
         }
 
         var underlying = OperatorAdmissibility.Underlying(operand);
-        if((kind is OperatorKind.EqualEqual or OperatorKind.NotEqual) && underlying is TypeParameter parameter)
+        if(underlying is TypeParameter parameter)
         {
-            foreach(var candidate in ConstrainedEquality(parameter, kind, arity, interner))
+            foreach(var candidate in Constrained(parameter, kind, arity, interner))
             {
                 yield return candidate;
             }
@@ -82,7 +82,7 @@ internal static class OperatorSelection
         }
     }
 
-    private static IEnumerable<ClosedOperator> ConstrainedEquality(
+    private static IEnumerable<ClosedOperator> Constrained(
         TypeParameter parameter, OperatorKind kind, int arity, TypeInterner? interner)
     {
         var constraints = ConstraintsOf(parameter, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance)).ToArray();
@@ -95,6 +95,11 @@ internal static class OperatorSelection
                     yield return candidate;
                 }
             }
+        }
+
+        if(kind is not (OperatorKind.EqualEqual or OperatorKind.NotEqual))
+        {
+            yield break;
         }
 
         foreach(var (owner, _, _) in AbstractInheritance.Reached(constraints, interner))
@@ -239,7 +244,7 @@ internal static class OperatorSelection
             var parameter = candidate.ParameterTypes[i];
             var constant = constants is not null && i < constants.Count ? constants[i] : null;
 
-            var accepts = requiresImplicitConversion
+            var accepts = requiresImplicitConversion || operands[i] is TypeParameter
                 ? ConversionClassifier.IsImplicit(operands[i], parameter, interner: null)
                 : OperatorAdmissibility.Accepts(parameter, operands[i]);
 

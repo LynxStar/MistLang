@@ -370,6 +370,8 @@ internal static partial class BodyEmitter
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var viewed = ThroughAncestor(value, slot);
+
         if(value is TupleLiteralExpression { UnionEntry: not null } || SlotPredicates.Entering(value, value.Type) is not null)
         {
             EmitExpression(value, writer, diagnostics);
@@ -408,11 +410,11 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
+        if(EnteringChain(value.Type, slot) is var (stepped, ended))
         {
-            writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
+            writer.Append(stepped);
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            writer.Append(ended);
             return;
         }
 
@@ -491,7 +493,7 @@ internal static partial class BodyEmitter
 
     private static string? EnteringRead(object position, IMistType from, IMistType slot, string read)
     {
-        return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
+        return (SlotPredicates.Entering(position, from) ?? EnteringChain(from, slot) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
             ? $"{opening}{read}{closing}"
             : UnionEntry.Decomposed(from, slot, read);
     }

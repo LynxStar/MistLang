@@ -164,7 +164,7 @@ internal static class DerivedCloneEmitter
 
     private static string BackingName(InstanceStorage slot)
     {
-        return $"__Backing_{slot.Name}";
+        return $"__Backing_{BackingStorage.MemberName(slot)}";
     }
 
     internal static bool CanCopy(IMistType type, CloneDerivation clones)

@@ -317,7 +317,7 @@ internal static partial class TypeEmitter
                 EmitMethod(method, type, readonlyMembers.OnMethod(method), writer, diagnostics);
             }
 
-            foreach(var castOperator in concrete?.CastOperatorsList.Where(castOperator => castOperator is not { ClonesThrough: not null, IsCalled: false }) ?? [])
+            foreach(var castOperator in concrete?.CastOperatorsList.Where(castOperator => castOperator.IsWritten) ?? [])
             {
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);

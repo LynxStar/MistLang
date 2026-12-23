@@ -21,6 +21,11 @@ internal static class ClrAttributes
         return false;
     }
 
+    public static bool AnyUnreadable(IEnumerable<CustomAttributeData> attributes)
+    {
+        return attributes.Any(attribute => FullName(attribute) is null);
+    }
+
     private static string? FullName(CustomAttributeData attribute)
     {
         try

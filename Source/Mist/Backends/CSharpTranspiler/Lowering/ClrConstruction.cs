@@ -15,10 +15,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// passed as a value is known only where it is written there, so any other yields <see cref="UnknownType"/>, which stands
 /// for every type. A member marked that way, or one that names constructors nothing public reaches, may also make the
 /// object without running a constructor, and nothing in the annotations tells such a member from one that runs it.
+/// An attribute whose assembly the program does not reference has no name to read, so it counts as every annotation here.
 /// </summary>
 internal static class ClrConstruction
 {
     public const string Unreferenced = "System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute";
+
+    public const string AccessedMembers = "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute";
 
     private const int AnyConstructor = 7;
 
@@ -36,7 +39,7 @@ internal static class ClrConstruction
 
     private static bool Names(string? attribute, object? members, int constructors)
     {
-        return attribute == "System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute" && members is int named && (named & constructors) != 0;
+        return attribute == AccessedMembers && members is int named && (named & constructors) != 0;
     }
 
     public static IEnumerable<ClrConstructed> ByTypeValue(IEnumerable<object> nodes)
@@ -68,7 +71,7 @@ internal static class ClrConstruction
     private static bool Constructs(Method method, Func<string?, object?, bool> names)
     {
         var unreferenced = ReachesUnreferenced(method) || (method is Constructor && Members(method.DeclaringType).Any(ReachesUnreferenced));
-        return method.ParametersList.Exists(parameter => IsTypeValue(parameter.Type) && (unreferenced || parameter.AttributesList.Exists(attribute =>
+        return method.ParametersList.Exists(parameter => IsTypeValue(parameter.Type) && (unreferenced || parameter.ClrHidesAttribute || parameter.AttributesList.Exists(attribute =>
             names(attribute.AttributeType.FullyQualifiedName, attribute.PositionalArguments.FirstOrDefault()))));
     }
 
@@ -79,7 +82,7 @@ internal static class ClrConstruction
 
     private static bool ReachesUnreferenced(Method method)
     {
-        return method.AttributesList.Exists(attribute => attribute.AttributeType.FullyQualifiedName == Unreferenced);
+        return method.ClrHidesAttribute || method.AttributesList.Exists(attribute => attribute.AttributeType.FullyQualifiedName == Unreferenced);
     }
 
     private static IEnumerable<Method> Members(IMistType? type)

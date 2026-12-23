@@ -166,7 +166,8 @@ internal static class StructInitEmitter
             var substitution = TypeSubstitution.ForReceiver(declaringStruct.BaseType as ConstructedType);
             var parameterType = substitution.Apply(parameter.Type, interner: null);
             var prefix = tracked ? leading + ", " : "";
-            writer.WriteLine($"{name}({prefix}{IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});");
+            ChainOperands.EmitAbandoned([], [.. ChainOperands.OwedAtCall(constructor, held: null, [])], writer,
+                () => writer.WriteLine($"{name}({prefix}{IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});"));
             return;
         }
 
@@ -174,7 +175,7 @@ internal static class StructInitEmitter
         using var lifetimes = arguments is null ? LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList) : null;
         if(arguments is null)
         {
-            emitCall();
+            ChainOperands.EmitAbandoned([], [.. ChainOperands.OwedAtCall(constructor, held: null, [])], writer, emitCall);
         }
         else
         {

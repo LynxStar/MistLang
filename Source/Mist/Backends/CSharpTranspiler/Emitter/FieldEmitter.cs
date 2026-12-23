@@ -82,6 +82,8 @@ internal static class FieldEmitter
         }
 
         writer.Write($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)} = ");
+        var ending = ChainGuards.InitializerCall(field, typeName);
+        writer.Append(ending ?? "");
         var runtime = tracksInstance ? ConstructionLowering.Runtime() : null;
         if(runtime is not null)
         {
@@ -96,7 +98,7 @@ internal static class FieldEmitter
             writer.Append(")");
         }
 
-        writer.Append(";");
+        writer.Append(ending is null ? ";" : ");");
         writer.AppendLine();
         if(runtime is not null)
         {

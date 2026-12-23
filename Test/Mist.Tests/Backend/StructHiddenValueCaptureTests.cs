@@ -26,6 +26,8 @@ public sealed class StructHiddenValueCaptureTests
     [InlineData("new", "new Probe.Maker<Probe.Kept<T>>(() => new Probe.Kept<T>(ǀ__construct_T_0))")]
     [InlineData("call", "Make<Probe.Kept<T>>(() => new Probe.Kept<T>(ǀ__construct_T_0))")]
     [InlineData("method group", "Make<T>(ǀ__construct_T_0)")]
+    [InlineData("defaulted call", "Make<Probe.Kept<T>>(() => Probe.Kept<T>.__CreateDefault(ǀ__construct_T_0))")]
+    [InlineData("defaulted method group", "Make<Probe.Kept<T>>(() => Probe.Kept<T>.__CreateDefault(ǀ__construct_T_0))")]
     public void AFactoryReadInsideAWrittenLambda_IsCopiedOutOfTheStruct(string form, string expected)
     {
         var (owner, parameter) = Constructed("Owner");
@@ -36,6 +38,8 @@ public sealed class StructHiddenValueCaptureTests
             "default" => new DefaultExpression(HandBuiltModel.Node(), Construct(maker, kept)),
             "new" => New(Construct(maker, kept)),
             "call" => Call(new ConstructorConstraint([]), kept),
+            "defaulted call" => Call(new KeywordConstraint(TypeParameterConstraintKind.Default), kept),
+            "defaulted method group" => Group(new KeywordConstraint(TypeParameterConstraintKind.Default), kept),
             _ => Group(new ConstructorConstraint([]), parameter),
         });
 

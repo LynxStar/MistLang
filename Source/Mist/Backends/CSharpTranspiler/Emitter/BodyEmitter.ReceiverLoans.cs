@@ -13,15 +13,22 @@ internal static partial class BodyEmitter
 {
     private static bool SuppliesStorageForm(InvocationExpression call)
     {
-        if(call.Receiver is MemberAccessExpression { IsConditional: true } || !AsyncStructReceiver.HasStorageForm(call.Method))
+        var callee = QualifiedCall.Callee(call);
+        if(call.Receiver is MemberAccessExpression { IsConditional: true } || !AsyncStructReceiver.HasStorageForm(callee))
         {
             return false;
         }
 
-        var member = AsyncPromotion.Declaration(call.Method!);
+        var member = AsyncPromotion.Declaration(callee!);
         return Operands.ReceiverOf(call) is { } receiver
-            ? SuppliesAsyncReceiver(receiver, receiver.Type, member)
+            ? SuppliesAsyncReceiver(receiver, receiver is ThisExpression && StoredDefaults.Of(member) is not null ? ReceiverSpelling.CellOwner ?? receiver.Type : receiver.Type, member) || (StoredDefaults.Synchronous(callee) is not null && IsUnsharedValue(receiver))
             : ReceiverSpelling.HasCell && LendsOwnReceiver(member);
+    }
+
+    private static bool IsUnsharedValue(Expression receiver)
+    {
+        return receiver is not ThisExpression && AsyncReceiverStorage.Location(receiver) is null && AsyncReceiverStorage.CopyRefusal(receiver) is null
+            && !IsSuspendingPlainSelection(receiver);
     }
 
     internal static bool SuppliesAsyncReceiver(Expression receiver, IMistType type, object member)
@@ -68,8 +75,21 @@ internal static partial class BodyEmitter
 
     private static LenderPlan.Leaf? PlanReceiverLoan(Expression location, IMistType type, object member)
     {
+        return AsyncReceiverSignatures.TakesLoan(member) ? PlanReceiverLoan(location, type) : null;
+    }
+
+    private static bool LosesHeldStorage(InvocationExpression call)
+    {
+        return call.Receiver is MemberAccessExpression { IsConditional: false, Receiver: var receiver } && QualifiedCall.Callee(call) is { } callee
+            && AsyncStructReceiver.HasStorageForm(callee) && StoredDefaults.Of(AsyncPromotion.Declaration(callee)) is { Member: var member }
+            && AsyncReceiverSignatures.RefusesLoan(member) && !SuppliesStorageForm(call)
+            && AsyncReceiverStorage.Location(receiver) is { } location && PlanReceiverLoan(location, receiver.Type) is not null;
+    }
+
+    private static LenderPlan.Leaf? PlanReceiverLoan(Expression location, IMistType type)
+    {
         var operand = Operands.Unwrapped(location);
-        if(!AsyncReceiverSignatures.TakesLoan(member) || !SameLocationType(operand.Type, type) || NeedsWritableTemporary(operand)
+        if(!SameLocationType(operand.Type, type) || NeedsWritableTemporary(operand)
             || LenderStorage.Of(operand, static (field, _, _) => !field.Modifiers.IsReadonly && field.DeclaringType?.Modifiers.IsReadonly != true) is not { } storage
             || BodyWalker.DescendantsAndSelf(operand).OfType<Expression>().Any(IsAlreadyPlaced))
         {
@@ -91,22 +111,8 @@ internal static partial class BodyEmitter
             || LifetimeLowering.LentAt(part) is not null || LifetimeLowering.MarksAfter(part).Any();
     }
 
-    private static UnitHoisting.Hoisting? SettleAwaitedStore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static bool ReplaysLentReceiver(Expression expression)
     {
-        if(!ReceiverSpelling.IsLent || !AsyncReceiverLoans.StoresAwaitedValue(expression))
-        {
-            return null;
-        }
-
-        var value = Exchanges.Unconverted(((AssignmentExpression)expression).Value);
-        var name = TemporaryName();
-        using(EmitHoisted(value, writer, diagnostics))
-        {
-            writer.WriteLine($"var {name} = {Render(value, diagnostics)};");
-        }
-
-        var settled = new UnitHoisting.Hoisting([], []);
-        settled.Bind(value, name);
-        return settled;
+        return !blockingAwaits && ReceiverSpelling.IsLent && AsyncReceiverLoans.SettlesBeforeUse(expression);
     }
 }

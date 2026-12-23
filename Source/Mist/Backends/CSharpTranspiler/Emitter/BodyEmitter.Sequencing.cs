@@ -209,8 +209,7 @@ internal static partial class BodyEmitter
 
         foreach(var late in hoisting.ReachedLate)
         {
-            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
-                new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
+            RefuseLateLocation(late, diagnostics);
             hoisting.BindRefused(late.Location);
         }
 

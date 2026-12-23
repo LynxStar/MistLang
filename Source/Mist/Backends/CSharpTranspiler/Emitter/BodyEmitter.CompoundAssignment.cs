@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && ReplaysHeldPatternLocation(compound.Target)
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }
@@ -257,6 +257,7 @@ internal static partial class BodyEmitter
             PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
             IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers: var modifiers } } when UnknownPlaceRelays.IsRelayed(target) => modifiers with { IsRef = true },
             _ => null,
         };
     }

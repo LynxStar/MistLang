@@ -347,7 +347,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramModelDiagnostics.FlagIsNotAVariable, read.Node, [read], new NameValue(FlagReadDecision.Spelled(read.Receiver)));
         }
-        else if(StorageLocations.NotALocation(source) is { } what)
+        else if((StorageLocations.NotALocation(source) ?? UnknownViewPlaces.CopyAssigned(source)) is { } what)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, source.Node, [source], new NameValue(what), new EnumValue(position));
         }

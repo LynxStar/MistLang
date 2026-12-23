@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -77,5 +78,65 @@ public sealed class DependentNameConflictTests
         Assert.Equal("MIST0282", finding.Number.Value);
         Assert.Equal(11, finding.Position().Start.Column);
         Assert.Contains("'N' conflicts with member 'N' declared in type 'Box'", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("field", true)]
+    [InlineData("property", true)]
+    [InlineData("method", true)]
+    [InlineData("abstract", true)]
+    [InlineData("explicit", false)]
+    [InlineData("inherited", false)]
+    [InlineData("other-name", false)]
+    [InlineData("dependent", false)]
+    [InlineData("pack", false)]
+    public void AMemberNamedLikeAnOrdinaryParameterOfItsTypeRepeatsItsName(string member, bool repeats)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var root = fragment.Class("Root");
+        var box = fragment.Class("Box");
+        box.BaseType = root;
+        var shape = fragment.Abstract("IShape");
+        MemberType type = member == "abstract" ? shape : box;
+        var parameter = DeclarationFragments.Parameter(type, type.Scope, "U");
+        parameter.IsDependent = member == "dependent";
+        parameter.PackKind = member == "pack" ? TypePackKind.Unbracketed : parameter.PackKind;
+
+        switch(member)
+        {
+            case "field":
+                box.FieldsList.Add(new Field("U", integer, OwnershipKind.Unrestricted, DeclarationFragments.Public));
+                break;
+            case "property":
+                box.PropertiesList.Add(new Property("U", integer, DeclarationFragments.Public));
+                break;
+            case "explicit":
+                box.MethodsList.Add(new Method("U", integer, [], DeclarationFragments.Public) { DeclaringType = box, ImplementedClosing = shape });
+                break;
+            default:
+                _ = DeclarationFragments.Method(member == "inherited" ? root : type, member == "other-name" ? "V" : "U", integer);
+                break;
+        }
+
+        Assert.Equal(repeats ? ["U"] : [], DeclarationShapeAnalyzer.MembersNamedLikeParameters(type).Select(named => named.Name));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberNamedLikeAnOrdinaryParameterIsReportedOnceAtTheFirstDeclarationOfTheName()
+    {
+        var fragment = new DeclarationFragments();
+        var box = fragment.Class("Box");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "U");
+        var integer = fragment.Built.Type("Int32");
+        _ = DeclarationFragments.Method(box, "U", integer);
+        box.MethodsList.Add(new Method("U", integer, [new Parameter("p", integer)], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(30), DeclaringType = box });
+
+        var finding = Assert.Single(fragment.Run(new DeclarationShapeAnalyzer()), each => each.Number.Value == "MIST0724");
+
+        Assert.Equal(21, finding.Position().Start.Column);
+        Assert.Equal("Member 'U' has the same name as type parameter 'U' of 'Box'. Rename one of them.", finding.Message);
     }
 }

@@ -108,21 +108,41 @@ internal static partial class BodyEmitter
         {
             AssignmentExpression assignment => (assignment.Target, assignment.Value),
             CompoundAssignmentExpression compound => (compound.Target, compound.Value),
+            InvocationExpression call when Operands.ReceiverOf(call) is { } receiver && UnknownPlaceRelays.Within(receiver) is not null => (receiver, call.Arguments.FirstOrDefault(ContainsAwait)),
             _ => (expression, null),
         };
-        if(value is null || blockingAwaits || UnitHoisting.IsRefused(target))
+        if(value is not null && !blockingAwaits && ContainsAwait(value) && UnknownPlaceRelays.Within(target) is { MemberName: var relayed })
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
+                new NameValue(relayed), new EnumValue("its receiver is closed with 'unknown' and a value the write takes awaits; store that value in a local first"));
+            return;
+        }
+
+        if(value is null || blockingAwaits || UnitHoisting.WrittenLocation(target) is not { } written || UnitHoisting.IsRefused(written.Location))
         {
             return;
         }
 
-        var (returned, awaits) = target is InvocationExpression { Signature: { Modifiers.IsRef: true } method }
-            ? (method.Name, UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null))
-            : (StorageLocations.ReturnedReference(target), ContainsAwait(value) || (expression is CompoundAssignmentExpression && CompletesPromoted(expression)));
-        if(awaits && returned is { } name)
+        var operatorAwaits = expression is CompoundAssignmentExpression && CompletesPromoted(expression);
+        if(operatorAwaits || (ContainsAwait(value) && (UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null)
+            || !UnitHoisting.OnlyNamesPlace(written.Location, value))))
         {
-            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
-                new NameValue(name), new EnumValue("the value written through the reference it returns awaits; store that value in a local first"));
+            RefuseLateLocation(written, diagnostics);
         }
+    }
+
+    private static void RefuseSuspendedArgument(Expression expression, DiagnosticBag diagnostics)
+    {
+        if(!blockingAwaits && UnitHoisting.LentBeforeAwait(expression) is { } lent && !UnitHoisting.IsRefused(lent.Location))
+        {
+            RefuseLateLocation(lent, diagnostics);
+        }
+    }
+
+    private static void RefuseLateLocation(UnitHoisting.LateLocation late, DiagnosticBag diagnostics)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
+            new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
     }
 
     private static bool HasRebind(IEnumerable<object> following, LocalVariable local)

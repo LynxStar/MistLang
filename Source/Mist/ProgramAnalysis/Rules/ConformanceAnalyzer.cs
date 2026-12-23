@@ -211,7 +211,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var inherited = holder is not null && !ReferenceEquals(holder, concrete);
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings),
-                setsOnlyInConstruction: concrete is StructType { IsReadonly: true } && ReadonlyStorage.IsAutomatic(answer)))
+                setsOnlyInConstruction: concrete is StructType { IsReadonly: true }
+                    && (ReadonlyStorage.IsAutomatic(answer) || (ReferenceEquals(answer.DeclaringType, concrete) && ReadonlyStorage.StoresItsValue(answer)))))
             {
                 ReportUnimplemented(
                     context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,
@@ -570,12 +571,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         {
             foreach(var method in type.MethodsList.Where(method => IsPublicInstance(method.Modifiers)))
             {
-                yield return new Filler(method, null, null, substitution);
+                yield return new Filler(method, null, null, substitution) { Receiver = receiver };
             }
 
             if(type.DerivedClone is { } derived)
             {
-                yield return new Filler(derived, null, null, substitution);
+                yield return new Filler(derived, null, null, substitution) { Receiver = receiver };
             }
 
             foreach(var property in type.PropertiesList.Where(property => IsPublicInstance(property.Modifiers)))
@@ -614,5 +615,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         return type.FullyQualifiedName;
     }
 
-    internal sealed record Filler(Method? Method, Property? Property, Indexer? Indexer, TypeSubstitution Substitution);
+    internal sealed record Filler(Method? Method, Property? Property, Indexer? Indexer, TypeSubstitution Substitution)
+    {
+        public IMistType? Receiver { get; init; }
+    }
 }

@@ -27,7 +27,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitCoalesceTest(Expression left, string? present, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitSubExpression(left, RelationalPrecedence, writer, diagnostics);
+        EmitLiftedCarrier(left, RelationalPrecedence, writer, diagnostics);
         if(TaggedOptional.VoidArm(left.Type) is { } tag)
         {
             writer.Append(present is null ? $" is {{ Is{tag}: true }}" : $" is {{ Is{tag}: false }} {present}");
@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
         var fallback = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type))) ?? coalesce.Type;
         using var viewed = ThroughAncestor(coalesce.Right, fallback);
 
-        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
+        if(EmitDelegateEntry(coalesce.Right, fallback, writer, diagnostics) || EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
         {
             return;
         }

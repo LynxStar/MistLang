@@ -85,7 +85,13 @@ internal static partial class BodyEmitter
 
     internal static IReadOnlyList<string> StampRegistrations(object body)
     {
-        return registeringStamps ? [] : [.. StorageStamping.Registrations(body, EnclosingType ?? (body is Expression ? FieldReceiver.Emitting : null))];
+        if(registeringStamps)
+        {
+            return [];
+        }
+
+        var enclosing = EnclosingType ?? (body is Expression ? FieldReceiver.Emitting : null);
+        return [.. StorageStamping.Registrations(body, enclosing), .. ZeroedFactories.Registrations(body, enclosing)];
     }
 
     private sealed class StampRegistration : IDisposable

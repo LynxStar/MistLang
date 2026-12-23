@@ -18,11 +18,9 @@ internal static class NativeMethodImplementations
             }
 
             // CLR covariant overrides have NewSlot set. The MethodImpl row identifies the class slot they also override.
-            var body = MetadataTokens.EntityHandle(method.MetadataToken);
-            foreach(var handle in reader.GetTypeDefinition(definition).GetMethodImplementations())
+            foreach(var declaration in Declarations(reader, definition, method))
             {
-                var row = reader.GetMethodImplementation(handle);
-                if(row.MethodBody == body && ClassDeclaration(owner, reader, row.MethodDeclaration, metadata) is { } target)
+                if(ClassDeclaration(owner, reader, declaration, metadata) is { } target)
                 {
                     return target;
                 }
@@ -35,6 +33,45 @@ internal static class NativeMethodImplementations
         }
 
         return null;
+    }
+
+    public static IReadOnlyList<(string OwnerKey, string Name)> Implemented(MethodInfo method, ClrMetadataRows metadata)
+    {
+        try
+        {
+            return method.DeclaringType is { } owner
+                && metadata.Reader(owner.Module) is { } reader
+                && ClrMetadataRows.Definition(reader, owner) is { } definition
+                ? [.. Declarations(reader, definition, method).Select(declaration => Named(reader, declaration))]
+                : [];
+        }
+        catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception)
+            || exception is InvalidOperationException or ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    private static IEnumerable<EntityHandle> Declarations(MetadataReader reader, TypeDefinitionHandle owner, MethodInfo method)
+    {
+        var body = MetadataTokens.EntityHandle(method.MetadataToken);
+
+        return reader.GetTypeDefinition(owner).GetMethodImplementations()
+            .Select(reader.GetMethodImplementation)
+            .Where(row => row.MethodBody == body)
+            .Select(row => row.MethodDeclaration);
+    }
+
+    private static (string OwnerKey, string Name) Named(MetadataReader reader, EntityHandle declaration)
+    {
+        if(declaration.Kind == HandleKind.MethodDefinition)
+        {
+            var definition = reader.GetMethodDefinition((MethodDefinitionHandle)declaration);
+            return (ClrSignatureKey.Of(reader, definition.GetDeclaringType()), reader.GetString(definition.Name));
+        }
+
+        var reference = reader.GetMemberReference((MemberReferenceHandle)declaration);
+        return (ClrSignatureKey.Of(reader, reference.Parent), reader.GetString(reference.Name));
     }
 
     private static (Type Owner, int Token)? ClassDeclaration(

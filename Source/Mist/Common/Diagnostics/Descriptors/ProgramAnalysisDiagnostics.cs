@@ -487,7 +487,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0188"),
         Title: "Property slot accessor missing",
         Template: "'{type}.{member}' does not implement the '{accessor}' accessor required by abstract type '{abstractType}'.",
-        Description: "The abstract type's property slot declares an accessor that the conforming property does not provide, or provides at a narrower access than its own. Add the accessor to the property, or remove its access modifier.",
+        Description: "The abstract type's property slot declares an accessor that the conforming property does not provide, or provides at a narrower access than its own. An 'init' accessor does not provide 'set'. Add the accessor to the property, or remove its access modifier.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

@@ -335,7 +335,7 @@ internal static class MethodEmitter
         SignatureErasure? erasure = null, Method? completes = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
-        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method, completed: completes is not null);
+        var returnType = erasure?.Returned ?? EmitReturnType(method, completed: completes is not null);
         var declared = Kept(method);
         var name = IdentifierSpelling.Of(method.Name);
 

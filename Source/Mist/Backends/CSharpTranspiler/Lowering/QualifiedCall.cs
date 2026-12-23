@@ -47,6 +47,11 @@ internal static class QualifiedCall
     public static string? Name(
         IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null)
     {
+        if(ConfinedDefaultRelays.Name(receiver, selected, selectedClosing) is { } relay)
+        {
+            return relay;
+        }
+
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)

@@ -48,6 +48,15 @@ internal sealed class ClrMetadataRows
         }
     }
 
+    /// <summary>
+    /// Reflection answers this too, but allocates a member cache for every type it is asked of.
+    /// </summary>
+    public bool DeclaresNestedTypes(Type type)
+    {
+        return Reader(type.Module) is not { } reader || Definition(reader, type) is not { } definition
+            || reader.GetTypeDefinition(definition).GetNestedTypes().Length > 0;
+    }
+
     public static TypeDefinitionHandle? Definition(MetadataReader reader, Type type)
     {
         var handle = MetadataTokens.EntityHandle(type.MetadataToken);

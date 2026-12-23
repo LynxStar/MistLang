@@ -151,7 +151,7 @@ public sealed class ProgramModelBuilder
         }
 
         MemberBinder.BindExtensions(
-            programModel.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks),
+            programModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions),
             context);
 
         return programModel;

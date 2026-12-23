@@ -44,7 +44,7 @@ internal static class PredicateBinder
                 BindTypeParameters(generic.TypeParametersList, type.Scope, context);
             }
 
-            if(type is MemberType member)
+            if(type is MemberType { OwesDeclarations: false } member)
             {
                 foreach(var method in member.EnumerateDelegates())
                 {
@@ -59,7 +59,7 @@ internal static class PredicateBinder
             }
         }
 
-        foreach(var block in programModel.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks))
+        foreach(var block in programModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
         {
             foreach(var method in block.MethodsList)
             {

@@ -6,9 +6,9 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 /// <summary>
 /// C# writes an interface's restatement of an inherited member as a private method named for the interface
-/// it restates, <c>Ns.IBase.Member</c>, which is how one is told apart from an ordinary private method. It
-/// is read once every type's members are projected, the restated slot living on another interface, and a
-/// name and arity that do not pick out exactly one slot record nothing.
+/// it restates, <c>Ns.IBase.Member</c>, which is how one is told apart from an ordinary private method. The
+/// restated slot lives on another interface, and a name and arity that do not pick out exactly one record
+/// nothing. Neither does an interface Mist declares itself, whose members may or may not be built yet.
 /// </summary>
 internal static class NativeSlotOverrides
 {
@@ -32,7 +32,7 @@ internal static class NativeSlotOverrides
             {
                 var resolved = resolver.Resolve(inherited, derived.Scope);
 
-                if(((resolved as ConstructedType)?.Definition ?? resolved) is AbstractType restated
+                if(((resolved as ConstructedType)?.Definition ?? resolved) is AbstractType { Assembly.HasMistSource: false } restated
                     && restated.MethodsList.Where(slot => slot.Name == name && slot.ParametersList.Count == arity && !slot.Modifiers.IsStatic).ToList() is [var slot])
                 {
                     derived.NativeSlotOverridesList.Add((slot, method.IsAbstract));

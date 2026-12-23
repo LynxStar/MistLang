@@ -13,7 +13,7 @@ internal sealed partial class AmbientTypeResolver
     private AmbientTypeResolver? storageResolver;
 
     private AmbientTypeResolver(AmbientTypeResolver source)
-        : this(new Dictionary<string, DeclaredType>(source.shells), source.wellKnownTypes, source.typeInterner, new DiagnosticBag(), source.declaredTypes)
+        : this(new Dictionary<string, DeclaredType>(source.shells), source.wellKnownTypes, source.typeInterner, new DiagnosticBag(), source.declaredTypes, source.MetadataRows)
     {
         storageResolver = this;
         unavailable.UnionWith(source.unavailable);

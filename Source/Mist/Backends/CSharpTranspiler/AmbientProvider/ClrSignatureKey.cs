@@ -5,7 +5,7 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal sealed class ClrSignatureKey(bool keepsModifiers) : ISignatureTypeProvider<string, object?>
 {
-    private static ClrSignatureKey Structural { get; } = new(false);
+    public static ClrSignatureKey Structural { get; } = new(false);
 
     public static ClrSignatureKey Exact { get; } = new(true);
 

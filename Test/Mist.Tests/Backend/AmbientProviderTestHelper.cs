@@ -16,8 +16,8 @@ internal static class AmbientProviderTestHelper
     /// <summary>
     /// A context that resolves over the runtime directory and <paramref name="besideTheRuntime"/> but
     /// loads nothing until asked: a signature naming a BCL type still reads, and only what a caller loads
-    /// is held. A provider projects every exported type of every assembly it holds, and the runtime's are
-    /// hundreds of megabytes of model that no claim below Tier 5 is about.
+    /// is held. A provider makes a shell for every exported type of every assembly it holds, and the runtime's
+    /// are thousands that no claim below Tier 5 is about.
     /// </summary>
     public static MetadataLoadContext RuntimeResolvingContext(params string[] besideTheRuntime)
     {

@@ -36,7 +36,7 @@ internal static class StorageWriteRoots
                 GatherType(type, context, complete, roots);
             }
 
-            foreach(var block in context.ProgramModel.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks))
+            foreach(var block in context.ProgramModel.Namespaces.Values.SelectMany(ns => ns.RegisteredExtensions))
             {
                 if(block.DeclarationNode is not null)
                 {

@@ -97,7 +97,7 @@ internal sealed partial class CSharpEmitterV2
                 }
             }
 
-            if(type is MemberType memberType)
+            if(type is MemberType { OwesDeclarations: false } memberType)
             {
                 foreach(var method in memberType.MethodsList)
                 {

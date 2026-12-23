@@ -19,6 +19,9 @@ internal sealed class TypeInterner
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> refinementArguments = [];
     private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> qualifiedTypes = [];
+    private readonly InternedSequence<ConstructedType> constructedSequence = new();
+    private readonly InternedSequence<UnionType> unionSequence = new();
+    private readonly InternedSequence<LiftedType> liftedSequence = new();
 
     public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
     {
@@ -109,6 +112,7 @@ internal sealed class TypeInterner
 
         var lifted = new LiftedType(type, value);
         liftedTypes[key] = lifted;
+        liftedSequence.Add(lifted);
         return lifted;
     }
 
@@ -178,6 +182,7 @@ internal sealed class TypeInterner
 
         var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         constructedTypes[key] = constructed;
+        constructedSequence.Add(constructed);
         return constructed;
     }
 
@@ -206,6 +211,7 @@ internal sealed class TypeInterner
 
         var union = new UnionType(normalized);
         unionTypes[key] = union;
+        unionSequence.Add(union);
         return union;
     }
 
@@ -213,16 +219,16 @@ internal sealed class TypeInterner
     /// Every distinct union interned so far; the backend reads this to synthesize the
     /// carrier structs program-wide.
     /// </summary>
-    public IReadOnlyCollection<UnionType> UnionTypes => unionTypes.Values;
+    public IReadOnlyCollection<UnionType> UnionTypes => unionSequence;
 
     /// <summary>
     /// Every distinct dependent VALUE the program mentions, which is what the backend needs to
     /// carry one: interning is already keyed on the domain and the value together, so this set is
     /// exactly the (domain, value) pairs a carrier has to exist for.
     /// </summary>
-    public IReadOnlyCollection<LiftedType> LiftedTypes => liftedTypes.Values;
+    public IReadOnlyCollection<LiftedType> LiftedTypes => liftedSequence;
 
-    public IReadOnlyCollection<ConstructedType> ConstructedTypes => constructedTypes.Values;
+    public IReadOnlyCollection<ConstructedType> ConstructedTypes => constructedSequence;
 
     public TupleType GetOrCreateTupleType(IReadOnlyList<IMistType> elementTypes)
     {

@@ -16,7 +16,7 @@ internal sealed partial class AmbientTypeResolver
     private readonly Func<string, MistType?>? declaredTypes;
     private readonly HashSet<string> unavailable = [];
 
-    public ClrMetadataRows MetadataRows { get; } = new();
+    public ClrMetadataRows MetadataRows { get; }
 
     public TupleNameRows TupleNames { get; }
 
@@ -25,8 +25,10 @@ internal sealed partial class AmbientTypeResolver
         Dictionary<string, IMistType> wellKnownTypes,
         TypeInterner typeInterner,
         DiagnosticBag diagnostics,
-        Func<string, MistType?>? declaredTypes = null)
+        Func<string, MistType?>? declaredTypes = null,
+        ClrMetadataRows? metadataRows = null)
     {
+        MetadataRows = metadataRows ?? new ClrMetadataRows();
         TupleNames = new TupleNameRows(MetadataRows);
         this.shells = shells;
         this.wellKnownTypes = wellKnownTypes;
@@ -257,8 +259,8 @@ internal sealed partial class AmbientTypeResolver
 
         // ERROR WITHOUT A DIAGNOSTIC, because the caller already knows what to do with it: every
         // member projector skips a member whose signature will not resolve, and a member mentioning
-        // a type from an assembly nobody loaded is unusable whether or not we say so. Every member of
-        // every type is projected eagerly, so a report would refuse programs over names their authors
+        // a type from an assembly nobody loaded is unusable whether or not we say so. Reading one member
+        // of a type projects them all, so a report would refuse programs over names their authors
         // never wrote; calling such a member still fails, at the call site, in the user's own file.
         return ErrorType.Instance;
     }

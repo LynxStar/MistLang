@@ -20,7 +20,14 @@ internal sealed class AbstractType(
     /// reabstraction that withdraws the inherited default. The CLR keeps both private, so neither is a
     /// member here, yet each settles whether a conformer reaching this interface must answer the slot.
     /// </summary>
-    public List<(Members.Method Slot, bool IsAbstract)> NativeSlotOverridesList { get; } = [];
+    public List<(Members.Method Slot, bool IsAbstract)> NativeSlotOverridesList
+    {
+        get
+        {
+            Settle(MemberParts.SlotRestatements);
+            return field;
+        }
+    } = [];
 
     IReadOnlyList<ITypeSlot> IAbstractType.TypeSlots => TypeSlotsList;
 }

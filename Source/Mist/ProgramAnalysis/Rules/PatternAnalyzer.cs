@@ -288,9 +288,14 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
         // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent.
-        if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
+        if(Comparability.IsIndeterminate(held) || comparison.Bound.Type is ErrorType)
         {
             return null;
+        }
+
+        if(input is UnionType && !isNewtype)
+        {
+            return OptionalFinding(comparison, held);
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
@@ -302,7 +307,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         {
             var holds = isNewtype
                 ? comparison.Bound.Type is EnumType constant && NewtypeMeets(constant, comparison.Bound, input, held, interner)
-                : Comparability.HoldsConstant(held, comparison.Bound, interner);
+                : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
             return holds
                 ? null
@@ -313,12 +318,17 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         {
             return ProgramAnalysisDiagnostics.PatternNotComparable;
         }
-        else if(!Comparability.Supports(comparison.Bound.Type))
+        else if(!Comparability.Supports(comparison.Bound.Type) || !Comparability.Represents(held, comparison.Bound))
         {
             return ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
 
         return null;
+    }
+
+    private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held)
+    {
+        return Comparability.Represents(held, comparison.Bound) ? null : ProgramAnalysisDiagnostics.PatternConstantMismatch;
     }
 
     private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)

@@ -58,6 +58,27 @@ internal static class Comparability
             || (bound.Type.FullyQualifiedName == WellKnownTypes.Int32.FullyQualifiedName && Supports(input));
     }
 
+    /// <summary>
+    /// Whether C# converts the constant to the number a pattern compares it with, the emitted pattern being a C# one.
+    /// A double beside a float is emitted as an equality instead, and a type that is no number is left to the other rules.
+    /// </summary>
+    public static bool Represents(IMistType input, Expression bound)
+    {
+        var (from, to) = (bound.Type.FullyQualifiedName, Requirement.Unrefined(input).FullyQualifiedName);
+
+        if(from == to || Array.IndexOf(ComparableNames, from) < 0 || Array.IndexOf(ComparableNames, to) < 0
+            || ConversionRelation.WidensNumerically(from, to)
+            || (from == WellKnownTypes.Double.FullyQualifiedName && to == WellKnownTypes.Single.FullyQualifiedName))
+        {
+            return true;
+        }
+
+        return IntegralConstant.IsIntegral(Requirement.Unrefined(input))
+            && (from == WellKnownTypes.Int32.FullyQualifiedName
+                || (from == WellKnownTypes.Int64.FullyQualifiedName && to == WellKnownTypes.UInt64.FullyQualifiedName))
+            && (IntegralConstant.Fold(bound) is not { } value || IntegralConstant.Fits(value, Requirement.Unrefined(input)));
+    }
+
     public static bool Compares(ComparisonPattern comparison, IMistType input, TypeInterner? interner)
     {
         if(IsIndeterminate(input) || input is UnionType || comparison.Bound.Type is ErrorType || !IsConstant(comparison.Bound))

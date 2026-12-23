@@ -1,10 +1,13 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -51,11 +54,89 @@ internal static class Comparability
         };
     }
 
+    public static bool IsReadAtRunTime(Expression bound)
+    {
+        return BodyWalker.DescendantsAndSelf(bound).Any(part => part switch
+        {
+            LocalReferenceExpression or ThisExpression or InvocationExpression or NewExpression
+                or PropertyReferenceExpression or BackingFieldReferenceExpression or ExtensionPropertyAccessExpression => true,
+            MemberAccessExpression { Member: PropertyResult or ExtensionPropertyResult } => true,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => IsStoredAtRunTime(field),
+            FieldReferenceExpression { Field: var field } => IsStoredAtRunTime(field),
+            _ => false,
+        });
+    }
+
+    private static bool IsStoredAtRunTime(Field field)
+    {
+        return !field.Modifiers.IsClrProjected
+            || (field.Initializer is null && field.Type is not EnumType && field.Type.FullyQualifiedName != WellKnownTypes.Decimal.FullyQualifiedName);
+    }
+
     public static bool HoldsConstant(IMistType input, Expression bound, TypeInterner? interner)
     {
         return ConversionClassifier.Classify(bound.Type, input, interner) is not ConversionKind.None
             || ConversionClassifier.Classify(input, bound.Type, interner) is not ConversionKind.None
             || (bound.Type.FullyQualifiedName == WellKnownTypes.Int32.FullyQualifiedName && Supports(input));
+    }
+
+    /// <summary>
+    /// Whether C# converts the constant to the number a pattern compares it with, the emitted pattern being a C# one.
+    /// A double beside a float is emitted as an equality instead, and a type that is no number is left to the other rules.
+    /// </summary>
+    public static bool Represents(IMistType input, Expression bound)
+    {
+        var (from, to) = (bound.Type.FullyQualifiedName, Requirement.Unrefined(input).FullyQualifiedName);
+
+        if(from == to || Array.IndexOf(ComparableNames, from) < 0 || Array.IndexOf(ComparableNames, to) < 0
+            || ConversionRelation.WidensNumerically(from, to)
+            || (from == WellKnownTypes.Double.FullyQualifiedName && to == WellKnownTypes.Single.FullyQualifiedName))
+        {
+            return true;
+        }
+
+        return IntegralConstant.IsIntegral(Requirement.Unrefined(input))
+            && (from == WellKnownTypes.Int32.FullyQualifiedName
+                || (from == WellKnownTypes.Int64.FullyQualifiedName && to == WellKnownTypes.UInt64.FullyQualifiedName))
+            && (IntegralConstant.Fold(bound) is not { } value || IntegralConstant.Fits(value, Requirement.Unrefined(input)));
+    }
+
+    public static bool MayReach(IMistType held, Expression bound, TypeInterner interner)
+    {
+        if(bound.Type is EnumType || LiteralFamily(bound.Type) is not { } constant)
+        {
+            return true;
+        }
+
+        var scalar = Scalar(held);
+
+        return LiteralFamily(scalar) is { } family ? family == constant
+            : Requirement.Unrefined(held) is EnumType || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar))
+                || HoldsConstant(scalar, bound, interner) || StandardConversion.Exists(bound.Type, scalar, interner);
+    }
+
+    public static bool IsUnordered(IMistType type)
+    {
+        return LiteralFamily(Scalar(type)) is { } family && family != WellKnownTypes.Int32;
+    }
+
+    private static IMistType Scalar(IMistType type)
+    {
+        return Requirement.Unrefined(type) is EnumType { UnderlyingType: { } underlying } ? Scalar(underlying) : Requirement.Unrefined(type);
+    }
+
+    private static WellKnownType? LiteralFamily(IMistType type)
+    {
+        return Supports(type) ? WellKnownTypes.Int32
+            : type.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName ? WellKnownTypes.String
+            : type.FullyQualifiedName == WellKnownTypes.Boolean.FullyQualifiedName ? WellKnownTypes.Boolean
+            : null;
+    }
+
+    private static bool IsDeclared(IMistType type)
+    {
+        return EmittedType.Definition(type) is MemberType { Assembly.Kind: not MistAssemblyKind.Synthetic }
+            && type.FullyQualifiedName is not ("System.IntPtr" or "System.UIntPtr");
     }
 
     public static bool Compares(ComparisonPattern comparison, IMistType input, TypeInterner? interner)

@@ -32,11 +32,19 @@ internal static partial class UnionCarrierEmitter
         }
 
         var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union);
-        writer.WriteLine($"{access}{modifier}struct {name}{(HeldUnions.Used ? $" : {HeldUnions.Contract}" : "")}");
+        var described = ClosingWitnesses.Describe(name);
+        var contracts = new[] { HeldUnions.Used ? HeldUnions.Contract : null, described?.Contract }.OfType<string>().ToList();
+        writer.WriteLine($"{access}{modifier}struct {name}{(contracts.Count > 0 ? $" : {string.Join(", ", contracts)}" : "")}");
 
         using(writer.Block())
         {
             EmitStorage(name, union, inline, writer);
+
+            if(described is { } answer)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine(answer.Member);
+            }
 
             if(union.Constituents.Any(StoredLocations.InCarrier))
             {

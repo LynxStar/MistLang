@@ -53,7 +53,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class DefaultMemberDuplication
 {
     [ThreadStatic]
-    private static RestatedDefault? writing;
+    private static (ConcreteType Type, RestatedDefault Entry)? writing;
+
+    public static (ConcreteType Type, RestatedDefault Entry)? Written => writing;
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
@@ -122,9 +124,19 @@ internal static class DefaultMemberDuplication
             {
                 var takenOver = ErasedAnswers.TakeOver(type, method, substitution)
                     || restated.Exists(entry => IsPublicCopy(entry) && ErasedAnswers.Takes(method, substitution, entry.Method, Closing(type, entry)));
-                if(method is not { Body: not null, Modifiers.IsStatic: false }
-                    || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                if(method is not { Body: not null, Modifiers.IsStatic: false })
                 {
+                    continue;
+                }
+
+                if(QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
+                {
+                    if(type is StructType { BaseType: not null } qualifying && !throughWith
+                        && AncestorsCalling(qualifying, closing, method, link => Names(link.Type, link.Substitution, closing, method, substitution)) is { Count: > 0 } ancestors)
+                    {
+                        keep(ancestors);
+                    }
+
                     continue;
                 }
 
@@ -132,9 +144,9 @@ internal static class DefaultMemberDuplication
                     && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
                 {
                     if(!throughWith && type is StructType { BaseType: not null } derived && !AbstractDispatch.Dispatched(method)
-                        && AncestorsCalling(derived, closing, method, link => ReferenceEquals(link.Type, answer.DeclaringType)) is { Count: > 0 } ancestors)
+                        && AncestorsCalling(derived, closing, method, link => ReferenceEquals(link.Type, answer.DeclaringType)) is { Count: > 0 } declaring)
                     {
-                        keep(ancestors);
+                        keep(declaring);
                     }
 
                     continue;
@@ -145,7 +157,7 @@ internal static class DefaultMemberDuplication
                 {
                     if(!throughWith && !split && !AbstractDispatch.Dispatched(method) && listed?.Exists(each => ContextKeys.Same(each, closing)) == false)
                     {
-                        var callers = AncestorsCalling((StructType)type, closing, method, link => Maps(link.Type, link.Substitution, closing, method));
+                        var callers = AncestorsCalling((StructType)type, closing, method, link => Names(link.Type, link.Substitution, closing, method, substitution));
                         if(!boxed(method, closing) && (callers.Count > 0 || mappings.Exists(mapping => ReferenceEquals(mapping.Source.SourceDeclaration ?? mapping.Source, method))))
                         {
                             keep(callers);
@@ -403,10 +415,13 @@ internal static class DefaultMemberDuplication
             .Select(link => (StructType)link.Type)];
     }
 
-    private static bool Maps(ConcreteType type, TypeSubstitution substitution, IMistType closing, Method slot)
+    private static bool Names(ConcreteType type, TypeSubstitution chain, IMistType closing, Method slot, TypeSubstitution substitution)
     {
         return type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot.Name && ContextKeys.Same(substitution.Apply(mapping.Declarer, interner: null), closing)));
+                mapping.TargetName == slot.Name && ContextKeys.Same(chain.Apply(mapping.Declarer, interner: null), closing)))
+            || type.MethodsList.Exists(member => member.Name == slot.Name && member.ImplementedClosing is { } named
+                && ContextKeys.Same(chain.Apply(named, interner: null), closing)
+                && SlotSignatures.Answers(slot, member, substitution, chain, interner: null));
     }
 
     private static bool CallsOnSelf(object node, Method slot, Predicate<IMistType> selects)
@@ -538,13 +553,13 @@ internal static class DefaultMemberDuplication
 
     public static IMistType? ReachedByWritten(AbstractType definition)
     {
-        return writing is { } current ? Reaching(current, definition) : null;
+        return writing is { } current ? Reaching(current.Entry, definition) : null;
     }
 
-    public static IDisposable Writing(RestatedDefault entry)
+    public static IDisposable Writing(ConcreteType type, RestatedDefault entry)
     {
         var outer = writing;
-        writing = entry;
+        writing = (type, entry);
         return new WritingScope(outer);
     }
 
@@ -643,7 +658,7 @@ internal static class DefaultMemberDuplication
             Select(link.Type, link.Type.MethodsList, includeExplicit: false).Where(entry => !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry =>
                 (entry, link.Substitution.ThroughPath(entry.Path, interner: null)))).ToList();
     }
-    private sealed class WritingScope(RestatedDefault? outer) : IDisposable
+    private sealed class WritingScope((ConcreteType, RestatedDefault)? outer) : IDisposable
     {
         public void Dispose()
         {

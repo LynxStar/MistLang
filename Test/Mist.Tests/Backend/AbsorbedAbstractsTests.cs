@@ -249,7 +249,7 @@ public sealed class AbsorbedAbstractsTests
     [Theory]
     [InlineData("listed", "__Held_Root0", "__Size_Root0")]
     [InlineData("mapped", "__Held_Root0", "__Size_Root0")]
-    [InlineData("qualified", "__Held_Again0", "__Size_Again0")]
+    [InlineData("qualified", "__Held_Root0", "__Size_Root0")]
     public void ABodyOfTheBase_CallsTheSlotsQualifiedMemberWhateverTheDerivedStructAnswers(string answer, string held, string size)
     {
         var hold = Contract("IHold");
@@ -277,6 +277,36 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
+    public void ABodyOfTheBase_RunsTheDefaultItWasWrittenAgainstWhereTheDerivedStructQualifiesTheSlot()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        Calls(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+        _ = Size(again, hold);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(again, again.MethodsList));
+
+        Assert.Equal([root], copy.CalledFrom);
+        Assert.Contains($"return {copy.GeneratedName}();", Emit(again), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQualifiedMemberNoAncestorBodyCalls_IsNotCopiedBesideTheDerivedStructsOwn()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+        _ = Size(again, hold);
+
+        Assert.DoesNotContain("_Root0", Emit(again), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ABodyOfAStructWithAWithBlock_CallsThatBlocksMemberWhereAFurtherStructMapsTheSlotAgain()
     {
         var hold = Contract("IHold");
@@ -297,7 +327,7 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ACallAnAncestorWrote_CountsTheAncestorsAnswerBesideTheDerivedStructsOtherClosing()
+    public void ACallAnAncestorWrote_RunsTheAncestorsAnswerWhateverOtherClosingTheDerivedStructQualifies()
     {
         var shape = new QualifiedFixture();
         var root = Struct("Root", null, shape.OfInt);
@@ -307,7 +337,7 @@ public sealed class AbsorbedAbstractsTests
         _ = DeclarationFragments.Method(more, "Pick", shape.Integer);
 
         Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(root, shape.Slot, writer: root));
-        Assert.Null(QualifiedCall.Name(more, shape.Slot, writer: root));
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, writer: root));
         Assert.Equal(QualifiedCall.HiddenName(other), QualifiedCall.Name(more, shape.Slot, writer: more));
         Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, shape.OfInt, writer: root));
     }
@@ -836,6 +866,13 @@ public sealed class AbsorbedAbstractsTests
             Body = HandBuiltModel.Block(new ReturnStatement(
                 new InvocationExpression(node, callee, [HandBuiltModel.Literal(shape.Integer, 1L)], shape.Integer, shape.Slot, []) { DefaultClosing = shape.OfInt }, shape.Integer)),
         }));
+        var again = new Method("Again", shape.Integer, [], DeclarationFragments.Public)
+        {
+            DeclaringType = shape.Contract,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(
+                node, new MethodReferenceExpression(node, shape.Slot), [], shape.Integer, shape.Slot, []), shape.Integer)),
+        };
+        shape.Contract.MethodsList.Add(again);
         var type = Struct("Leaf", root);
         _ = DeclarationFragments.Method(type, "Pick", shape.Integer, shape.Integer);
 
@@ -845,6 +882,11 @@ public sealed class AbsorbedAbstractsTests
         Assert.Equal<StructType>([root], kept.CalledFrom!);
         Assert.Contains($"return {kept.GeneratedName}(", text, StringComparison.Ordinal);
         Assert.Contains($"return this.{kept.GeneratedName}(", text, StringComparison.Ordinal);
+
+        var restated = DefaultMemberDuplication.For(type, type.MethodsList).Find(entry => ReferenceEquals(entry.Method, again) && ReferenceEquals(entry.Closing, shape.OfInt))!;
+        var copies = DefaultMemberDuplication.For(type, type.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, shape.Slot));
+        using var scope = QualifiedCall.Restating(type, again, restated.Path);
+        Assert.DoesNotContain(QualifiedCall.Name(type, shape.Slot), copies.Select(entry => entry.GeneratedName));
     }
 
     [Fact]
@@ -920,7 +962,8 @@ public sealed class AbsorbedAbstractsTests
 
     private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
     {
-        var method = new Method(name, model.Type("Int32"), [], DeclarationFragments.Public)
+        var modifiers = new MemberModifiers { Accessibility = closing is null ? Accessibility.Public : Accessibility.Private };
+        var method = new Method(name, model.Type("Int32"), [], modifiers)
         {
             DeclaringType = owner,
             ImplementedClosing = closing,

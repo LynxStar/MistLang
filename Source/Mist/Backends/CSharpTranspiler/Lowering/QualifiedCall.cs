@@ -133,7 +133,11 @@ internal static class QualifiedCall
         var previous = restating;
         restating = through is null ? null : (type, through);
         using var scope = new Scope(() => restating = previous);
+        return Answering(type, selected);
+    }
 
+    public static Method? Answering(ConcreteType type, Method selected)
+    {
         if(Within(type, selected, onSelf: true) is { } within)
         {
             return within.Member as Method;
@@ -195,6 +199,7 @@ internal static class QualifiedCall
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType derived
             && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit && entry.CalledFrom is null) is [var only]
+            && (RestatedReach(receiver, selected) is not { Closing: { } reached } || ContextKeys.Same(only.Closing, reached))
             ? only.GeneratedName : null;
     }
 

@@ -13,7 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// effects. What is initialized ahead of a value keeps it too: each is an enum the value would initialize
 /// before any other effect, or one whose initializer cannot succeed until this member is set. A lookup cast may
 /// read every variant of its enum, so where one leads back to these enums, a
-/// member it reaches is left to its own initializer and nothing is initialized ahead of the value.
+/// member it reaches is left to its own initializer and nothing is initialized ahead of the value. A value that
+/// certainly converts a member left unset because it is being made, or because it waits itself, would stop its
+/// initializer, so it waits for that member and is made as soon as the member is.
 /// </summary>
 internal sealed class EnumMemberDemand
 {
@@ -24,11 +26,15 @@ internal sealed class EnumMemberDemand
     private readonly Dictionary<EnumMember, List<EnumMember>> neededBy = [];
     private readonly Dictionary<EnumMember, List<object>> touched = [];
     private readonly Dictionary<EnumType, HashSet<object>> reachedByLookup = [];
+    private readonly Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> inlinedBy;
+    private readonly Dictionary<EnumMember, List<EnumMember>> waiting = [];
+    private Dictionary<EnumMember, List<EnumMember>>? blockers;
 
     private EnumMemberDemand(EnumType type, HashSet<EnumType> enums, Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> inlinedBy)
     {
         this.type = type;
         inlined = inlinedBy[type];
+        this.inlinedBy = inlinedBy;
         Enums = enums;
 
         foreach(var (member, from) in enums.SelectMany(from => from.MembersList.Select(member => (member, from))))
@@ -100,6 +106,57 @@ internal sealed class EnumMemberDemand
         var certain = Closure(member, current => computedFrom[current]).Select(read => declaring[read]);
 
         return [.. leading.Take(last + 1).Concat(certain.Where(other => needing.Contains(other) && !ReferenceEquals(other, type))).Distinct()];
+    }
+
+    public EnumType DeclaringOf(EnumMember member)
+    {
+        return declaring[member];
+    }
+
+    public IReadOnlyList<EnumMember> Blockers(EnumMember member)
+    {
+        return Blocking().GetValueOrDefault(member) ?? [];
+    }
+
+    public IReadOnlyList<EnumMember> Waiting(EnumMember member)
+    {
+        _ = Blocking();
+        return waiting.GetValueOrDefault(member) ?? [];
+    }
+
+    private Dictionary<EnumMember, List<EnumMember>> Blocking()
+    {
+        if(blockers is not null)
+        {
+            return blockers;
+        }
+
+        var converted = declaring.Keys
+            .OrderBy(member => declaring[member].FullyQualifiedName, StringComparer.Ordinal).ThenBy(member => declaring[member].MembersList.IndexOf(member))
+            .ToDictionary(member => member, Converted);
+        var unset = converted.Keys.Where(member => !IsRepeatable(member)).ToHashSet();
+
+        while(converted.Keys.FirstOrDefault(member => !unset.Contains(member) && converted[member].Exists(unset.Contains)) is { } waits)
+        {
+            _ = unset.Add(waits);
+        }
+
+        blockers = converted.ToDictionary(entry => entry.Key, entry => entry.Value.FindAll(unset.Contains));
+
+        foreach(var (member, blocking) in blockers)
+        {
+            blocking.ForEach(blocker => (waiting.TryGetValue(blocker, out var waits) ? waits : waiting[blocker] = []).Add(member));
+        }
+
+        return blockers;
+    }
+
+    private List<EnumMember> Converted(EnumMember member)
+    {
+        var from = declaring[member];
+
+        return [.. EnumValueReads.Of(member, from).Where(read => read.IsCertain && !inlinedBy[from].Contains(read.Access))
+            .Select(read => read.Member).Where(declaring.ContainsKey).Distinct()];
     }
 
     private bool IsOnLoop(EnumMember member)

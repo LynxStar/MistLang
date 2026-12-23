@@ -95,8 +95,24 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(words);
 
-        Assert.Contains("if(Probe.Words.R is not null || R\u03bbBusy) return Probe.Words.R!;", emitted, StringComparison.Ordinal);
+        Assert.Contains("if(Probe.Words.R is not null || Probe.Words.\u03bbDemand.R\u03bbBusy) return Probe.Words.R!;", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("P\u03bbBusy", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMemberWaitsForAMemberItConvertsWhileThatIsBeingMadeAndIsMadeOnceThatIs()
+    {
+        var (words, other) = EnumsThatNeedEachOther();
+
+        var made = Emit(words);
+        var released = Emit(other);
+
+        Assert.Contains("if((Probe.Other.\u03bbDemand.Q\u03bbBusy) && Probe.Other.Q is null)", made, StringComparison.Ordinal);
+        Assert.Contains("Probe.Words.\u03bbDemand.P\u03bbWaits = true;", made, StringComparison.Ordinal);
+        Assert.Contains("[System.ThreadStatic] internal static bool P\u03bbWaits;", made, StringComparison.Ordinal);
+        Assert.True(
+            Position(released, "Probe.Other.\u03bbDemand.Q\u03bbBusy = false;") < Position(released, "Probe.Words.\u03bbDemand.P\u03bbWaits = false;"));
+        Assert.True(Position(released, "Probe.Words.\u03bbDemand.P\u03bbWaits = false;") < Position(released, "_ = Probe.Words.P\u03bbMade();"));
     }
 
     [Fact]

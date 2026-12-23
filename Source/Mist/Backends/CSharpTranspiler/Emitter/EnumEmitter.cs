@@ -64,6 +64,8 @@ internal static class EnumEmitter
                     writer.WriteBlankLine();
                     EnumDemandEmitter.Emit(type, member, inlined, demand, writer, diagnostics);
                 }
+
+                EnumDemandEmitter.EmitState(type, demand, writer);
             }
 
             writer.WriteBlankLine();

@@ -47,8 +47,8 @@ public sealed class UncopiedUnionEmissionTests : IDisposable
         unit.Types.Add(grow);
         _ = Union(parameter);
         _ = Union(node);
-        _ = Union(NodeOf(Grow(node)));
-        _ = Grow(built.Type("Int32"));
+        _ = Union(nodeOf(grown(node)));
+        _ = grown(built.Type("Int32"));
 
         Assert.NotNull(Transpile());
 
@@ -57,12 +57,12 @@ public sealed class UncopiedUnionEmissionTests : IDisposable
         Assert.Contains("Grow__Standard_Int32.Node", unions, StringComparison.Ordinal);
         Assert.DoesNotContain("Grow__Probe_Grow", unions, StringComparison.Ordinal);
 
-        ConstructedType Grow(IMistType argument)
+        ConstructedType grown(IMistType argument)
         {
             return built.Interner.GetOrCreateConstructedType(grow, [argument]);
         }
 
-        ConstructedType NodeOf(ConstructedType enclosing)
+        ConstructedType nodeOf(ConstructedType enclosing)
         {
             return built.Interner.GetOrCreateConstructedType(node, [], enclosing);
         }

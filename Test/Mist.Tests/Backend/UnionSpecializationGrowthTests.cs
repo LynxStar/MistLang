@@ -114,18 +114,18 @@ public sealed class UnionSpecializationGrowthTests
         var growing = built.Interner.GetOrCreateConstructedType(grow, [node]);
         _ = Union(parameter, text);
         _ = Union(node, text);
-        _ = Union(NodeOf(growing), text);
+        _ = Union(nodeOf(growing), text);
 
         using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
 
         Assert.Empty(diagnostics.Admitted);
         Assert.Equal([closed], UnionSpecialization.InstancesOf(grow));
         var unions = built.Interner.UnionTypes.Where(union => TypeParameterReach.Carried(union).Count == 0).ToLookup(UnionSpecialization.NamesOnlyCopies);
-        var missing = built.Interner.GetOrCreateConstructedType(grow, [NodeOf(closed)]);
-        Assert.Equal([Union(built.Type("Int32"), text), Union(NodeOf(closed), text)], unions[true]);
-        Assert.Equal([Union(NodeOf(missing), text)], unions[false]);
+        var missing = built.Interner.GetOrCreateConstructedType(grow, [nodeOf(closed)]);
+        Assert.Equal([Union(built.Type("Int32"), text), Union(nodeOf(closed), text)], unions[true]);
+        Assert.Equal([Union(nodeOf(missing), text)], unions[false]);
 
-        ConstructedType NodeOf(ConstructedType enclosing)
+        ConstructedType nodeOf(ConstructedType enclosing)
         {
             return built.Interner.GetOrCreateConstructedType(node, [], enclosing);
         }

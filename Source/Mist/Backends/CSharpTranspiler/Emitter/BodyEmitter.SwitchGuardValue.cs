@@ -26,7 +26,7 @@ internal static partial class BodyEmitter
 
         public static SwitchGuardValue? Create(SwitchExpression choice, HashSet<LocalVariable> enclosing)
         {
-            var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+            var arms = PackTuplePatterns.Reached(choice).ToList();
             if(LifetimeLowering.LentAt(choice.Scrutinee) is not null || RefStructs.Is(choice.Type) || HasSwitchGuardBindings(arms))
             {
                 return null;

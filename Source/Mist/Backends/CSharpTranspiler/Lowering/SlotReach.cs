@@ -90,20 +90,26 @@ internal sealed class SlotReach : IDisposable
 
     public static IReadOnlyList<TypeParameter> StructClosureSlots(MemberType? declaring, object body, StructType? owner = null)
     {
-        if(declaring is not StructType source)
+        owner ??= declaring as StructType;
+        if(owner is null || declaring is not (StructType or AbstractType))
         {
             return [];
         }
 
-        owner ??= source;
-        var routed = SlotRoutes.ValueRouted(source);
+        var restated = declaring is AbstractType;
+        var copied = !ReferenceEquals(declaring, owner);
+        var routed = SlotRoutes.ValueRouted(declaring).Where(slot => !restated || IsSupplied(slot))
+            .Union<TypeParameter>(copied ? SlotRoutes.ValueRouted(owner) : [], ReferenceEqualityComparer.Instance).ToList();
+        var stored = ClosingWitnesses.Stored(owner).Concat(ClosingWitnesses.Stored(declaring).Where(parameter => !restated || IsSupplied(parameter))).ToList();
         var carried = SlotRoutes.Carried(owner);
-        if(routed.Count == 0 && carried.Count == 0 && ClosingWitnesses.Stored(source).Count == 0)
+        var inherited = DefaultSynthesis.FlattenedAncestors(owner).SelectMany(link => SlotRoutes.Carried(link.Ancestor)).ToList();
+        if(routed.Count == 0 && carried.Count == 0 && stored.Count == 0 && inherited.Count == 0)
         {
             return [];
         }
 
         var nested = StructClosureNodes(body).ToList();
+        var grouped = StructClosureNodes(body, includeFunctionReferences: true).ToList();
         var referenced = nested.Select(node => node switch
             {
                 TypeReferenceExpression reference => reference.ReferencedType,
@@ -114,20 +120,76 @@ internal sealed class SlotReach : IDisposable
                 _ => null,
             })
             .OfType<IMistType>()
-            .SelectMany(TypeParameterReach.Collect)
+            .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
+            .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
+            .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
-        if(carried.Count > 0 && nested.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null))
+        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
 
-        if(StructClosureNodes(body, includeFunctionReferences: true).Any())
+        if(inherited.Count > 0 && grouped.Any(PassesOwnSlots))
         {
-            captures = captures.Union<TypeParameter>(ClosingWitnesses.Stored(owner).Concat(ClosingWitnesses.Stored(source)), ReferenceEqualityComparer.Instance);
+            captures = captures.Union<TypeParameter>(inherited, ReferenceEqualityComparer.Instance);
+        }
+
+        if(grouped.Count > 0)
+        {
+            captures = captures.Union<TypeParameter>(stored, ReferenceEqualityComparer.Instance);
         }
 
         return [.. captures];
+    }
+
+    private static bool PassesOwnSlots(object node)
+    {
+        var method = node switch
+        {
+            InvocationExpression { Receiver: MethodReferenceExpression } call => call.Method,
+            FunctionReferenceExpression { Receiver: null } reference => reference.Method,
+            _ => null,
+        };
+
+        return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
+    }
+
+    private static bool IsSupplied(TypeParameter slot)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.sources.TryGetValue(slot, out var source))
+            {
+                return source is not null;
+            }
+        }
+
+        return false;
+    }
+
+    public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
+    {
+        var read = TypeParameterReach.Collect(closed).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+            .Where(parameter => ClosingWitnesses.IsWitnessed(parameter) && parameter.DeclaringMethod is null
+                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == SlotRoutes.Hidden(parameter)).ToList();
+        if(read.Count == 0)
+        {
+            held = null;
+            return null;
+        }
+
+        var names = read.ConvertAll(parameter => $"{SlotRoutes.Hidden(parameter)}ǀheld");
+        held = read.Count == 1
+            ? $"{Read(read[0])} switch {{ var {names[0]} => "
+            : $"({string.Join(", ", read.Select(Read))}) switch {{ var ({string.Join(", ", names)}) => ";
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        for(var i = 0; i < read.Count; i++)
+        {
+            sources[read[i]] = names[i];
+        }
+
+        return new SlotReach(sources, every: false, "a witness's test");
     }
 
     internal static IEnumerable<object> StructClosureNodes(object body, bool includeFunctionReferences = false)
@@ -159,7 +221,7 @@ internal sealed class SlotReach : IDisposable
                 local = $"{hidden}ǀcaptured{suffix}";
             }
 
-            var value = Read(slot, $"{ReceiverSpelling.This}.{hidden}");
+            var value = Read(slot, $"{(ReceiverSpelling.Carries ? ReceiverSpelling.This : "this")}.{hidden}");
             writer.WriteLine($"var {local} = {value};");
             sources.Add(slot, local);
         }

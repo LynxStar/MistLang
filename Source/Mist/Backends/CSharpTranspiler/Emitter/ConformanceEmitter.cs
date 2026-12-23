@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -30,7 +32,7 @@ internal static class ConformanceEmitter
 
             switch(mapping)
             {
-                case MethodMapping method:
+                case MethodMapping method when IsDeclared(method):
                     foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
                     {
                         using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
@@ -42,7 +44,7 @@ internal static class ConformanceEmitter
 
                 case PropertyMapping property:
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    EmitProperty(property, interfaceName, writer);
+                    EmitProperty(type, property, interfaceName, writer, diagnostics);
                     break;
             }
         }
@@ -52,23 +54,50 @@ internal static class ConformanceEmitter
         ConcreteType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
-        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics))
+        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics) || SlotBridgeEmitter.RefusesNarrowed(type, mapping, diagnostics))
         {
             return;
         }
 
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
+        var name = $"{interfaceName}.{SlotName(mapping)}";
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
-            $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
+            $"{MappedDefaultCall.Name(type, mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }
 
-    private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)
+    internal static bool IsDeclared(MethodMapping mapping)
+    {
+        return mapping.Target.EnclosingConditions.Count == 0 || Specialized(mapping.Declarer) is not { } closing
+            || OverloadResolution.AdmitsConstraintOverload(mapping.Target, TypeSubstitution.ForReceiver(closing), new());
+    }
+
+    internal static string SlotName(MethodMapping mapping)
     {
         var slot = mapping.Target;
+        var declared = slot is { DeclarationNode: { } node, DeclaringType: { } owner }
+            ? owner.MethodsList.Find(method => ReferenceEquals(method.DeclarationNode, node)) ?? slot : slot;
+
+        return UnionSpecialization.CopyOf(slot) is null && Specialized(mapping.Declarer) is { } closing
+            && UnionSpecialization.CollidingName(declared, closing) is { } renamed ? renamed : OverloadNames.Spelled(slot);
+    }
+
+    private static ConstructedType? Specialized(IMistType declarer)
+    {
+        return TypeNameEmitter.Closed(declarer) is ConstructedType closing && UnionSpecialization.NameOf(closing) is not null ? closing : null;
+    }
+
+    private static void EmitProperty(
+        ConcreteType type, PropertyMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var slot = mapping.Target;
+        if(SlotBridgeEmitter.RefusesNarrowed(type, mapping, diagnostics))
+        {
+            return;
+        }
+
         var accessors = new List<string>(2);
 
         if(slot.Getter is not null)
@@ -81,6 +110,7 @@ internal static class ConformanceEmitter
             accessors.Add(ConstructionLowering.ForwardSetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
+        using var closed = SlotLift.BoundClosing(slot.Type, mapping.Declarer) is { } bound ? TypeNameEmitter.Substituting(bound) : null;
         writer.WriteLine(
             $"{TypeNameEmitter.Emit(slot.Type)} {interfaceName}.{IdentifierSpelling.Of(slot.Name)}"
             + $" {{ {string.Join(" ", accessors)} }}");

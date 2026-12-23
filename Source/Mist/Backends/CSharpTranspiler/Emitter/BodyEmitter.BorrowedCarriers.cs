@@ -89,7 +89,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(argument) is LocalReferenceExpression { IsNarrowed: false } local
             ? BorrowedCarrierName(local.Local)
-            : null;
+            : UnitHoisting.BorrowOf(argument) ?? UnitHoisting.BorrowOf(LocationOperand(argument));
     }
 
     private static void EmitGenericReadonlyLoan(Expression argument, IMistType target, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -190,7 +190,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(selection) switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectsOtherTypes(arm.Result, type)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => SelectsOtherTypes(arm.Result, type)),
             CoalesceExpression coalesce => SelectsOtherTypes(coalesce.Right, type) || (!SameLocationType(coalesce.Left.Type, type)
                 && (OptionalUnion.InnerType(TypeNameEmitter.Closed(coalesce.Left.Type)) is not { } present || !SameLocationType(present, type))),
             var leaf => !SameLocationType(leaf.Type, type),

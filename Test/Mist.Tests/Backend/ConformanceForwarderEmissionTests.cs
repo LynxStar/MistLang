@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -43,6 +44,46 @@ public sealed class ConformanceForwarderEmissionTests
         Assert.Equal(expected, writer.ToString().Trim());
     }
 
+    [Theory]
+    [InlineData(false, true, "((Probe.ISink<string>)this).Observe(p0)")]
+    [InlineData(false, false, "this.Observe(p0)")]
+    [InlineData(true, true, "this.Observe(p0)")]
+    public void AMappedDefaultIsCalledThroughItsClosingOnlyWhereAClassHidesIt(bool structs, bool overloads, string call)
+    {
+        var integer = built.Type("Int32");
+        var text = built.Type("String");
+        var sink = new AbstractType("ISink", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        var item = DeclarationFragments.Parameter(sink, sink.Scope, "E");
+        var observe = new Method("Observe", integer, [new Parameter("p0", item)], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            DeclarationNode = HandBuiltModel.Node(20),
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1L)),
+        };
+        sink.MethodsList.Add(observe);
+        var closing = built.Interner.GetOrCreateConstructedType(sink, [text]);
+        var contract = new AbstractType("INamed", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var slot = DeclarationFragments.Method(contract, "Handle", integer, text);
+        ConcreteType conformer = structs
+            ? new StructType("Two", "Probe", new Scope(null), null, null) { Assembly = Source }
+            : new ClassType("Two", "Probe", new Scope(null), null, null) { Assembly = Source };
+        conformer.BaseAbstractTypes.Add(closing);
+
+        if(overloads)
+        {
+            _ = DeclarationFragments.Method(conformer, "Observe", integer, integer);
+        }
+
+        conformer.ConformancesList.Add(new ConformanceDeclaration(
+            conformer, contract, "Probe", [new MethodMapping(observe.AtDefaultClosing(closing), slot, contract)], [], HandBuiltModel.Node()));
+
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
+
+        Assert.Equal($"int Probe.INamed.Handle(string p0) => {call};", writer.ToString().Trim());
+    }
+
     [Fact]
     public void AMappingOntoAnAbstractWithAnAssociatedTypeNamesTheInterfaceItsFillerCloses()
     {
@@ -65,5 +106,57 @@ public sealed class ConformanceForwarderEmissionTests
         Assert.Equal(
             ["int Probe.IMade<string>.Size() => this.Whole();", "int Probe.IMade<string>.Count { get => this.Total; }"],
             writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMappingOntoAParameterizedAssociatedTypeIsForwardedAsItsClosedBoundAndRefusedInAnArgument(bool taken)
+    {
+        var (integer, text) = (built.Type("Int32"), built.Type("String"));
+        var show = new AbstractType("IShow<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        show.TypeParametersList.Add(new TypeParameter("K", 0, show.Scope, show));
+        var contract = new AbstractType("IHold<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        contract.TypeParametersList.Add(new TypeParameter("K", 0, contract.Scope, contract));
+        var held = new TypeSlot("Held<>", 0, contract.Scope, contract);
+        held.TypeParametersList.Add(new TypeParameter("V", 0, contract.Scope, held));
+        held.ConstraintsList.Add(new TypeConstraint(new ConstructedType(show, [contract.TypeParametersList[0]])));
+        contract.TypeSlotsList.Add(held);
+        var slotted = new ConstructedType(held, [text]);
+        var crate = new ClassType("Crate", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var conformer = new ClassType("Store", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var (wrap, pack) = (act("Wrap", contract, slotted), act("Pack", conformer, crate));
+        var current = new Property("Current", slotted, DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor(),
+            Setter = taken ? new PropertyAccessor() : null,
+        };
+        var own = new Property("Own", crate, DeclarationFragments.Public)
+        {
+            DeclaringType = conformer,
+            DeclarationNode = HandBuiltModel.Node(),
+            Getter = new PropertyAccessor(),
+            Setter = new PropertyAccessor(),
+        };
+        var closing = new ConstructedType(contract, [integer]);
+        conformer.ConformancesList.Add(new ConformanceDeclaration(
+            conformer, closing, "Probe", [new MethodMapping(pack, wrap, closing), new PropertyMapping(own, current, closing)], [], HandBuiltModel.Node()));
+
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        var emitted = false;
+        ConformanceEmitter.Emit(conformer, writer, diagnostics, ref emitted);
+
+        string[] forwarded = ["Probe.IShow<int> Probe.IHold<int>.Wrap() => this.Pack();", "Probe.IShow<int> Probe.IHold<int>.Current { get => this.Own; }"];
+        Assert.Equal(taken ? [] : forwarded, writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+        var refused = diagnostics.Admitted.Select(refusal => (refusal.Number, Assert.IsType<NameValue>(refusal.Arguments[0]).Name));
+        var number = BackendDiagnostics.ParameterizedTypeSlotInParameter.Number;
+        Assert.Equal(taken ? [(number, "held"), (number, "value")] : [], refused);
+
+        Method act(string name, MemberType owner, IMistType type)
+        {
+            return new Method(name, type, taken ? [new Parameter("held", type)] : [], DeclarationFragments.Public) { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node() };
+        }
     }
 }

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -19,6 +20,7 @@ public sealed class ReadonlyReferenceDecisionTests
     [InlineData("readonly-ref-property", "Current")]
     [InlineData("readonly-ref-member-property", "Current")]
     [InlineData("readonly-ref-indexer", "this[]")]
+    [InlineData("readonly-span-element", "this[]")]
     public void AReadonlyReferenceIsNamedForTheDiagnostic(string shape, string expected)
     {
         Assert.Equal(expected, PositionDecision.ReadonlyReference(Shaped(shape)));
@@ -31,6 +33,8 @@ public sealed class ReadonlyReferenceDecisionTests
     [InlineData("ref-call")]
     [InlineData("value-call")]
     [InlineData("ref-property")]
+    [InlineData("span-element")]
+    [InlineData("readonly-span-slice")]
     public void AWritableReferenceOrAValueIsNotOne(string shape)
     {
         Assert.Null(PositionDecision.ReadonlyReference(Shaped(shape)));
@@ -68,6 +72,9 @@ public sealed class ReadonlyReferenceDecisionTests
             {
                 Indexer = new Indexer(integer, [new Parameter("index", integer)], readonlyRef),
             },
+            "readonly-span-element" => Indexed(model, "ReadOnlySpan<,>", integer),
+            "span-element" => Indexed(model, "Span<,>", integer),
+            "readonly-span-slice" => Indexed(model, "ReadOnlySpan<,>", model.Type("Range")),
             "ref-local" => Local(new LocalVariable("alias", integer) { IsRef = true }),
             "ref-parameter" => Local(Parameter("alias", integer, isReadonly: false)),
             "value-local" => Local(new LocalVariable("copy", integer) { IsReadonly = true }),
@@ -75,6 +82,14 @@ public sealed class ReadonlyReferenceDecisionTests
             "value-call" => Call(receiver, new Method("Abs", integer, [], default)),
             _ => new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Slot", integer, new MemberModifiers { IsRef = true })),
         };
+    }
+
+    private static IndexExpression Indexed(HandBuiltModel model, string span, IMistType index)
+    {
+        var integer = model.Type("Int32");
+        var definition = new StructType(span, "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        var receiver = Local(new LocalVariable("s", new ConstructedType(definition, [integer])));
+        return new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(index, 0L), integer);
     }
 
     private static LocalReferenceExpression Local(LocalVariable local)

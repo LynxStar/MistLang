@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -87,14 +88,14 @@ internal static class BooleanPatternConditions
     private static bool ReadsEnumValue(ComparisonPattern comparison)
     {
         return MistEnum(comparison.NarrowedType) is not null
-            && (comparison.Kind != ComparisonKind.Equal || comparison.Bound.Type is not EnumType)
+            && (comparison.Kind != ComparisonKind.Equal || EnumClosings.Declared(comparison.Bound.Type) is null)
             && (EnumValue(comparison.NarrowedType, "", "").Type is not UnionType union || OptionalUnion.IsOptional(union));
     }
 
     public static EnumType? MistEnum(IMistType type)
     {
         var unrefined = Unrefined(type);
-        return Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined) is EnumType { Assembly.HasMistSource: true } declared ? declared : null;
+        return EnumClosings.Declared(Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined)) is { Assembly.HasMistSource: true } declared ? declared : null;
     }
 
     private static (string Text, IMistType Type) EnumValue(IMistType type, string text, string access)

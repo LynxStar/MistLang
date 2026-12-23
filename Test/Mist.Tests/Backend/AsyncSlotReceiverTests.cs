@@ -224,6 +224,40 @@ public sealed class AsyncSlotReceiverTests
     [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
+    public void AConstrainedCall_SelectsAClassReceiverBeforeAnArgumentCanAssignTheCallersVariable(bool hasArgument)
+    {
+        var f = new LifetimeFragments();
+        var task = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = true };
+        var contract = Contract(MistAssemblyKind.Self);
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.Add(new TypeConstraint(contract));
+        var slot = new Method("Bump", task, hasArgument ? [new Parameter("next", contract)] : [], modifiers) { DeclaringType = contract };
+        var (value, other) = (new Parameter("value", type), new Parameter("other", type));
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, Ref(value), slot.Name, task),
+            hasArgument ? [new AssignmentExpression(node, Ref(value), Ref(other), type)] : [], task, slot, hasArgument ? [contract] : []);
+        var body = HandBuiltModel.Block(Return(call));
+        var caller = new Method("Later", task, [value, other], modifiers with { IsStatic = true }) { Body = body, TypeParametersList = { type } };
+        var (writer, runtime, diagnostics) = (new CSharpWriter(), new CSharpWriter(), new DiagnosticBag());
+        using var signatures = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(slot, HandBuiltModel.Struct("Gauge"))] = true });
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        BodyEmitter.EmitMethodBody(caller, body, writer, diagnostics);
+        AsyncLoanRuntime.Emit(runtime);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = Regex.Match(writer.ToString(), $@"T\.{AsyncSlotReceiver.Name(slot)}<T>\((?<receiver>MistAsyncLoan<T>\.Receiving\((?<cell>\w+)\)|\w+)(?<rest>.*)\);");
+        Assert.True(emitted.Success, writer.ToString());
+        Assert.Equal(hasArgument, emitted.Groups["cell"].Success);
+        Assert.Equal(hasArgument ? $", {emitted.Groups["cell"].Value}.Value = other" : "", emitted.Groups["rest"].Value);
+        Assert.Contains("Receiving(MistAsyncLoan<T> receiver) => typeof(T).IsValueType ? receiver : Hold(receiver.Value);", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AnExplicitReceiverAnswerPreservesTheNullableSignatureAndTheReceiversOwnType(bool genericOwner)
     {
         var f = new LifetimeFragments();

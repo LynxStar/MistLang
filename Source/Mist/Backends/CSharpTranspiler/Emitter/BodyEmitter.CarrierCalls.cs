@@ -93,7 +93,9 @@ internal static partial class BodyEmitter
 
         var type = TypeNameEmitter.Emit(receiver);
         var arguments = EmitTypeArguments(callee.TypeArguments, slot.TypeParametersList);
-        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({cell}");
+        // An argument can assign the caller's variable, which must not change the object a class receiver calls.
+        var lent = call.Arguments.Count == 0 ? cell.ToString() : $"{AsyncLoanRuntime.PlainType(type)}.Receiving({cell})";
+        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({lent}");
         EmitWitnesses(call, writer, diagnostics, afterReceiver: true);
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");

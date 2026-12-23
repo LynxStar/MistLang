@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
 
     private static bool LeavesByOneOperator(IMistType held, IMistType variant)
     {
-        return held is EnumType { Assembly.HasMistSource: true, UnderlyingType: { } underlying }
+        return EnumClosings.Declared(held) is { Assembly.HasMistSource: true } && EnumClosings.Underlying(held) is { } underlying
             && ConversionRelation.IsIdentity(Unaliased(TypeNameEmitter.Closed(underlying)), variant);
     }
 }

@@ -208,7 +208,7 @@ internal static class StackSuspensions
         var exits = PatternSuspensions.AwaitingExits(graph, LifetimeLowering.Active);
         var deferred = BodyEmitter.DeferredAwaits(AsyncCallGraph.OwnNodes(root));
         var locals = Locals(root).ToList();
-        var flow = new StackSuspensionFlow(locals, new LocalAssignmentSlots(locals, root), awaits, deferred);
+        var flow = new StackSuspensionFlow(locals, new LocalAssignmentSlots(locals, root), awaits, deferred, root as Expression);
         var found = new Dictionary<object, (SyntaxNode At, string Value, string Reason)>(ReferenceEqualityComparer.Instance);
 
         FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry).Replay((state, step) =>
@@ -225,6 +225,12 @@ internal static class StackSuspensions
                     step.Node is ForEachStatement ? "the loop that iterates it awaits" : "it is evaluated before the await and used after it");
             }
 
+            foreach(var temporary in flow.LostTemporaries(state, step))
+            {
+                record(temporary, temporary.Node, $"this '{TypeDisplay.Mist(temporary.Type)}'",
+                    "it ends with the expression that makes it, after the await; store what it is read for in a local first");
+            }
+
             if(step is { Kind: FlowStepKind.Leave, Node: Block block })
             {
                 foreach(var declaration in Released(block, state, step, flow))
@@ -234,6 +240,11 @@ internal static class StackSuspensions
                 }
             }
         });
+
+        foreach(var temporary in AsyncCallGraph.OwnNodes(root).OfType<Statement>().SelectMany(BodyEmitter.HeldAroundLoop))
+        {
+            record(temporary, temporary.Node, $"this '{TypeDisplay.Mist(temporary.Type)}'", "the loop that tests it awaits; store what it is read for in a local first");
+        }
 
         foreach(var (at, value, reason) in found.Values.OrderBy(conflict => conflict.At.Span.Start))
         {

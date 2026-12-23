@@ -67,7 +67,7 @@ internal static class EnumValueReads
             UnaryExpression { ParameterTypes: [var parameter] } unary => [(unary.Operand, parameter)],
             BinaryExpression { ParameterTypes: [var left, var right] } binary => [(binary.Left, left), (binary.Right, right)],
             BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } order
-                when OperatorAdmissibility.Underlying(order.Left.Type) is EnumType { UnderlyingType: { } ordered } => [(order.Left, ordered), (order.Right, ordered)],
+                when EnumClosings.Underlying(OperatorAdmissibility.Underlying(order.Left.Type)) is { } ordered => [(order.Left, ordered), (order.Right, ordered)],
             TupleLiteralExpression { ContextualSlots: { } slots } tuple => tuple.Elements.Zip(slots, (element, slot) => ((object)element, slot)),
             ObjectInitializerAssignment { TargetType: { } assigned } entry => [(entry.Value, assigned)],
             ObjectInitializerAssignment { AddParameterTypes: [var element] } entry => [(entry.Value, element)],

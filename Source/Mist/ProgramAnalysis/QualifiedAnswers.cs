@@ -92,6 +92,11 @@ internal static class QualifiedAnswers
             .Any(reached => ContextKeys.Same(reached.Type, closing));
     }
 
+    public static bool Refills(ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution)
+    {
+        return type.BaseType is not null && Lists(type, chain, closing) && Fills(type, chain, closing, slot, substitution, interner: null);
+    }
+
     private static bool Fills(
         ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
     {

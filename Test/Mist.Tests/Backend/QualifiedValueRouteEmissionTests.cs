@@ -57,6 +57,31 @@ public sealed class QualifiedValueRouteEmissionTests
         Assert.DoesNotContain(lines, line => line.StartsWith("int Probe.ISized.Size()", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, true, "this.Size()")]
+    [InlineData(true, true, "this.Size()")]
+    [InlineData(false, false, "this.One()")]
+    [InlineData(true, false, "this.One()")]
+    public void AClosingListedAgainIsAnsweredByTheTypeThatFillsItAheadOfTheBasesMapping(bool structure, bool fills, string call)
+    {
+        ConcreteType root = structure ? HandBuiltModel.Struct("Root") : HandBuiltModel.Class("Root");
+        Map(root, 1, "One");
+        Map(root, 2, "Two");
+        ConcreteType leaf = structure ? new StructType("Leaf", "Probe", new Scope(null), null, null) { BaseType = root } : HandBuiltModel.Class("Leaf", (ClassType)root);
+        leaf.BaseAbstractTypes.Add(At(1));
+        if(fills)
+        {
+            _ = Plain(leaf, "Size");
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = Dispatchers(leaf);
+
+        var at = lines.IndexOf("int Probe.ISized.Size(int __N)");
+        Assert.Equal(["{", "if(__N == 1)", "{", $"return {call};", "}", "return this.Two();", "}"], lines.Skip(at + 1).Take(7));
+    }
+
     [Fact]
     public void ACallOnTheTypeThatOneQualifiedMemberAnswersPassesNoSlotValue()
     {
@@ -178,6 +203,31 @@ public sealed class QualifiedValueRouteEmissionTests
             ImplementedClosing = At(value),
             Body = DeclarationFragments.Returning(HandBuiltModel.Literal(slots.Int, value)),
         });
+    }
+
+    private Method Plain(MemberType owner, string name, params IMistType[] taking)
+    {
+        var method = new Method(name, slots.Int, [.. taking.Select(type => new Parameter("r", type))], Public)
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(slots.Int, 7L)),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private void Map(ConcreteType owner, long value, string source)
+    {
+        owner.ConformancesList.Add(new ConformanceDeclaration(owner, At(value), "Probe",
+            [new MethodMapping(Plain(owner, source), sized.MethodsList[0], At(value))], [], HandBuiltModel.Node()));
+    }
+
+    private static List<string> Dispatchers(ConcreteType type)
+    {
+        var writer = new CSharpWriter();
+        _ = AbstractDispatch.EmitDispatchers(type, [], writer, new DiagnosticBag());
+        return [.. writer.ToString().Split('\n').Select(line => line.Trim())];
     }
 
     private Property Declared(MemberType owner, IMistType? closing)

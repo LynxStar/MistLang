@@ -196,7 +196,7 @@ internal static partial class AbstractDispatch
 
     private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
     {
-        return Mapped(concrete, closing) is { } mappings
+        return Mapped(concrete, closing, member) is { } mappings
             ? ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings, interner: null, concrete, closing)?.Member
             : null;
     }
@@ -281,7 +281,7 @@ internal static partial class AbstractDispatch
                 .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
                     concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
                 .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
+                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing, member) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
                 .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
             var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
@@ -399,7 +399,7 @@ internal static partial class AbstractDispatch
         return Dispatched(mapping.Target) && AbstractClosingEmitter.Answered(type).Any(each => ReferenceEquals(each.Definition, Definition(mapping.Declarer)));
     }
 
-    private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing)
+    private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing, Method slot)
     {
         foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type))
         {
@@ -410,6 +410,11 @@ internal static partial class AbstractDispatch
                 {
                     return conformance;
                 }
+            }
+
+            if(QualifiedAnswers.Refills(owner, substitution, closing, slot, TypeSubstitution.ForReceiver(closing)))
+            {
+                return null;
             }
         }
 

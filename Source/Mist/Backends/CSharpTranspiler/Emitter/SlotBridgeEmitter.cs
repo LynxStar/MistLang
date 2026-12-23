@@ -118,6 +118,30 @@ internal static class SlotBridgeEmitter
         }
     }
 
+    public static bool RefusesNarrowed(ConcreteType type, MethodMapping mapping, DiagnosticBag diagnostics)
+    {
+        var closing = SlotSignatures.Closing(mapping.Target, mapping.Source, TypeSubstitution.ForReceiver(mapping.Declarer as ConstructedType));
+        return SlotLift.Definition(mapping.Declarer) is AbstractType definition
+            && RefusesNarrowed(type, mapping.Target, new(mapping.Source, MappedSource(type, mapping.Source), closing), definition, diagnostics);
+    }
+
+    public static bool RefusesNarrowed(ConcreteType type, PropertyMapping mapping, DiagnosticBag diagnostics)
+    {
+        if(mapping.Target.Setter is null || !SlotLift.ErasesResult(mapping.Target.Type) || SlotLift.Definition(mapping.Declarer) is not AbstractType definition
+            || Declared(mapping.Target.Type, TypeSubstitution.ForReceiver(mapping.Declarer as ConstructedType)) == Spelled(mapping.Source.Type, MappedSource(type, mapping.Source)))
+        {
+            return false;
+        }
+
+        ReportParameter("value", mapping.Target.Type, mapping.Target.Name, definition, diagnostics, mapping.Source.DeclarationNode ?? type.DeclarationNode);
+        return true;
+    }
+
+    private static TypeSubstitution MappedSource(ConcreteType type, object source)
+    {
+        return ConformanceAnswers.SourceClosing(source, [.. ConformanceAnalyzer.Fillers(type)], type);
+    }
+
     private static bool RefusesNarrowed(
         ConcreteType type, Method slot, ConformanceAnswers.MethodAnswer answer, AbstractType definition, DiagnosticBag diagnostics)
     {
@@ -215,6 +239,7 @@ internal static class SlotBridgeEmitter
 
         if(answer is not { Member: { } source } || !SlotLift.ErasesResult(Result(slot)) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
             || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
+            || (!qualified && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is not null)
             || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
         {
             return;
@@ -264,6 +289,7 @@ internal static class SlotBridgeEmitter
 
         if(!SlotLift.ErasesResult(slot.Type) || slot.Modifiers.IsRef
             || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { } answer
+            || (answer.Member.ImplementedClosing is null && ConformanceAnswers.Mapped(type, reached, slot, answer.Member) is not null)
             || !Widens(closing, slot.Type, answer.Member.Type, answer.Source, slot.Setter, slot.Name, diagnostics))
         {
             return;

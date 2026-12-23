@@ -322,6 +322,11 @@ internal static class SlotLift
             .Apply(bound, interner: null);
     }
 
+    public static TypeSubstitution? BoundClosing(IMistType type, IMistType declarer)
+    {
+        return ErasesResult(type) ? TypeSubstitution.ForReceiver(declarer as ConstructedType) : null;
+    }
+
     public static bool ErasesResult(IMistType type)
     {
         return Erased(OptionalUnion.InnerType(type) ?? type) is not null;

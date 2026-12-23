@@ -42,7 +42,7 @@ internal static class ConformanceEmitter
 
                 case PropertyMapping property:
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    EmitProperty(property, interfaceName, writer);
+                    EmitProperty(type, property, interfaceName, writer, diagnostics);
                     break;
             }
         }
@@ -52,7 +52,7 @@ internal static class ConformanceEmitter
         ConcreteType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
-        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics))
+        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics) || SlotBridgeEmitter.RefusesNarrowed(type, mapping, diagnostics))
         {
             return;
         }
@@ -66,9 +66,15 @@ internal static class ConformanceEmitter
             $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }
 
-    private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)
+    private static void EmitProperty(
+        ConcreteType type, PropertyMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
+        if(SlotBridgeEmitter.RefusesNarrowed(type, mapping, diagnostics))
+        {
+            return;
+        }
+
         var accessors = new List<string>(2);
 
         if(slot.Getter is not null)
@@ -81,6 +87,7 @@ internal static class ConformanceEmitter
             accessors.Add(ConstructionLowering.ForwardSetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
+        using var closed = SlotLift.BoundClosing(slot.Type, mapping.Declarer) is { } bound ? TypeNameEmitter.Substituting(bound) : null;
         writer.WriteLine(
             $"{TypeNameEmitter.Emit(slot.Type)} {interfaceName}.{IdentifierSpelling.Of(slot.Name)}"
             + $" {{ {string.Join(" ", accessors)} }}");

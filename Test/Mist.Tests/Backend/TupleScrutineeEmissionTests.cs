@@ -6,6 +6,8 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -38,6 +40,37 @@ public sealed class TupleScrutineeEmissionTests
     {
         Assert.Equal("(b, b) switch { (1, 1) => 5, var _ => 6 }", Text(Choice(Read(b), Read(b))));
         Assert.Equal("(Set(ref b), b) is (1, 1)", Text(Test(Set(b), Read(b))));
+    }
+
+    [Theory]
+    [InlineData("getter", true, "((p is var __e1 ? __e1 : default!), p.Grow) is (var _, 1)")]
+    [InlineData("indexer", true, "((p is var __e1 ? __e1 : default!), p[0]) is (var _, 1)")]
+    [InlineData("pattern", true, "((p is var __e1 ? __e1 : default!), p is { Grow: 1 }) is (var _, true)")]
+    [InlineData("getter", false, "(p, p.Grow) is (var _, 1)")]
+    [InlineData("indexer", false, "(p, p[0]) is (var _, 1)")]
+    [InlineData("pattern", false, "(p, p is { Grow: 1 }) is (var _, true)")]
+    public void AStructLocalAMemberReadLaterCanChangeIsTestedOnACopy(string read, bool writes, string expected)
+    {
+        var structure = Struct("Pt");
+        var field = new Field("k", integer, default, new MemberModifiers()) { DeclaringType = structure };
+        var place = new FieldReferenceExpression(Node(), field);
+        Expression value = writes ? new AssignmentExpression(Node(), place, Literal(integer, 9), integer) : place;
+        var getter = new PropertyAccessor { Body = Block(new ReturnStatement(value, integer)) };
+        var grow = new Property("Grow", integer, new MemberModifiers()) { DeclaringType = structure, Getter = getter };
+        var indexer = new Indexer(integer, [new Parameter("i", integer)], new MemberModifiers()) { DeclaringType = structure, Getter = getter };
+        var found = new PropertyResult(grow, structure, []);
+        var p = new LocalVariable("p", structure);
+        Expression later = read switch
+        {
+            "getter" => new MemberAccessExpression(Node(), Read(p), "Grow", integer, member: found),
+            "indexer" => new IndexExpression(Node(), Read(p), Literal(integer, 0), integer) { Indexer = indexer },
+            _ => new IsPatternExpression(Node(), Read(p), new PropertyPattern(Node(), structure, [new PropertySubpattern(Node(), "Grow", One(), integer, found)]), model.Type("Boolean")),
+        };
+        var pair = new TupleLiteralExpression(Node(), [Read(p), later], [], new TupleType([structure, later.Type]));
+        Pattern second = read == "pattern" ? new ComparisonPattern(Node(), later.Type, ComparisonKind.Equal, Literal(later.Type, true)) : One();
+        var pattern = new TuplePattern(Node(), [new CatchAllPattern(Node(), structure, null), second], pair.Type, null, null);
+
+        Assert.Equal(expected, Text(new IsPatternExpression(Node(), pair, pattern, model.Type("Boolean"))));
     }
 
     [Fact]

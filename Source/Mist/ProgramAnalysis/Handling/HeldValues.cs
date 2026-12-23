@@ -47,6 +47,8 @@ internal sealed partial class HeldValues
         if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
         {
             Keep(WholeInstance, StoredBy(chained));
+            Link(chained);
+            Link(WholeInstance, signatureOf(chained)?.Misuses.Where(misuse => misuse.Source is InstancePart).Select(misuse => new Held(misuse.Source, misuse.OnlyIf)) ?? []);
         }
 
         foreach(var root in roots.Where(root => root is not Expression))
@@ -114,6 +116,11 @@ internal sealed partial class HeldValues
                 => StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null && StoragesOf(receiver).Count == 0 ? Nowhere.Add(receiver) : StoragesOf(receiver),
             _ => Nowhere,
         };
+    }
+
+    public static bool IsOnOwnInstance(CalledMember called)
+    {
+        return called is { Building: null, Receiver: null or ThisExpression };
     }
 
     public bool IsOwnCopy(Expression receiver)
@@ -238,7 +245,9 @@ internal sealed partial class HeldValues
     {
         var passed = source switch
         {
-            _ when ReferenceEquals(source, Held.This) && called.RunsOnInstance => ReceiverOf(called),
+            InstancePart part when called.RunsOnInstance => IsOnOwnInstance(called)
+                ? [.. ReceiverOf(called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
+                : ReceiverOf(called),
             _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
             _ => [new Held(source)],
         };
@@ -248,7 +257,7 @@ internal sealed partial class HeldValues
 
     private static bool IsParameterOf(CalledMember called, object source)
     {
-        return called.Member is PropertyAccessor ? source is not null && !ReferenceEquals(source, Held.This)
+        return called.Member is PropertyAccessor ? source is not (null or InstancePart)
             : source is Parameter parameter && called.Member is Method method && method.ParametersList.Contains(parameter);
     }
 

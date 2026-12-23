@@ -172,7 +172,20 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     public static CalledMember? Chaining(Constructor constructor)
     {
-        return constructor is { ChainedConstructor: { } chained, ChainArgumentsList: { Count: > 0 } arguments }
+        var arguments = constructor.ChainArgumentsList;
+        object? next = constructor.ChainedConstructor;
+
+        if(next is null && arguments.Count == 0)
+        {
+            next = PurityJudge.ChainedOf(constructor);
+
+            while(next is ConcreteType defaulted)
+            {
+                next = PurityJudge.ChainedOf(defaulted);
+            }
+        }
+
+        return next is Constructor chained
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),
                 [.. arguments.Select((value, index) => Handed(chained, arguments.Count, index, value))])
             : null;

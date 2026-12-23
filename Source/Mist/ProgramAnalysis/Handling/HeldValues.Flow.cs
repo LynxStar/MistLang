@@ -213,7 +213,8 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
         if(local.IsReceiver)
         {
-            Grow(stored, WholeInstance, held.Remove(new Held(Held.This)));
+            Grow(stored, WholeInstance, [.. held.Where(value => value.Source is not InstancePart)]);
+            Link(WholeInstance, held);
         }
 
         if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))

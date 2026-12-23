@@ -234,6 +234,87 @@ public sealed class ReadonlyValueUseTests
         Assert.Equal("MIST0711", refusal.Number.Value);
     }
 
+    [Theory]
+    [InlineData("changes another field", false)]
+    [InlineData("changes another field through another method", false)]
+    [InlineData("changes another field a method links to a third", false)]
+    [InlineData("changes the field", true)]
+    [InlineData("changes the field through another method", true)]
+    [InlineData("changes the field through a property", true)]
+    [InlineData("changes the field through a local", true)]
+    [InlineData("changes a field the constructor links to it", true)]
+    [InlineData("changes a field a method links to it", true)]
+    [InlineData("changes a field a method links to it through a reference", true)]
+    [InlineData("changes a field a method links to the whole object", true)]
+    [InlineData("changes a field linked to it where the store is not followed", true)]
+    public void ConstructorMayCallAMethodThatChangesOnlyWhatOtherFieldsHold(string shape, bool refused)
+    {
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var third = OwnedSlotFragments.Hold(f.Holder, "Third", f.Box);
+        var local = Named("local", f.Box);
+        var alias = Named("alias", f.Box, isRef: true);
+        var kept = new Property("Via", f.Box, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(Static(f.Kept))) } };
+        var whole = f.Define(f.Host, "Within", f.Box, isStatic: true, [f.Holder], p => [Give(Field(p[0], f.Kept))]);
+
+        Statement[] visit = shape switch
+        {
+            "changes another field" or "changes another field through another method" or "changes a field the constructor links to it"
+                or "changes a field linked to it where the store is not followed" => [Do(f.Clearing(Static(other)))],
+            "changes another field a method links to a third" => [Set(Static(other), Static(third)), Do(f.Clearing(Static(other)))],
+            "changes the field" or "changes the field through another method" => [Do(f.Clearing(Static(f.Kept)))],
+            "changes the field through a property" => [Do(f.Clearing(new PropertyReferenceExpression(Node(), kept)))],
+            "changes the field through a local" => [Let(local, Static(f.Kept)), Do(f.Clearing(Use(local)))],
+            "changes a field a method links to it" => [Set(Static(other), Static(f.Kept)), Do(f.Clearing(Static(other)))],
+            "changes a field a method links to it through a reference" => [Let(alias, Static(other)), Set(Use(alias), Static(f.Kept)), Do(f.Clearing(Static(other)))],
+            "changes a field a method links to the whole object" => [Set(Static(other), Calling(whole, new ThisExpression(Node(), f.Holder))), Do(f.Clearing(Static(other)))],
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var changes = f.Define(f.Holder, "Visit", f.Void, isStatic: false, [], _ => visit);
+        var called = shape.EndsWith("another method", StringComparison.Ordinal) ? f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [Do(OnThis(changes))]) : changes;
+
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(third), Static(f.Kept))]);
+        var me = Named("me", f.Holder);
+        Statement[] before = shape switch
+        {
+            "changes a field the constructor links to it" => [Set(Static(other), Static(f.Kept))],
+            "changes a field linked to it where the store is not followed" => [Do(OnThis(link)), Let(me, New(f.Holder)), Set(Field(Use(me), other), Static(third))],
+            _ => [],
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), .. before, Do(OnThis(called))], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze().Select(refusal => refusal.Number.Value));
+    }
+
+    [Fact]
+    public void ConstructorMayChangeAFieldThatHeldTheSameBeforeTheParameterWasStored()
+    {
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var link = f.Define(f.Holder, "Link", f.Void, isStatic: false, [], _ => [Set(Static(other), Static(f.Kept))]);
+
+        _ = f.Building(f.Holder, [f.Box], p => [Do(OnThis(link)), Set(Static(f.Kept), p[0]), Do(f.Clearing(Static(other)))], isReadonly: true);
+
+        Assert.Empty(f.Analyze());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConstructorKnowsWhichFieldsItsBaseLinked(bool links)
+    {
+        var get = new FunctionType([], f.Box);
+        var fetch = OwnedSlotFragments.Hold(f.Holder, "Fetch", get);
+        var start = f.Building(f.Holder, [], _ => [Set(Static(fetch), new LambdaExpression(Node(), [], links ? Static(f.Kept) : New(f.Box), null, isStatic: false, get))]);
+        var derived = OwnedSlotFragments.Class("Derived", default);
+        derived.BaseType = f.Holder;
+        var visit = f.Define(derived, "Visit", f.Void, isStatic: false, [], _ => [Do(f.Clearing(new InvocationExpression(Node(), Static(fetch), [], f.Box, null, [])))]);
+
+        f.Building(derived, [f.Box], p => [Set(Static(f.Kept), p[0]), Do(OnThis(visit))], isReadonly: true).ChainedConstructor = start;
+
+        Assert.Equal(links ? ["MIST0710"] : [], f.Analyze(derived).Select(refusal => refusal.Number.Value));
+    }
+
     [Fact]
     public void ValueALocalFunctionPutsInAnOuterLocalLeavesWithTheResult()
     {
@@ -302,6 +383,11 @@ public sealed class ReadonlyValueUseTests
         var refusal = Assert.Single(f.Refusals(f.Box, box => [Do(f.Clearing(box))]));
 
         Assert.Equal("MIST0253", refusal.Number.Value);
+    }
+
+    private static Expression OnThis(Method method)
+    {
+        return On(new ThisExpression(Node(), method.DeclaringType!), method);
     }
 
     private Statement[] Body(string shape, Expression box)

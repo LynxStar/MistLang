@@ -16,20 +16,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// of its own parameter on binds the callee to a Box of whatever its caller chose, a construction no
 /// source names. A method answering an abstract slot is bound to whatever the slot is, since a call
 /// through the slot runs its body. Stampable parameters are followed, because only a stampable argument
-/// reaches one, and so is what closes a struct that keeps a construction factory or declares a default: that parameter
-/// need not be stampable, yet the registered default is the one of the struct it closes. A generic that nests itself has
-/// no finite list of closings, so one followed for a declared default alone stops at <see cref="Nesting"/> levels, and
-/// it is never followed to a captured value its C# name would spell, which only the capturing body can name. A body that registers a
-/// closing itself can also name its own type parameters, so <see cref="Candidates"/> adds each type as written, those
-/// parameters left open.
+/// reaches one, and so is what closes a struct that keeps a construction factory: that parameter need not
+/// be stampable, yet the factory has to build what it is bound to. <see cref="DefaultClosings"/> adds the closings of a
+/// struct that declares a default. A body that registers a closing itself can also name its own type parameters, so
+/// <see cref="Candidates"/> adds each type as written, those parameters left open.
 /// </summary>
 internal static class StampInstantiations
 {
     private const int Rounds = 16;
 
     private const int Limit = 256;
-
-    private const int Nesting = 6;
 
     public static IReadOnlyList<IMistType> Close(ProgramModelClass model, IEnumerable<IMistType> elementTypes)
     {
@@ -56,10 +52,14 @@ internal static class StampInstantiations
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
         Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open, follows);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
-        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings.For(type), open is not null)))
+        var declared = open is null && follows is null
+            ? DefaultClosings.Of(allocated, Edges(model).Select(edge => edge.Argument), () => Fills(model))
+            : [];
+
+        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)).Concat(declared))
         {
             _ = instances.TryAdd(TypeNameEmitter.Emit(instance) + Owners(instance, open), instance);
         }
@@ -83,37 +83,29 @@ internal static class StampInstantiations
         return $"|{string.Join(",", ordinals)}";
     }
 
-    private static Bound Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool>? follows)
+    private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows)
     {
         var edges = Edges(model).ToList();
-        var sources = elementTypes.Concat(edges.Select(edge => edge.Argument)).ToList();
-        edges.AddRange(Factored(model, sources.Where(follows ?? StampRepresentation.KeepsFactory)));
-        var defaulted = follows is null
-            ? Factored(model, sources.Where(DeclaresDefault)).Where(edge => !IsConfined(edge.Parameter, edge.Argument)).ToList()
-            : [];
-        var stamped = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
-        var bindings = defaulted.Count == 0 ? stamped : new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
-        var bound = new Bound(stamped, bindings);
-        var followed = edges.Select(edge => (edge.Parameter, edge.Argument, Within: bound.For(edge.Argument), Depth: int.MaxValue))
-            .Concat(defaulted.Select(edge => (edge.Parameter, edge.Argument, Within: bindings, Depth: Nesting)))
-            .ToList();
+        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
+        var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
 
         for(var round = 0; round < Rounds; round++)
         {
             var grew = false;
 
-            foreach(var (parameter, argument, within, depth) in followed)
+            foreach(var (parameter, argument) in edges)
             {
-                foreach(var instance in Instantiate(argument, within, open is not null).Where(instance => NestsWithin(instance, depth)).ToList())
+                foreach(var instance in Instantiate(argument, bindings, open is not null).ToList())
                 {
-                    var name = (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance)) + Owners(instance, open);
-                    grew |= Bind(bindings, parameter, name, instance);
-
-                    if(depth == int.MaxValue && !ReferenceEquals(stamped, bindings))
+                    if(!bindings.TryGetValue(parameter, out var bound))
                     {
-                        grew |= Bind(stamped, parameter, name, instance);
+                        bound = new Dictionary<string, IMistType>(StringComparer.Ordinal);
+                        bindings[parameter] = bound;
                     }
+
+                    grew |= bound.Count < Limit && bound.TryAdd(
+                        (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance)) + Owners(instance, open), instance);
                 }
             }
 
@@ -123,18 +115,7 @@ internal static class StampInstantiations
             }
         }
 
-        return bound;
-    }
-
-    private static bool Bind(Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, TypeParameter parameter, string name, IMistType instance)
-    {
-        if(!bindings.TryGetValue(parameter, out var bound))
-        {
-            bound = new Dictionary<string, IMistType>(StringComparer.Ordinal);
-            bindings[parameter] = bound;
-        }
-
-        return bound.Count < Limit && bound.TryAdd(name, instance);
+        return bindings;
     }
 
     private static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Edges(ProgramModelClass model)
@@ -174,10 +155,8 @@ internal static class StampInstantiations
             return found;
         }
 
-        var closings = SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
-            .SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
-            .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
-                .SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList.Cast<IMistType>())))
+        var closings = Fills(model)
+            .SelectMany(fill => fill.Parameters.Zip(fill.Arguments))
             .ToLookup(fill => fill.First, fill => fill.Second, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
         var followed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
 
@@ -202,22 +181,15 @@ internal static class StampInstantiations
         return found;
     }
 
-    private static bool DeclaresDefault(IMistType type)
+    private static IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)> Fills(ProgramModelClass model)
     {
-        return type is not (ClassType or AbstractType or ConstructedType { Definition: ClassType or AbstractType }) && !DeclaredZero.Holds(type);
+        return SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+            .Select(closing => ((IReadOnlyList<TypeParameter>)closing.Definition.TypeParametersList, closing.Arguments))
+            .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
+                .Select(answer => ((IReadOnlyList<TypeParameter>)answer.Answer.TypeParametersList, (IReadOnlyList<IMistType>)answer.Slot.TypeParametersList)));
     }
 
-    private static bool IsConfined(TypeParameter parameter, IMistType argument)
-    {
-        return TypeParameterOccurrences.BearsCapture(argument) && (parameter.IsDependent || SlotSensitivity.RoutedClosings(argument).Count > 0);
-    }
-
-    private static bool NestsWithin(IMistType type, int depth)
-    {
-        return depth == int.MaxValue || (depth > 0 && CarrierVisibility.Parts(type).All(part => NestsWithin(part, depth - 1)));
-    }
-
-    private static bool IsStamped(TypeParameter parameter)
+    internal static bool IsStamped(TypeParameter parameter)
     {
         return parameter is { IsPack: false, IsDependent: false }
             && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
@@ -274,14 +246,5 @@ internal static class StampInstantiations
         }
 
         return substitutions.Take(Limit).Select(substitution => substitution.Apply(type, interner: null));
-    }
-
-    private sealed record Bound(
-        Dictionary<TypeParameter, Dictionary<string, IMistType>> Stamped, Dictionary<TypeParameter, Dictionary<string, IMistType>> Defaulted)
-    {
-        public Dictionary<TypeParameter, Dictionary<string, IMistType>> For(IMistType type)
-        {
-            return !ReferenceEquals(Stamped, Defaulted) && DeclaresDefault(type) ? Defaulted : Stamped;
-        }
     }
 }

@@ -157,6 +157,48 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForEveryClosingWrittenAndNotForPairingsOfTheirArguments(bool nestsItself)
+    {
+        var bank = shapes.Type("Bank");
+        var (first, second) = (Parameter(bank, "A"), Parameter(bank, "B"));
+        var duo = shapes.Type("Duo", isStruct: true);
+        _ = (Parameter(duo, "A"), Parameter(duo, "B"));
+        _ = Slot(duo, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+
+        if(nestsItself)
+        {
+            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([first, second]), second]);
+            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [first, new TupleType([second, first])]);
+        }
+
+        foreach(var ordinal in Enumerable.Range(0, 20))
+        {
+            _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.Type($"L{ordinal}"), shapes.Type($"R{ordinal}")]);
+        }
+
+        var runtime = RegistrarFor(Construct(duo, second, first));
+
+        Assert.All(Enumerable.Range(0, 20), ordinal => Assert.Contains($"if(type == typeof(Probe.Duo<R{ordinal}, L{ordinal}>))", runtime, StringComparison.Ordinal));
+        Assert.DoesNotContain("Probe.Duo<R0, L1>", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForATypeNestedInEachClosing()
+    {
+        var bank = shapes.Type("Bank");
+        _ = Parameter(bank);
+        var inner = new StructType("Inner", "Probe", new Scope(bank.Scope), bank, null) { Modifiers = DeclarationFragments.Public };
+        bank.NestedTypes.Add(inner);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+
+        var runtime = RegistrarFor(Construct(Top(), inner));
+
+        Assert.Contains("if(type == typeof(Probe.Top<Probe.Bank<string>.Inner>))", runtime, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void DeclaredDefaultOfAGenericStruct_IsNotRegisteredForARunTimeValueItsNameSpells(bool isRouted)

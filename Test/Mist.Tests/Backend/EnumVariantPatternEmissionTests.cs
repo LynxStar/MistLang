@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -114,6 +115,17 @@ public sealed class EnumVariantPatternEmissionTests
             new TypeReferenceExpression(HandBuiltModel.Node(), named), "North", named, member: new EnumMemberResult(member, named));
 
         Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+    }
+
+    [Theory]
+    [InlineData("Direction", "(v == Probe.Direction.North)")]
+    [InlineData("Int32", "((object)v is Probe.Direction __e1 && __e1 == Probe.Direction.North)")]
+    public void AVariantOverAParameter_IsComparedInACopyOnlyWithAValueOfItsEnum(string closing, string expected)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [closing == "Int32" ? built.Type(closing) : direction]));
+
+        Assert.Equal(expected, Emit(Is(Reference("v", open), Variant("North", open))));
     }
 
     [Fact]

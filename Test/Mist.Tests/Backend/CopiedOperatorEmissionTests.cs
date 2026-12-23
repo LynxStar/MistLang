@@ -105,6 +105,32 @@ public sealed class CopiedOperatorEmissionTests
         Assert.Contains($".{second}", Converted(generic, built.Type(argument), closed), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyAnswersTheOperatorSlotItListsWithItsOwnMethod(bool isStruct)
+    {
+        var (owner, _, closed) = Copied(isStruct);
+        var sums = new AbstractType("ISums", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        owner.BaseAbstractTypes.Add(sums);
+        sums.OperatorsList.Add(new Operator(OperatorKind.Plus, built.Type("String"), [new Parameter("a", Self(owner)), new Parameter("b", built.Type("Int32"))], Static)
+        {
+            DeclaringType = sums,
+            IsClrStaticInterfaceSlot = true,
+        });
+        _ = Addition(owner, built.Type("Int32"));
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        using var copy = TypeEmitter.Specializing(closed);
+        AbsorbedOperators.EmitAnswers(owner, writer, diagnostics, ref anyEmitted);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(
+            "static string ISums.operator +(Probe.V__Standard_Int32 a, int b) => Probe.V__Standard_Int32.__op_Addition(a, b);",
+            writer.ToString().Trim());
+    }
+
     private Operator Addition(ConcreteType owner, IMistType right)
     {
         var text = built.Type("String");

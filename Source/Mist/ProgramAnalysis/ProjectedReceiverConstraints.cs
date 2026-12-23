@@ -1,0 +1,95 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
+
+namespace Mist.ProgramAnalysis;
+
+/// <summary>
+/// The constraints a .NET extension places on the type parameters its receiver closes. The C# compiler drops an
+/// extension whose constraints fail and calls another of the name that applies, so a failure is refused only where no
+/// other could take the call.
+/// </summary>
+internal static class ProjectedReceiverConstraints
+{
+    public static IReadOnlyList<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Refused(object node, AnalysisModel model)
+    {
+        var (method, receiver, supplied) = node switch
+        {
+            InvocationExpression call => (call.Method, Operands.ReceiverOf(call), call.Arguments.Count),
+            FunctionReferenceExpression reference => (reference.Method, reference.Receiver, (reference.Type as IFunctionType)?.ParameterTypes.Count),
+            _ => (null, null, (int?)null),
+        };
+
+        if(method is not { ClosedBlock: { DeclarationNode: null } block, BlockClosing: var closing })
+        {
+            return [];
+        }
+
+        var failures = Failures(block, closing, ((Expression)node).Node, model).ToList();
+        return failures.Count > 0 && receiver is not null && HasRival(method, block, receiver, supplied, model) ? [] : failures;
+    }
+
+    private static IEnumerable<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Failures(
+        ExtensionBlock block, TypeSubstitution closing, SyntaxNode node, AnalysisModel model)
+    {
+        return block.TypeParametersList.Where(parameter => !parameter.HasInvalidConstraints)
+            .Select(parameter => new TypeArgumentClosing(parameter, closing.Apply(parameter, interner: null), node, closing))
+            .SelectMany(each => ConstraintAnalyzer.CheckedConstraints(each.Parameter).Where(constraint => Fails(each, constraint, model))
+                .Select(constraint => (each, constraint)));
+    }
+
+    private static bool Fails(TypeArgumentClosing closing, TypeParameterConstraint constraint, AnalysisModel model)
+    {
+        if(ConstraintAnalyzer.DecideArgument(closing, constraint, model.TypeInterner, model.Clones) is null)
+        {
+            return false;
+        }
+
+        return ConstraintAnalyzer.Closed(constraint, closing.Closing, model.TypeInterner) switch
+        {
+            TypeConstraint required => !Ancestry(closing.Argument, model).MayBe(required.ConstraintType),
+            ConstructorConstraint => RefinementClosings.NoCreationValue(closing.Argument) is null,
+            _ => true,
+        };
+    }
+
+    private static bool HasRival(Method chosen, ExtensionBlock block, Expression receiver, int? supplied, AnalysisModel model)
+    {
+        IReadOnlyList<IMistType> given = OptionalUnion.InnerType(receiver.Type) is { } inner ? [receiver.Type, inner] : [receiver.Type];
+        var candidates = given.Select(type => (Type: type, Ancestry: Ancestry(type, model))).ToList();
+
+        return model.Extensions.Any(other => !ReferenceEquals(other, block) && other.ResolvedReceiverType is { } taken
+            && other.MethodsList.Exists(method => method.Name == chosen.Name && Takes(method, supplied))
+            && candidates.Exists(candidate => MayExtend(other, taken, candidate.Type, candidate.Ancestry, receiver.Node, model)));
+    }
+
+    private static bool Takes(Method method, int? supplied)
+    {
+        return supplied is not { } count || method.ParametersList.Exists(parameter => parameter.IsFlattened)
+            || (count <= method.ParametersList.Count && method.ParametersList.Skip(count).All(parameter => parameter.HasNativeDefault));
+    }
+
+    private static bool MayExtend(
+        ExtensionBlock block, IMistType taken, IMistType given, ClrAncestry ancestry, SyntaxNode node, AnalysisModel model)
+    {
+        taken = OptionalUnion.InnerType(taken) ?? taken;
+        if(taken is TypeParameter parameter && block.TypeParametersList.Contains(parameter))
+        {
+            return !Failures(block, TypeSubstitution.ForParameters([parameter], [given]), node, model).Any();
+        }
+
+        return block.TypeParametersList.Count > 0 ? ancestry.MayClose(taken) : ancestry.MayBe(taken);
+    }
+
+    private static ClrAncestry Ancestry(IMistType type, AnalysisModel model)
+    {
+        return new ClrAncestry(type, model.TypeInterner, model.TypesByFQN);
+    }
+}

@@ -19,6 +19,7 @@ internal sealed class AnalysisModel
     {
         TypeInterner = model.TypeInterner;
         TypesByFQN = model.TypesByFQN;
+        Extensions = model.Namespaces.Values.SelectMany(declaring => declaring.Extensions.Values).SelectMany(blocks => blocks);
         TaskDrops = model.TaskDrops;
         Clones = model.Clones.IsEmpty ? new CloneDerivation(scope.Types) : model.Clones;
 
@@ -48,6 +49,8 @@ internal sealed class AnalysisModel
     public TypeInterner TypeInterner { get; }
 
     public IReadOnlyDictionary<string, IMistType> TypesByFQN { get; }
+
+    public IEnumerable<ExtensionBlock> Extensions { get; }
 
     public CloneDerivation Clones { get; }
 

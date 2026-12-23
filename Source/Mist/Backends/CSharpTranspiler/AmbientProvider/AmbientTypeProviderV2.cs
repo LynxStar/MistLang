@@ -78,6 +78,7 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
         resolver = new AmbientTypeResolver(
             shells, wellKnownTypes, programModel.TypeInterner, diagnostics, clrName => DeclaredByClrName(programModel, clrName), metadata);
         ProjectTypes(shells, clrTypes, resolver, wellKnownTypes, upFront);
+        BuiltInBases.Attach(wellKnownTypes, FindClrType, resolver);
 
         // Well-known types are absent from 'shells': they are declared in Mist source and keep the standard
         // library assembly they were registered with.

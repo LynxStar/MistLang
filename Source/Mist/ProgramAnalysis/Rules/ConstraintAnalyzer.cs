@@ -68,9 +68,9 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
         foreach(var node in context.Nodes)
         {
-            foreach(var closing in ProjectedStructClosings(node).Where(closing => context.IsInSource(closing.Node)))
+            foreach(var (closing, constraint) in ProjectedReceiverConstraints.Refused(node, context.Model).Where(refused => context.IsInSource(refused.Closing.Node)))
             {
-                Judge(context, closing, new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                Judge(context, closing, constraint);
             }
         }
 
@@ -88,23 +88,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static IEnumerable<TypeArgumentClosing> ProjectedStructClosings(object node)
-    {
-        var method = node switch
-        {
-            InvocationExpression call => call.Method,
-            FunctionReferenceExpression reference => reference.Method,
-            _ => null,
-        };
-
-        return method is { ClosedBlock: { DeclarationNode: null } block, BlockClosing: var closing }
-            ? block.TypeParametersList
-                .Where(parameter => parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Struct))
-                .Select(parameter => new TypeArgumentClosing(parameter, closing.Apply(parameter, interner: null), ((Expression)node).Node, closing))
-            : [];
-    }
-
-    private static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)
+    internal static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)
     {
         // The written new() lets the body bind new T() even when its own value-type bound makes the emitted constraint redundant.
         var valueBound = ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct);
@@ -291,7 +275,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
     }
 
-    private static MistDiagnostic? DecideArgument(
+    internal static MistDiagnostic? DecideArgument(
         TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
         return closing.Argument is TypeParameter

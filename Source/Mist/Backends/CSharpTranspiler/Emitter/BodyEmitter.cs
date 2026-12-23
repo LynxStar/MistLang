@@ -19,10 +19,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Emission is where an unresolved node becomes a user-facing problem, which is why a
-/// <see cref="DiagnosticBag"/> travels with the writer: the binder parks sentinels deliberately, and
-/// writing one out is the moment that turns into C# that will not compile. See
-/// <see cref="BackendDiagnostics.UnsupportedExpression"/>.
+/// A <see cref="DiagnosticBag"/> travels with the writer because the binder parks sentinels deliberately, and writing one
+/// out is what turns it into a user-facing problem. See <see cref="BackendDiagnostics.UnsupportedExpression"/>.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -89,11 +87,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    /// <summary>
-    /// A method body, with the drops its OWNED parameters oblige. The caller handed those values over,
-    /// so the body owes the release; the nesting gives the same reverse order a block's own bindings
-    /// get, for the same reason.
-    /// </summary>
     public static void EmitMethodBody(
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
@@ -286,14 +279,9 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A declaration that still owns a droppable value at the end of the scope takes the REST OF THE
-    /// BLOCK as the body of a try, with the drop in its finally, so the emission recurses rather than
-    /// looping.
-    /// <para>
-    /// The nesting is what gives reverse declaration order, each drop sitting inside the try of every
-    /// binding declared before it. try/finally rather than a trailing statement because the drop has to
-    /// survive a return or a throw from inside, which no trailing statement does.
-    /// </para>
+    /// A declaration that owns a droppable value at the end of the scope takes the rest of the block as the body of a try:
+    /// the nesting releases in reverse declaration order, and a finally, unlike a trailing statement, survives a return or
+    /// a throw.
     /// </summary>
     private static void EmitStatements(
         IReadOnlyList<Statement> statements, int index, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -439,10 +427,9 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A task nobody kept still has to complete, so it is bound to a temporary and awaited at scope
-    /// exit rather than left running -- the same obligation a named binding carries, and the reason it
-    /// takes the same shape. A sync context awaits a call where it stands, so it gets here only with a
-    /// task it asked for, by the functor or a block, and <see cref="AsyncPromotion"/> lets it await.
+    /// A task nobody kept still has to complete, so it is awaited at scope exit rather than left running. A sync context
+    /// awaits a call where it stands, so it gets here only with a task it asked for, by the functor or a block, and
+    /// <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
     private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -476,11 +463,6 @@ internal static partial class BodyEmitter
         }
     }
 
-    /// <summary>
-    /// What a scope owes a binding on the way out. A task is completed rather than dropped -- that is
-    /// what dropping a task means -- and the wait blocks in a sync lambda for the same reason any other
-    /// does there.
-    /// </summary>
     private static void EmitRelease(string name, IMistType type, CSharpWriter writer)
     {
         writer.WriteLine(ReleasedAtScope(name, type));
@@ -1088,9 +1070,7 @@ internal static partial class BodyEmitter
                 ResultLowering.EmitConstruction(construction, writer, diagnostics);
                 break;
 
-            // A lift needs a task built around a value C# has no other way to wrap; a suppression needs
-            // nothing at all, the operand already being the task and this having only kept the sync
-            // context from awaiting it.
+            // The operand is already the task; the suppression only kept the sync context from awaiting it.
             case AsyncExpression { IsLift: false } suppression:
                 EmitExpression(suppression.Operand, writer, diagnostics);
                 break;
@@ -1122,13 +1102,9 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
-            // A SYNC LAMBDA CANNOT BE AWAITED IN, and cannot be promoted either: its delegate type is
-            // fixed by the position it fills, so making it async would change that type. The wait
-            // therefore blocks. It is the one place this backend cannot honour a sync context with an
-            // await, and it is safe here only because nothing installs a synchronization context.
-            // The block becomes a lambda C# can run, since it is a body wanted as a value and C# has no
-            // other way to spell one. A value task is CONSTRUCTED FROM that task rather than run
-            // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
+            // A sync lambda cannot be made async, the position it fills having fixed its delegate type, so a wait inside one
+            // blocks, which is safe only because nothing installs a synchronization context. A value task is constructed
+            // from the task because ValueTask has no Run of its own.
             case AsyncBlockExpression asyncBlock:
                 var awaits = !blockingAwaits && AsyncPromotion.EmitsAsync(asyncBlock);
                 writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(" : "");
@@ -1564,9 +1540,8 @@ internal static partial class BodyEmitter
                 writer.Append(InterpolationEmitter.Emit(interpolated, hole => RenderHole(hole, diagnostics)));
                 break;
 
-            // Outside an argument list a spread stands for the whole value, which is what a
-            // whole-pack assignment means: `Item... = values...` moves one tuple to another of the
-            // same shape, and writing the elements out would say the same thing at length.
+            // Outside an argument list a spread stands for the whole value: `Item... = values...` moves one tuple to
+            // another of the same shape.
             case SpreadExpression spread:
                 EmitExpression(spread.Operand, writer, diagnostics);
                 break;
@@ -1793,13 +1768,8 @@ internal static partial class BodyEmitter
                 break;
 
             default:
-                // Still written, invalid though it is, so the emitted file stays readable for whoever
-                // is diagnosing the gap. The build stops before Roslyn ever parses it.
-                //
-                // The AST node's kind rather than the bound expression's: a sentinel's own type says
-                // only that it is a sentinel, whereas the node says which construct went unbound,
-                // which is the thing worth knowing. Falls back to the bound kind for anything that
-                // reached here without being a sentinel, where the bound type IS the answer.
+                // Written though it is invalid C#, so the emitted file stays readable for whoever is diagnosing the gap. A
+                // sentinel's own type says only that it is a sentinel, so its AST node names the construct.
                 var unsupportedKind = expression is UnresolvedExpression
                     ? expression.Node.GetType().Name
                     : expression.GetType().Name
@@ -1812,15 +1782,10 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The default of a type as C# text, or null where that default is a CONSTRUCTED value rather than a
-    /// literal one. A class or struct defaults to an instance built by a synthesized factory, which is
-    /// not emitted yet; returning null leaves the expression to the sentinel below, so the gap is
-    /// reported against Mist source instead of emitted as C# that would not compile.
-    /// <para>
-    /// An optional defaults to ABSENCE rather than to a defaulted inner value, since absence is the
-    /// reading that exists for every inner type and needs nothing constructed. A wider union with void
-    /// enters its carrier, which is no literal: <see cref="DefaultSynthesis.Expression"/> builds it.
-    /// </para>
+    /// The default of a type as C# text, or null where it is a constructed value, which
+    /// <see cref="DefaultSynthesis.Expression"/> builds: that of a class or struct, or of a wider union with void, which
+    /// enters its carrier. An optional defaults to absence rather than to a defaulted inner value, since absence exists
+    /// for every inner type.
     /// </summary>
     internal static string? EmitTypeDefault(IMistType type)
     {
@@ -1834,9 +1799,7 @@ internal static partial class BodyEmitter
             return null;
         }
 
-        // Mist's string default is the empty string where C#'s is null, so this is the one intrinsic
-        // whose default cannot be spelled by deferring to C#. The rest agree, and naming the C# form
-        // keeps their widths and signedness in one place rather than restating a zero per type.
+        // Mist's string default is the empty string where C#'s is null; every other intrinsic's default agrees with C#'s.
         return type.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
             ? "\"\""
             : $"default({TypeNameEmitter.Emit(type)})";
@@ -1883,9 +1846,6 @@ internal static partial class BodyEmitter
             && !OwnedReceivers.Takes(invocation);
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
 
-        // The member access is emitted from HERE when it carries type arguments, because
-        // only the invocation knows which overload they fill -- and a dependent slot is
-        // spelled by its carrier rather than by its domain.
         if(invocation.Method is { } local && ConstructionLowering.TracksLocalFunction(local))
         {
             EmitConstructionLocalCall(invocation, local, construction, existingCall, writer, diagnostics);
@@ -1941,6 +1901,8 @@ internal static partial class BodyEmitter
             && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
                 || (lendSelectedReceiver && HasLenderSelection(callee.Receiver))))
         {
+            // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
+            // rather than by its domain.
             EmitMemberAccess(
                 callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
                 CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver), lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2131,15 +2093,9 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// An enum variant lifted out of a tuple element into a condition beside the pattern, because C#
-    /// admits only a compile-time constant in a pattern and a Mist variant lowers to a static readonly
-    /// field.
+    /// A condition written beside a pattern because no C# pattern can express it: an enum variant, for one, lowers to a
+    /// static readonly field, where a C# pattern admits only a compile-time constant.
     /// </summary>
-    /// <param name="Text">
-    /// The test as C#, rendered where it was hoisted rather than at the guard, because the two
-    /// kinds that need hoisting are not the same shape: an enum variant is an equality against an
-    /// expression, a regex is a call.
-    /// </param>
     private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
 
     private static void EmitSwitch(
@@ -2187,10 +2143,8 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A task's Drop is the one call this backend does not write as a call: the CLR completes a task
-    /// by awaiting it, and no CLR task has a Drop. A conditional access narrows first, C# having no
-    /// await of a null -- absent answers the type's default, present is awaited -- and inside a sync
-    /// lambda the wait blocks, as every await there does.
+    /// The CLR completes a task by awaiting it, and no CLR task has a Drop, so the call is written as an await. A
+    /// conditional access narrows first, C# having no await of a null.
     /// </summary>
     private static void EmitTaskDrop(InvocationExpression drop, Expression task, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -2268,16 +2222,10 @@ internal static partial class BodyEmitter
     private static int temporaries;
 
     /// <summary>
-    /// A name for a value a pattern has to bind in order to be TESTED -- an enum variant compared in
-    /// a guard, a regex matched against.
-    /// <para>
-    /// COUNTED RATHER THAN DERIVED FROM THE NODE, because one node can be emitted at many sites. A
-    /// refinement's predicate is written once in its alias and reached by every test of that
-    /// refinement, so a name taken from its span repeats within one scope. Deterministic because
-    /// emission walks in a fixed order and the count starts over for each program, so what a process
-    /// emitted before it leaves no mark; thread-static so parallel emissions cannot hand out the same
-    /// number.
-    /// </para>
+    /// Counted rather than derived from a node, because one node can be emitted at many sites: a refinement's predicate is
+    /// written once in its alias and reached by every test of that refinement, so a name taken from its span repeats within
+    /// one scope. The count starts over for each program, so what a process emitted before leaves no mark, and is
+    /// thread-static so parallel emissions cannot disturb each other's.
     /// </summary>
     internal static string TemporaryName()
     {
@@ -2292,19 +2240,11 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The enum variant a pattern tests BARE, which the two positions a pattern can occupy then lower
-    /// differently -- an <c>is</c> becomes the comparison outright, an arm binds the scrutinee and
-    /// compares in a <c>when</c> guard, because an arm admits a pattern and only a pattern. The arm's
-    /// binding names what the switch already evaluated, so a side-effecting scrutinee is not run twice.
+    /// The enum variant a pattern tests bare. An <c>is</c> becomes the comparison outright; an arm admits only a pattern,
+    /// so it binds the scrutinee, which is not evaluated twice, and compares in its guard.
     /// <para>
-    /// The <c>is</c> form is parenthesized because the equality replaces an <c>is</c> and the two do NOT
-    /// rank alike in C#: type testing outranks equality, so <c>flag == d is Direction.North</c> -- which
-    /// Mist parses with the test on the right -- would re-associate to
-    /// <c>(flag == d) == Direction.North</c> written bare.
-    /// </para>
-    /// <para>
-    /// A combinator answers null here and falls through to <see cref="EmitComparison"/>, which refuses
-    /// it: the comparison is an expression and an expression cannot sit inside a C# pattern.
+    /// The <c>is</c> form is parenthesized because equality ranks below the type test it replaces:
+    /// <c>flag == d is Direction.North</c> written bare would re-associate to <c>(flag == d) == Direction.North</c>.
     /// </para>
     /// </summary>
     private static Expression? EnumVariantTested(Pattern pattern)
@@ -2316,15 +2256,10 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A predicate requiring a call or numeric promotion travels as a guard on a captured value.
-    /// <see cref="BooleanPatternConditions"/> keeps those guards inside their Boolean branch;
-    /// structural patterns retain C# pattern precedence and bindings.
-    /// <para>
     /// Parenthesized when it binds looser than the combinator applying to it, because the model
-    /// carries no grouping: <c>(a or b) and c</c> arrives as a conjunction OF a disjunction and written
-    /// bare would be C# for <c>a or (b and c)</c>. Mist and C# rank these identically -- or, then and,
+    /// carries no grouping: <c>(a or b) and c</c> arrives as a conjunction of a disjunction and written
+    /// bare would be C# for <c>a or (b and c)</c>. Mist and C# rank these identically: or, then and,
     /// then not.
-    /// </para>
     /// </summary>
     private static void EmitPattern(
         Pattern pattern,
@@ -2440,16 +2375,10 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A test that the scrutinee holds a type, and -- where that type is a REFINEMENT -- that its
-    /// predicate holds of the value.
-    /// <para>
-    /// THE PREDICATE CANNOT BE ERASED HERE, though the type name everywhere else can. `x is AdultAge`
-    /// asks a question that the refinement is the whole of: spelled as its base it becomes `x is int`,
-    /// which is true of every int and silently turns a runtime check into a constant. Emitted as a
-    /// conjunction rather than woven into the type name because a relational predicate is not
-    /// something a declaration pattern can carry -- `int >= 18 age` is not C# -- while
-    /// `int and >= 18 and var age` is, at every shape of predicate.
-    /// </para>
+    /// A refinement's predicate cannot be erased here, though the type name everywhere else can: `x is AdultAge` spelled as
+    /// its base becomes `x is int`, which is true of every int. It is emitted as a conjunction because a declaration pattern
+    /// cannot carry a relational predicate: `int >= 18 age` is not C#, while `int and >= 18 and var age` is, at every shape
+    /// of predicate.
     /// </summary>
     private static void EmitTypeTest(
         TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -2518,9 +2447,8 @@ internal static partial class BodyEmitter
         {
             writer.Append(" and ");
 
-            // The predicate's own hoists travel OUT of the pattern with everything else's. A
-            // refinement whose predicate is a regex has no pattern form at all, so dropping them
-            // here would leave the type test alone -- true of every value of the base type.
+            // The predicate's hoists leave the pattern with everything else's: a regex has no pattern form, so dropping them
+            // would leave a type test that is true of every value of the base type.
             using var subject = Subject(patternSubject, typeTest.NarrowedType);
             EmitPattern(predicate, ConjunctionPrecedence, hoisted, writer, diagnostics);
 
@@ -2587,14 +2515,6 @@ internal static partial class BodyEmitter
         diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(type));
     }
 
-    /// <summary>
-    /// A regex in pattern position, which C# has no pattern for: it binds a temporary and hoists
-    /// <c>Regex.IsMatch</c> into the guard the caller writes after the pattern.
-    /// <para>
-    /// FULL MATCH, because that is what Mist means by a regex pattern -- <c>s is `^[a-z]+$`</c> asks
-    /// whether s IS that shape, not whether it contains one.
-    /// </para>
-    /// </summary>
     private static void EmitRegexPattern(RegexPattern regex, List<HoistedTest>? hoisted, CSharpWriter writer)
     {
         var bound = TemporaryName();
@@ -2804,18 +2724,12 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// C# CANNOT PROPERTY-MATCH AN OBJECT, the member names being resolved at compile time against a
-    /// type that by then has none. So the pattern becomes a null test that BINDS the scrutinee, plus one
-    /// test per member beside it reading that binding through <c>dynamic</c> -- which defers the read,
-    /// and with it the whole subpattern, to the runtime binder. Every subpattern shape therefore
-    /// survives, including the relational and constant ones C# would refuse against an object.
+    /// C# resolves a property pattern's member names at compile time, and an object has none, so the scrutinee is bound and
+    /// each member is read from the binding through <c>dynamic</c>, which defers the whole subpattern to the runtime binder.
+    /// Every subpattern shape survives, including the relational and constant ones C# would refuse against an object.
     /// <para>
-    /// Each member test goes into the condition rather than ahead of the branch, so the binding reaches
-    /// the REST OF THE CONDITION as well as the branch, where a later conjunct may read it.
-    /// </para>
-    /// <para>
-    /// A MISSING MEMBER THROWS rather than failing the match: nothing here checks the shape, because
-    /// there is no shape to check against.
+    /// Each member test goes into the condition rather than ahead of the branch, so a later conjunct may read the binding.
+    /// A missing member throws rather than failing the match, there being no shape to check against.
     /// </para>
     /// </summary>
     private static void EmitUnknownPropertyPattern(
@@ -2886,8 +2800,6 @@ internal static partial class BodyEmitter
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
         bool initialize = true, string? constructionAccessor = null)
     {
-        // A type-parameter construction uses its supplied factory; native static initialization
-        // retains the CLR constructor contract when no instance or method witness is available.
         if(AsyncConstruction.Applies(newExpression.Constructor))
         {
             if(newExpression.Initializer.Count > 0)
@@ -3082,9 +2994,8 @@ internal static partial class BodyEmitter
     {
         using var tupleReceiver = LocatingTupleReceiver(memberAccess);
 
-        // A size-agnostic read of the pack, answered by the specialization rather than emitted: at
-        // this width the arity is a constant, and there is no C# value standing for the pack to
-        // read it off.
+        // The specialization fixes the pack's width, so its arity is a constant, and no C# value stands for the pack to read
+        // it off.
         if(PackArity(memberAccess) is { } arity)
         {
             writer.Append(arity.ToString(CultureInfo.InvariantCulture));

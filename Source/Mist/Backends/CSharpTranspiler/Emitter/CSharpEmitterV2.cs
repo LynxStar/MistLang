@@ -220,10 +220,7 @@ internal sealed partial class CSharpEmitterV2
 
         var usings = UsingSelection.Of(programModel);
 
-        // Standard's compilation units go through the same path as a user's, and what the target
-        // already supplies is dropped one declaration at a time by TypeEmitter.ProducesDeclaration:
-        // Bootstrap is intrinsic throughout and so emits nothing, IClonable is ordinary Mist and
-        // emits as itself.
+        // Standard's units take the same path as a user's; TypeEmitter.ProducesDeclaration drops what the target supplies.
         foreach(var assembly in programModel.Assemblies)
         {
             if(!assembly.HasMistSource)
@@ -274,8 +271,6 @@ internal sealed partial class CSharpEmitterV2
         var emittableTypes = WrittenDeclarations(unit);
         var emittableBlocks = unit.Extensions;
 
-        // A file that declares nothing emittable would produce a .cs holding only usings,
-        // which Roslyn accepts but which adds a file to the compilation for no reason.
         if(emittableTypes.Count == 0 && emittableBlocks.Count == 0 && !emitsStatements)
         {
             return;

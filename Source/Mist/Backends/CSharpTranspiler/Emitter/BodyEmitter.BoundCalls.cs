@@ -194,7 +194,7 @@ internal static partial class BodyEmitter
 
     private static Reading CallReceiverReading(InvocationExpression call, Expression receiver)
     {
-        if(AsyncStructReceiver.NeedsCell(call.Method))
+        if(AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(call)))
         {
             return AsyncReceiverStorage.Location(receiver) is null ? Reading.Value : Reading.Reference;
         }

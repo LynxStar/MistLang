@@ -682,14 +682,13 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData("implicit", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
-    [InlineData("implicit", false, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
-    [InlineData("optional", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>?> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
-    [InlineData("qualified", true,
-        "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.__Make_IntConverter0(seed);")]
-    [InlineData("defaulted", true, "async System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int seed) => await this.Make(seed);")]
+    [InlineData("implicit", true, "Make")]
+    [InlineData("implicit", false, "Make")]
+    [InlineData("optional", true, "Make")]
+    [InlineData("qualified", true, "__Make_IntConverter0")]
+    [InlineData("defaulted", true, "Make")]
     [InlineData("plain", true, "")]
-    public void ATaskOfAnErasedSlot_IsAwaitedBeforeItIsWidened(string form, bool asynchronous, string expected)
+    public void ATaskOfAnErasedSlot_IsAwaitedBeforeItIsWidened(string form, bool asynchronous, string called)
     {
         var (converter, slot) = Converter(declaration: null);
         var (implementor, nested) = Implementor(converter);
@@ -715,8 +714,91 @@ public sealed class SlotBridgeEmissionTests
 
         var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
 
-        Assert.Equal(expected, bridge);
+        Assert.Equal(form == "plain" ? "" : Widened(form == "optional" ? "?" : "", "int seed", $"this.{called}(seed)"), bridge);
         Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("ref", false, "ref int seed", "ref seed")]
+    [InlineData("ref", true, "ref int seed", "ref seed")]
+    [InlineData("readonly ref", false, "ref readonly int seed", "in seed")]
+    [InlineData("readonly ref", true, "ref readonly int seed", "in seed")]
+    [InlineData("ref struct", false, "Window seed", "seed")]
+    [InlineData("ref struct", true, "Window seed", "seed")]
+    public void AParameterAnAsyncMethodCannotTake_StaysOnABridgeThatIsNotAsync(string form, bool defaulted, string parameter, string argument)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        var window = new StructType("Window", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        IMistType type = form == "ref struct" ? window : built.Type("Int32");
+        var modifier = form switch
+        {
+            "ref" => new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
+            "readonly ref" => new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.In),
+            _ => default,
+        };
+        converter.MethodsList.Add(new Method("Make", TaskOf(Converted(slot)), [new Parameter("seed", type, modifier)], Public)
+        {
+            DeclaringType = converter,
+            Body = defaulted ? HandBuiltModel.Block() : null,
+        });
+        _ = Member(implementor, "Make", TaskOf(new ConstructedType(nested, [built.Type("String")])), new Parameter("from", type, modifier));
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal(Widened("", parameter, $"this.Make({argument})"), bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ATaskAnsweredThroughAStructsCell_IsWidenedAfterTheStructIsCopiedBack()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Member(converter, "Make", TaskOf(Converted(slot)), new Parameter("__slotTask", built.Type("Int32")));
+        var implementor = HandBuiltModel.Struct("IntConverter");
+        implementor.BaseAbstractTypes.Add(new ConstructedType(converter, [built.Type("Int32")]));
+        var count = new Field("Count", built.Type("Int32"), OwnershipKind.Unrestricted, default) { DeclaringType = implementor };
+        implementor.FieldsList.Add(count);
+        var answer = TaskOf(new ConstructedType(Nested(implementor), [built.Type("String")]));
+        var source = new Method("Make", answer, [new Parameter("from", built.Type("Int32"))], Public)
+        {
+            DeclaringType = implementor,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(LifetimeFragments.Store(count, HandBuiltModel.Literal(built.Type("Int32"), 1L)))),
+        };
+        implementor.MethodsList.Add(source);
+        built.Model.TaskDrops.RecordDrop(source);
+        var unit = new CompilationUnit { SourcePath = "converter.mist" };
+        unit.Types.Add(implementor);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(built.Model);
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal("""
+            System.Threading.Tasks.Task<Probe.ITransform<int, string>> Probe.IConverter<int>.Make(int __slotTask)
+            {
+                var __slotCell = new System.Runtime.CompilerServices.StrongBox<IntConverter>(this);
+                var __slotResult = IntConverter.Make(__slotCell, __slotTask).GetAwaiter().GetResult();
+                this = __slotCell.Value;
+                var __slotTask_ = __slotResult;
+                return __slotWiden();
+                async System.Threading.Tasks.Task<Probe.ITransform<int, string>> __slotWiden() => await __slotTask_;
+            }
+            """, bridge, ignoreLineEndingDifferences: true);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    private static string Widened(string suffix, string parameter, string call)
+    {
+        var task = $"System.Threading.Tasks.Task<Probe.ITransform<int, string>{suffix}>";
+        return string.Join(Environment.NewLine,
+            $"{task} Probe.IConverter<int>.Make({parameter})",
+            "{",
+            $"    var __slotTask = {call};",
+            "    return __slotWiden();",
+            $"    async {task} __slotWiden() => await __slotTask;",
+            "}");
     }
 
     private ConstructedType TaskOf(IMistType result)

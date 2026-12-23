@@ -167,6 +167,7 @@ internal static class ExtensionProjector
             ProjectedBlock = extensionBlock,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
             ClrReceiver = ParameterProjector.BuildModifier(receiverParam),
+            ClrHidesAttribute = ClrAttributes.AnyUnreadable(method.GetCustomAttributesData()),
         };
 
         projected.TypeParametersList.AddRange(methodTypeParameters);

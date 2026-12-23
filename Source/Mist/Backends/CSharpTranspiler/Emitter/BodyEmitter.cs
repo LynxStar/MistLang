@@ -1656,7 +1656,7 @@ internal static partial class BodyEmitter
                     }
                 }
                 else if(functionRef.Receiver is { } closingTarget
-                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method) is { } closingOwner)
+                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method, closingTarget) is { } closingOwner)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwner)})");
@@ -1913,13 +1913,13 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
-            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method) is { } closing)
+            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method, throughClosing.Receiver) is { } closing)
         {
             EmitMemberAccess(throughClosing, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, throughClosing.TypeArguments),
                 writer, diagnostics, OverloadNames.Of(invocation.Method) ?? invocation.Method!.Name, closing);
         }
         else if(invocation.Receiver is MemberAccessExpression qualified
-            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing) is { } hidden)
+            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing, target: qualified.Receiver) is { } hidden)
         {
             EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2467,6 +2467,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(typeTest, hoisted, writer, (tests, entered) => EmitBoundTypeTest(typeTest, tests, entered, diagnostics)))
+        {
+            EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitBoundTypeTest(
+        TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         EmitBoxedPatternState(typeTest.Binding, hoisted, writer);
         writer.Append(SlotBases.Answered(typeTest.NarrowedType) is null ? "" : "object and ");
         writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
@@ -2700,6 +2709,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(property, hoisted, writer, (tests, entered) => EmitHeadedProperty(property, tests, entered, diagnostics)))
+        {
+            EmitHeadedProperty(property, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitHeadedProperty(
+        PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var bound = DeferPatternCopy(property.Binding, hoisted)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)
@@ -3005,7 +3023,7 @@ internal static partial class BodyEmitter
             return route;
         }
 
-        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
+        if((AbstractDispatch.AnswerName(method, held, receiverExpression) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
         {
             return answered;
         }
@@ -3228,7 +3246,7 @@ internal static partial class BodyEmitter
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
         var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(
                 reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : EnclosingType, reference.Method, reference.DefaultClosing,
-                reference.Receiver is null ? BodyWriter : null)
+                reference.Receiver is null ? BodyWriter : null, reference.Receiver)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

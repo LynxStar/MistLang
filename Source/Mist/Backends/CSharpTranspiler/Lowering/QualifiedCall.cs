@@ -39,7 +39,13 @@ internal static class QualifiedCall
         return receiver is ThisExpression && restating is { } scope ? scope.Type : receiver.Type;
     }
 
-    public static string? Name(IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null)
+    public static bool OnSelf(Expression? target)
+    {
+        return target is null or ThisExpression;
+    }
+
+    public static string? Name(
+        IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null)
     {
         if(selectedClosing is not null)
         {
@@ -48,7 +54,7 @@ internal static class QualifiedCall
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
 
-        if(Within(receiver, selected) is { } within)
+        if(Within(receiver, selected, OnSelf(target)) is { } within)
         {
             return within switch
             {
@@ -59,7 +65,7 @@ internal static class QualifiedCall
             };
         }
 
-        if(ReachedClosing(receiver, selected) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
+        if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
         {
             return null;
         }
@@ -120,9 +126,9 @@ internal static class QualifiedCall
             ? null : DefaultSlots.ConcreteReceiver(receiver);
     }
 
-    public static IMistType? Through(IMistType? receiver, Method? selected)
+    public static IMistType? Through(IMistType? receiver, Method? selected, Expression? target = null)
     {
-        return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method answering } within
+        return Within(receiver, selected, OnSelf(target), throughDefault: true) is { Qualified: false, Member: Method answering } within
             && restating is { } scope
             && (answering.DeclaringType is AbstractType || MappedName(within) is null)
             && (scope.Type is not StructType || DefaultMemberDuplication.ClosingCallName(selected, receiver) is null)
@@ -186,12 +192,12 @@ internal static class QualifiedCall
             ? HiddenName(answer.Member) : null;
     }
 
-    private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool throughDefault = false)
+    private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
     {
-        return ReachedClosing(receiver, selected, throughDefault) is { } closing ? QualifiedAnswers.At(restating!.Value.Type, closing, selected!) : null;
+        return ReachedClosing(receiver, selected, onSelf, throughDefault) is { } closing ? QualifiedAnswers.At(restating!.Value.Type, closing, selected!) : null;
     }
 
-    private static IMistType? ReachedClosing(IMistType? receiver, object? selected, bool throughDefault = false)
+    private static IMistType? ReachedClosing(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
     {
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
 
@@ -213,14 +219,20 @@ internal static class QualifiedCall
 
         return dispatchesDefault || QualifiedAnswers.Splits(scope.Type, abstractType) || DefaultSlots.CompetingClosings(start, selected).Count > 1
             || (QualifiedAnswers.At(scope.Type, closing, selected!) is { Mapping: not null } answer
-                && (QualifiedAnswers.AnsweredByWith(scope.Type, closing) || OnlyMapped(scope.Type, answer, selected, substitution))) ? closing : null;
+                && (QualifiedAnswers.AnsweredByWith(scope.Type, closing) || OnlyMapped(scope.Type, answer, selected, substitution, onSelf))) ? closing : null;
     }
 
-    private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution)
+    private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution, bool onSelf)
     {
-        return type is StructType && answer is { Qualified: false, Member: Method { DeclaringType: not AbstractType } }
-            && selected is Method slot
-            && ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null) is null;
+        if(answer is not { Qualified: false, Member: Method { DeclaringType: not AbstractType } mapped } || selected is not Method slot || (!onSelf && type is not StructType))
+        {
+            return false;
+        }
+
+        var plain = ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+
+        return plain is null || (onSelf && !ReferenceEquals(plain, mapped) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
+            && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any());
     }
 
     public static bool IsHidden(string name, Method method)

@@ -88,6 +88,11 @@ internal static partial class TypeEmitter
                 $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
+        if(ClosingWitnesses.Mark(type, current) is { } mark)
+        {
+            writer.WriteLine(mark);
+        }
+
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
@@ -102,6 +107,7 @@ internal static partial class TypeEmitter
         using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
+        using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
             var concrete = type as ConcreteType;
@@ -424,7 +430,7 @@ internal static partial class TypeEmitter
                 }
 
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);

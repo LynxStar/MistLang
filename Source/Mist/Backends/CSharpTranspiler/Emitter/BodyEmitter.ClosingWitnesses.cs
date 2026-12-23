@@ -54,7 +54,10 @@ internal static partial class BodyEmitter
         var stamp = WitnessStamp(closed, layout, diagnostics);
         var modifier = layout.Parts.Any(part => part.Spread is not null) || test.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
 
-        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}){lengths}";
+        var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
+            ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
+
+        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}){lengths}";
     }
 
     private static string LengthRead(WitnessPart part, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
@@ -317,6 +320,18 @@ internal static partial class BodyEmitter
         var payload = $"__w{cursor.Next()}";
         var alternatives = union.Constituents.Select(constituent => UnionAlternativeTest(constituent, payload, cursor));
         return $"(({value} is {carrier} {boxed} ? {boxed}.Payload : {value}) is var {payload} && ({string.Join(" || ", alternatives)}))";
+    }
+
+    private static string WitnessEntry(UnionType union, string value, WitnessCursor cursor)
+    {
+        var carrier = TypeNameEmitter.Emit(union);
+        var entries = union.Constituents.Select(constituent =>
+        {
+            var test = UnionAlternativeTest(constituent, value, cursor);
+            var held = $"({TypeNameEmitter.EmitErased(constituent)}){value}";
+            return $"{test} ? (object){(UnionEntry.Factory(constituent, union) is { } factory ? $"{factory}({held})" : $"(({carrier})({held}))")} : ";
+        });
+        return $"{value} is {carrier} ? {value} : {string.Concat(entries)}{value}";
     }
 
     private static string UnionAlternativeTest(IMistType type, string value, WitnessCursor cursor)

@@ -55,6 +55,8 @@ internal class Method(
     /// </summary>
     public IMistType? ImplementedClosing { get; init; }
 
+    public bool ClrHidesAttribute { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

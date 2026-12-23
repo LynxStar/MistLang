@@ -229,7 +229,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                var wanted = writing is { } current ? Reaching(current, definition)?.FullyQualifiedName : null;
+                var wanted = ReachedByWritten(definition)?.FullyQualifiedName;
                 var copy = copies.Find(entry => entry.Closing.FullyQualifiedName == wanted) ?? (copies.Count == 1 ? copies[0] : null);
 
                 return copy is null ? null : AbstractDispatch.ClosingRestatedName(member, copy.Closing);
@@ -237,6 +237,11 @@ internal static class DefaultMemberDuplication
         }
 
         return null;
+    }
+
+    public static IMistType? ReachedByWritten(AbstractType definition)
+    {
+        return writing is { } current ? Reaching(current, definition) : null;
     }
 
     public static IDisposable Writing(RestatedDefault entry)

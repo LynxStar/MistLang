@@ -90,6 +90,29 @@ public sealed class ProgramModel : IProgramModel
         }
     }
 
+    internal (T Result, Action Keep) Attempting<T>(Func<T> attempt)
+    {
+        return Discarding<(T, Action)>(() =>
+        {
+            var result = attempt();
+            var (closures, widths, calls, drops, optionals, composites, namings) =
+                (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
+
+            return (result, keep);
+
+            void keep()
+            {
+                ConstructorConstraintClosures.Absorb(closures);
+                VariadicUses.Absorb(widths);
+                GenericCalls.Absorb(calls);
+                TaskDrops.Absorb(drops);
+                OptionalApplications.Absorb(optionals);
+                CompositeApplications.Absorb(composites);
+                TypeNamings.Absorb(namings);
+            }
+        });
+    }
+
     internal List<ConformanceDeclaration> ConformancesList { get; } = [];
 
     IReadOnlyDictionary<string, IMistType> IProgramModel.TypesByFQN => typesByFQN;

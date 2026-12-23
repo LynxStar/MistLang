@@ -20,12 +20,16 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ConstraintSlotBridgeEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, IReadOnlyList<IMistType>? reimplemented = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
 
-        foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
+        var listed = AbstractInheritance.Reached(SlotLift.Reached(type), interner: null).ToList();
+        var relisted = AbstractInheritance.Reached(reimplemented ?? [], interner: null)
+            .Where(entry => !listed.Exists(each => ContextKeys.Same(each.Type, entry.Type))).ToList();
+
+        foreach(var (reached, definition, substitution) in listed.Concat(relisted))
         {
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
 
@@ -50,7 +54,7 @@ internal static class ConstraintSlotBridgeEmitter
                 var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type))
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && !renamed && (SamePassing(slot, source)
+                if(same && (!renamed || relisted.Exists(entry => ReferenceEquals(entry.Type, reached))) && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;

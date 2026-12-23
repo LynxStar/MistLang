@@ -60,6 +60,19 @@ internal static class DefaultMemberDuplication
         return Select(type, declared, includeExplicit: true).FindAll(entry => !entry.Explicit || InheritedAbstracts.Holds(type, entry.Closing));
     }
 
+    /// <summary>
+    /// The defaults a class answers again because it lists their interface again only for C#
+    /// (<see cref="InheritedDefaultConformances"/>), where C# would take a member of its own that does not answer them.
+    /// </summary>
+    public static IEnumerable<RestatedDefault> Reimplemented(ClassType type, IReadOnlyList<IMistType> closings)
+    {
+        return AbstractInheritance.ReachedWithPath(closings, interner: null).SelectMany(reached => reached.Definition.MethodsList
+            .Where(method => ErasedAnswers.TakeOver(type, method, reached.Substitution)
+                && QualifiedAnswers.At(type, reached.Type, method) is { Mapping: null, Qualified: false }
+                && ConformanceAnswers.Method(method, reached.Substitution, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type) is null)
+            .Select(method => new RestatedDefault(method, reached.Path, reached.Type, Explicit: true)));
+    }
+
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
     {
         var restated = new List<RestatedDefault>();

@@ -394,6 +394,7 @@ internal static partial class TypeEmitter
             }
 
             var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
+            restated.AddRange(concrete is ClassType reimplementing ? DefaultMemberDuplication.Reimplemented(reimplementing, reimplemented) : []);
 
             foreach(var inherited in restated)
             {
@@ -470,7 +471,7 @@ internal static partial class TypeEmitter
                     AsyncSlotReceiver.EmitAnswers(structureWithSlots, writer, diagnostics, ref anyEmitted);
                 }
 
-                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
+                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);

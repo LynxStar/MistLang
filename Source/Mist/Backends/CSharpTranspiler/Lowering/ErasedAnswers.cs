@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Members C# would take as the implementation of a default they do not answer, because the two Mist signatures differ
-/// only in what the emitted C# leaves out, such as an array's length.
+/// only in what the emitted C# leaves out, such as an array's length, or only in their constraints
+/// (<see cref="ConformanceAnswers.AddsOverload"/>).
 /// </summary>
 internal static class ErasedAnswers
 {
@@ -20,7 +21,9 @@ internal static class ErasedAnswers
         return slot is { Body: not null, Modifiers.IsStatic: false }
             && ConformanceAnalyzer.ReceiverChain(type).Any(link => link.Type.MethodsList.Exists(member =>
                 (member.Modifiers.Accessibility != Accessibility.Private || type is StructType || ReferenceEquals(link.Type, type))
-                && Takes(slot, substitution, member, link.Substitution)));
+                && (Takes(slot, substitution, member, link.Substitution)
+                    || (InterfaceHiding.SameMethodSignature(slot, substitution, member, link.Substitution)
+                        && ConformanceAnswers.AddsOverload(slot, member, substitution, link.Substitution, type)))));
     }
 
     public static bool Takes(Method slot, TypeSubstitution slotSubstitution, Method member, TypeSubstitution substitution)

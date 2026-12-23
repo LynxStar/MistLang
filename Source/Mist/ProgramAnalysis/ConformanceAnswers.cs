@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -50,7 +51,8 @@ internal static class ConformanceAnswers
         foreach(var filler in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
         {
             if(filler.Method is { } method && method.Name == slot.Name
-                && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))
+                && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner)
+                && !AddsOverload(slot, method, substitution, filler.Substitution, conformer ?? receiver))
             {
                 if(method.ConstraintOverloadName is not null)
                 {
@@ -81,11 +83,37 @@ internal static class ConformanceAnswers
     public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
         var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null)
+            && !AddsOverload(slot, method, substitution, filler.Substitution, receiver: null));
 
         return first?.Method is { ConstraintOverloadName: not null } overload
             ? Admitted(slot, overload, substitution, fillers, interner: null).FirstOrDefault()
             : first;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="member"/> is a new overload beside a default its type inherits (method-overloading 5.3): it
+    /// requires more than the slot promises, and only an ancestor of its type lists the abstract. A type that lists the
+    /// abstract itself, or again below the member, has the member judged as its answer.
+    /// </summary>
+    public static bool AddsOverload(Method slot, Method member, TypeSubstitution substitution, TypeSubstitution source, IMistType? receiver)
+    {
+        if(slot is not { Body: not null, TypeParametersList.Count: > 0, DeclaringType: AbstractType owner }
+            || member is not { ConstraintOverloadName: null, ImplementedClosing: null, DeclarationNode: { } at, DeclaringType: ConcreteType { BaseType: not null } declaring }
+            || !member.TypeParametersList.Exists(parameter => parameter.ConstraintsList.Count > 0))
+        {
+            return false;
+        }
+
+        var nearer = ConformanceAnalyzer.ReceiverChain(receiver ?? declaring).Select(link => link.Type).TakeWhile(type => !ReferenceEquals(type, declaring));
+
+        return !nearer.Append(declaring).Any(lists) && ConformanceAnalyzer.ReceiverChain(declaring).Skip(1).Any(link => lists(link.Type))
+            && SlotSignatures.Strengthened(slot, member, substitution, source, at, new()).Any();
+
+        bool lists(ConcreteType type)
+        {
+            return AbstractInheritance.Reached(TypeSlots.Reached(type), interner: null).Any(reached => ReferenceEquals(reached.Definition, owner));
+        }
     }
 
     private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(

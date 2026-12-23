@@ -379,6 +379,8 @@ internal static partial class BodyEmitter
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var viewed = ThroughAncestor(value, slot);
+
         if(value is TupleLiteralExpression { UnionEntry: not null } || SlotPredicates.Entering(value, value.Type) is not null)
         {
             EmitExpression(value, writer, diagnostics);

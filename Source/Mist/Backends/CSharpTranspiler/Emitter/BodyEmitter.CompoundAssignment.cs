@@ -38,7 +38,7 @@ internal static partial class BodyEmitter
             return WriteSavedCompound(compound.Target, Target(compound, diagnostics), $"({updated})", diagnostics);
         }
 
-        if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics), old => Operation(compound, old, diagnostics)) is { } reached)
+        if(UnsafeReach.Compound(compound, RenderReached(compound.Target, diagnostics), old => Operation(compound, old, diagnostics), () => ReplayTarget(compound.Target, diagnostics)) is { } reached)
         {
             return reached;
         }
@@ -330,7 +330,7 @@ internal static partial class BodyEmitter
             ? $"({RenderAt(compound.Value, SwitchPrecedence + 1, diagnostics)} switch {{ -1 => 1, var {divisor} => {divisor} }})"
             : InvariantCulture.Appends(compound)
                 ? Concatenated(compound.Value, AssignmentPrecedence, diagnostics)
-                : RenderOperand(compound.Value, compound.Operator, compound.ParameterTypes, 1, AssignmentPrecedence, diagnostics);
+                : RenderOperand([compound.Target, compound.Value], 1, compound.Operator, compound.ParameterTypes, AssignmentPrecedence, diagnostics);
     }
 
     private static bool IsDiscarded(AssignmentExpression assignment)

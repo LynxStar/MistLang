@@ -137,7 +137,8 @@ internal static class HiddenBaseCall
 
     /// <summary>
     /// The class whose public copy of a default answers a call on <paramref name="concrete"/>. A member that fills the
-    /// slot answers instead of the default, and a copy under a generated name cannot be hidden, so neither has one.
+    /// slot answers instead of the default, and a copy under a generated name cannot be hidden, so neither has one. A
+    /// <c>with</c> mapping answers only the closing, so a call by name outside a restated default still needs the copy past an overload C# takes for it.
     /// </summary>
     private static ClassType? RestatingClass(IMistType concrete, Method selected)
     {
@@ -167,6 +168,8 @@ internal static class HiddenBaseCall
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
 
         return QualifiedAnswers.Reached(concrete).Any(reached => ContextKeys.Same(reached.Closing, closing)
-            && ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null, concrete, reached.Closing) is not null);
+            && ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null, concrete, reached.Closing) is not null
+            && !(DefaultMemberDuplication.Written is null && QualifiedAnswers.At(concrete, reached.Closing, slot) is { Mapping: not null } && Definition(concrete) is ConcreteType type
+                && ErasedAnswers.TakeOver(type, slot, reached.Substitution)));
     }
 }

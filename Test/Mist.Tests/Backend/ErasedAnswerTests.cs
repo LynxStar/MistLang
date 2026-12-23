@@ -65,6 +65,25 @@ public sealed class ErasedAnswerTests
     }
 
     [Theory]
+    [InlineData(3, true)]
+    [InlineData(null, false)]
+    public void ACallByNameOnAClassWhoseWithBlockMapsTheDefault_ReachesTheBasesCopyPastAnOverloadCSharpTakesForIt(int? length, bool hidden)
+    {
+        var root = Concrete("Root", structure: false);
+        root.BaseAbstractTypes.Add(contract);
+        var type = Concrete("Leaf", structure: false);
+        type.BaseType = root;
+        _ = DeclarationFragments.Method(type, "Go", Integer, length is { } own ? Sized(own) : Integer);
+        var mapped = DeclarationFragments.Method(type, "Own", Integer, Sized(2));
+        type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Probe", [new MethodMapping(mapped, slot, contract)], [], HandBuiltModel.Node()));
+
+        Assert.Same(hidden ? root : null, HiddenBaseCall.ReceiverType(type, slot));
+
+        using var restated = DefaultMemberDuplication.Writing(type, new RestatedDefault(slot, [], contract));
+        Assert.Null(HiddenBaseCall.ReceiverType(type, slot));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void DefaultsOfTwoAbstractsApartOnlyInArrayLength_EachAnswerTheirOwn(bool structure)

@@ -67,7 +67,7 @@ internal sealed partial class NestedUnionDependencies
             {
                 foreach(var owner in Owners(method))
                 {
-                    var closing = TypeSubstitution.ForReceiver(owner as ConstructedType).Extend(TypeSubstitution.ForMethod(method, arguments));
+                    var closing = TypeSubstitution.ForReceiver(owner as ConstructedType).Extend(UnionSpecialization.Closing(method, arguments));
                     var places = Places(owner).ToList();
                     var access = method.DeclaringType is null ? Accessibility.Public : method.Modifiers.Accessibility;
                     var signature = MethodEmitter.SignatureTypes(method).Select(type => closing.Apply(type, interner: null)).SelectMany(Named);

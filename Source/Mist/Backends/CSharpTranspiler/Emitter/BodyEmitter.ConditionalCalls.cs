@@ -22,7 +22,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsConditionalBranch(InvocationExpression call)
     {
         return call.Receiver is MemberAccessExpression { IsConditional: true, Receiver: var receiver }
-            && (TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
+            && (TaskResult.Dropped(call) is not null || TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
                 || LendsConditionalReceiver(call) || (call.Method is null && UnknownUnions.Carrier(call.Type) is not null)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
@@ -135,7 +135,7 @@ internal static partial class BodyEmitter
 
         void emitPresent()
         {
-            if(lends && lead is null && LifetimeLowering.Active.EndsAtStatement(call))
+            if((lends || TaskResult.Dropped(call) is not null) && lead is null && LifetimeLowering.Active.EndsAtStatement(call))
             {
                 var result = TemporaryName();
                 EmitSequenced(present, $"{TypeNameEmitter.EmitInferable(call.Type)} {result} = ", writer, diagnostics);

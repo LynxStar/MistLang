@@ -1,5 +1,4 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -22,7 +21,7 @@ internal static class NullableCarriers
             MemberAccessExpression { IsConditional: true } access when TaggedOptional.VoidArm(access.Receiver.Type) is null
                 => Selected(access, access.Type, call: null),
             InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call
-                when TaskResult.Dropped(call) is null && !BodyEmitter.NeedsConditionalBranch(call)
+                when !BodyEmitter.NeedsConditionalBranch(call)
                 => Selected(access, call.Type, call),
             _ => null,
         };

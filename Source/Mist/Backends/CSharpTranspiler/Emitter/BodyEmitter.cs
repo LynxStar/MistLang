@@ -562,19 +562,6 @@ internal static partial class BodyEmitter
                 EmitConditionalBranch(conditional, writer, diagnostics);
                 break;
 
-            case ExpressionStatement { Expression: InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } drop }
-                when TaskResult.Dropped(drop) is { } task:
-                {
-                    var present = PresentName(drop);
-                    writer.WriteLine($"if ({RenderAt(task, PrefixPrecedence, diagnostics)} is {{ }} {present})");
-                    using(writer.Block())
-                    {
-                        writer.WriteLine($"{Awaited(present)};");
-                    }
-
-                    break;
-                }
-
             case ExpressionStatement exprStmt:
                 {
                     using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
@@ -1198,8 +1185,8 @@ internal static partial class BodyEmitter
                 EmitClone(clone, writer, diagnostics);
                 break;
 
-            case InvocationExpression drop when TaskResult.Dropped(drop) is { } task:
-                EmitTaskDrop(drop, task, writer, diagnostics);
+            case InvocationExpression when TaskResult.Dropped(expression) is { } task:
+                EmitTaskDrop(task, writer, diagnostics);
                 break;
 
             case InvocationExpression caught when ClrCatch.Is(caught.Method):
@@ -2328,20 +2315,10 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The CLR completes a task by awaiting it, and no CLR task has a Drop, so the call is written as an await. A
-    /// conditional access narrows first, C# having no await of a null.
+    /// The CLR completes a task by awaiting it, and no CLR task has a Drop, so the call is written as an await.
     /// </summary>
-    private static void EmitTaskDrop(InvocationExpression drop, Expression task, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitTaskDrop(Expression task, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(drop.Receiver is MemberAccessExpression { IsConditional: true })
-        {
-            var present = PresentName(drop);
-            writer.Append("(");
-            EmitSubExpression(task, PrefixPrecedence, writer, diagnostics);
-            writer.Append($" is {{ }} {present} ? {Awaited(present)} : {RenderAbsentCall(drop, diagnostics)})");
-            return;
-        }
-
         if(blockingAwaits)
         {
             EmitSubExpression(task, PostfixPrecedence, writer, diagnostics);
@@ -2350,16 +2327,6 @@ internal static partial class BodyEmitter
         }
 
         EmitAwait(writer, operand => EmitSubExpression(task, PrefixPrecedence, operand, diagnostics));
-    }
-
-    private static string PresentName(InvocationExpression drop)
-    {
-        return $"__present{drop.Node.Span.Start}";
-    }
-
-    private static string Awaited(string name)
-    {
-        return blockingAwaits ? $"{name}.GetAwaiter().GetResult()" : $"await {name}";
     }
 
     private static string? DiscardedCombinator(Expression statement, DiagnosticBag diagnostics)

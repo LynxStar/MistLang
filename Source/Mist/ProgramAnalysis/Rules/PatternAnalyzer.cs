@@ -257,12 +257,27 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
             || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested))
+            || (!asksOnly && IsTextWithout(held, tested))
             || TupleClosings.Differ(test.Constituent ?? held, test.NarrowedType, interner))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
 
         return OptionalUnion.IsVoid(tested) || CanMatch(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    }
+
+    // C# answers a bare `is` of an interface string lacks, and refuses every other pattern that names one.
+    private static bool IsTextWithout(IMistType held, IMistType tested)
+    {
+        return ConversionRelation.Unrefined(held).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
+            && Definition(ConversionRelation.Unrefined(tested)) is AbstractType contract && !Underived(ConversionRelation.Unrefined(held), contract)
+            && !IsSequenceOfCharacters(ConversionRelation.Unrefined(tested));
+    }
+
+    private static bool IsSequenceOfCharacters(IMistType tested)
+    {
+        return tested is ConstructedType { TypeArguments: [var element] } closing && closing.Definition.FullyQualifiedName == WellKnownTypes.IEnumerable.FullyQualifiedName
+            && (Comparability.IsIndeterminate(element) || ConversionRelation.Unrefined(element).FullyQualifiedName == WellKnownTypes.Char.FullyQualifiedName);
     }
 
     internal static bool CanMatch(IMistType input, IMistType tested, TypeInterner? interner)

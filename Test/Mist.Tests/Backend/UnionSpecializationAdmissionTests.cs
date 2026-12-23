@@ -208,6 +208,40 @@ public sealed class UnionSpecializationAdmissionTests
     }
 
     [Theory]
+    [InlineData("construction", true)]
+    [InlineData("optional", false)]
+    public void AMethodConstructingACopiedTypeOverItsParametersSlotIsCopiedWithIt(string written, bool specializes)
+    {
+        var store = new AbstractType("IStore", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Key", 0, store.Scope, store);
+        store.TypeSlotsList.Add(slot);
+        var tool = HandBuiltModel.Class("Tool");
+        var go = new Method("Go", built.Type("Void"), [], Public) { DeclaringType = tool };
+        var own = new TypeParameter("T", 0, tool.Scope, null) { DeclaringMethod = go };
+        own.ConstraintsList.Add(new TypeConstraint(store));
+        go.TypeParametersList.Add(own);
+        tool.MethodsList.Add(go);
+        var filler = HandBuiltModel.Class("Shop");
+        filler.BaseAbstractTypes.Add(store);
+        filler.NestedTypes.Add(new TypeAlias("Key", "Probe", filler.Scope, filler, null!) { AliasedType = built.Type("Boolean") });
+        Register(store, tool, filler);
+        var key = new AssociatedType(own, slot, store, []);
+        var holding = written == "construction" ? HoldingAUnion(key) : null;
+        if(holding is null)
+        {
+            _ = built.Interner.GetOrCreateUnionType([key, built.Type("Void")]);
+        }
+
+        built.Model.GenericCalls.Record(go, [filler]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(specializes, UnionSpecialization.Specializes(go));
+        Assert.Equal(specializes ? ["Boolean"] : [],
+            holding is null ? [] : UnionSpecialization.InstancesOf((MemberType)holding.Definition).Select(instance => instance.TypeArguments[0].Name));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACopyAtATypeNestedInAnOpenGenericIsMadeOnlyWithTheEnclosingArguments(bool isMethod)

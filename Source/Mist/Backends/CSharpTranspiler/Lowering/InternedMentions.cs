@@ -45,7 +45,7 @@ internal sealed class InternedMentions<T>(
 
         foreach(var type in interned.Skip(read))
         {
-            var parameters = carried.Of(type).Select(TypeParameterReach.Declared).Distinct().ToList();
+            var parameters = carried.Of(type).Select(TypeParameterReach.Source).Distinct().ToList();
             var included = alwaysIncluded(type);
 
             if(parameters.Count > 0 || included)

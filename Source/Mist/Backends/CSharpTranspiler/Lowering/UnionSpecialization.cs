@@ -505,17 +505,18 @@ internal sealed partial class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type, bool fromCall = false, bool ofExtensions = false)
+        void require(IMistType type, bool fromCall = false, bool unspelled = false)
         {
             foreach(var parameter in carried.Of(type))
             {
                 var declared = TypeParameterReach.Declared(parameter);
-                if(typeOwners.TryGetValue(declared is AssociatedType { Arguments.Count: 0 } slot ? slot.Receiver : declared, out var owner))
+                var source = TypeParameterReach.Source(parameter);
+                if(typeOwners.TryGetValue(source, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }
-                else if(methodOwners.TryGetValue(declared, out var method)
-                    && (fromCall || (ofExtensions && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
+                else if(methodOwners.TryGetValue(fromCall || unspelled ? source : declared, out var method)
+                    && (fromCall || (unspelled && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -541,7 +542,7 @@ internal sealed partial class UnionSpecialization
         {
             if(NeedsSpecialization(union))
             {
-                require(union, ofExtensions: OptionalUnion.InnerType(union) is null);
+                require(union, unspelled: OptionalUnion.InnerType(union) is null);
             }
         }
 
@@ -568,7 +569,7 @@ internal sealed partial class UnionSpecialization
                 {
                     if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
                     {
-                        require(constructed, ofExtensions: true);
+                        require(constructed, unspelled: true);
                         requireEnclosing(carried.OfCopy(constructed));
                     }
                 }
@@ -601,7 +602,7 @@ internal sealed partial class UnionSpecialization
 
         bool mentionsAny(IMistType type, Dictionary<TypeParameter, string> widths)
         {
-            return carried.Of(type).Any(parameter => widths.ContainsKey(TypeParameterReach.Declared(parameter)));
+            return carried.Of(type).Any(parameter => widths.ContainsKey(TypeParameterReach.Source(parameter)));
         }
 
         HashSet<string> seen(object declaration)
@@ -684,7 +685,7 @@ internal sealed partial class UnionSpecialization
         }
 
         var reaching = calls.Where(call => methods.ContainsKey(call.Method))
-            .Select(call => (Call: call, Parameters: TypeParameterReach.Copied(call.Method.DeclaringType, call.Arguments).Select(TypeParameterReach.Declared).ToHashSet()))
+            .Select(call => (Call: call, Parameters: TypeParameterReach.Copied(call.Method.DeclaringType, call.Arguments).Select(TypeParameterReach.Source).ToHashSet()))
             .Where(entry => entry.Parameters.Count > 0)
             .ToList();
 

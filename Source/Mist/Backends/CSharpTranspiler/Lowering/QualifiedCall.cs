@@ -125,13 +125,13 @@ internal static class QualifiedCall
     public static Method? Callee(Method? selected, Expression? target, IMistType? selectedClosing, IMistType? enclosing = null)
     {
         if(QualifiedAnswers.SlotOwner(selected) is null || (OnSelf(target) && restating is not null)
-            || (target?.Type ?? enclosing ?? BodyEmitter.EnclosingType) is not { } held)
+            || (target?.Type ?? enclosing ?? BodyEmitter.ImplicitReceiver) is not { } held)
         {
             return selected;
         }
 
         var receiver = OptionalUnion.InnerType(held) ?? held;
-        var writer = target is null ? BodyEmitter.BodyWriter : null;
+        var writer = target is null ? BodyEmitter.ImplicitWriter : null;
         var answer = Definition(receiver) is not StructType ? null
             : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
             : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;

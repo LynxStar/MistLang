@@ -113,7 +113,7 @@ internal static partial class BodyEmitter
             MethodReferenceExpression reference => reference.TypeArguments,
             _ => [],
         };
-        var name = QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? BodyWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+        var name = QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)
         {

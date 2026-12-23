@@ -167,6 +167,11 @@ public sealed class AsyncReceiverLoanTests
     [InlineData("own call with awaited argument", false)]
     [InlineData("own call that also lends the field", true)]
     [InlineData("own call", false)]
+    [InlineData("own call that also lends a local", false)]
+    [InlineData("own call that also lends a returned reference", true)]
+    [InlineData("function value that takes the field", false)]
+    [InlineData("function value that lends the field", true)]
+    [InlineData("parameter list that takes the field", false)]
     [InlineData("own call that returns a reference", true)]
     [InlineData("own indexer", false)]
     [InlineData("own indexer at an awaited index", false)]
@@ -192,8 +197,16 @@ public sealed class AsyncReceiverLoanTests
             return new IndexExpression(HandBuiltModel.Node(), own, index, f.Int32) { Indexer = indexer };
         }
 
+        var total = new Method("Total", f.Int32, [new Parameter("each", ArrayOf(f.Int32)) { IsFlattened = true }], new MemberModifiers { IsStatic = true }) { DeclaringType = meter };
+
         Expression expression = shape switch
         {
+            "own call that also lends a local" => CallOn(own, move, Ref(f.Local("spare", f.Int32)), f.Call(f.Risky)),
+            "own call that also lends a returned reference" => CallOn(own, move, CallOn(own, at, Number(1)), f.Call(f.Risky)),
+            "function value that takes the field" => Invoked(plus, Ref(count), f.Call(f.Risky)),
+            "function value that lends the field" => Invoked(move, Ref(count), f.Call(f.Risky)),
+            "parameter list that takes the field" => new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), total),
+                [Number(1), Ref(count), f.Call(f.Risky)], f.Int32, total, null),
             "own call that returns a reference" => CallOn(own, at, f.Call(f.Risky)),
             "own indexer" or "own indexer whose accessor awaits" => new AssignmentExpression(HandBuiltModel.Node(), indexed(Number(1)), f.Call(f.Risky), f.Int32),
             "own indexer at an awaited index" => Compound(indexed(f.Call(f.Risky)), Number(1)),
@@ -276,6 +289,11 @@ public sealed class AsyncReceiverLoanTests
     {
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
         return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    private InvocationExpression Invoked(Method invoke, params Expression[] arguments)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), Ref(f.Local("function", f.Int32)), arguments, f.Int32, null, null) { InvokeMethod = invoke };
     }
 
     private IMistType ArrayOf(IMistType element)

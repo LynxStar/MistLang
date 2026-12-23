@@ -174,15 +174,19 @@ internal static partial class UnitHoisting
                 ? local : null;
     }
 
-    internal static bool PassesOnlyValues(InvocationExpression call)
+    internal static bool LendsOnlyOutside(InvocationExpression call, Func<Expression, bool> reachesReceiver)
     {
-        return PassesOnlyValues(call, CallArguments(call));
+        return CallArguments(call).All(operand => operand.Reading == Reading.Value || !reachesReceiver(operand.Expression)) && TakesArgumentsFirst(call);
     }
 
     private static bool PassesOnlyValues(InvocationExpression call, IEnumerable<Operand> arguments)
     {
-        return arguments.All(operand => operand.Reading == Reading.Value && !operand.CaptureValue)
-            && call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
+        return arguments.All(operand => operand.Reading == Reading.Value && !operand.CaptureValue) && TakesArgumentsFirst(call);
+    }
+
+    private static bool TakesArgumentsFirst(InvocationExpression call)
+    {
+        return call.Captures.Count == 0 && !BodyEmitter.ReturnsLocation(call)
             && call.Arguments.All(argument => argument is not SpreadExpression) && !BodyEmitter.HasDependentCallSlot(call);
     }
 

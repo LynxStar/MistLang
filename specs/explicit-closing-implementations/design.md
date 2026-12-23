@@ -237,15 +237,16 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   field, an array element, or a field of one of these (MIST-3764). On a field or an element that includes a
   member that stores a value it awaits in the struct or in one of its fields, properties, indexers or flags,
   that uses an indexer or a slice at an index it awaits, that exchanges a field with an element at such an
-  index, or that calls on the struct with an argument it awaits: the index and the awaited value are taken
-  first. Where the member does one of the following, the call on a field or an element is refused with
-  `MIST0626`:
+  index, or that calls a method of the struct or a default it inherits with an argument it awaits, even one
+  that also takes a `ref` to storage outside the struct: the index and the awaited value are taken first.
+  Where the member does one of the following, the call on a field or an element is refused with `MIST0626`:
   - it passes `this` or a part of the struct by `ref` or `readonly ref` to a call or a constructor one of
     whose arguments awaits, or passes `this` by `ref` to a member that awaits;
   - it stores a value it awaits in a property or an indexer whose accessor awaits, or uses such an indexer
     at an index it awaits;
   - it calls, with an argument it awaits, a method of the struct that returns by `ref` or that reads a value
-    parameter from its arguments (`int[N] data`).
+    parameter from its arguments (`int[N] data`), or that takes by `ref` what another `ref`-returning member
+    returns.
 
   Awaiting into a local first compiles, except where `this` is passed by `ref` to a member that awaits. A
   call has no storage to lend on a parameter, on a pattern variable, on `this` or a field of `this` in a

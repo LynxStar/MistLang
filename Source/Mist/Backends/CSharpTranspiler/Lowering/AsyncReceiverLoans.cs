@@ -61,7 +61,7 @@ internal static class AsyncReceiverLoans
         }
 
         var asked = wanted.ToList();
-        _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member], StoredDefaults.Of(member) is not null, StoredDefaults.Synchronous(member as Method) is not null));
+        _ = wanted.RemoveWhere(member => HoldsReceiver(member, roots[member], owners[member]));
         while(wanted.RemoveWhere(member => PassedTo(member, roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
         {
         }
@@ -69,35 +69,41 @@ internal static class AsyncReceiverLoans
         return asked.ToDictionary(member => member, wanted.Contains, ReferenceEqualityComparer.Instance);
     }
 
-    internal static bool HoldsReceiver(object body, bool restated = false, bool blocks = false)
+    private static bool HoldsReceiver(object member, object body, MemberType? owner)
+    {
+        using var restating = StoredDefaults.Of(member)?.Restating();
+        return HoldsReceiver(body, owner, StoredDefaults.Synchronous(member as Method) is not null);
+    }
+
+    internal static bool HoldsReceiver(object body, MemberType? owner = null, bool blocks = false)
     {
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
         if(blocks)
         {
             return nodes.Any(node => node switch
             {
-                NewExpression creation => LendsCell(creation.Arguments, creation.Constructor),
-                InvocationExpression call => LendsCell(call.Arguments, call.Method),
+                NewExpression creation => LendsCell(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor),
+                InvocationExpression call => LendsCell(call.Arguments, call.Parameters, call.Method),
                 _ => false,
             });
         }
 
         return nodes.Any(node => node switch
         {
-            Expression expression when SettlesBeforeUse(expression, restated) => false,
+            Expression expression when SettlesBeforeUse(expression, owner) => false,
             AssignmentExpression assignment => Suspends(assignment.Value)
                 && Deconstructions.Pairs(assignment).Any(pair => OnReceiver(pair.Target)),
             CompoundAssignmentExpression compound => OnReceiver(compound.Target)
                 && (Suspends(compound.Value) || AsyncOperators.Applies(AsyncOperators.Called(compound))),
             SwapExpression or ReplaceExpression => Suspends(node) && Exchanges.Written(node).Any(OnReceiver),
             IndexExpression index => IsValue(index.Receiver) && OnReceiver(index.Receiver) && Suspends(index.Index),
-            NewExpression creation => LendsReceiver(creation.Arguments, creation.Constructor),
-            InvocationExpression call => LendsReceiver(call.Arguments, call.Method) || (CallsOnReceiver(call, restated) && call.Arguments.Any(Suspends) && !LendsBeforeArguments(call)),
+            NewExpression creation => LendsReceiver(creation.Arguments, creation.Constructor?.ParametersList, creation.Constructor),
+            InvocationExpression call => LendsReceiver(call.Arguments, call.Parameters, call.Method) || (CallsOnReceiver(call, owner) && call.Arguments.Any(Suspends) && !LendsBeforeArguments(call)),
             _ => false,
         });
     }
 
-    internal static bool SettlesBeforeUse(Expression expression, bool restated)
+    internal static bool SettlesBeforeUse(Expression expression, MemberType? owner = null)
     {
         return expression switch
         {
@@ -106,7 +112,7 @@ internal static class AsyncReceiverLoans
             CompoundAssignmentExpression compound => SettlesStore(compound.Target, compound.Value)
                 && !AsyncOperators.Applies(AsyncOperators.Called(compound)) && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones),
             SwapExpression or ReplaceExpression => Suspends(expression) && Exchanges.Written(expression).Where(OnReceiver) is var written && written.Any() && written.All(IsOwnMember),
-            InvocationExpression call => CallsOnReceiver(call, restated) && call.Arguments.Any(Suspends) && UnitHoisting.PassesOnlyValues(call),
+            InvocationExpression call => CallsOnReceiver(call, owner) && call.Arguments.Any(Suspends) && UnitHoisting.LendsOnlyOutside(call, ReachesReceiver),
             _ => false,
         };
     }
@@ -133,25 +139,28 @@ internal static class AsyncReceiverLoans
         return accessors.Any(accessor => accessor is not null && AsyncPromotion.IsPromoted(accessor));
     }
 
-    private static bool LendsCell(IReadOnlyList<Expression> arguments, Method? callee)
+    private static bool LendsCell(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? signature, Method? callee)
     {
-        var parameters = callee is null ? null : AsyncPromotion.Declaration(callee).ParametersList;
-        return arguments.Where((argument, index) => parameters is not null && index < parameters.Count
-            && AsyncLentLocations.TakesCell(callee, parameters[index]) && Operands.Selected(argument).Any(leaf => leaf is ThisExpression)).Any();
+        return arguments.Where((argument, index) => Filled(arguments, index, signature, callee) is { } parameter
+            && AsyncLentLocations.TakesCell(callee, parameter) && Operands.Selected(argument).Any(leaf => leaf is ThisExpression)).Any();
     }
 
-    private static bool LendsReceiver(IReadOnlyList<Expression> arguments, Method? callee)
+    private static Parameter? Filled(IReadOnlyList<Expression> arguments, int index, IReadOnlyList<Parameter>? signature, Method? callee)
     {
-        var parameters = callee is null ? null : AsyncPromotion.Declaration(callee).ParametersList;
+        var parameters = callee is null ? signature : AsyncPromotion.Declaration(callee).ParametersList;
+        return parameters is not null && ValuePack.SlotOf(parameters, arguments.Count, index) is var slot && slot < parameters.Count ? parameters[slot] : null;
+    }
+
+    private static bool LendsReceiver(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? signature, Method? callee)
+    {
         for(var i = 0; i < arguments.Count; i++)
         {
-            var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
-            if(parameter is not null && !LendingConvention.PassesLocation(parameter))
+            if(Filled(arguments, i, signature, callee) is not { } parameter || !LendingConvention.PassesLocation(parameter))
             {
                 continue;
             }
 
-            if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter)
+            if(AsyncLentLocations.TakesCell(callee, parameter)
                 ? Operands.Selected(arguments[i]).Any(leaf => leaf is ThisExpression)
                 : OnReceiver(arguments[i]) && arguments.Where((_, index) => index != i).Any(Suspends))
             {
@@ -162,7 +171,7 @@ internal static class AsyncReceiverLoans
         return false;
     }
 
-    private static bool CallsOnReceiver(InvocationExpression call, bool restated)
+    private static bool CallsOnReceiver(InvocationExpression call, MemberType? owner)
     {
         if(call.Method is not { Modifiers.IsStatic: false } method)
         {
@@ -171,7 +180,7 @@ internal static class AsyncReceiverLoans
 
         return Operands.ReceiverOf(call) is { } receiver
             ? IsValue(receiver) && OnReceiver(receiver) && !(receiver is ThisExpression && AsyncStructReceiver.AcceptsStorage(QualifiedCall.Callee(call)))
-            : (method.DeclaringType is StructType || (restated && method.DeclaringType is AbstractType)) && !AsyncStructReceiver.AcceptsStorage(method);
+            : method.DeclaringType is StructType or AbstractType && !AsyncStructReceiver.AcceptsStorage(QualifiedCall.Callee(method, target: null, call.DefaultClosing, owner));
     }
 
     private static IReadOnlyList<object> PassedTo(object member, object body, MemberType? owner)
@@ -230,6 +239,11 @@ internal static class AsyncReceiverLoans
             IndexExpression { Receiver: var owner } => IsValue(owner) && OnReceiver(owner),
             _ => false,
         };
+    }
+
+    private static bool ReachesReceiver(Expression location)
+    {
+        return Operands.Selected(location).Any(leaf => OnReceiver(leaf) || BodyEmitter.ReturnsLocation(leaf));
     }
 
     private static bool IsValue(Expression expression)

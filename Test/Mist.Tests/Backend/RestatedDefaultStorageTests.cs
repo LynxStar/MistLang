@@ -230,6 +230,9 @@ public sealed class RestatedDefaultStorageTests
     [InlineData("compound", true, false, false)]
     [InlineData("absent", true, false, false)]
     [InlineData("own call", true, false, false)]
+    [InlineData("bare default", true, false, false)]
+    [InlineData("lent local", true, false, false)]
+    [InlineData("lent local", false, true, false)]
     [InlineData("indexer", true, false, false)]
     [InlineData("indexer", false, true, false)]
     [InlineData("indexer compound", true, false, false)]
@@ -261,7 +264,7 @@ public sealed class RestatedDefaultStorageTests
         Assert.Equal(!refused, body.ToString().Contains("(MistAsyncLoan<Value> @this)", StringComparison.Ordinal));
         Assert.Contains("await ", body.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("@this.Value[@this", body.ToString(), StringComparison.Ordinal);
-        Assert.Equal(refused, Regex.IsMatch(body.ToString(), @"@this\.Value((\.(Counter|Spare))? (\+|\?\?)?=|\.Move\(|\[)[^;]*await "));
+        Assert.Equal(refused, Regex.IsMatch(body.ToString(), @"@this\.Value((\.(Counter|Spare))? (\+|\?\?)?=|\.\w+\(|\[)[^;]*await "));
     }
 
     private static Block WritesAcrossAnAwait(StructType owner, QualifiedFixture fixture, string shape)
@@ -273,7 +276,7 @@ public sealed class RestatedDefaultStorageTests
         var counter = new FieldReferenceExpression(HandBuiltModel.Node(), owner.FieldsList[0]);
         var slow = CloneFragments.Method(owner, "Slow", integer, DeclarationFragments.Returning(literal), DeclarationFragments.Public with { IsStatic = true });
         var move = CloneFragments.Method(owner, "Move", integer, DeclarationFragments.Returning(literal));
-        move.ParametersList.AddRange([new Parameter("from", integer, shape == "lent field" ? new ParameterModifier(false, true, default, ByRefDirection.Ref) : default), new Parameter("n", integer)]);
+        move.ParametersList.AddRange([new Parameter("from", integer, shape.StartsWith("lent", StringComparison.Ordinal) ? new ParameterModifier(false, true, default, ByRefDirection.Ref) : default), new Parameter("n", integer)]);
         var awaited = CloneFragments.Call(slow, receiver: null, 41);
         var receiver = new ThisExpression(HandBuiltModel.Node(), owner);
         var next = CloneFragments.Method(owner, "Copied", owner, DeclarationFragments.Returning(receiver), DeclarationFragments.Public with { IsStatic = true });
@@ -285,6 +288,9 @@ public sealed class RestatedDefaultStorageTests
             Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
         };
         owner.IndexersList.Add(indexer);
+        var other = CloneFragments.Method(fixture.Contract, "Other", integer, DeclarationFragments.Returning(literal));
+        other.ParametersList.Add(new Parameter("n", integer));
+        var spot = new LocalVariable("spot", integer);
         Expression held = shape switch
         {
             "sum" => new AssignmentExpression(HandBuiltModel.Node(), counter, new BinaryExpression(HandBuiltModel.Node(), counter, BinaryOperatorKind.Add, awaited, integer), integer),
@@ -294,9 +300,11 @@ public sealed class RestatedDefaultStorageTests
             "indexer compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), at(counter), BinaryOperatorKind.Add, awaited, integer, null, IncrementForm.None),
             "awaited index" => new AssignmentExpression(HandBuiltModel.Node(), counter, at(awaited), integer),
             "whole" => new AssignmentExpression(HandBuiltModel.Node(), receiver, CloneFragments.Call(next, receiver: null, 44, awaited), owner),
+            "bare default" => CloneFragments.Call(other, receiver: null, 45, awaited),
+            "lent local" => CloneFragments.Call(move, receiver, 42, CloneFragments.Ref(spot), awaited),
             _ => CloneFragments.Call(move, new ThisExpression(HandBuiltModel.Node(), owner), 42, counter, awaited),
         };
-        return HandBuiltModel.Block(new ExpressionStatement(held),
+        return HandBuiltModel.Block(new LocalDeclarationStatement(spot, literal), new ExpressionStatement(held),
             new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), counter, literal, integer)), CloneFragments.Return(counter));
 
         IndexExpression at(Expression index)

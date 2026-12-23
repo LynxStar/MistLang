@@ -113,6 +113,6 @@ internal static partial class BodyEmitter
 
     internal static bool ReplaysLentReceiver(Expression expression)
     {
-        return !blockingAwaits && ReceiverSpelling.IsLent && AsyncReceiverLoans.SettlesBeforeUse(expression, QualifiedCall.RestatesOn(target: null));
+        return !blockingAwaits && ReceiverSpelling.IsLent && AsyncReceiverLoans.SettlesBeforeUse(expression);
     }
 }

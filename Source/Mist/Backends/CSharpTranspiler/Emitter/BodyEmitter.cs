@@ -1261,6 +1261,11 @@ internal static partial class BodyEmitter
                 if(UnsafeReach.Call(invocation, receiver => RenderAt(receiver, PostfixPrecedence, diagnostics)) is { } reached)
                 {
                     writer.Append(reached.Open);
+                    if(UnsafeReach.PassesWitnesses(invocation))
+                    {
+                        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: true);
+                    }
+
                     EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
                     writer.Append(reached.Close);
                     break;

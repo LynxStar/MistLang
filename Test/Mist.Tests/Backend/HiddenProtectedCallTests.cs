@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -40,7 +41,7 @@ public sealed class HiddenProtectedCallTests
             _ = Method(bag, own, new MemberModifiers());
         }
 
-        Assert.Equal(hidden, HiddenSlot.IsProtected(bag, selected, [built.Type("Int32")]));
+        Assert.Equal(hidden, HiddenSlot.IsProtected(bag, selected, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
     }
 
     [Fact]
@@ -52,8 +53,8 @@ public sealed class HiddenProtectedCallTests
         using var filling = NativeSlotFills.Enter([native, bag], built.Interner);
 
         Assert.True(NativeSlotFills.Fills(selected));
-        Assert.True(HiddenSlot.IsProtected(bag, selected, [built.Type("Int32")]));
-        Assert.False(HiddenSlot.IsProtected(native, slot, [built.Type("Int32")]));
+        Assert.True(HiddenSlot.IsProtected(bag, selected, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
+        Assert.False(HiddenSlot.IsProtected(native, slot, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
     }
 
     [Theory]
@@ -64,7 +65,7 @@ public sealed class HiddenProtectedCallTests
         var selected = Method(native, "Int32", new MemberModifiers { Accessibility = accessibility });
         _ = Method(bag, "Int64", new MemberModifiers());
 
-        Assert.Equal(hidden, HiddenSlot.IsProtected(bag, selected, [built.Type("Int32")]));
+        Assert.Equal(hidden, HiddenSlot.IsProtected(bag, selected, [new HiddenSlot.Argument(built.Type("Int32"), MayNarrow: false)]));
     }
 
     [Fact]
@@ -110,6 +111,80 @@ public sealed class HiddenProtectedCallTests
         Assert.Equal("__Hidden_Probe_Native_get_Item(held, 1)", BodyEmitter.Render(element, new DiagnosticBag()));
         Assert.Contains("__Hidden_Probe_Native_set_Item(__t, __k, __v)", BodyEmitter.Render(
             new AssignmentExpression(HandBuiltModel.Node(), element, Literal(5), selected.Type), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangeToAHiddenIndexerKeepsItsOperandOutOfEveryLambda(bool isCoalescing)
+    {
+        var selected = Indexer(native, "Int32", Inherited);
+        _ = Indexer(bag, "Int64", new MemberModifiers());
+        var later = new Method("Later", selected.Type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Program") };
+        built.Model.TaskDrops.RecordDrop(later);
+        var awaited = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), later), [], selected.Type, later, null);
+        using var writing = UnsafeReach.Absorbing(bag, new DiagnosticBag());
+        using var promoting = AsyncPromotion.Enter(built.Model);
+        var element = new IndexExpression(HandBuiltModel.Node(), Held(), Literal(1), selected.Type) { Indexer = selected };
+
+        var written = BodyEmitter.Render(isCoalescing
+            ? new AssignmentExpression(HandBuiltModel.Node(), element, awaited, selected.Type, isCoalescing: true)
+            : new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add, awaited, selected.Type, null, IncrementForm.None), new DiagnosticBag());
+
+        Assert.Matches(@"\(in __t, __k, __v\) => __Hidden_Probe_Native_set_Item\(__t, __k, __v\), .*await Later\(\)", written);
+        Assert.Single(Regex.Matches(written, "=>"));
+    }
+
+    [Fact]
+    public void AHiddenIndexerReturningAReferenceIsWrittenThroughIt()
+    {
+        var selected = Indexer(native, "Int32", Inherited with { IsRef = true });
+        _ = Indexer(bag, "Int64", new MemberModifiers());
+        using var writing = UnsafeReach.Absorbing(bag, new DiagnosticBag());
+        var element = new IndexExpression(HandBuiltModel.Node(), Held(), Literal(1), selected.Type) { Indexer = selected };
+
+        Assert.Equal("__Hidden_Probe_Native_get_Item(held, 1) = 5", BodyEmitter.Render(
+            new AssignmentExpression(HandBuiltModel.Node(), element, Literal(5), selected.Type), new DiagnosticBag()));
+        var writer = new CSharpWriter();
+        UnsafeReach.EmitAbsorbed(writer);
+        Assert.Contains("private static extern ref int __Hidden_Probe_Native_get_Item(", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Void", true)]
+    [InlineData("Int32", false)]
+    public void AConditionalCallThatReturnsNothingTakesABranchSoItsArgumentsStayOutOfALambda(string returned, bool branches)
+    {
+        var selected = new Method("Put", built.Type(returned), [new Parameter("value", built.Type("Int32"))], Inherited with { IsClrProjected = true })
+        {
+            DeclaringType = native,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        native.MethodsList.Add(selected);
+        _ = Method(bag, "Int64", new MemberModifiers());
+        using var writing = UnsafeReach.Absorbing(bag, new DiagnosticBag());
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", new UnionType([bag, built.Type("Void")])));
+
+        Assert.Equal(branches, UnsafeReach.RefusesConditional(
+            Call(selected, new MemberAccessExpression(HandBuiltModel.Node(), held, selected.Name, selected.ReturnType, isConditional: true))));
+    }
+
+    [Fact]
+    public void AHiddenGenericMethodIsHandedTheWitnessItsParameterNeeds()
+    {
+        var selected = Method(native, "Int32", new MemberModifiers { Accessibility = Accessibility.Protected });
+        var made = new TypeParameter("Q", 0, native.Scope, declaringType: null);
+        made.ConstraintsList.Add(new ConstructorConstraint([]));
+        selected.TypeParametersList.Add(made);
+        _ = Method(bag, "Int64", new MemberModifiers());
+        using var writing = UnsafeReach.Absorbing(bag, new DiagnosticBag());
+        var call = Call(selected, new MethodReferenceExpression(HandBuiltModel.Node(), selected, [HandBuiltModel.Class("Made")]));
+
+        Assert.True(UnsafeReach.PassesWitnesses(call));
+        _ = BodyEmitter.Render(call, new DiagnosticBag());
+        var writer = new CSharpWriter();
+        UnsafeReach.EmitAbsorbed(writer);
+        Assert.Matches(@"__Hidden_Probe_Native_Put<Q>\(Probe\.Native __target, System\.Func<Q> \S+, int value\)", writer.ToString());
     }
 
     private LiteralExpression Literal(long value)

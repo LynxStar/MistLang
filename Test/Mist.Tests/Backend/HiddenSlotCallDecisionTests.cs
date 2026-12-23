@@ -41,6 +41,18 @@ public sealed class HiddenSlotCallDecisionTests
         Assert.Same(hidden ? parent : null, HiddenSlot.Closing(Call(selected, new UnionType([bounded, built.Type("Void")]), conditional: true)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConstantMayNarrowToANearerMethodWhereAValueKnownAtRunTimeDoesNot(bool constant)
+    {
+        var selected = Method(parent, "Add", "Int32");
+        _ = Method(child, "Add", "Byte");
+        Expression argument = constant ? HandBuiltModel.Literal(built.Type("Int32"), 1L) : Held(built.Type("Int32"));
+
+        Assert.Same(constant ? parent : null, HiddenSlot.Closing(Call(selected, bounded, conditional: false, argument)));
+    }
+
     [Fact]
     public void AMethodGroupIsMatchedByItsOwnParameters()
     {
@@ -73,9 +85,9 @@ public sealed class HiddenSlotCallDecisionTests
         return method;
     }
 
-    private InvocationExpression Call(Method selected, IMistType receiver, bool conditional)
+    private InvocationExpression Call(Method selected, IMistType receiver, bool conditional, Expression? argument = null)
     {
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Held(receiver), selected.Name, selected.ReturnType, isConditional: conditional);
-        return new InvocationExpression(HandBuiltModel.Node(), access, [HandBuiltModel.Literal(built.Type("Int32"), 1L)], selected.ReturnType, selected, null);
+        return new InvocationExpression(HandBuiltModel.Node(), access, [argument ?? HandBuiltModel.Literal(built.Type("Int32"), 1L)], selected.ReturnType, selected, null);
     }
 }

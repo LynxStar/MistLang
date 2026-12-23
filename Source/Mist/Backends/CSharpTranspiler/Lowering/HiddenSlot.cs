@@ -14,8 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The ancestor a member is selected on when C# would not consider it: C# drops an ancestor's members as soon as a
 /// nearer type declares one that could take the arguments, where Mist weighs them all together. A struct declares every
 /// slot itself, so nothing hides one from its own body, while an override counts as the slot it fills, which its own
-/// class can hide. Whether C# could convert an argument is answered yes where unsure, since it converts constants Mist
-/// does not.
+/// class can hide. Whether C# could convert an argument is answered yes where unsure, since it converts a constant, or each
+/// arm of a switch, to types Mist does not.
 /// </summary>
 internal static class HiddenSlot
 {
@@ -41,22 +41,22 @@ internal static class HiddenSlot
     private static bool Takes(MemberType nearer, Indexer selected, IndexExpression index, TypeSubstitution substitution)
     {
         return nearer.IndexersList.Exists(candidate => !ReferenceEquals(candidate, selected)
-            && Takes(candidate.ParametersList, [index.Index.Type], substitution));
+            && Takes(candidate.ParametersList, [Argument.Of(index.Index)], substitution));
     }
 
     public static IMistType? Closing(InvocationExpression call)
     {
         return call.Receiver is MemberAccessExpression access && call is { Method: { } selected, DefaultClosing: null }
-            ? OnParameter(access.Receiver, selected, call.ReceiverPath, [.. call.Arguments.Select(argument => argument.Type)]) : null;
+            ? OnParameter(access.Receiver, selected, call.ReceiverPath, [.. call.Arguments.Select(Argument.Of)]) : null;
     }
 
     public static IMistType? Closing(FunctionReferenceExpression group)
     {
         return group is { Receiver: { } receiver, DefaultClosing: null }
-            ? OnParameter(receiver, group.Method, group.ReceiverPath, [.. group.Method.ParametersList.Select(parameter => parameter.Type)]) : null;
+            ? OnParameter(receiver, group.Method, group.ReceiverPath, [.. group.Method.ParametersList.Select(Argument.Of)]) : null;
     }
 
-    public static bool IsProtected(IMistType? receiver, Method selected, IReadOnlyList<IMistType> arguments)
+    public static bool IsProtected(IMistType? receiver, Method selected, IReadOnlyList<Argument> arguments)
     {
         if(receiver is null || selected is not { Modifiers.Accessibility: Accessibility.Protected, DeclaringBlock: null, DeclaringType: ClassType })
         {
@@ -65,7 +65,7 @@ internal static class HiddenSlot
 
         if(!selected.Modifiers.IsClrProjected && !NativeSlotFills.Fills(selected))
         {
-            return !selected.Modifiers.IsStatic && HiddenBaseCall.ReceiverType(receiver, selected) is not null && MethodEmitter.TakesOnlyDeclared(selected);
+            return !selected.Modifiers.IsStatic && HiddenBaseCall.ReceiverType(receiver, selected) is not null;
         }
 
         foreach(var (candidate, _, substitution) in Chain(receiver))
@@ -96,7 +96,7 @@ internal static class HiddenSlot
         return ConformanceAnalyzer.ReceiverChain(DefaultSlots.ConcreteReceiver(receiver));
     }
 
-    private static IMistType? OnParameter(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, IReadOnlyList<IMistType> arguments)
+    private static IMistType? OnParameter(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, IReadOnlyList<Argument> arguments)
     {
         if(SlotReads.Receiving(receiver.Type) is not TypeParameter || selected is not { Modifiers.IsStatic: false, DeclaringBlock: null, DeclaringType: AbstractType owner })
         {
@@ -158,7 +158,7 @@ internal static class HiddenSlot
         return closings.Find(closing => closing.FullyQualifiedName == selected) ?? closings.FirstOrDefault();
     }
 
-    private static bool Takes(IReadOnlyList<Parameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution substitution)
+    private static bool Takes(IReadOnlyList<Parameter> parameters, IReadOnlyList<Argument> arguments, TypeSubstitution substitution)
     {
         var fixedCount = parameters.Count(parameter => !parameter.IsFlattened);
         return arguments.Count >= parameters.Count(parameter => !parameter.IsFlattened && !parameter.HasNativeDefault)
@@ -166,17 +166,30 @@ internal static class HiddenSlot
             && arguments.Zip(parameters.Take(fixedCount)).All(pair => MayTake(pair.First, substitution.Apply(pair.Second.Type, interner: null)));
     }
 
-    private static bool MayTake(IMistType argument, IMistType parameter)
+    private static bool MayTake(Argument argument, IMistType parameter)
     {
-        var from = ConversionRelation.Unrefined(TypeNameEmitter.Closed(argument));
+        var from = ConversionRelation.Unrefined(TypeNameEmitter.Closed(argument.Type));
         var to = ConversionRelation.Unrefined(TypeNameEmitter.Closed(parameter));
         return from is not ConcreteType || to is not ConcreteType
-            || (OperatorAdmissibility.IsNumeric(from) && OperatorAdmissibility.IsNumeric(to))
+            || (argument.MayNarrow && OperatorAdmissibility.IsNumeric(from) && (OperatorAdmissibility.IsNumeric(to) || to is EnumType))
             || ConversionRelation.IsImplicit(from, to);
     }
 
     private static IMistType Definition(IMistType type)
     {
         return type is ConstructedType constructed ? constructed.Definition : type;
+    }
+
+    internal readonly record struct Argument(IMistType Type, bool MayNarrow)
+    {
+        public static Argument Of(Expression value)
+        {
+            return new Argument(value.Type, BodyEmitter.IsCSharpConstant(value) || OverloadPinning.IntegralSwitch(value) is not null);
+        }
+
+        public static Argument Of(Parameter parameter)
+        {
+            return new Argument(parameter.Type, MayNarrow: false);
+        }
     }
 }

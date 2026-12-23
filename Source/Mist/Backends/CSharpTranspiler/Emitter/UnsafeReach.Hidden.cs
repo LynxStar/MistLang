@@ -27,13 +27,23 @@ internal sealed partial class UnsafeReach
     private static UnsafeReach? Reaching(InvocationExpression call)
     {
         return current ?? (hiding is { } reach && call.Method is { } method
-            && HiddenSlot.IsProtected(ReceiverOf(call, reach), method, [.. call.Arguments.Select(argument => argument.Type)]) ? reach : null);
+            && HiddenSlot.IsProtected(ReceiverOf(call, reach), method, [.. call.Arguments.Select(HiddenSlot.Argument.Of)]) ? reach : null);
+    }
+
+    public static bool MayReach(Expression target)
+    {
+        return Reaching(target) is not null;
+    }
+
+    public static bool PassesWitnesses(InvocationExpression call)
+    {
+        return current is null && Reaching(call) is not null && !MethodEmitter.TakesOnlyDeclared(call.Method!);
     }
 
     private static UnsafeReach? Reaching(FunctionReferenceExpression group)
     {
-        return current ?? (hiding is { } reach && HiddenSlot.IsProtected(
-            group.Receiver?.Type ?? reach.receiver, group.Method, [.. group.Method.ParametersList.Select(parameter => parameter.Type)]) ? reach : null);
+        return current ?? (hiding is { } reach && MethodEmitter.TakesOnlyDeclared(group.Method) && HiddenSlot.IsProtected(
+            group.Receiver?.Type ?? reach.receiver, group.Method, [.. group.Method.ParametersList.Select(HiddenSlot.Argument.Of)]) ? reach : null);
     }
 
     private static UnsafeReach? Reaching(Expression target)

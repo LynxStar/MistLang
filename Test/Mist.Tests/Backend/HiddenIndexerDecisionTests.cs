@@ -43,6 +43,19 @@ public sealed class HiddenIndexerDecisionTests
         Assert.Same(hidden ? parent : null, HiddenSlot.Closing(Read(selected, Bounded(child)), enclosing: null));
     }
 
+    [Theory]
+    [InlineData("Int64", true)]
+    [InlineData("Byte", false)]
+    public void AnIndexKnownOnlyAtRunTimeIsTakenOnlyWhereItsTypeWidens(string nearer, bool hidden)
+    {
+        var selected = Indexer(parent, "Int32");
+        _ = Indexer(child, nearer);
+        var at = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("at", built.Type("Int32")));
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", Bounded(child)));
+
+        Assert.Same(hidden ? parent : null, HiddenSlot.Closing(new IndexExpression(HandBuiltModel.Node(), receiver, at, selected.Type) { Indexer = selected }, enclosing: null));
+    }
+
     [Fact]
     public void AnIndexerOfAnUnrelatedAbstractHidesNothing()
     {

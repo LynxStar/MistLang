@@ -65,7 +65,7 @@ public sealed class ConvertedReceiverEmissionTests
             open.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
         }
 
-        IMistType given = shape switch
+        var given = shape switch
         {
             "int" or "T closed at int" => integer,
             "optional int" => model.Interner.GetOrCreateUnionType([integer, model.Type("Void")]),

@@ -134,7 +134,7 @@ internal static class RefinementClosings
         return UnknownSlots(declaring as MemberType, substitution).FirstOrDefault();
     }
 
-    public static IEnumerable<TypeParameter> UnknownSlots(MemberType? declaring, TypeSubstitution substitution)
+    private static IEnumerable<TypeParameter> UnknownSlots(MemberType? declaring, TypeSubstitution substitution)
     {
         for(var owner = declaring; owner is not null; owner = owner.DeclaringType as MemberType)
         {

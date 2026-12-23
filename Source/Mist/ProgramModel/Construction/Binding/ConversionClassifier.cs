@@ -60,7 +60,7 @@ internal static partial class ConversionClassifier
         return ImplicitKind(Normalized(from, interner), Normalized(to, interner), interner) != ConversionKind.None;
     }
 
-    public static ConversionKind ClassifyBuiltInCast(IMistType from, IMistType to, TypeInterner interner)
+    public static ConversionKind ClassifyBuiltInCast(IMistType from, IMistType to, TypeInterner? interner)
     {
         from = Normalized(from, interner);
         to = Normalized(to, interner);

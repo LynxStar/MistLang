@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -241,6 +242,48 @@ public sealed class LentTemporaryTests
         {
             Indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], new MemberModifiers { IsRef = isRef }),
         };
+    }
+
+    [Theory]
+    [InlineData("Token t", false, true)]
+    [InlineData("var t", false, true)]
+    [InlineData("{ } t", false, true)]
+    [InlineData("var t", true, true)]
+    [InlineData("var t or", false, false)]
+    [InlineData("var t or, read", false, true)]
+    [InlineData("not var t", false, false)]
+    [InlineData("not not var t", false, true)]
+    public void ALoopsBodyOwnsTheTemporaryItsConditionBindsAndHoldsTheOthersForTheTestOnly(string shape, bool isFor, bool owned)
+    {
+        var node = HandBuiltModel.Node();
+        var local = f.Local("t");
+        var made = f.New(1);
+        Pattern pattern = shape switch
+        {
+            "Token t" => new TypeTestPattern(node, f.Token, local),
+            "{ } t" => new PropertyPattern(node, f.Token, [], local),
+            _ => new CatchAllPattern(node, f.Token, local),
+        };
+        var test = new IsPatternExpression(node, made, pattern, f.Boolean);
+        Expression condition = shape switch
+        {
+            "var t or" or "var t or, read" => new BinaryExpression(node, test, BinaryOperatorKind.LogicalOr, f.Condition(), f.Boolean),
+            "not var t" => not(test),
+            "not not var t" => not(not(test)),
+            _ => test,
+        };
+        var body = shape == "var t or, read" ? HandBuiltModel.Block(Run(f.Call(f.Peek, Ref(local)))) : HandBuiltModel.Block();
+        Statement loop = isFor ? new ForStatement(null, condition, null, body) : new WhileStatement(condition, body);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
+
+        Assert.Equal(owned, plan.Bound(loop).Any(lifetime => ReferenceEquals(lifetime.Site.Binding, local)));
+        Assert.Equal(!owned, LentValues.Repeated(loop).Contains(made));
+
+        UnaryExpression not(Expression operand)
+        {
+            return new UnaryExpression(node, UnaryOperatorKind.LogicalNot, operand, f.Boolean);
+        }
     }
 
     private static InvocationExpression CallOn(Expression receiver, Method method)

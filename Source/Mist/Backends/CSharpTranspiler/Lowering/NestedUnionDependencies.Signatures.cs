@@ -51,6 +51,12 @@ internal sealed partial class NestedUnionDependencies
         }
     }
 
+    private IEnumerable<IMistType> CrossedExposures()
+    {
+        return CopyReach.Members().SelectMany(member => Sites(CopyReach.Declaring(member))
+            .SelectMany(site => Widenable(Written(member).Select(type => site.Receiver.Apply(type, interner: null)), Accessibility.Internal, site.Places)));
+    }
+
     private IEnumerable<IMistType> QualifiedExposures(ProgramModelClass model)
     {
         foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>())

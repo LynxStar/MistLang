@@ -53,6 +53,16 @@ internal static class MonomorphReference
         };
     }
 
+    /// <summary>
+    /// What each pack of a declaration became where a body names that declaration bare, as it names a type nested in it.
+    /// </summary>
+    public static Dictionary<TypeParameter, IReadOnlyList<TypeParameter>> Expansions(IReadOnlyList<TypeParameter> parameters)
+    {
+        return Monomorph.InScope() is { } monomorph
+            ? Monomorph.PacksIn(parameters).Where(monomorph.Binds).ToDictionary(pack => pack, monomorph.Expansion)
+            : [];
+    }
+
     public static int? Width(IMistType pack)
     {
         return Elements(pack)?.Count;
@@ -144,19 +154,14 @@ internal static class MonomorphReference
                 continue;
             }
 
-            if(constructed.TypeArguments[i] is not LiftedType { Value: TypePackValue pack })
-            {
-                return null;
-            }
-
             // A spread among the elements is the enclosing declaration's own pack, `Inner<TArgs...>` inside
             // `Outer<params TArgs>`, so only the specialization in scope says how wide it is.
-            if(Expand(pack, out var elements) is not true)
+            if(Elements(constructed.TypeArguments[i]) is not { } elements)
             {
                 return null;
             }
 
-            expanded[i] = elements;
+            expanded[i] = [.. elements];
         }
 
         if(expanded.Count == 0)

@@ -70,7 +70,7 @@ internal static partial class TypeEmitter
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
         string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false,
-        StoredDefaults.Entry? stored = null)
+        StoredDefaults.Entry? stored = null, IMistType? cell = null)
     {
         if(stored is { Member.Modifiers.IsAsync: false })
         {
@@ -78,7 +78,8 @@ internal static partial class TypeEmitter
             writer.WriteBlankLine();
         }
 
-        var receiver = stored is null ? null : RespelledGroups.OpenOwner(stored.Receiver);
+        var receiver = stored is null ? cell : RespelledGroups.OpenOwner(stored.Receiver);
+        var lent = stored?.Member ?? AsyncPromotion.Declaration(method);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         string signature;
         List<string> lines;
@@ -95,7 +96,7 @@ internal static partial class TypeEmitter
             }
 
             signature = MethodEmitter.EmitSignature(method, diagnostics, name,
-                leadingParameter: stored is null ? null : $"{BodyEmitter.AsyncReceiverLoanType(receiver!, stored.Member)} {ReceiverSpelling.Carrier}");
+                leadingParameter: receiver is null ? null : $"{BodyEmitter.AsyncReceiverLoanType(receiver, lent)} {ReceiverSpelling.Carrier}");
             lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
         }
 
@@ -116,7 +117,7 @@ internal static partial class TypeEmitter
 
         using(writer.Block())
         using(BodyEmitter.Releasing(released))
-        using(stored is null ? null : ReceiverSpelling.Enter(receiver!, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(stored.Member)))
+        using(receiver is null ? null : ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true, isLent: AsyncReceiverSignatures.TakesLoan(lent)))
         {
             EmitDefaultBody(method, writer, diagnostics, owner);
         }

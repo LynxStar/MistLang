@@ -29,6 +29,20 @@ internal static class ReceiverDefaults
             && KeepsMeaning(structure, method, closing, new HashSet<Method>(ReferenceEqualityComparer.Instance));
     }
 
+    /// <summary>
+    /// The same judgement for a body written over a cell. A lambda can hold the cell, which stays the caller's storage.
+    /// </summary>
+    public static bool RunOnCell(StructType structure, Method method, IMistType closing, Predicate<Method> admits)
+    {
+        var uses = Known.GetValue(method, Survey);
+        return !uses.HandsOutReceiver && NamesTheSame(structure, uses, closing) && uses.Defaults.TrueForAll(admits);
+    }
+
+    public static bool Reaches(Method method)
+    {
+        return Known.GetValue(method, Survey).ReachesReceiver;
+    }
+
     private static bool KeepsMeaning(StructType structure, Method method, IMistType closing, HashSet<Method> visited)
     {
         if(!visited.Add(method))
@@ -37,10 +51,15 @@ internal static class ReceiverDefaults
         }
 
         var uses = Known.GetValue(method, Survey);
-        return !AsyncPromotion.EmitsAsync(method) && !uses.HandsOutReceiver
-            && uses.Types.TrueForAll(type => CopyVisibility.Names(structure, type))
-            && uses.Members.TrueForAll(member => CopyVisibility.Names(structure, member.Access, member.Owner))
+        return !AsyncPromotion.EmitsAsync(method) && !uses.HandsOutReceiver && !uses.CapturesReceiver
             && uses.Defaults.TrueForAll(called => KeepsMeaning(structure, called, closing, visited))
+            && NamesTheSame(structure, uses, closing);
+    }
+
+    private static bool NamesTheSame(StructType structure, Uses uses, IMistType closing)
+    {
+        return uses.Types.TrueForAll(type => CopyVisibility.Names(structure, type))
+            && uses.Members.TrueForAll(member => CopyVisibility.Names(structure, member.Access, member.Owner))
             && !uses.Calls.Exists(call => ReceiverRivals.Any(structure, closing, call.Method!, call.Arguments))
             && !uses.Indexes.Exists(access => ReceiverRivals.Any(structure, closing, access));
     }
@@ -56,7 +75,8 @@ internal static class ReceiverDefaults
         return new Uses(
             ThisReach.Reaches(method.Body!),
             nodes.Exists(node => (node is ThisExpression && !receivers.Contains(node))
-                || (node is LambdaExpression or AsyncBlockExpression or FunctionReferenceExpression && ThisReach.Reaches(node))),
+                || (node is FunctionReferenceExpression && ThisReach.Reaches(node))),
+            nodes.Exists(node => node is LambdaExpression or AsyncBlockExpression && ThisReach.Reaches(node)),
             [.. nodes.SelectMany(NestedUnionDependencies.NamedTypes).Concat(members.Select(member => member.Owner)).OfType<IMistType>().Distinct()],
             [.. members.Where(member => member.Access is Accessibility.Private or Accessibility.Protected).Distinct()],
             [.. calls.Select(call => call.Method!.SourceDeclaration ?? call.Method!).Where(called => called is { Body: not null, DeclaringType: AbstractType }).Distinct()],
@@ -120,6 +140,6 @@ internal static class ReceiverDefaults
     }
 
     private sealed record Uses(
-        bool ReachesReceiver, bool HandsOutReceiver, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults,
+        bool ReachesReceiver, bool HandsOutReceiver, bool CapturesReceiver, List<IMistType> Types, List<(Accessibility Access, MistType? Owner)> Members, List<Method> Defaults,
         List<InvocationExpression> Calls, List<IndexExpression> Indexes);
 }

@@ -118,7 +118,6 @@ public sealed partial class MistPrettyPrinter
 
     private string EmitTypeReference(TypeReferenceNode typeRef)
     {
-        // A non-empty continuation list is a union.
         if(typeRef.SingleTypeRefs.Length > 0)
         {
             var parts = new List<string>

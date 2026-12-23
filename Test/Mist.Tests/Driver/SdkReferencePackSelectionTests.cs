@@ -2,7 +2,6 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
-// Reference-pack selection over a hand-built pack layout in one private temp directory per test.
 [Trait("Tier", "2")]
 public sealed class SdkReferencePackSelectionTests : IDisposable
 {

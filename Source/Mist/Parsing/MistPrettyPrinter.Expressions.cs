@@ -98,7 +98,6 @@ public sealed partial class MistPrettyPrinter
     {
         var target = EmitVoidCoalescing(assignment.Target);
 
-        // Assignment projects a ?-group: Group0 is present only when a value was assigned.
         if(assignment.Group0 is { } group && group.Value is not null
             && !ReferenceEquals(GetAssignmentValueTarget(group.Value), assignment.Target))
         {
@@ -171,7 +170,6 @@ public sealed partial class MistPrettyPrinter
 
     private string EmitEquality(EqualityNode equality)
     {
-        // A chain such as a == b == c is one node: Left, then each operator and operand in Group0.
         var result = EmitRelational(equality.Left);
 
         foreach(var group in equality.Group0)

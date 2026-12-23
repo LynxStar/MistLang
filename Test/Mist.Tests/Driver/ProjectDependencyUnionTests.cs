@@ -6,13 +6,8 @@ using Mist.Driver.Contracts;
 namespace Mist.Tests.Driver;
 
 /// <summary>
-/// Tier 1: the dependency set a compilation resolves is the union over every manifest in it.
-/// <para>
-/// A REFERENCED project's declarations are invisible to every stdout baseline until they are
-/// missing, and then the failure is an unresolved type three stages later. The version rule is
-/// pinned here because no sample declares one package twice: the highest version declared wins,
-/// whichever manifest declared it, because a declared version is a floor.
-/// </para>
+/// Held here because no stdout baseline shows either rule: a referenced declaration that is dropped surfaces only
+/// as an unresolved type three stages later, and no sample declares one package at two versions.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ProjectDependencyUnionTests

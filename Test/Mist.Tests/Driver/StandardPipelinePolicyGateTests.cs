@@ -9,8 +9,8 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Tests.Driver;
 
 /// <summary>
-/// Design Property 6: a promoted warning stops the pipeline at the same gate an error does, because
-/// every gate reads the effective severity the policy settled at admission.
+/// Property 6 of <c>specs/diagnostics/design.md</c>: every gate reads the effective severity the policy
+/// settled at admission.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class StandardPipelinePolicyGateTests

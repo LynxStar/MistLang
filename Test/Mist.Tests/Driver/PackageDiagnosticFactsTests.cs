@@ -5,9 +5,8 @@ using Mist.Driver.Contracts;
 namespace Mist.Tests.Driver;
 
 /// <summary>
-/// The argument slots a package failure carries, against the <c>PackageNotFound</c> and <c>PackageNetworkError</c>
-/// descriptors: each optional slot is present exactly when its fact is known, and <c>upstream</c> means only that the
-/// restore tool's own message is the whole explanation, so it is absent whenever a more specific cause is.
+/// <c>upstream</c> means only that the restore tool's own message is the whole explanation, so it is absent
+/// whenever a more specific cause is known.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class PackageDiagnosticFactsTests

@@ -127,7 +127,6 @@ public sealed partial class MistParser
             }
             else if(kind == suchThatKind && !memberIsMethodOrType)
             {
-                // `Type Name => expr;` expression-bodied property at member level.
                 AddPropertyDefaultDiagnostic(tokens[i], source, diagnostics);
             }
             else if(kind == semicolonKind)

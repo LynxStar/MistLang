@@ -120,7 +120,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(PositionDecision.ExtensionReceiver(member) is { Type: var target } && InheritedAbstracts.Withholds(receiver.Type, target, toOpen: true))
         {
             context.Report(ProgramAnalysisDiagnostics.NoImplicitConversion, receiver.Node, [receiver],
-                DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(target));
+                Assignability.Reported(ProgramAnalysisDiagnostics.NoImplicitConversion, receiver.Type, target, context.Model.TypeInterner));
         }
     }
 
@@ -178,10 +178,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
-            var types = new SlotValue[] { DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To) };
-            context.Report(descriptor, at, target.About, descriptor == ProgramAnalysisDiagnostics.NoImplicitConversion
-                ? [.. types, Assignability.Remedy(target.From, target.To, interner)]
-                : types);
+            context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
         }
     }
 

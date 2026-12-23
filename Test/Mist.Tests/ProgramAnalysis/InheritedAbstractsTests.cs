@@ -215,6 +215,20 @@ public sealed class InheritedAbstractsTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConversionToAWithheldAbstract_IsRefusedOnce(bool written)
+    {
+        var (leaf, hidden) = Withheld();
+        var value = HandBuiltRefinements.Local(leaf, "l");
+        Expression conversion = written
+            ? new CastExpression(HandBuiltModel.Node(), value, hidden, [], hidden)
+            : new AsExpression(HandBuiltModel.Node(), value, hidden, AsConversionKind.Widening, null, hidden);
+
+        Assert.Equal(["MIST0157"], model.Analyze(new CastAnalyzer(), conversion).Select(each => each.Number.Value));
+    }
+
     private static (StructType Leaf, AbstractType Hidden) Withheld()
     {
         var outer = HandBuiltModel.Class("Outer");

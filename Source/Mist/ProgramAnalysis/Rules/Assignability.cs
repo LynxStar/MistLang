@@ -24,6 +24,12 @@ internal static class Assignability
         return diagnostic is not null && FitsTuple(value, target, interner) ? null : diagnostic;
     }
 
+    public static SlotValue[] Reported(MistDiagnostic diagnostic, IMistType from, IMistType to, TypeInterner interner)
+    {
+        var types = new SlotValue[] { DiagnosticSnapshot.Type(from), DiagnosticSnapshot.Type(to) };
+        return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion ? [.. types, Remedy(from, to, interner)] : types;
+    }
+
     public static OptionalValue Remedy(IMistType from, IMistType to, TypeInterner interner)
     {
         var combines = LiteralBinder.ArrayElementType(ConversionRelation.Unrefined(from)) is { } element && from is ConstructedType array

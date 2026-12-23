@@ -117,7 +117,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
         switch(pattern)
         {
             case TypeTestPattern test when Assignability.Boxing(scrutinee.Type, test.NarrowedType, context.Model.TypeInterner) is { } boxed:
-                context.Report(boxed, test.Node, [scrutinee], DiagnosticSnapshot.Type(scrutinee.Type), DiagnosticSnapshot.Type(test.NarrowedType));
+                context.Report(boxed, test.Node, [scrutinee], Assignability.Reported(boxed, scrutinee.Type, test.NarrowedType, context.Model.TypeInterner));
                 break;
 
             case PropertyPattern { TypeTest: { } typeTest }:

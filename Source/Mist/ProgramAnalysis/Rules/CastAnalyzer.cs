@@ -26,12 +26,12 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
 
                 case CastExpression { ParameterType: null } cast
                     when Assignability.Boxing(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner) is { } boxed:
-                    context.Report(boxed, cast.Node, [cast, cast.Operand], DiagnosticSnapshot.Type(cast.Operand.Type), DiagnosticSnapshot.Type(cast.TargetType));
+                    context.Report(boxed, cast.Node, [cast, cast.Operand], Assignability.Reported(boxed, cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
                     break;
 
                 case AsExpression converted
                     when Assignability.Boxing(converted.Operand.Type, converted.TargetType, context.Model.TypeInterner) is { } boxed:
-                    context.Report(boxed, converted.Node, [converted, converted.Operand], DiagnosticSnapshot.Type(converted.Operand.Type), DiagnosticSnapshot.Type(converted.TargetType));
+                    context.Report(boxed, converted.Node, [converted, converted.Operand], Assignability.Reported(boxed, converted.Operand.Type, converted.TargetType, context.Model.TypeInterner));
                     break;
 
                 case CastExpression cast when Tests(context, cast) && HidesPurity(cast.Operand.Type, cast.TargetType):

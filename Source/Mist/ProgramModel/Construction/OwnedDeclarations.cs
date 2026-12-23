@@ -6,10 +6,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction;
 
 /// <summary>
-/// Whether a declaration makes its type an Owned_Type (ownership-v3 glossary and Requirement 1.2): written
-/// <c>owned</c>, <c>linear</c> or <c>affine</c>, or a subclass of a type that is. The program model reads it to
-/// give a derived <c>Clone</c> its signature and to judge which fields a derivation treats as owned, before any
-/// analysis runs, so it lives here rather than in Stage 5.
+/// Whether a declaration makes its type an Owned_Type (ownership-v3 glossary and Requirement 1.2). The program
+/// model reads it to give a derived <c>Clone</c> its signature and to judge which fields a derivation treats as
+/// owned, before any analysis runs, so it lives here rather than in Stage 5.
 /// </summary>
 internal static class OwnedDeclarations
 {

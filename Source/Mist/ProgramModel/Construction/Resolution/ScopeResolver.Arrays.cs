@@ -9,10 +9,6 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
-    // ═══════════════════════════════════════════════════════════════════════
-    // Helpers
-    // ═══════════════════════════════════════════════════════════════════════
-
     private static ArrayRankSuffixNode? GetArrayRank(SingleTypeRefNode singleRef)
     {
         return singleRef switch
@@ -73,14 +69,9 @@ internal sealed partial class ScopeResolver
             return arrayDefinition;
         }
 
-        // Lifted through the same helper as an explicit type argument, so a length
-        // written as string[7] and one written as Array<string, 7> reach the same type.
-        //
-        // An unknown length carries its DOMAIN rather than being the bare top type, so a
-        // `arr.Length` read can still be emitted as an int. The domain is int for the same
-        // reason LiftInt lifts as int -- a length inhabits a refinement over int -- and it is
-        // hardcoded here rather than read off the Length parameter because
-        // TypeParameter.Domain is not populated yet.
+        // An unknown length carries its domain rather than being the bare top type, so an
+        // `arr.Length` read can still be emitted as an int. The domain is hardcoded rather than read
+        // off the Length parameter because TypeParameter.Domain may not be resolved yet.
         var lengthArgument = length
             ?? context.ProgramModel.TypeInterner.GetOrCreateUnknownValue(LookupWellKnown(WellKnownTypes.Int32));
 

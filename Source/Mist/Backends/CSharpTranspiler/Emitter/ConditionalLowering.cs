@@ -401,7 +401,7 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            foreach(var arm in PackTuplePatterns.Reached(switchExpression.Arms))
+            foreach(var arm in PackTuplePatterns.Reached(switchExpression))
             {
                 writer.Write("case ");
                 BodyEmitter.EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);

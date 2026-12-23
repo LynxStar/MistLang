@@ -116,6 +116,7 @@ internal static class ExtensionBlockEmitter
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
         var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
+        AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature})");
         ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
@@ -141,6 +142,7 @@ internal static class ExtensionBlockEmitter
         DiagnosticBag diagnostics,
         ref bool first)
     {
+        AttributeEmitter.RefuseFlags(property.DeclaredAttributesList, diagnostics);
         if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
         {
             AsyncMemberPosition.Refuse(property.DeclarationNode!, "an extension accessor", diagnostics);

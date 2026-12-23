@@ -40,7 +40,9 @@ internal sealed partial class UnionSpecialization
     public static IEnumerable<IReadOnlyList<IMistType>> CopiesIn(MemberType writer, Method method)
     {
         return SlotFillers.IsDispatched(method)
-            ? InstancesOf(method).Where(arguments => CopyVisibility.Admits(writer, method, arguments))
+            ? InstancesOf(method).Where(arguments => ReferenceEquals(writer, method.DeclaringType)
+                ? CopyVisibility.AdmitsInAssembly(writer, method, arguments)
+                : CopyVisibility.Admits(writer, method, arguments))
             : InstancesOf(method);
     }
 
@@ -93,8 +95,8 @@ internal sealed partial class UnionSpecialization
 
         public bool Admits(IReadOnlyList<IMistType> closing)
         {
-            return Slot is null || (CopyVisibility.Admits(Slot.DeclaringType!, Slot, closing)
-                && CopyVisibility.Admits(Method.DeclaringType!, Method, closing));
+            return Slot is null || (CopyVisibility.AdmitsInAssembly(Slot.DeclaringType!, Slot, closing)
+                && CopyVisibility.AdmitsInAssembly(Method.DeclaringType!, Method, closing));
         }
     }
 }

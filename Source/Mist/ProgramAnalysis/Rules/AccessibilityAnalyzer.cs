@@ -119,7 +119,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
     {
         var refusals = context.Nodes.Select(ExtensionReach.Of).OfType<ExtensionUse>()
             .Select(use => ExtensionReach.Decide(context.OwnerOf(use.At), context.AssemblyOf(use.At), use))
-            .OfType<ExtensionRefusal>().Where(refusal => !named.Contains(refusal.Hidden))
+            .OfType<ExtensionRefusal>().Where(refusal => refusal.Hidden is null || !named.Contains(refusal.Hidden))
             .ToLookup(refusal => refusal.IsThroughHidden);
 
         ReportExtensions(context, named, refusals[false]);
@@ -135,13 +135,20 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         foreach(var refusal in refusals.Where(refusal => refusal.IsMember))
         {
             var use = refusal.Use;
-            _ = named.Add(refusal.Hidden);
+            if(refusal.Hidden is { } hidden)
+            {
+                _ = named.Add(hidden);
+            }
+
             ReportMember(context, use.At.Node, [use.At], use.Name, use.Modifiers.Accessibility, AccessDomains.Where(Accessibility.Internal));
         }
 
-        foreach(var refusal in refusals.Where(refusal => !refusal.IsMember && !named.Contains(refusal.Hidden)))
+        foreach(var refusal in refusals.Where(refusal => !refusal.IsMember))
         {
-            ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, refusal.Use.At.Node, refusal.Hidden);
+            if(refusal.Hidden is { } hidden && !named.Contains(hidden))
+            {
+                ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, refusal.Use.At.Node, hidden);
+            }
         }
     }
 

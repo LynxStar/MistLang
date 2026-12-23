@@ -271,12 +271,18 @@ internal static class DefaultMemberDuplication
             var roots = running.FindAll(mapped.Contains).Concat(tied.Count == 0 ? [] : restated.FindAll(entry => entry is { Explicit: false, NeedsAsyncStorage: false }));
             foreach(var entry in roots.SelectMany(root => CalledOnThis(type, root, [.. kept, .. restated])).Distinct().Where(running.Contains).ToList())
             {
+                var answered = AnswersInterface(type, entry.Closing, entry.Method, Closing(type, entry), declared, restated);
+                if(entry.Explicit && answered)
+                {
+                    continue;
+                }
+
                 var self = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex}");
                 restated.Add(entry.Explicit ? entry with { SelfName = self } : entry with
                 {
                     SelfName = self,
                     GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex}"),
-                    AnswersClosing = true,
+                    AnswersClosing = !answered,
                 });
                 splitDefaultIndex++;
             }

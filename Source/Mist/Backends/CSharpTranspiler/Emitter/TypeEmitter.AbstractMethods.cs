@@ -150,7 +150,11 @@ internal static partial class TypeEmitter
             + $"(ref this{(arguments.Length == 0 ? "" : ", ")}{arguments});";
         if(entry.GeneratedName is { } generated)
         {
-            EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
+            if(entry.AnswersClosing)
+            {
+                EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
+            }
+
             WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
         }
         else

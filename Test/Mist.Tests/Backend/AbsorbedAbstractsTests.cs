@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -566,6 +567,52 @@ public sealed class AbsorbedAbstractsTests
             };
             hold.MethodsList.Add(method);
             return method;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultTheStructRunsAtClosingsThatDifferOnlyInNullability_AnswersTheirOneCSharpInterfaceOnce(bool competes)
+    {
+        var box = Contract("IBox<>");
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var text = model.Type("String");
+        var closings = new[] { new ConstructedType(box, [text]), new ConstructedType(box, [new UnionType([text, model.Type("Void")])]) };
+        var note = calling(box, "Note", box.MethodsList[0]);
+        var type = Struct("Root");
+        _ = Held(type);
+        _ = Size(type);
+        if(competes)
+        {
+            foreach(var (closing, name) in closings.Zip(["ILeft", "IRight"]))
+            {
+                var child = Abstract(name);
+                child.BaseAbstractTypes.Add(closing);
+                _ = calling(child, $"{name}Add", note);
+                type.BaseAbstractTypes.Add(child);
+            }
+
+            var rival = Abstract("IRival");
+            _ = Default(rival, "Note");
+            type.BaseAbstractTypes.Add(rival);
+        }
+        else
+        {
+            type.ConformancesList.AddRange(closings.Select(closing => new ConformanceDeclaration(type, closing, "Probe", [], [], HandBuiltModel.Node())));
+        }
+
+        var running = DefaultMemberDuplication.For(type, type.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, note));
+
+        Assert.Equal(competes ? 2 : 1, running.Count);
+        Assert.All(running, entry => Assert.NotNull(entry.SelfName));
+        _ = Assert.Single(Regex.Matches(Emit(type), @"int \S*IBox<string\??>\.Note\(\)"));
+
+        Method calling(AbstractType owner, string name, Method called)
+        {
+            return CloneFragments.Method(owner, name, model.Type("Int32"),
+                HandBuiltModel.Block(new ReturnStatement(CloneFragments.Call(called, receiver: null, 30), model.Type("Int32"))));
         }
     }
 

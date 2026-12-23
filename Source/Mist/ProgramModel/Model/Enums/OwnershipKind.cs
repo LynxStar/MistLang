@@ -10,8 +10,7 @@ public enum OwnershipKind
     Borrowed,
 
     /// <summary>
-    /// An immutable view that also blocks the owner from mutating while outstanding. Rejected on a field
-    /// declaration, but kept in the shared enum so ownership requirements remain directly comparable.
+    /// An immutable view that also blocks the owner from mutating while outstanding.
     /// </summary>
     Frozen,
 

@@ -1,7 +1,7 @@
 namespace Mist.ProgramModel.Model.Enums;
 
 /// <summary>
-/// What a .NET member is certain to do no more than read of the object passed for a parameter.
+/// How a .NET member reads the object passed for a parameter, when it is certain to do nothing else with it.
 /// </summary>
 internal enum ArgumentReading
 {

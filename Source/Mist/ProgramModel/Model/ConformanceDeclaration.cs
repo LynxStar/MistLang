@@ -5,9 +5,6 @@ using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model;
 
-/// <summary>
-/// A resolved retroactive conformance declaration.
-/// </summary>
 internal sealed class ConformanceDeclaration(
     IMistType conformingType,
     IMistType abstractType,

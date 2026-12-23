@@ -116,11 +116,11 @@ public interface IBoard<T> : IGauge, IGauge<T>, IGauge<T[]>, Panel<int>.IUpper, 
     abstract int Panel<int>.ILower.Mark { get; set; }
 }
 
-public interface IShelf<K>
+public interface IShelf<TKey>
 {
-    int this[K slot] { get; set; }
+    int this[TKey slot] { get; set; }
 
-    int this[K slot, int depth] { get; set; }
+    int this[TKey slot, int depth] { get; set; }
 
     int this[string label] { get; set; }
 }

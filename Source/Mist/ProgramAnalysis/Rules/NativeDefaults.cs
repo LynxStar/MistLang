@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -25,6 +26,30 @@ internal static class NativeDefaults
             }
         }
 
+        return Supplied(candidates);
+    }
+
+    public static bool Sets(
+        Property slot, AbstractType owner, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
+    {
+        var candidates = new List<(AbstractType Declaring, bool HasBody)> { (owner, slot.Setter is { HasNativeBody: true }) };
+
+        foreach(var (restating, substitution) in reached)
+        {
+            foreach(var (restated, setter, isAbstract) in restating.NativeSetterOverridesList)
+            {
+                if(ReferenceEquals(setter, slot) && ContextKeys.Same(substitution.Apply(restated, interner: null), closing))
+                {
+                    candidates.Add((restating, !isAbstract));
+                }
+            }
+        }
+
+        return Supplied(candidates);
+    }
+
+    private static bool Supplied(List<(AbstractType Declaring, bool HasBody)> candidates)
+    {
         var specific = candidates.FindAll(candidate => !candidates.Exists(
             other => !ReferenceEquals(other.Declaring, candidate.Declaring) && Derives(other.Declaring, candidate.Declaring)));
 

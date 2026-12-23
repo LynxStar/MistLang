@@ -30,6 +30,35 @@ public sealed class ClrDefaultInterfaceProjectionTests(AmbientTypeProviderV2Inte
         Assert.Equal(reabstracted, isAbstract);
     }
 
+    [Fact]
+    public void ASetterWithItsOwnBody_CarriesANativeBody()
+    {
+        Assert.Equal(
+            ["Level:False", "Preset:True"],
+            Interface("IDial").PropertiesList.Select(property => $"{property.Name}:{property.Setter!.HasNativeBody}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnInterfacesExplicitProperty_IsRecordedAgainstTheSetterItRestates()
+    {
+        var dial = Interface("IDial");
+        var restated = Interface("ITunedDial").NativeSetterOverridesList;
+
+        Assert.All(restated, each => Assert.Same(dial, each.Closing));
+        Assert.All(restated, each => Assert.Contains(each.Slot, dial.PropertiesList));
+        Assert.Equal(["Level:False", "Preset:True"], restated.Select(each => $"{each.Slot.Name}:{each.IsAbstract}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void AnExplicitPropertyOfOneClosing_IsRecordedForThatClosingAlone()
+    {
+        var (closing, slot, isAbstract) = Assert.Single(Interface("ITextCell").NativeSetterOverridesList);
+
+        Assert.Equal("String", Assert.Single(Assert.IsType<ConstructedType>(closing).TypeArguments).Name);
+        Assert.Equal("Held", slot.Name);
+        Assert.False(isAbstract);
+    }
+
     private AbstractType Interface(string name)
     {
         return (AbstractType)fixture.Model.TypesByFQN[$"Mist.Tests.InteropFixtures.{name}"];

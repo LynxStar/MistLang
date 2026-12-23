@@ -184,7 +184,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
                 && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
             foreach(var accessor in MissingAccessors(
-                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot.Name, answer, mappings)))
+                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, answer.DeclarationNode ?? at, [],

@@ -90,7 +90,60 @@ public sealed class ConformanceInitAccessorTests
                 break;
         }
 
-        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, "Label", answer, supplier.StartsWith("this mapping") ? own : null));
+        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, slot, answer, supplier.StartsWith("this mapping") ? own : null));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("class", "plain", "the slot", true)]
+    [InlineData("struct", "plain", "the slot", true)]
+    [InlineData("class", "plain", "nothing", false)]
+    [InlineData("class", "plain", "a derived interface", true)]
+    [InlineData("class", "plain", "a derived interface of another conformance", true)]
+    [InlineData("class", "plain", "a derived interface of the base", true)]
+    [InlineData("class", "plain", "a derived interface not reached", false)]
+    [InlineData("class", "plain", "the slot, withdrawn", false)]
+    [InlineData("class", "plain", "two derived interfaces", false)]
+    [InlineData("class", "qualified", "the slot", false)]
+    [InlineData("class", "mapped", "the slot", false)]
+    public void AnInterfacesDefaultSetSuppliesOnlyAPlainProperty(string kind, string member, string supplier, bool expected)
+    {
+        var contract = fragment.Abstract("IContract");
+        var slot = Property(contract, "Label", init: false, body: supplier.StartsWith("the slot"));
+        var parent = Type(kind, "Base", native: false);
+        var thing = Type(kind, "Thing", native: false);
+        thing.BaseType = parent;
+        thing.BaseAbstractTypes.Add(contract);
+        var answer = Property(thing, "Label", init: true, member == "qualified" ? contract : null);
+        var own = new ConformanceDeclaration(thing, contract, "Refusal", [new PropertyMapping(answer, slot, contract)], [], HandBuiltModel.Node(40));
+
+        switch(supplier)
+        {
+            case "a derived interface":
+                thing.BaseAbstractTypes.Add(Restating("IDerived", contract, slot, withdrawn: false));
+                break;
+            case "a derived interface of another conformance":
+                thing.ConformancesList.Add(new ConformanceDeclaration(
+                    thing, Restating("IDerived", contract, slot, withdrawn: false), "Refusal", [], [], HandBuiltModel.Node(41)));
+                break;
+            case "a derived interface of the base":
+                parent.BaseAbstractTypes.Add(Restating("IDerived", contract, slot, withdrawn: false));
+                break;
+            case "a derived interface not reached":
+                _ = Restating("IDerived", contract, slot, withdrawn: false);
+                break;
+            case "the slot, withdrawn":
+                thing.BaseAbstractTypes.Add(Restating("IDerived", contract, slot, withdrawn: true));
+                break;
+            case "two derived interfaces":
+                thing.BaseAbstractTypes.Add(Restating("ILeft", contract, slot, withdrawn: false));
+                thing.BaseAbstractTypes.Add(Restating("IRight", contract, slot, withdrawn: false));
+                break;
+            default:
+                break;
+        }
+
+        Assert.Equal(expected, ConformanceAnswers.SetsElsewhere(thing, contract, slot, answer, member == "mapped" ? own : null));
     }
 
     [Theory]
@@ -138,7 +191,16 @@ public sealed class ConformanceInitAccessorTests
         owner.ConformancesList.Add(new ConformanceDeclaration(owner, contract, "Refusal", [new PropertyMapping(source, slot, contract)], [], HandBuiltModel.Node(40)));
     }
 
-    private Property Property(MemberType owner, string name, bool init, AbstractType? closing = null, Storm.Runtime.SyntaxNode? at = null)
+    private AbstractType Restating(string name, AbstractType contract, Property slot, bool withdrawn)
+    {
+        var derived = fragment.Abstract(name);
+        derived.BaseAbstractTypes.Add(contract);
+        derived.NativeSetterOverridesList.Add((contract, slot, withdrawn));
+        return derived;
+    }
+
+    private Property Property(
+        MemberType owner, string name, bool init, AbstractType? closing = null, Storm.Runtime.SyntaxNode? at = null, bool body = false)
     {
         var property = new Property(name, fragment.Built.Type("String"), DeclarationFragments.Public)
         {
@@ -146,7 +208,7 @@ public sealed class ConformanceInitAccessorTests
             DeclarationNode = at,
             ImplementedClosing = closing,
             Getter = new PropertyAccessor(),
-            Setter = new PropertyAccessor { IsInit = init },
+            Setter = new PropertyAccessor { IsInit = init, HasNativeBody = body },
         };
         owner.PropertiesList.Add(property);
         return property;

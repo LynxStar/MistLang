@@ -39,6 +39,39 @@ internal static class NativeSlotOverrides
                 }
             }
         }
+
+        ProjectSetters(derived, clrType, resolver);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = MetadataOnlyReflection.Justification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = MetadataOnlyReflection.Justification)]
+    private static void ProjectSetters(AbstractType derived, Type clrType, AmbientTypeResolver resolver)
+    {
+        foreach(var property in clrType.GetProperties(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            var dot = property.Name.LastIndexOf('.');
+
+            if(dot <= 0 || property.SetMethod is not { IsVirtual: true } setter)
+            {
+                continue;
+            }
+
+            var owner = Unconstructed(property.Name[..dot]);
+            var name = property.Name[(dot + 1)..];
+
+            foreach(var inherited in clrType.GetInterfaces().Where(inherited => Spelled(inherited) == owner
+                && inherited.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
+                    .Any(restated => restated.Name == name && restated.PropertyType == property.PropertyType)))
+            {
+                var closing = resolver.Resolve(inherited, derived.Scope);
+
+                if(((closing as ConstructedType)?.Definition ?? closing) is AbstractType restated
+                    && restated.PropertiesList.Find(slot => slot.Name == name && !slot.Modifiers.IsStatic) is { } slot)
+                {
+                    derived.NativeSetterOverridesList.Add((closing, slot, setter.IsAbstract));
+                }
+            }
+        }
     }
 
     private static string Spelled(Type type)

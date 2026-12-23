@@ -169,10 +169,11 @@ internal static class ConformanceAnswers
     /// <summary>
     /// Whether the slot's `set` is implemented by something other than <paramref name="answer"/>, whose own accessor is
     /// `init`. C# matches each accessor on its own, so a mapping or a referenced type's native implementation on the
-    /// base chain still supplies it. A struct has no C# base to supply one, but it redeclares an inherited `init`
-    /// property with a setter its own mapping can write. A qualified member is judged where it is declared.
+    /// base chain still supplies it, and so does a referenced interface's default. A struct has no C# base to supply
+    /// one, but it redeclares an inherited `init` property with a setter its own mapping can write. A qualified member
+    /// is judged where it is declared.
     /// </summary>
-    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, string slot, Property answer, ConformanceDeclaration? mappings)
+    public static bool SetsElsewhere(ConcreteType conformer, IMistType closing, Property slot, Property answer, ConformanceDeclaration? mappings)
     {
         var inherited = !ReferenceEquals(answer.DeclaringType, conformer);
         if(answer.ImplementedClosing is not null)
@@ -180,7 +181,7 @@ internal static class ConformanceAnswers
             return inherited;
         }
 
-        if(mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => mapping.TargetName == slot && ReferenceEquals(mapping.Source, answer)) == true)
+        if(mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true)
         {
             return inherited && conformer is StructType { IsReadonly: false };
         }
@@ -189,7 +190,9 @@ internal static class ConformanceAnswers
             .Where(link => conformer is ClassType || ReferenceEquals(link.Type, conformer))
             .Any(link => (link.Type.Assembly.Kind == MistAssemblyKind.Ambient && QualifiedAnswers.Lists(link.Type, link.Substitution, closing))
                 || link.Type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
-                    .Any(mapping => mapping.TargetName == slot && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)));
+                    .Any(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(link.Substitution.Apply(mapping.Declarer, interner: null), closing)))
+            || (slot.DeclaringType is AbstractType owner
+                && NativeDefaults.Sets(slot, owner, closing, QualifiedAnswers.Reached(conformer).Select(each => (each.Abstract, each.Substitution))));
     }
 
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)

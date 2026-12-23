@@ -1,8 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -25,6 +25,21 @@ internal sealed partial class UnsafeReach
         return current is { } reach && reach.StoresLater(compound)
             ? reach.Stored(compound.Target, operate(BodyEmitter.RenderAt(compound.Target, BodyEmitter.PostfixPrecedence, diagnostics)), diagnostics)
             : null;
+    }
+
+    private Entries WrittenLater(NewExpression creation, string target)
+    {
+        var helper = accessors.Helper("Written", name =>
+        [
+            $"private static __TTarget {name}<__TTarget, __T>(__TTarget target, __T value, {TypeNames.Of("System.Func")}<__TTarget, __T, __TTarget> write)",
+            "{",
+            "    return write(target, value);",
+            "}",
+        ]);
+        var created = TypeNameEmitter.Emit(creation.Type);
+        var calls = creation.Initializer.Reverse()
+            .Select(entry => $"{helper}<{created}, {TypeNameEmitter.Emit(BodyEmitter.InitializedSlot(entry) ?? entry.Value.Type)}>(");
+        return new Entries(string.Concat(calls), target, "", entry => $", ({target}, __v) => {{ {entry} return {target}; }})", "", Value: "__v");
     }
 
     /// <summary>

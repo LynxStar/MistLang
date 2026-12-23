@@ -64,7 +64,7 @@ public sealed class UnsafeReachPromotedAccessorTests
     {
         var (emitted, declared) = Emit(Write(Slow(Accessibility.Private, setterAwaits: false), Literal(4)));
 
-        Assert.Equal("__Out_Probe_Source_set_Slow(@this, 4)", emitted);
+        Assert.Equal("__Out_Assigned(@this, (object?)null, (int)(4), (__t, __k, __v) => __Out_Probe_Source_set_Slow(__t, __v))", emitted);
         Assert.Contains("Name = \"set_Slow\")]", declared, StringComparison.Ordinal);
     }
 

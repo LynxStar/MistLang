@@ -37,11 +37,11 @@ internal sealed partial class UnsafeReach
         return $"{name}({Leading(declaring, modifiers.IsStatic || declaring is StructType, held is null ? null : () => render(held))}";
     }
 
-    public static string? Factory(NewExpression creation)
+    public static string? Factory(NewExpression creation, bool hasArguments)
     {
         return current is { } reach && creation.Constructor is { DeclaringType: ConcreteType owner } constructor
             && !reach.Reaches(constructor.Modifiers.Accessibility, isStatic: true, owner, null)
-            ? $"{reach.accessors.Factory(constructor, owner, creation.Type)}({Leading(owner, isStatic: true, null)}, "
+            ? $"{reach.accessors.Factory(constructor, owner, creation.Type)}({Leading(owner, isStatic: true, null)}{(hasArguments ? ", " : "")}"
             : null;
     }
 

@@ -2906,7 +2906,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append(UnsafeReach.Factory(newExpression) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression, HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList)) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2965,7 +2965,7 @@ internal static partial class BodyEmitter
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;
 
-        var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
+        var initialized = initialize ? UnsafeReach.Initializer(newExpression, !blockingAwaits && newExpression.Initializer.Any(entry => ContainsAwait(entry.Value))) : null;
 
         var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
@@ -3043,7 +3043,8 @@ internal static partial class BodyEmitter
             foreach(var entry in newExpression.Initializer)
             {
                 var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null);
-                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, value)));
+                writer.Append(entries.Value is null ? "" : $", {value}");
+                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, entries.Value ?? value)));
             }
 
             writer.Append(entries.Close);

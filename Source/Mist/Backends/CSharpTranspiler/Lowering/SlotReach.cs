@@ -43,8 +43,9 @@ internal sealed class SlotReach : IDisposable
     private readonly IReadOnlyList<PassedFactory> products;
     private readonly bool every;
     private readonly string site;
-    private readonly Dictionary<TypeParameter, List<TypeParameter>> passed = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<TypeParameter> left = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private bool keys;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -181,17 +182,17 @@ internal sealed class SlotReach : IDisposable
         return Finds(slot, out var source) && source is not null;
     }
 
-    public static bool IsOutOfReach(TypeParameter slot)
+    public static bool IsOutOfReach(IMistType nested)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(reach.left.Contains(slot))
+            if(reach.left.Contains(nested))
             {
                 return true;
             }
         }
 
-        return Finds(slot, out var source) && source is null;
+        return SlotRoutes.ValueRouted(nested).Any(slot => Finds(slot, out var source) && source is null);
     }
 
     /// <summary>
@@ -200,23 +201,55 @@ internal sealed class SlotReach : IDisposable
     /// </summary>
     public static IDisposable? OfPassed(IMistType written)
     {
-        var slots = new List<TypeParameter>();
+        var types = new List<IMistType>();
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(reach.passed.Count > 0)
             {
-                slots.AddRange(TypeParameterReach.Collect(written).SelectMany(parameter => reach.passed.GetValueOrDefault(parameter) ?? []));
+                types.AddRange(TypeParameterReach.Collect(written).SelectMany(parameter => reach.passed.GetValueOrDefault(parameter) ?? []));
             }
         }
 
-        if(slots.Count == 0)
+        if(types.Count == 0)
         {
             return null;
         }
 
         var leaving = new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a type passed to a copy");
-        leaving.left.UnionWith(slots);
+        leaving.left.UnionWith(types);
         return leaving;
+    }
+
+    public static IDisposable? OfKey(IEnumerable<TypeParameter> witnesses)
+    {
+        if(!ClosingWitnesses.AnyPassedToCopies || IsKey)
+        {
+            return null;
+        }
+
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        foreach(var witness in witnesses)
+        {
+            sources[witness] = $"{Read(witness)}.Key";
+        }
+
+        return new SlotReach(sources, every: false, "a witness's key") { keys = true };
+    }
+
+    public static bool IsKey
+    {
+        get
+        {
+            for(var reach = current; reach is not null; reach = reach.enclosing)
+            {
+                if(reach.keys)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 
     private static bool Finds(TypeParameter slot, out string? source)
@@ -235,8 +268,9 @@ internal sealed class SlotReach : IDisposable
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        var read = TypeParameterReach.Collect(closed).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
-            .Where(parameter => ClosingWitnesses.IsWitnessed(parameter) && parameter.DeclaringMethod is null
+        var read = TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed))
+            .Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+            .Where(parameter => parameter.DeclaringMethod is null
                 && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == SlotRoutes.Hidden(parameter)).ToList();
         if(read.Count == 0)
         {
@@ -524,7 +558,7 @@ internal sealed class SlotReach : IDisposable
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
-        var passed = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
+        var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -544,19 +578,18 @@ internal sealed class SlotReach : IDisposable
                 }
             }
 
-            var enclosing = SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !renamed.Bindings.ContainsKey(slot))
-                .ToLookup(bodySlots.Contains);
-            foreach(var slot in enclosing[false])
+            foreach(var slot in SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !renamed.Bindings.ContainsKey(slot) && !bodySlots.Contains(slot)))
             {
                 sources[slot] = null;
             }
 
-            if(enclosing[true].Any())
+            var nested = SlotSensitivity.NestedInRouted(argument).Where(type => SlotRoutes.ValueRouted(type).Any(bodySlots.Contains)).ToList();
+            if(nested.Count > 0)
             {
-                passed.Add((own[ordinal], [.. enclosing[true]]));
+                passed.Add((own[ordinal], nested));
                 if(ordinal < answering?.Count)
                 {
-                    passed.Add((answering[ordinal], [.. enclosing[true]]));
+                    passed.Add((answering[ordinal], nested));
                 }
             }
 
@@ -573,9 +606,9 @@ internal sealed class SlotReach : IDisposable
         }
 
         var copy = new SlotReach(sources, every: false, site);
-        foreach(var (parameter, slots) in passed)
+        foreach(var (parameter, types) in passed)
         {
-            copy.passed[parameter] = slots;
+            copy.passed[parameter] = types;
         }
 
         return (substitution, copy);

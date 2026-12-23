@@ -245,7 +245,7 @@ internal static class StorageStamping
 
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
-        return [.. instances.Where(type => StampVisibility.Nameable(type) == nameable
+        return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
             && Value(type) is not null)];
     }
@@ -258,6 +258,7 @@ internal static class StorageStamping
 
     private static bool HoldsRouted(IMistType type)
     {
+        using var key = SlotReach.OfKey([]);
         return SlotRoutes.RoutesAny && !SlotSensitivity.MentionsRouted(type)
             && StampRepresentation.Holds(type, held => SlotRoutes.ValueRouted(held).Count > 0, inherited: true);
     }

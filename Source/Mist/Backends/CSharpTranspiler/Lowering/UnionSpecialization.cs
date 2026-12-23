@@ -132,6 +132,14 @@ internal sealed partial class UnionSpecialization
         return active?.methods.ContainsKey(method) == true;
     }
 
+    public static IEnumerable<(TypeParameter Parameter, IMistType Argument)> Fills()
+    {
+        return active is not { } plan ? []
+            : plan.types.Values.SelectMany(instances => instances).SelectMany(instance => instance.Definition is IHasTypeParameters generic
+                    ? generic.TypeParametersList.Zip(instance.TypeArguments) : [])
+                .Concat(plan.methods.SelectMany(entry => entry.Value.SelectMany(arguments => ParametersOf(entry.Key).Zip(arguments))));
+    }
+
     public static IReadOnlyList<ConstructedType> InstancesOf(MemberType definition)
     {
         return active?.types.GetValueOrDefault(definition) ?? [];

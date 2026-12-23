@@ -52,12 +52,28 @@ internal sealed partial class SlotSensitivity
 
     internal static bool ReachesEnclosing(IMistType nested)
     {
-        return nested is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(nested) is { Count: > 0 } slots && !slots.Any(SlotReach.IsOutOfReach);
+        return nested is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(nested).Count > 0 && !SlotReach.IsOutOfReach(nested)
+            && !(SlotReach.IsKey && ClosingWitnesses.IsPassedToCopy(nested));
     }
 
     internal static IMistType WithEnclosing(IMistType type)
     {
-        return type is ConstructedType || ReachesEnclosing(type) ? SlotRoutes.Closing(type) ?? type : type;
+        return type is ConstructedType || (ReachesEnclosing(type) && !ClosingWitnesses.IsPassedToCopy(type)) ? SlotRoutes.Closing(type) ?? type : type;
+    }
+
+    internal static bool CapturesEnclosing(IMistType type)
+    {
+        return ClosingWitnesses.IsPassedToCopy(type) && ReachesEnclosing(type);
+    }
+
+    internal static IEnumerable<TypeParameter> Captured(IMistType type)
+    {
+        return ClosingWitnesses.AnyPassedToCopies ? Named(type).Where(CapturesEnclosing).SelectMany(SlotRoutes.Carried) : [];
+    }
+
+    internal static IEnumerable<IMistType> NestedInRouted(IMistType type)
+    {
+        return Named(type).Where(named => named is MemberType { DeclaringType: MemberType } && SlotRoutes.ValueRouted(named).Count > 0);
     }
 
     internal static IEnumerable<TypeParameter> Reached(IMistType type)

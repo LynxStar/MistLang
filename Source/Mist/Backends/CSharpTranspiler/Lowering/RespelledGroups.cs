@@ -140,11 +140,17 @@ internal static class RespelledGroups
         }
 
         var carrier = ExtensionCalls.Carrier(method);
-        if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
-            && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing, receiverType is null ? BodyEmitter.BodyWriter : null)
-                ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
+        var throughClosing = false;
+        if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver)
         {
-            target = $"(({TypeNameEmitter.Emit(baseType)}){target})";
+            var baseType = QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing, receiverType is null ? BodyEmitter.BodyWriter : null)
+                ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method);
+            var closing = baseType is null && reference.Receiver is null ? QualifiedCall.Through(BodyEmitter.EnclosingType, method) : null;
+            throughClosing = closing is not null;
+            if((baseType ?? closing) is { } cast)
+            {
+                target = $"(({TypeNameEmitter.Emit(cast)}){target})";
+            }
         }
 
         if(carrier is not null)
@@ -160,7 +166,7 @@ internal static class RespelledGroups
             ? IntrinsicCalls.Rewrite(method, captured, receiverType, arguments)
             : carrier is null && InvariantCulture.FormatsItself(method) && receiverType is not null && !InvariantCulture.Fixes(receiverType)
                 ? InvariantCulture.ObjectText(captured ?? ReceiverSpelling.This, receiverType)
-                : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference)}({string.Join(", ", callArguments)})";
+                : $"{(target is null ? "" : target + ".")}{BodyEmitter.FunctionName(reference, throughClosing)}({string.Join(", ", callArguments)})";
         // The delegate retains Mist's synchronous result contract, so completion must precede its return.
         if(AsyncPromotion.IsPromoted(method))
         {

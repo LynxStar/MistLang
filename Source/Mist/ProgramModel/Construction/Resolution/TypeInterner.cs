@@ -151,11 +151,6 @@ internal sealed class TypeInterner
         return argument;
     }
 
-    /// <summary>
-    /// The interner does not normalize inputs — callers pass types exactly as resolved.
-    /// Structurally equivalent types that differ only by decoration (e.g., named vs unnamed
-    /// tuples) will produce distinct interned instances. The type checker handles equivalence.
-    /// </summary>
     public AssociatedType GetOrCreateAssociatedType(
         TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
     {
@@ -169,6 +164,10 @@ internal sealed class TypeInterner
         return type;
     }
 
+    /// <summary>
+    /// Arguments are keyed by reference, so ones that differ only by decoration, such as named and
+    /// unnamed tuples, give distinct instances; <see cref="Binding.TypeIdentity.Same"/> reads through that.
+    /// </summary>
     public ConstructedType GetOrCreateConstructedType(
         IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
     {
@@ -317,10 +316,6 @@ internal sealed class TypeInterner
         }
     }
 
-    /// <summary>
-    /// Key for constructed types: definition identity + ordered type argument identities + the
-    /// identity of the enclosing instantiation, which is itself interned and so compares by reference.
-    /// </summary>
     private readonly struct ConstructedTypeKey : IEquatable<ConstructedTypeKey>
     {
         private readonly IMistType definition;

@@ -14,13 +14,9 @@ internal sealed partial class ScopeResolver
 {
     private bool bindingInheritedTypeDiagnosticArguments;
 
-    // ═══════════════════════════════════════════════════════════════════════
-    // Name Lookup
-    //
     // Resolving a bare name is the scopes' own job -- see Scope.Lookup. What remains here
     // are the two callers that need something narrower than a raw symbol: a type reference,
     // which must reject non-types, and a qualification step off a namespace.
-    // ═══════════════════════════════════════════════════════════════════════
 
     /// <summary>
     /// One qualification step off a namespace. Exposed here so binders have a single resolution

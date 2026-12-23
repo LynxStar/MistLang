@@ -143,10 +143,9 @@ internal sealed class TypeParameterDomainResolver
     }
 
     /// <summary>
-    /// A refinement is admitted by what it refines, so <c>ZeroOrPositiveInt</c> is as usable a
-    /// domain as the <c>int</c> underneath it. An alias is transparent for the same reason, and it
-    /// is the spelling the standard library actually uses -- <c>Array</c>'s length is declared
-    /// against the alias, not against the refinement it names.
+    /// Read through as <see cref="DependentDomains"/> reads a domain. An alias is the spelling the
+    /// standard library uses: <c>Array</c>'s length is declared against one, not against the
+    /// refinement it names.
     /// </summary>
     private static IMistType Underlying(IMistType domain)
     {

@@ -292,12 +292,15 @@ internal sealed class SlotReach : IDisposable
         return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
     }
 
-    public static IDisposable? OfStructDefault(IMistType stamped, IMistType? enclosing, out string? held)
+    public static string? Held(IMistType built, IMistType? enclosing, Func<string?> lambda)
     {
-        return OfStructLambda(SlotSensitivity.Reached(stamped).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out held);
+        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out var held);
+        var written = lambda();
+        return holding is not null && written is not null && holding.sources.Values.Any(name => written.Contains(name!, StringComparison.Ordinal))
+            ? $"{held}{written} }}" : written;
     }
 
-    private static IDisposable? OfStructLambda(IEnumerable<TypeParameter> slots, IMistType? enclosing, out string? held)
+    private static SlotReach? OfStructLambda(IEnumerable<TypeParameter> slots, IMistType? enclosing, out string? held)
     {
         var read = slots.Select(TypeParameterReach.Written).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
             .Where(parameter => parameter.DeclaringMethod is null

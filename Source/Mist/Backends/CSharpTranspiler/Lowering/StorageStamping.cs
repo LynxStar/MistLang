@@ -269,8 +269,7 @@ internal static class StorageStamping
 
     private static string? Factory(IMistType type, IMistType? enclosing)
     {
-        using var holding = SlotReach.OfStructDefault(type, enclosing, out var held);
-        return Value(type) is { } value ? held is null ? $"() => {value}" : $"{held}() => {value} }}" : null;
+        return SlotReach.Held(type, enclosing, () => Value(type) is { } value ? $"() => {value}" : null);
     }
 
     private static string? Value(IMistType type)

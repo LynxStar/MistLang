@@ -248,6 +248,49 @@ public sealed class CopiedNestedTypeTests
         Assert.Equal(["MistDefault<Cell>.Ensure(() => Cell.__CreateDefault(__Capacity));"], StorageStamping.Registrations(mention, ring));
     }
 
+    [Theory]
+    [InlineData("method", "__Capacity")]
+    [InlineData("suspending method", "@this.Value.__Capacity")]
+    [InlineData("suspending accessor", "@this.__Capacity")]
+    public void ADefaultHandedOnInsideTheStructCopiesTheSlotOutOfTheReceiver(string body, string read)
+    {
+        var bag = Bag();
+        var bagged = GenericDefaultShapes.Construct(bag, cell);
+        passed.ConstraintsList.Add(new ConstructorConstraint([]));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var inside = Inside(body);
+
+        var supplied = $"{read} switch {{ var __Capacityǀheld => () => Cell.__CreateDefault(__Capacityǀheld) }}";
+        Assert.Equal([supplied], DefaultWitnesses.Arguments(bag, bagged));
+        Assert.Equal([supplied], DefaultConstraintWitness.Arguments(bag.TypeParametersList, [cell]));
+        Assert.Equal([$"(System.Func<Cell>)({supplied})"], DefaultConstraintWitness.Arguments(bag.TypeParametersList, [cell], typed: true));
+        Assert.Equal([$"{read} switch {{ var __Capacityǀheld => () => new Probe.Bag<Cell>(() => Cell.__CreateDefault(__Capacityǀheld)) }}"],
+            ConstructorWitnesses.Arguments([passed], [bagged]));
+    }
+
+    [Fact]
+    public void ADefaultHandedOnInTheClassReadsTheSlotWhereItStands()
+    {
+        var bag = Bag();
+        var bagged = GenericDefaultShapes.Construct(bag, cell);
+        passed.ConstraintsList.Add(new ConstructorConstraint([]));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var inside = FieldReceiver.Holding(ring, "Ring", []);
+
+        Assert.Equal(["() => Cell.__CreateDefault(__Capacity)"], DefaultWitnesses.Arguments(bag, bagged));
+        Assert.Equal(["() => new Probe.Bag<Cell>(() => Cell.__CreateDefault(__Capacity))"], ConstructorWitnesses.Arguments([passed], [bagged]));
+    }
+
+    [Fact]
+    public void ADefaultThatReadsNoSlotIsHandedOnAsItStands()
+    {
+        var bag = Bag();
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var inside = Inside("method");
+
+        Assert.Equal(["() => int.__CreateDefault()"], DefaultWitnesses.Arguments(bag, GenericDefaultShapes.Construct(bag, slots.Int)));
+    }
+
     [Fact]
     public void ASlotTheCarriedReceiverDoesNotHoldKeepsItsOwnName()
     {
@@ -259,6 +302,13 @@ public sealed class CopiedNestedTypeTests
 
         Assert.Equal("@this.Value.__Capacity", SlotReach.Read(capacity));
         Assert.Equal("__Width", SlotReach.Read(own));
+    }
+
+    private static ClassType Bag()
+    {
+        var bag = Generic("Bag<>");
+        bag.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        return bag;
     }
 
     private CompositeScope Inside(string body)

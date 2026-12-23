@@ -56,6 +56,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
     [ThreadStatic]
     private static bool describes;
 
+    private bool declares;
+
     private readonly HashSet<TypeParameter> witnessed;
 
     private readonly HashSet<TypeParameter> factored;
@@ -144,6 +146,12 @@ internal sealed partial class ClosingWitnesses : IDisposable
     {
         used = false;
         describes = false;
+    }
+
+    public static string Declaring(string create)
+    {
+        current!.declares = true;
+        return $" {{ Declared = {create} }}";
     }
 
     public static bool Used()
@@ -310,12 +318,12 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool IsFactored(TypeParameter parameter)
     {
-        return current?.factored.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+        return current?.factored.Contains(TypeParameterReach.Declared(parameter)) == true;
     }
 
     public static bool ClrBuilds(TypeParameter parameter)
     {
-        return current?.plainlyFactored.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+        return current?.plainlyFactored.Contains(TypeParameterReach.Declared(parameter)) == true;
     }
 
     public static bool NeedsConstructionFactory(MemberType type)
@@ -368,8 +376,10 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool IsWitnessed(TypeParameter parameter)
     {
-        return current?.witnessed.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+        return current?.witnessed.Contains(TypeParameterReach.Declared(parameter)) == true;
     }
+
+    private static bool Declares => current?.declares == true;
 
     public static bool HoldsLengths => current?.sized.Count > 0;
 
@@ -397,7 +407,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool IsPlain(TypeParameter parameter)
     {
-        return current?.plain.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+        return current?.plain.Contains(TypeParameterReach.Declared(parameter)) == true;
     }
 
     private static bool ReadsZeroed => current?.readsZeroed == true;

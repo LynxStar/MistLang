@@ -71,6 +71,8 @@ internal sealed class SlotReach : IDisposable
 
     public static string Read(TypeParameter slot, string fallback)
     {
+        slot = TypeParameterReach.Written(slot);
+
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
@@ -129,7 +131,7 @@ internal sealed class SlotReach : IDisposable
             .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
-        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node)))
+        if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node) || FindsHeldStorage(node, owner)))
         {
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
@@ -159,6 +161,16 @@ internal sealed class SlotReach : IDisposable
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
     }
 
+    private static bool FindsHeldStorage(object node, StructType owner)
+    {
+        return node switch
+        {
+            FieldReferenceExpression { Field: var field } => StaticHolders.IsHeld(field, owner),
+            PropertyReferenceExpression { Property: var property } => StaticHolders.IsHeld(property, owner),
+            _ => false,
+        };
+    }
+
     private static IMistType? OwnClosing(object node, StructType owner)
     {
         var (method, receiver, selected) = node switch
@@ -174,6 +186,8 @@ internal sealed class SlotReach : IDisposable
 
     private static bool IsSupplied(TypeParameter slot)
     {
+        slot = TypeParameterReach.Written(slot);
+
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(reach.sources.TryGetValue(slot, out var source))
@@ -397,11 +411,17 @@ internal sealed class SlotReach : IDisposable
 
     public static string? Factory(ConstructorFactoryWitness witness)
     {
+        return Factory(witness.Parameter, witness.Index)
+            ?? (witness.Parameter is SettledParameter { Written: var written } ? Factory(written, witness.Index) : null);
+    }
+
+    private static string? Factory(TypeParameter parameter, int index)
+    {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             foreach(var (held, source) in reach.factories)
             {
-                if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                if(ReferenceEquals(held.Parameter, parameter) && held.Index == index)
                 {
                     return source;
                 }
@@ -412,6 +432,11 @@ internal sealed class SlotReach : IDisposable
     }
 
     public static string? Default(IMistType type)
+    {
+        return Passed(type) ?? (type is SettledParameter { Written: var written } ? Passed(written) : null);
+    }
+
+    private static string? Passed(IMistType type)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {

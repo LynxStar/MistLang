@@ -6,6 +6,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -85,6 +86,57 @@ public sealed class QualifiedBoundedReceiverTests
         Assert.Equal(("sink.Pick()", "sink.Count", "sink[^1]"), (Render(call), Render(count), Render(last)));
         using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
         Assert.Equal((called, read, indexed), (Render(call), Render(count), Render(last)));
+    }
+
+    [Theory]
+    [InlineData(false, "((Refusal.IG<int>)__e1).Count is 2", "((Refusal.IG<int>)__e1).Count is var")]
+    [InlineData(true, "{ __Count_Value0: 2 }", "__e1.__Count_Value0 is var")]
+    public void ACopysPatternReadsTheMemberOfTheClosingItsConstraintNames(bool structure, string read, string counted)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        if(structure)
+        {
+            argument.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        }
+
+        _ = QualifiedFixture.QualifiedProperty(argument, shape.OfInt, "Count", shape.Integer);
+        var item = Bounded("W", shape.OfInt);
+        var node = HandBuiltModel.Node();
+        var member = new PropertyResult(slot, shape.OfInt, []);
+        var two = new ComparisonPattern(node, shape.Integer, ComparisonKind.Equal, HandBuiltModel.Literal(shape.Integer, 2L));
+        var clause = new PropertyPattern(node, item, [new PropertySubpattern(node, "Count", two, shape.Integer, member)]);
+        var list = new ListPattern(node, [new ListPatternElement(two, false, shape.Integer)], item) { CountMember = member };
+
+        Assert.DoesNotContain("(Refusal.IG<int>)", Matched(item, clause) + Matched(item, list), StringComparison.Ordinal);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+        Assert.Contains(read, Matched(item, clause), StringComparison.Ordinal);
+        Assert.Contains(counted, Matched(item, list), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopysSwitchReadsTheMemberOfOneClosingOnce()
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        _ = QualifiedFixture.QualifiedProperty(shape.Concrete, shape.OfInt, "Count", shape.Integer);
+        var (node, copied) = (HandBuiltModel.Node(), DeclarationFragments.Method(HandBuiltModel.Class("Program"), "Run", shape.Integer));
+        var item = Bounded("W", shape.OfInt);
+        copied.TypeParametersList.Add(item);
+        var arms = new[] { 2L, 3L }.Select(count => new SwitchArm(node, new PropertyPattern(node, item, [new PropertySubpattern(node, "Count",
+            new ComparisonPattern(node, shape.Integer, ComparisonKind.Equal, HandBuiltModel.Literal(shape.Integer, count)), shape.Integer, new PropertyResult(slot, shape.OfInt, []))]),
+            null, HandBuiltModel.Literal(shape.Integer, count))).ToList();
+        using var copy = TypeEmitter.Specializing(copied, [shape.Concrete]);
+
+        var emitted = PropertyPatternEmissionTests.Emit(new SwitchExpression(node, Local(item), arms, shape.Integer));
+
+        Assert.Equal(2, emitted.Split("(__e1 = true) ? __e2 = ((Refusal.IG<int>)").Length - 1);
+    }
+
+    private static string Matched(IMistType tested, Pattern pattern)
+    {
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), Local(tested), pattern, HandBuiltModel.Class("Boolean")));
     }
 
     [Theory]

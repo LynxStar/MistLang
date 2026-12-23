@@ -1,5 +1,5 @@
-// Tier 2 (Functional): ownership flow over hand-built bodies proves that a with keeps the linear or
-// affine value it installs live for the scope. Relevant and unrestricted values keep their ordinary rules.
+// A with keeps the linear or affine value it installs live for the scope. Relevant and unrestricted values keep their
+// ordinary rules.
 
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;

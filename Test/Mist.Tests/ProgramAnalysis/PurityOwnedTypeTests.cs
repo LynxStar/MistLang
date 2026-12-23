@@ -37,7 +37,6 @@ public sealed class PurityOwnedTypeTests
         hoard.FieldsList.Add(new Field("Count", integer, OwnershipKind.Unrestricted, Public) { DeclaringType = hoard });
     }
 
-    // local void M(borrowed Hoard other) { Slot = other; } on Heir, whose base is the owned Root or the plain Root.
     [Theory]
     [InlineData(true, StoresUnowned)]
     [InlineData(false, null)]

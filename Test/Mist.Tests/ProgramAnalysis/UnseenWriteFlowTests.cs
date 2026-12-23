@@ -7,9 +7,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// A closure's write to storage outside it may run at any later point, so the enclosing flow keeps only that
-/// holder's declared type; a closure's write to its own local or parameter is ordinary flow inside the closure and
-/// keeps its facts there.
+/// A closure's write to storage outside it may run at any later point, so the enclosing flow keeps only that holder's
+/// declared type.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class UnseenWriteFlowTests

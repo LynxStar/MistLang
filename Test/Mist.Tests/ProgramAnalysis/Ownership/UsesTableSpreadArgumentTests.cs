@@ -6,8 +6,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
 
-// Tier 2: the uses a call makes of a spread tuple's elements (variadics Requirement 8.2), over a hand-built call. The
-// elements share one kept source, so each must still stand at its own place in the tuple (ownership-v3 Requirement 21.3).
+// The elements share one kept source, so each must still stand at its own place in the tuple (variadics Requirement
+// 8.2, ownership-v3 Requirement 21.3).
 [Trait("Tier", "2")]
 public sealed class UsesTableSpreadArgumentTests
 {

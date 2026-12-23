@@ -107,7 +107,7 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static string Parameters(IReadOnlyList<IMistType> signature)
     {
-        return string.Join(", ", signature.Select((type, i) => $"{TypeNameEmitter.Emit(type)} arg{i}"));
+        return string.Join(", ", signature.Select((type, i) => $"{TypeNameEmitter.EmitUnnamed(type)} arg{i}"));
     }
 
     public static string Arguments(IReadOnlyList<IMistType> signature)

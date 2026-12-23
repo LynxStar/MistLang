@@ -24,6 +24,9 @@ internal static partial class TypeNameEmitter
     private static bool readingBase;
 
     [ThreadStatic]
+    private static bool unnamed;
+
+    [ThreadStatic]
     private static bool spellingCase;
 
     [ThreadStatic]
@@ -159,7 +162,7 @@ internal static partial class TypeNameEmitter
             CapturedValue captured => Emit(captured.Domain),
             UnionType union when erasing => Unerased(() => EmitUnion(union)),
             UnionType union => EmitUnion(union),
-            NamedTupleType named => EmitTuple(named.ElementTypes, keying ? null : named.ElementNames),
+            NamedTupleType named => EmitTuple(named.ElementTypes, keying || unnamed ? null : named.ElementNames),
             TupleType tuple => EmitTuple(tuple.ElementTypes, elementNames: null),
             FunctionType function => EmitFunction(function),
             MemberType memberType => MapMemberType(memberType),
@@ -247,6 +250,25 @@ internal static partial class TypeNameEmitter
         finally
         {
             keying = outer;
+        }
+    }
+
+    /// <summary>
+    /// A type without its tuple element names. C# lets one member implement interface members whose tuples are named
+    /// differently only when its own signature names no element (CS8141).
+    /// </summary>
+    public static string EmitUnnamed(IMistType type)
+    {
+        var outer = unnamed;
+        unnamed = true;
+
+        try
+        {
+            return Emit(type);
+        }
+        finally
+        {
+            unnamed = outer;
         }
     }
 

@@ -8,9 +8,6 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
-/// <summary>
-/// Mutable state passed through the body-binding recursion.
-/// </summary>
 internal sealed class BindingContext
 {
     /// <summary>
@@ -143,8 +140,8 @@ internal sealed class BindingContext
     }
 
     /// <summary>
-    /// A nested block's context: a scope of its own, everything else inherited. Copying happens HERE
-    /// rather than at each call site so that a field added to this class is inherited by construction.
+    /// A nested block's context. The inherited state is copied HERE rather than at each call site, so a
+    /// property added to this class reaches a nested block only once it is copied here.
     /// </summary>
     public BindingContext(BodyScope scope, IMistType? returnType, BindingContext enclosing)
         : this(scope, returnType ?? enclosing.ReturnType)

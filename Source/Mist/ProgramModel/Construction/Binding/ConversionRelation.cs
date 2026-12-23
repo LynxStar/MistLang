@@ -409,9 +409,8 @@ internal static class ConversionRelation
 
     /// <summary>
     /// Every value is a value of <c>unknown</c>, so containment INTO it holds for anything that is a
-    /// value at all. Answered ahead of <see cref="IsIndeterminate"/> rather than as an arm of the
-    /// switch below, because unknown is itself indeterminate and the bail would otherwise reject this
-    /// before it was asked.
+    /// value at all. Answered ahead of <see cref="IsIndeterminate"/>, because unknown is itself
+    /// indeterminate and the bail would otherwise reject this before it was asked.
     /// <para>
     /// APPLICABILITY IS NOT IDENTITY, which is why <see cref="IsIdentity"/> must keep excluding it.
     /// Unknown admits everything, so it discriminates nothing and cannot rank two candidates; but the

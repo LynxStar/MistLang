@@ -1197,6 +1197,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case MemberAccessExpression read when DemandedVariant(read) is { } demanded:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {demanded})");
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
@@ -2869,7 +2875,11 @@ internal static partial class BodyEmitter
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
-        var target = constructionFactory is not null
+        var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
+            && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
+        var target = creatingMethod is not null
+            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
@@ -2880,7 +2890,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        var callsFactory = constructionFactory is not null || constraintFactory;
+        var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
         if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {

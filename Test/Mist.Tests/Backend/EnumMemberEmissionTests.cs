@@ -63,6 +63,37 @@ public sealed class EnumMemberEmissionTests
         Assert.Contains("Words R = new Words(((int)Probe.Foreign.One));", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AValueOfEnumsThatBothComputeMakesAMemberItFindsUnset()
+    {
+        var (words, other) = EnumsThatNeedEachOther();
+
+        var emitted = Emit(words);
+
+        Assert.Contains("public static readonly Words P = Probe.Words.P\u03bbMade();", emitted, StringComparison.Ordinal);
+        Assert.Contains("new Words((Probe.Other.Q ?? Probe.Other.Q\u03bbMade()))", emitted, StringComparison.Ordinal);
+        Assert.Contains("new Other((Probe.Words.R ?? Probe.Words.R\u03bbMade()))", Emit(other), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMemberThatCallsIsNotMadeAgainWhileItIsBeingMade()
+    {
+        var (words, _) = EnumsThatNeedEachOther();
+
+        var emitted = Emit(words);
+
+        Assert.Contains("if(Probe.Words.R is not null || R\u03bbBusy) return Probe.Words.R!;", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("P\u03bbBusy", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AVariantIsPutInItsFieldWhenItIsMade()
+    {
+        var (words, _) = EnumsThatNeedEachOther();
+
+        Assert.Contains("CompareExchange(ref System.Runtime.CompilerServices.Unsafe.AsRef(in Probe.Words.P), ", Emit(words), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Value")]
     [InlineData("Equals")]
@@ -96,6 +127,20 @@ public sealed class EnumMemberEmissionTests
     public void AnyOtherMemberKeepsItsSpelling(string declaredIn, string name, string spelled)
     {
         Assert.Equal(spelled, EnumMemberSpelling.Of(Enum(System.Enum.Parse<MistAssemblyKind>(declaredIn)), name));
+    }
+
+    private (EnumType Words, EnumType Other) EnumsThatNeedEachOther()
+    {
+        var (words, other) = (Enum(MistAssemblyKind.Self), Enum(MistAssemblyKind.Self, "Other"));
+        var (computed, last) = (new EnumMember("Q", false, Call()), new EnumMember("R", false, Call()));
+        words.MembersList.AddRange([new EnumMember("P", false, Read(other, computed)), last]);
+        other.MembersList.AddRange([computed, new EnumMember("S", false, Read(words, last))]);
+        return (words, other);
+    }
+
+    private InvocationExpression Call()
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), [], integer, method: null, []);
     }
 
     private EnumType Enum(MistAssemblyKind kind, string name = "Words")

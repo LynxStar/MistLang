@@ -94,9 +94,16 @@ internal sealed class ClosingProperties : IDisposable
             }
         }
 
+        var split = AbstractClosingEmitter.Answered(type).Where(each => each.Closings.Count > 1).ToList();
+
+        if(split.Count == 0)
+        {
+            yield break;
+        }
+
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
-        foreach(var (_, definition, closings) in AbstractClosingEmitter.Answered(type).Where(each => each.Closings.Count > 1))
+        foreach(var (_, definition, closings) in split)
         {
             foreach(var property in definition.PropertiesList.Where(property => !property.Modifiers.IsStatic))
             {

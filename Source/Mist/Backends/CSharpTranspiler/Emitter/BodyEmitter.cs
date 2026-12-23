@@ -1195,6 +1195,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case MemberAccessExpression read when DemandedVariant(read) is { } demanded:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {demanded})");
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,

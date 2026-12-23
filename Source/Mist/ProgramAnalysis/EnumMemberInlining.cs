@@ -89,12 +89,17 @@ internal static class EnumMemberInlining
         return reached;
     }
 
-    private static bool HasNoEffect(Expression? value)
+    public static bool HasNoEffect(Expression? value)
     {
-        return value is null || BodyWalker.DescendantsAndSelf(value).All(node => node is LiteralExpression or TypeReferenceExpression
+        return value is null || BodyWalker.DescendantsAndSelf(value).All(IsEffectFree);
+    }
+
+    public static bool IsEffectFree(object node)
+    {
+        return node is LiteralExpression or TypeReferenceExpression
             or MemberAccessExpression { Member: EnumMemberResult } or CastExpression { Operator: null }
             or UnaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } or BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } }
-            or CoalesceExpression or IsPatternExpression or SwitchExpression or SwitchArm or Pattern);
+            or CoalesceExpression or IsPatternExpression or SwitchExpression or SwitchArm or Pattern;
     }
 
     private static bool IsRepeatable(Expression? value)

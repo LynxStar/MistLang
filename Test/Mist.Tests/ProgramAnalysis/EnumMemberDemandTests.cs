@@ -1,0 +1,88 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "1")]
+public sealed class EnumMemberDemandTests
+{
+    private readonly ClassType integer = new HandBuiltModel().Type("Int32");
+    private readonly EnumType x;
+    private readonly EnumType y;
+
+    public EnumMemberDemandTests()
+    {
+        x = Enum("X");
+        y = Enum("Y");
+    }
+
+    [Fact]
+    public void EnumsThatReadEachOtherAndBothComputeAreAGroup()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        p.Value = Read(y, Member(y, "Q", Call(Five())));
+        _ = Member(y, "S", Read(x, r));
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
+        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(y));
+    }
+
+    [Fact]
+    public void EnumsThatWritingOutSeparatesAreNoGroup()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Five()));
+        p.Value = Read(y, Member(y, "Q", Read(x, r)));
+
+        Assert.Empty(EnumMemberDemand.Group(x));
+        Assert.Empty(EnumMemberDemand.Group(y));
+    }
+
+    [Fact]
+    public void AnEnumOnlyReadOneWayIsNoGroup()
+    {
+        _ = Member(x, "P", Call(Read(y, Member(y, "Q", Call(Five())))));
+
+        Assert.Empty(EnumMemberDemand.Group(x));
+        Assert.Empty(EnumMemberDemand.Group(y));
+    }
+
+    private static MemberAccessExpression Read(EnumType type, EnumMember member)
+    {
+        return new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), type), member.Name, type, member: new EnumMemberResult(member, type));
+    }
+
+    private InvocationExpression Call(params Expression[] arguments)
+    {
+        return Call(integer, arguments);
+    }
+
+    private InvocationExpression Call(IMistType parameter, params Expression[] arguments)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), arguments, integer, method: null, [.. arguments.Select(_ => parameter)]);
+    }
+
+    private static EnumMember Member(EnumType type, string name, Expression? value = null)
+    {
+        var member = new EnumMember(name, false, value);
+        type.MembersList.Add(member);
+        return member;
+    }
+
+    private EnumType Enum(string name)
+    {
+        return new EnumType(name, "Probe", null, null, null) { Assembly = new MistAssembly("Probe", MistAssemblyKind.Self), UnderlyingType = integer };
+    }
+
+    private LiteralExpression Five()
+    {
+        return HandBuiltModel.Literal(integer, 5);
+    }
+}

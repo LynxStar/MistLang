@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -187,6 +188,46 @@ public sealed class ReadonlyStorageTests
         };
 
         Assert.False(ReadonlyStorage.SetsOutsideConstruction(property, SetTarget(property, "another instance"), Within("method")));
+    }
+
+    [Theory]
+    [InlineData("readonly struct", "another instance", "method", true)]
+    [InlineData("readonly struct", "this", "method", true)]
+    [InlineData("readonly struct", "bare", "method", true)]
+    [InlineData("readonly struct", "this", "constructor", false)]
+    [InlineData("readonly struct", "bare", "constructor", false)]
+    [InlineData("readonly struct", "another instance", "constructor", true)]
+    [InlineData("closed readonly struct", "another instance", "method", true)]
+    [InlineData("struct", "another instance", "method", false)]
+    [InlineData("readonly class", "another instance", "method", false)]
+    [InlineData("base of a readonly struct", "another instance", "method", false)]
+    [InlineData("struct derived from a readonly struct", "another instance", "method", false)]
+    public void AReadonlyStructsInheritedFieldAndAutomaticPropertyAreSetOnlyInItsConstructor(string kind, string receiver, string member, bool refused)
+    {
+        ConcreteType parent = kind == "readonly class" ? Class("Loose", DeclarationFragments.Public) : HandBuiltModel.Struct("Loose");
+        ConcreteType middle = kind == "readonly class" ? Class("Tight", DeclarationFragments.Public) : HandBuiltModel.Struct("Tight");
+        middle.BaseType = parent;
+        middle.Modifiers = DeclarationFragments.Public with { IsReadonly = kind != "struct" };
+        var amount = Hold(parent, "Amount", f.Int32);
+        var score = new Property("Score", f.Int32, DeclarationFragments.Public) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = parent };
+        var low = HandBuiltModel.Struct("Low");
+        low.BaseType = middle;
+        IMistType held = kind switch
+        {
+            "base of a readonly struct" => parent,
+            "struct derived from a readonly struct" => low,
+            "closed readonly struct" => new ConstructedType(middle, [f.Int32]),
+            _ => middle,
+        };
+        Expression instance = receiver == "this" ? This(middle) : Ref(new LocalVariable("other", held));
+        Expression field = receiver == "bare" ? new FieldReferenceExpression(HandBuiltModel.Node(), amount) : Access(instance, amount);
+        Expression property = receiver == "bare" ? new PropertyReferenceExpression(HandBuiltModel.Node(), score)
+            : new MemberAccessExpression(HandBuiltModel.Node(), instance, score.Name, score.Type, member: new PropertyResult(score, parent, []));
+        Method within = member == "constructor" ? new Constructor(middle.Name, middle, [], DeclarationFragments.Public) { DeclaringType = middle }
+            : new Method("Reset", f.Void, [], DeclarationFragments.Public) { DeclaringType = middle };
+
+        Assert.Equal(refused ? "MIST0262" : null, ReadonlyStorage.Of(field, within, clones)?.Descriptor.Number.Value);
+        Assert.Equal(refused, ReadonlyStorage.SetsOutsideConstruction(score, property, within));
     }
 
     private Property Settable(string name, MemberModifiers modifiers, PropertyAccessor? setter)

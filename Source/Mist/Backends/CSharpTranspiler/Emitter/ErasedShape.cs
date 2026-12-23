@@ -92,8 +92,8 @@ internal static class ErasedShape
     }
 
     /// <summary>
-    /// Whether a value-routed closing sits anywhere in <paramref name="type"/>: a test against a type
-    /// that holds one as an argument could check nothing of the slot, which only the instance carries.
+    /// A test against a type that holds a value-routed closing as an argument could check nothing of the
+    /// slot, which only the instance carries.
     /// </summary>
     private static bool Routed(IMistType type)
     {

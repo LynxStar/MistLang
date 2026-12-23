@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        // Resolve the index before evaluating the value, then reacquire the ref location after the await.
+        // No ref location survives the awaited value, so it is reacquired afterwards; the index is still resolved first.
         var savedIndex = TemporaryName();
         var savedValue = TemporaryName();
         var savedLocation = TemporaryName();

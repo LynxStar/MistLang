@@ -7,9 +7,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// The <c>Drop</c> a container never declared. See <see cref="DropSynthesis"/> for which types get one. A struct is
-/// emitted flattened, every field of its bases copied into it and no base left in C#, so its drop releases the inherited
-/// fields itself, base first as they are laid out.
+/// The <c>Drop</c> a container never declared. See <see cref="DropSynthesis"/> for which types get one and why a struct
+/// releases its bases' fields itself, which it does base first, as they are laid out.
 /// </summary>
 internal static class DropEmitter
 {

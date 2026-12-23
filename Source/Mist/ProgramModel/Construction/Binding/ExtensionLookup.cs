@@ -72,7 +72,7 @@ internal static class ExtensionLookup
             return new NotFoundResult();
         }
 
-        var winners = MostSpecific(applicable);
+        var winners = MostSpecific(applicable, programModel.TypeInterner);
         var methods = new List<Method>();
 
         foreach(var block in winners)
@@ -269,7 +269,8 @@ internal static class ExtensionLookup
         return blockReceiver is UnknownType
             || ConversionRelation.IsIdentity(receiver, blockReceiver)
             || ConversionRelation.IsWithinAsItself(receiver, blockReceiver)
-            || Closed(blockReceiver, receiver, block, interner) is not null;
+            || Closed(blockReceiver, receiver, block, interner) is not null
+            || (UnsizedArray.Of(receiver, interner) is { } unsized && Accepts(blockReceiver, unsized, block, interner));
     }
 
     /// <summary>
@@ -296,7 +297,7 @@ internal static class ExtensionLookup
             }
         }
 
-        return null;
+        return UnsizedArray.Of(receiver, interner) is { } unsized ? Closed(blockReceiver, unsized, block, interner) : null;
     }
 
     /// <summary>
@@ -385,7 +386,7 @@ internal static class ExtensionLookup
     /// return types differ.
     /// </para>
     /// </summary>
-    private static List<ExtensionBlock> MostSpecific(List<ExtensionBlock> blocks)
+    private static List<ExtensionBlock> MostSpecific(List<ExtensionBlock> blocks, TypeInterner interner)
     {
         var winners = new List<ExtensionBlock>();
 
@@ -395,7 +396,7 @@ internal static class ExtensionLookup
 
             foreach(var other in blocks)
             {
-                if(!ReferenceEquals(block, other) && Beats(other, block))
+                if(!ReferenceEquals(block, other) && Beats(other, block, interner))
                 {
                     beaten = true;
                     break;
@@ -411,7 +412,7 @@ internal static class ExtensionLookup
         return winners;
     }
 
-    private static bool Beats(ExtensionBlock candidate, ExtensionBlock incumbent)
+    private static bool Beats(ExtensionBlock candidate, ExtensionBlock incumbent, TypeInterner interner)
     {
         if(candidate.ResolvedReceiverType is not { } mine || incumbent.ResolvedReceiverType is not { } theirs)
         {
@@ -428,6 +429,12 @@ internal static class ExtensionLookup
             return true;
         }
 
-        return ConversionRelation.IsNarrower(mine, theirs) && !ConversionRelation.IsNarrower(theirs, mine);
+        return IsNarrower(mine, theirs, interner) && !IsNarrower(theirs, mine, interner);
+    }
+
+    private static bool IsNarrower(IMistType from, IMistType to, TypeInterner interner)
+    {
+        return ConversionRelation.IsNarrower(from, to)
+            || (UnsizedArray.Of(from, interner) is { } unsized && ConversionRelation.IsNarrower(unsized, to));
     }
 }

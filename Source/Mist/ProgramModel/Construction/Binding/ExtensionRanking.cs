@@ -42,12 +42,12 @@ internal static class ExtensionRanking
         var mineClosed = candidateClosing.Apply(mine, interner);
         var theirsClosed = incumbentClosing.Apply(theirs, interner);
 
-        if(!ConversionRelation.IsWithin(mineClosed, theirsClosed))
+        if(!UnsizedArray.IsWithin(mineClosed, theirsClosed, interner))
         {
             return false;
         }
 
-        var narrower = ConversionRelation.IsWithin(theirsClosed, mineClosed)
+        var narrower = UnsizedArray.IsWithin(theirsClosed, mineClosed, interner)
             ? IsInstance(mine, incumbent, interner) && !IsInstance(theirs, candidate, interner)
             : mine is not TypeParameter;
 

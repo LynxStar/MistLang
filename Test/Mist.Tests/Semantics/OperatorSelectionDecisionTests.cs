@@ -143,6 +143,45 @@ public sealed class OperatorSelectionDecisionTests
         Assert.Same(equal, Select(OperatorKind.EqualEqual, first, first).Selected?.Declaration);
     }
 
+    [Theory]
+    [InlineData("number", true)]
+    [InlineData("refined-number", true)]
+    [InlineData("native-number", true)]
+    [InlineData("unresolved", true)]
+    [InlineData("text", false)]
+    [InlineData("newtype", false)]
+    [InlineData("enum", false)]
+    [InlineData("union", false)]
+    public void VariantsOfOneEnum_AreOrderedOnlyWhereItsUnderlyingTypeIsANumber(string shape, bool ordered)
+    {
+        var newtype = HandBuiltModel.Class("Num");
+        newtype.CloneSource = Integer;
+        newtype.CloneSourceType = Integer;
+        _ = Declare(newtype, OperatorKind.LessThan, built.Type("Boolean"), newtype, newtype);
+        IMistType underlying = shape switch
+        {
+            "number" => Integer,
+            "refined-number" => HandBuiltModel.Refined(Integer),
+            "native-number" => new StructType("IntPtr", "System", new Scope(null), null, null),
+            "unresolved" => ErrorType.Instance,
+            "text" => Text,
+            "newtype" => newtype,
+            "enum" => HandBuiltModel.Enum("Inner", Integer),
+            "union" => new UnionType([Integer, Text]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var type = HandBuiltModel.Enum("Word", underlying);
+
+        Assert.Same(ordered ? null : ProgramAnalysisDiagnostics.OperatorNotApplicable, judge(BinaryOperatorKind.LessThan));
+        Assert.Same(ordered ? null : ProgramAnalysisDiagnostics.OperatorNotApplicable, judge(BinaryOperatorKind.GreaterThanOrEqual));
+        Assert.Null(judge(BinaryOperatorKind.Equal));
+
+        MistDiagnostic? judge(BinaryOperatorKind kind)
+        {
+            return OperatorDecision.Binary(kind, type, type, wellKnown => built.Type(wellKnown.Name));
+        }
+    }
+
     private (ClosedOperator? Selected, IReadOnlyList<ClosedOperator> Tied) Select(OperatorKind kind, params IMistType[] operands)
     {
         return OperatorSelection.Select(kind, operands, null, built.Interner);

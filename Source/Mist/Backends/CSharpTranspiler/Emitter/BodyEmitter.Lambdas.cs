@@ -112,19 +112,11 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes. One that would hold a
-    /// stack-only value across an await gets no plan, because C# refuses the hold.
+    /// A lambda outside any body, such as a field's initializer, plans its own lifetimes.
     /// </summary>
     private static IDisposable? EnterLifetimes(LambdaExpression lambda)
     {
-        return lambda.Result is null || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty)
-            || BodyWalker.DescendantsAndSelf(lambda).OfType<LambdaExpression>().Any(HoldsStackOnlyAcrossAwait)
-                ? null : LifetimeLowering.Enter(lambda, lambda);
-    }
-
-    private static bool HoldsStackOnlyAcrossAwait(LambdaExpression lambda)
-    {
-        return lambda is { IsAsync: true, Result: { } result } && ContainsAwait(result) && LentValues.Within(result).Any(held => RefStructs.Is(held.Type));
+        return lambda.Result is null || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null : LifetimeLowering.Enter(lambda, lambda);
     }
 
     /// <summary>
@@ -198,8 +190,8 @@ internal static partial class BodyEmitter
                             return;
                         }
 
-                        EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
-                            constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), owing);
+                        EmitWithPatternOwners(owners, () => EmitApart(result, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
+                            constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), owing, diagnostics), owing);
                     }, owing);
                 });
                 if(discarded && unit)

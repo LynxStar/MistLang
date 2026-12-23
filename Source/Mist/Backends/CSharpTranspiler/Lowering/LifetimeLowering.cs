@@ -161,14 +161,15 @@ internal static class LifetimeLowering
         var suspends = BodyEmitter.MaySuspendHolding(statement);
         var unheld = statement is IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement && suspends
             ? LentValues.Receivers(statement).Where(receiver => RefStructs.Is(receiver.Type)).ToList() : initializerReceivers;
-        var held = once.Where(value => !unheld.Contains(value))
-            .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
-            .Select(value => Hold(value, writer)).ToList();
         foreach(var (root, owed) in suspends ? BodyEmitter.RegionsApart(statement) : [])
         {
             apart![root] = owed;
+            unheld.AddRange(owed);
         }
 
+        var held = once.Where(value => !unheld.Contains(value))
+            .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+            .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
             .Select(value => Hold(value, writer)).ToList();
 
@@ -208,10 +209,22 @@ internal static class LifetimeLowering
         }
 
         var suspends = BodyEmitter.MaySuspendHolding(root, awaitFollows);
-        var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
-        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(Operands.Unwrapped(value)))
+        List<Expression> ending = [];
+        foreach(var (evaluated, owed) in suspends ? BodyEmitter.RegionsApart(root, awaitFollows).Where(apart => apart.Owed.Count > 0) : [])
+        {
+            apart![evaluated] = owed;
+            ending.AddRange(owed);
+        }
+
+        var switchOwners = SwitchFieldOwners(root);
+        return [.. LentValues.Within(root).Where(value => !ending.Contains(value) && !switchOwners.Contains(Operands.Unwrapped(value)))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
+    }
+
+    internal static List<Expression?> SwitchFieldOwners(Expression root)
+    {
+        return [.. BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner)];
     }
 
     internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)

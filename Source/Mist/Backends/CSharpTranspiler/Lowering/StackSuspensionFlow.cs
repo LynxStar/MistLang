@@ -13,10 +13,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// assigned again or never read again is no conflict.
 /// </summary>
 internal sealed class StackSuspensionFlow(
-    IReadOnlyList<LocalVariable> locals, LocalAssignmentSlots slots, Func<FlowStep, bool> awaits, IReadOnlyDictionary<object, object> deferred)
+    IReadOnlyList<LocalVariable> locals, LocalAssignmentSlots slots, Func<FlowStep, bool> awaits, IReadOnlyDictionary<object, object> deferred,
+    Expression? result = null)
     : IFlowLattice<StackSuspensionFlow.State>
 {
     private static readonly ImmutableHashSet<object> Nothing = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<object, List<Expression>> temporaries = new(ReferenceEqualityComparer.Instance);
 
     private readonly object[] all = [.. slots.All, .. locals.Where(local => slots.Required(new LocalStoragePath(local)).Count == 0)];
 
@@ -55,6 +58,11 @@ internal sealed class StackSuspensionFlow(
         }
 
         var written = Written(step).ToList();
+        if(Ending(step) is { Count: > 0 } ended)
+        {
+            state = state with { Held = state.Held.Except(ended), Lost = state.Lost.Except(ended) };
+        }
+
         return state with
         {
             Lost = state.Lost.Except(written.SelectMany(slots.Written)).Except(written.Where(path => path.Receiver is null).Select(path => path.Local)),
@@ -89,6 +97,42 @@ internal sealed class StackSuspensionFlow(
         return step is { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop }
             ? Iterates(loop) && state.Lost.Contains(loop) ? [loop.Collection] : []
             : Operands(step).Where(state.Lost.Contains);
+    }
+
+    /// <summary>
+    /// The temporaries that must end where their full expression does (ownership-v3 Glossary, Place) with an await in between.
+    /// </summary>
+    public IEnumerable<Expression> LostTemporaries(State state, FlowStep step)
+    {
+        return Ending(step).Where(value => state.Lost.Contains(value) || (state.Held.Contains(value) && awaits(step)));
+    }
+
+    private List<Expression> Ending(FlowStep step)
+    {
+        var root = step switch
+        {
+            { Kind: FlowStepKind.End, Node: ExpressionStatement statement } => statement.Expression,
+            { Kind: FlowStepKind.End, Node: Expression clause } => clause,
+            { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement declaration } => declaration.Initializer,
+            { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction } => deconstruction.Initializer,
+            { Kind: FlowStepKind.Evaluate, Node: ReturnStatement returned } => returned.Value,
+            { Kind: FlowStepKind.Run, Node: ForEachStatement loop } => loop.Collection,
+            { Kind: FlowStepKind.Run, Node: WithBlockStatement scope } => scope.Value,
+            { Kind: FlowStepKind.Evaluate } when ReferenceEquals(step.Node, result) => result,
+            _ => null,
+        };
+        if(root is null)
+        {
+            return [];
+        }
+
+        if(!temporaries.TryGetValue(root, out var ending))
+        {
+            var held = step.Node is LocalDeclarationStatement ? LentValues.Initializing(root) : LentValues.Within(root);
+            temporaries[root] = ending = held.FindAll(value => RefStructs.Is(value.Type));
+        }
+
+        return ending;
     }
 
     private static bool Holds(FlowStep step)

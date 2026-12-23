@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -216,6 +218,41 @@ public sealed class ReceiverReleaseEmissionTests
 
         AssertInOrder(emitted, "Sink.MakeLease()", ".Count()", "finally", ".Drop();", "= __e", "await later");
         Assert.DoesNotContain("__e1 = true;", emitted, StringComparison.Ordinal);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("expression")]
+    [InlineData("return")]
+    [InlineData("lambda")]
+    public void AStackOnlyReceiverMadeAfterTheAwaitOfItsStatementIsDeclaredAfterIt(string form)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var two = new Method("Two", f.Int32, [new Parameter("a", f.Int32), new Parameter("b", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var call = f.Call(two, Drop(f.Local("pending", f.ValueTaskOf(f.Int32))), OnLease(count));
+        var returns = f.Model.Interner.GetOrCreateFunctionType([], f.ValueTaskOf(f.Int32));
+        Statement statement = form switch
+        {
+            "expression" => Run(call),
+            "return" => Return(call),
+            _ => Declare(f.Local("made", returns), new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, returns) { IsAsync = true }),
+        };
+
+        var emitted = EmitSuspending(statement);
+
+        Assert.Matches(@"(?s)await pending;.*Lease (__e\d+) = Sink\.MakeLease\(\);.*try.*Sink\.Two\(__e\d+, \1\.Count\(\)\);.*finally.*\1\.Drop\(\);", emitted);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Fact]
+    public void ATaskLeftToItsScopeIsStartedInsideTheRegionOfItsStackOnlyReceiver()
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var later = new Method("Later", f.Task, [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var emitted = EmitSuspending(Run(f.Call(later, OnLease(count))), Run(f.Call(f.Take, Ref(f.Local("next")))));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", ".Drop();", "Sink.Take(next);", "await __e");
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 

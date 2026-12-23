@@ -99,7 +99,7 @@ public sealed class StatementHostLifetimeTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
-        StatementHost.EmitInPlace(value, writer, () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, diagnostics));
+        StatementHost.EmitInPlace(value, writer, diagnostics, () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, diagnostics));
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var emitted = writer.ToString();
@@ -117,7 +117,7 @@ public sealed class StatementHostLifetimeTests
         var value = f.Call(f.Risky);
         var writer = new CSharpWriter();
 
-        StatementHost.EmitInPlace(value, writer, () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, new DiagnosticBag()));
+        StatementHost.EmitInPlace(value, writer, new DiagnosticBag(), () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, new DiagnosticBag()));
 
         Assert.Equal("this.F = Sink.Risky();", writer.ToString().Trim());
     }

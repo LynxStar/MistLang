@@ -29,7 +29,14 @@ internal sealed class AbstractType(
         }
     } = [];
 
-    public List<(IMistType Closing, Members.Property Slot, bool IsAbstract)> NativeSetterOverridesList { get; } = [];
+    public List<(IMistType Closing, Members.Property Slot, bool IsAbstract)> NativeSetterOverridesList
+    {
+        get
+        {
+            Settle(MemberParts.SlotRestatements);
+            return field;
+        }
+    } = [];
 
     IReadOnlyList<ITypeSlot> IAbstractType.TypeSlots => TypeSlotsList;
 }

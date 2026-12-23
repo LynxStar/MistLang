@@ -65,7 +65,7 @@ internal static class NativeSlotOverrides
 
                 var closing = resolver.Resolve(inherited, derived.Scope);
 
-                if(((closing as ConstructedType)?.Definition ?? closing) is AbstractType restated
+                if(((closing as ConstructedType)?.Definition ?? closing) is AbstractType { Assembly.HasMistSource: false } restated
                     && restated.PropertiesList.Find(slot => slot.Name == declared.Name && !slot.Modifiers.IsStatic) is { } slot)
                 {
                     derived.NativeSetterOverridesList.Add((closing, slot, setter.IsAbstract));

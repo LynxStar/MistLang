@@ -60,6 +60,14 @@ public sealed class AmbientLookupOrderTests
     }
 
     [Fact]
+    public void AnInterfacesRestatedSetters_AreThereForTheFirstLookupOfIt()
+    {
+        var dial = (AbstractType)Projected(upFront: null).Type(typeof(ITunedDial));
+
+        Assert.NotEmpty(dial.NativeSetterOverridesList);
+    }
+
+    [Fact]
     public void ANamespacesProjectedBlocks_ComeBeforeOneWrittenWithoutReadingThem()
     {
         var context = Projected(upFront: null);
@@ -107,6 +115,7 @@ public sealed class AmbientLookupOrderTests
             .. type.WithheldMembers.Select(frame => $"withheld {frame.Member.Spelling} for {frame.Reason}"),
             .. type.UnprojectedMemberNames.Select(name => $"names {name}"),
             .. type is AbstractType restating ? restating.NativeSlotOverridesList.Select(slot => $"restates {Signature(slot.Slot)}, abstract {slot.IsAbstract}") : [],
+            .. type is AbstractType setting ? setting.NativeSetterOverridesList.Select(each => $"resets {each.Closing.FullyQualifiedName}.{each.Slot.Name}, abstract {each.IsAbstract}") : [],
             .. type is ConcreteType concrete ? Description(concrete) : [],
         ];
 

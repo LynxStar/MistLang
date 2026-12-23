@@ -71,8 +71,9 @@ internal static class MethodGroupConversion
 
         List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
+        var (receiver, method) = Reached(group, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, interner);
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, target)
+        return new FunctionReferenceExpression(group.Node, receiver, method, target)
         {
             ReceiverPath = group.Paths?.GetValueOrDefault(match.Method) ?? [],
             CatchAdapter = match.Adapter,
@@ -83,6 +84,17 @@ internal static class MethodGroupConversion
             ClosedParameterTypes = closedParameters,
             ClosedReturnType = closedReturn,
         };
+    }
+
+    private static (Expression? Receiver, Method Method) Reached(MethodGroupExpression group, Method method, TypeInterner interner)
+    {
+        if(group.Receiver is not null || method is not { ClosedBlock: null, DeclaringBlock: { DeclarationNode: not null } block })
+        {
+            return (group.Receiver, method);
+        }
+
+        return (method.Modifiers.IsStatic || block.Receiver is not { } self ? null : new LocalReferenceExpression(group.Node, self),
+            block.TypeParametersList.Count == 0 ? method : ExtensionSpecialization.Close(method, block, block.TypeParametersList, interner));
     }
 
     /// <summary>

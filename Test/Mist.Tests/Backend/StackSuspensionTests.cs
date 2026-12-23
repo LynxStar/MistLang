@@ -368,7 +368,9 @@ public sealed class StackSuspensionTests
     [InlineData("read before the await of a return", 1)]
     [InlineData("read before the await of a condition", 1)]
     [InlineData("read before the await of a loop condition", 1)]
+    [InlineData("read before the await of a field's lambda", 1)]
     [InlineData("read after the await", 0)]
+    [InlineData("read after the await of a field's lambda", 0)]
     [InlineData("read where only another branch awaits", 0)]
     [InlineData("read by a condition whose body awaits", 0)]
     [InlineData("read by a loop condition whose body awaits", 0)]
@@ -400,6 +402,8 @@ public sealed class StackSuspensionTests
             "read before the await of a condition" => new IfStatement(suspends, idle, null),
             "read before the await of a loop condition" => new WhileStatement(suspends, idle),
             "read after the await" => Return(Sum(Slow(), read)),
+            "read before the await of a field's lambda" => Kept(Sum(read, Slow())),
+            "read after the await of a field's lambda" => Kept(Sum(Slow(), read)),
             "read where only another branch awaits" => Return(choice),
             "read by a condition whose body awaits" => new IfStatement(enters, body, null),
             _ => new WhileStatement(enters, body),
@@ -412,6 +416,18 @@ public sealed class StackSuspensionTests
         Assert.Equal(expected, found.Count);
         Assert.All(found, diagnostic => Assert.Contains("keep this 'Lease' across an await: it ends with the expression that makes it", diagnostic.Message, StringComparison.Ordinal));
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    private Statement Kept(Expression result)
+    {
+        var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]);
+        var function = f.Model.Interner.GetOrCreateFunctionType([], task);
+        f.Box.FieldsList.Add(new Field("make", function, OwnershipKind.Unrestricted, default)
+        {
+            DeclaringType = f.Box,
+            Initializer = new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, function) { IsAsync = true },
+        });
+        return Return(HandBuiltModel.Literal(f.Integer, 1));
     }
 
     private BinaryExpression Sum(Expression left, Expression right)

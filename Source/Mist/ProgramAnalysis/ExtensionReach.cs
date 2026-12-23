@@ -8,9 +8,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// A member that is not public but names only public types is admitted from another project, against requirement 7.3 of
-/// the accessibility spec, because working programs call one. A newtype's clone repeats its source's body, so it is
-/// judged only for a source in another project, whose own values of hidden types are not the clone's to refuse.
+/// An internal member is refused from another project (full-accessibility-model Requirement 7.3). No requirement gives a
+/// private member of a block a domain, so one that names only public types is admitted. A newtype's clone repeats its
+/// source's body, which is judged where the source is written: the clone is judged only for a source in another project,
+/// for the hidden types its members name.
 /// </summary>
 internal static class ExtensionReach
 {
@@ -45,7 +46,13 @@ internal static class ExtensionReach
         }
 
         var hidden = receiver ?? use.Exposed.Select(exposure => AccessDomains.Unreached(owner, assembly, exposure.Exposed)).FirstOrDefault(type => type is not null);
-        return hidden is null ? null : new ExtensionRefusal(use, hidden, IsMember: true, isThroughHidden);
+        return hidden is null && !IsOutsideProject(owner, assembly, use) ? null : new ExtensionRefusal(use, hidden, IsMember: true, isThroughHidden);
+    }
+
+    private static bool IsOutsideProject(MistType? owner, MistAssembly? assembly, ExtensionUse use)
+    {
+        return use is { Modifiers.Accessibility: Accessibility.Internal, Block.Assembly: { } declaring }
+            && declaring != assembly && owner is not ConcreteType { CloneSource: not null };
     }
 
     private static ExtensionUse? Of(Expression at, Expression? receiver, Method called)
@@ -60,4 +67,4 @@ internal static class ExtensionReach
 internal sealed record ExtensionUse(
     Expression At, IMistType? Through, ExtensionBlock Block, string Name, MemberModifiers Modifiers, IEnumerable<Exposure> Exposed);
 
-internal sealed record ExtensionRefusal(ExtensionUse Use, MistType Hidden, bool IsMember, bool IsThroughHidden);
+internal sealed record ExtensionRefusal(ExtensionUse Use, MistType? Hidden, bool IsMember, bool IsThroughHidden);

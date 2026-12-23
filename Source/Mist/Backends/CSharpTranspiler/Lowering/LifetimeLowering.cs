@@ -299,7 +299,7 @@ internal static class LifetimeLowering
             BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
         }
 
-        return Flag(local, declaration.Initializer is not null, writer);
+        return Flag(local, declaration.Initializer is not null || (Active.TaskOf(local) is not null && TaskHolders.HoldsFromDeclaration(local)), writer);
     }
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)

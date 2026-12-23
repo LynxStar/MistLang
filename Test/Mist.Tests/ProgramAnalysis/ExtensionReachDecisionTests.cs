@@ -38,9 +38,10 @@ public sealed class ExtensionReachDecisionTests
     }
 
     [Theory]
-    [InlineData(Accessibility.Internal)]
-    [InlineData(Accessibility.Private)]
-    public void AMemberNamingOnlyPublicTypesIsAdmittedFromAnotherProject(Accessibility access)
+    [InlineData(Accessibility.Internal, true)]
+    [InlineData(Accessibility.Private, false)]
+    [InlineData(Accessibility.Public, false)]
+    public void AMemberNamingOnlyPublicTypesIsRefusedFromAnotherProjectWhereItIsInternal(Accessibility access, bool refused)
     {
         var text = HandBuiltModel.Class("String");
         var alias = new TypeAlias("Text", "Probe", new Scope(null), null, new TypeAliasDeclarationNode())
@@ -50,9 +51,31 @@ public sealed class ExtensionReachDecisionTests
             Modifiers = new MemberModifiers { Accessibility = Accessibility.Internal },
         };
 
-        Assert.Null(ExtensionReach.Decide(null, App, Use("return", text, access)));
-        Assert.Null(ExtensionReach.Decide(null, App, Use("return", alias, access)));
-        Assert.Null(ExtensionReach.Decide(null, App, Use("receiver", alias, access)));
+        foreach(var use in new[] { Use("return", text, access), Use("return", alias, access), Use("receiver", alias, access), Use("property", text, access) })
+        {
+            var refusal = ExtensionReach.Decide(null, App, use);
+
+            Assert.Equal(refused, refusal?.IsMember == true);
+            Assert.Null(refusal?.Hidden);
+            Assert.Null(ExtensionReach.Decide(null, Library, use));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnInternalMemberACloneRepeatsFromItsSourceIsAdmitted(bool isClone, bool refused)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        if(isClone)
+        {
+            owner.CloneSource = HandBuiltModel.Class("Source");
+            owner.CloneSource.Assembly = Library;
+        }
+
+        var refusal = ExtensionReach.Decide(owner, App, Use("return", HandBuiltModel.Class("String"), Accessibility.Internal));
+
+        Assert.Equal(refused, refusal is not null);
     }
 
     [Theory]
@@ -72,7 +95,7 @@ public sealed class ExtensionReachDecisionTests
     {
         var hidden = Hidden();
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
-        var declared = Use("return", parameter, Accessibility.Internal);
+        var declared = Use("return", parameter, Accessibility.Private);
         var source = declared.Block.MethodsList[0];
         var closed = new Method(source.Name, hidden, [], source.Modifiers) { DeclaringBlock = declared.Block, SourceDeclaration = source };
         var call = new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(hidden, 1), [], hidden, closed, []);
@@ -114,6 +137,7 @@ public sealed class ExtensionReachDecisionTests
         var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
         {
             ResolvedReceiverType = position == "receiver" ? named : text,
+            Assembly = Library,
         };
         var modifiers = new MemberModifiers { Accessibility = access, IsStatic = isStatic };
         var receiver = HandBuiltModel.Literal(text, 1);

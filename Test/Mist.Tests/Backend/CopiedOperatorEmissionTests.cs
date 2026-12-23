@@ -69,6 +69,76 @@ public sealed class CopiedOperatorEmissionTests
         Assert.Equal("Probe.V__Standard_Int32.__Implicit(6)", BodyEmitter.Render(use, new DiagnosticBag()));
     }
 
+    [Theory]
+    [InlineData("Int32", "__op_Addition__o0(", "__op_Addition__o1(")]
+    [InlineData("String", "__op_Addition(", "__op_Addition(")]
+    public void OperatorsThatCoincideAtAClosing_AreNamedApartWhereDeclaredAndCalled(string argument, string first, string second)
+    {
+        var (owner, parameter, _) = Copied(isStruct: true);
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [built.Type(argument)]);
+        var plain = Addition(owner, built.Type("Int32"));
+        var generic = Addition(owner, parameter);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains($" {first}", Declared(closed, plain), StringComparison.Ordinal);
+        Assert.Contains($" {second}", Declared(closed, generic), StringComparison.Ordinal);
+        Assert.Contains($".{first}value", Added(plain, closed), StringComparison.Ordinal);
+        Assert.Contains($".{second}value", Added(generic, closed), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Int32", "__Implicit__o0(", "__Implicit__o1(")]
+    [InlineData("String", "__Implicit(", "__Implicit(")]
+    public void ConversionsThatCoincideAtAClosing_AreNamedApartWhereDeclaredAndCalled(string argument, string first, string second)
+    {
+        var (owner, parameter, _) = Copied(isStruct: true);
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [built.Type(argument)]);
+        var plain = Conversion(owner, built.Type("Int32"));
+        var generic = Conversion(owner, parameter);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains($" {first}", Declared(closed, plain), StringComparison.Ordinal);
+        Assert.Contains($" {second}", Declared(closed, generic), StringComparison.Ordinal);
+        Assert.Contains($".{first}", Converted(plain, built.Type("Int32"), closed), StringComparison.Ordinal);
+        Assert.Contains($".{second}", Converted(generic, built.Type(argument), closed), StringComparison.Ordinal);
+    }
+
+    private Operator Addition(ConcreteType owner, IMistType right)
+    {
+        var text = built.Type("String");
+        var addition = new Operator(OperatorKind.Plus, text, [new Parameter("a", Self(owner)), new Parameter("b", right)], Static)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, "sum"), text)),
+        };
+        owner.OperatorsList.Add(addition);
+        return addition;
+    }
+
+    private CastOperator Conversion(ConcreteType owner, IMistType source)
+    {
+        var conversion = new CastOperator(Self(owner), new Parameter("x", source), isImplicit: true, Static)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(Local("kept", Self(owner)), Self(owner))),
+        };
+        owner.CastOperatorsList.Add(conversion);
+        return conversion;
+    }
+
+    private static string Added(Operator addition, ConstructedType closed)
+    {
+        return OperatorMethods.Call(addition, closed, ["value", "1"], new DiagnosticBag());
+    }
+
+    private static string Converted(CastOperator conversion, IMistType source, ConstructedType closed)
+    {
+        var use = new CastExpression(HandBuiltModel.Node(), Local("value", source), closed, [new ConversionFunction(conversion, source, closed)], closed);
+        return BodyEmitter.Render(use, new DiagnosticBag());
+    }
+
     private (ConcreteType Owner, TypeParameter Parameter, ConstructedType Closed) Copied(bool isStruct)
     {
         ConcreteType owner = isStruct

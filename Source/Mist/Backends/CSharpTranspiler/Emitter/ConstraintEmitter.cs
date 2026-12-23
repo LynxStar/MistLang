@@ -90,7 +90,9 @@ internal static class ConstraintEmitter
             kinds.Add(StampRepresentation.IsManaged(parameter) ? "struct" : "unmanaged");
         }
 
-        foreach(var constraint in parameter.ConstraintsList)
+        var declared = (parameter as AssociatedType)?.Slot.ConstraintsList ?? parameter.ConstraintsList;
+
+        foreach(var (constraint, written) in parameter.ConstraintsList.Zip(declared))
         {
             switch(constraint)
             {
@@ -125,7 +127,7 @@ internal static class ConstraintEmitter
 
                 case ConstructorConstraint constructorConstraint:
                     types.Add(ConstructorConstraintInterfaces.Closed(
-                        constructorConstraint.ParameterTypes, constructorConstraint.ParameterTypes, TypeNameEmitter.Emit(parameter)));
+                        ((ConstructorConstraint)written).ParameterTypes, constructorConstraint.ParameterTypes, TypeNameEmitter.Emit(parameter)));
                     break;
             }
         }

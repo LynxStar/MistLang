@@ -28,7 +28,7 @@ internal sealed class ConstraintClosureMap
     {
         var map = new ConstraintClosureMap();
 
-        foreach(var closure in model.ConstructorConstraintClosures.Closures)
+        foreach(var closure in model.ConstructorConstraintClosures.Closures.Concat(SlotConstructorClosures.Of(model)))
         {
             var definition = Definition(closure.TypeArgument);
 

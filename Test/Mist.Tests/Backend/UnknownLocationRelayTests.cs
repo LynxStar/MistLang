@@ -204,10 +204,13 @@ public sealed class UnknownLocationRelayTests
     {
         var tasks = new LifetimeFragments();
         var box = Box(out var element, out _);
-        var bump = DeclarationFragments.Method(box, "BumpLater", tasks.TaskOf(yieldsNothing ? tasks.Void : shape.Integer));
-        bump.Modifiers = bump.Modifiers with { IsAsync = true };
-        bump.Body = HandBuiltModel.Block();
-        bump.ParametersList.Add(Lent("item", element));
+        var bump = new Method(
+            "BumpLater", tasks.TaskOf(yieldsNothing ? tasks.Void : shape.Integer), [Lent("item", element)],
+            new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = box,
+            Body = HandBuiltModel.Block(),
+        };
         using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
         var (held, cell) = (IdentifierSpelling.Generated("__held", "item"), $"System.Runtime.CompilerServices.StrongBox<{element.Name}>");
 

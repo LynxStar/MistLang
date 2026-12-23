@@ -166,7 +166,7 @@ internal sealed partial class UnionSpecialization
 
     internal static bool GrantsAssemblyAccess(IMistType type)
     {
-        return active?.dependencies?.GrantsAssemblyAccess(type) == true;
+        return UnknownViewAccess.Grants(type) || active?.dependencies?.GrantsAssemblyAccess(type) == true;
     }
 
     public static Accessibility CopyAccessibility(Method method, MemberType? owner, Accessibility declared)

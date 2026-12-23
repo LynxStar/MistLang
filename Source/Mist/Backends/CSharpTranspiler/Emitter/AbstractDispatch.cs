@@ -427,7 +427,7 @@ internal static partial class AbstractDispatch
 
     private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing, Method slot)
     {
-        foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type))
+        foreach(var (owner, substitution) in QualifiedAnswers.Qualifying(type, closing, slot, TypeSubstitution.ForReceiver(closing), interner: null, writer: null))
         {
             foreach(var conformance in owner.ConformancesList)
             {
@@ -436,11 +436,6 @@ internal static partial class AbstractDispatch
                 {
                     return conformance;
                 }
-            }
-
-            if(QualifiedAnswers.Refills(owner, substitution, closing, slot, TypeSubstitution.ForReceiver(closing)))
-            {
-                return null;
             }
         }
 

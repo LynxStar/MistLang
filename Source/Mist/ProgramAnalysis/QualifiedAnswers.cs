@@ -62,13 +62,13 @@ internal static class QualifiedAnswers
     }
 
     /// <summary>
-    /// A type that lists the closing again and fills the slot itself answers ahead of an ancestor's qualified member, as
-    /// a C# type that lists an interface again does. One that lists it and fills nothing keeps the ancestor's answer
+    /// Where a type lists the closing again, the nearest type from it up that fills the slot answers ahead of a farther
+    /// ancestor's qualified or mapped member, as in C#. Where none before that ancestor fills it, its answer is kept
     /// (explicit-closing-implementations 5.4 and 8.3). A body an ancestor wrote (<paramref name="writer"/>) keeps the
     /// answer it has there, so a struct nearer than its writer does not answer ahead for it: struct inheritance overrides
     /// nothing.
     /// </summary>
-    private static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
+    public static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
         IMistType receiver, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner, ConcreteType? writer)
     {
         var links = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
@@ -90,11 +90,6 @@ internal static class QualifiedAnswers
     {
         return AbstractInheritance.Reached(TypeSlots.Reached(type).Select(root => chain.Apply(root, interner: null)), interner: null)
             .Any(reached => ContextKeys.Same(reached.Type, closing));
-    }
-
-    public static bool Refills(ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution)
-    {
-        return type.BaseType is not null && Lists(type, chain, closing) && Fills(type, chain, closing, slot, substitution, interner: null);
     }
 
     private static bool Fills(

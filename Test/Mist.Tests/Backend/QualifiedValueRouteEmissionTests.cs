@@ -58,28 +58,42 @@ public sealed class QualifiedValueRouteEmissionTests
     }
 
     [Theory]
-    [InlineData(false, true, "this.Size()")]
-    [InlineData(true, true, "this.Size()")]
-    [InlineData(false, false, "this.One()")]
-    [InlineData(true, false, "this.One()")]
-    public void AClosingListedAgainIsAnsweredByTheTypeThatFillsItAheadOfTheBasesMapping(bool structure, bool fills, string call)
+    [InlineData(false, "Leaf", "Leaf", "this.Size()")]
+    [InlineData(true, "Leaf", "Leaf", "this.Size()")]
+    [InlineData(false, "Leaf", "Middle", "this.Size()")]
+    [InlineData(true, "Leaf", "Middle", "this.Size()")]
+    [InlineData(false, "Leaf", null, "this.One()")]
+    [InlineData(true, "Leaf", null, "this.One()")]
+    [InlineData(true, "Middle", "Leaf", "this.One()")]
+    [InlineData(true, null, "Middle", "this.One()")]
+    public void AClosingListedAgainIsAnsweredByTheTypeThatFillsItAheadOfTheBasesMapping(bool structure, string? lists, string? fills, string call)
     {
         ConcreteType root = structure ? HandBuiltModel.Struct("Root") : HandBuiltModel.Class("Root");
         Map(root, 1, "One");
         Map(root, 2, "Two");
-        ConcreteType leaf = structure ? new StructType("Leaf", "Probe", new Scope(null), null, null) { BaseType = root } : HandBuiltModel.Class("Leaf", (ClassType)root);
-        leaf.BaseAbstractTypes.Add(At(1));
-        if(fills)
-        {
-            _ = Plain(leaf, "Size");
-        }
-
+        var leaf = derived("Leaf", derived("Middle", root));
         using var routes = SlotRoutes.Enter([n]);
 
         var lines = Dispatchers(leaf);
 
         var at = lines.IndexOf("int Probe.ISized.Size(int __N)");
         Assert.Equal(["{", "if(__N == 1)", "{", $"return {call};", "}", "return this.Two();", "}"], lines.Skip(at + 1).Take(7));
+
+        ConcreteType derived(string name, ConcreteType from)
+        {
+            ConcreteType type = structure ? new StructType(name, "Probe", new Scope(null), null, null) { BaseType = from } : HandBuiltModel.Class(name, (ClassType)from);
+            if(name == lists)
+            {
+                type.BaseAbstractTypes.Add(At(1));
+            }
+
+            if(name == fills)
+            {
+                _ = Plain(type, "Size");
+            }
+
+            return type;
+        }
     }
 
     [Fact]

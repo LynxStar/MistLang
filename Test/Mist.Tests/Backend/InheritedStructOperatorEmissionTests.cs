@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -54,6 +56,41 @@ public sealed class InheritedStructOperatorEmissionTests
         };
 
         Assert.Equal("-((P)a)", Emit(negation));
+    }
+
+    [Theory]
+    [InlineData(false, "return -((Probe.B<int>)this);")]
+    [InlineData(true, "return ((string)((Probe.B<int>)(this)));")]
+    public void AMethodAbsorbedFromAGenericStruct_KeepsTheOperatorItsStructDeclares(bool converts, string expected)
+    {
+        var model = new HandBuiltModel();
+        var (integer, text) = (model.Type("Int32"), model.Type("String"));
+        var source = HandBuiltModel.Struct("B<>");
+        var parameter = new TypeParameter("T", 0, source.Scope, source);
+        source.TypeParametersList.Add(parameter);
+        var open = new ConstructedType(source, [parameter]);
+        var absorbing = HandBuiltModel.Struct("D");
+        absorbing.BaseType = new ConstructedType(source, [integer]);
+        var self = new ThisExpression(HandBuiltModel.Node(), open);
+        var modifiers = new MemberModifiers { IsStatic = true };
+        Expression use = converts
+            ? new CastExpression(HandBuiltModel.Node(), self, text,
+                [new ConversionFunction(new CastOperator(text, new Parameter("a", open), isImplicit: false, modifiers) { DeclaringType = source }, open, text)], text)
+            : new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, self, text)
+            {
+                Operator = new Operator(OperatorKind.Minus, text, [new Parameter("a", open)], modifiers) { DeclaringType = source },
+                OperatorClosing = TypeSubstitution.ForParameters([parameter], [parameter]),
+                ParameterTypes = [open],
+            };
+        var method = new Method("Self", text, [], default) { DeclaringType = source, Body = HandBuiltModel.Block(new ReturnStatement(use, text)) };
+        var writer = new CSharpWriter();
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [integer])))
+        {
+            BodyEmitter.EmitMethodBody(method, method.Body, writer, new DiagnosticBag(), owner: absorbing);
+        }
+
+        Assert.Equal(expected, writer.ToString().Trim());
     }
 
     private Operator Operator(OperatorKind kind, params StructType[] parameters)

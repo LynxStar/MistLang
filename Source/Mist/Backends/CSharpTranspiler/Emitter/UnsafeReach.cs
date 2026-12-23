@@ -18,7 +18,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <c>Clone</c> body is declared on the newtype, while the body is its source's own code and reaches the
 /// private members of either type (newtypes spec Requirement 10.2), so each member C# would refuse there is
 /// called through an UnsafeAccessor declared beside the conversion, or where <see cref="AccessorHolder"/> places
-/// a generic definition's. Nothing the program's own code may touch is widened, and a member C# already admits
+/// a generic definition's. A member a derived struct absorbs is likewise its ancestor's own code in another C# type
+/// (struct-inheritance Requirement 3.4). Nothing the program's own code may touch is widened, and a member C# already admits
 /// is written as it always is.
 /// </summary>
 internal sealed partial class UnsafeReach : IDisposable
@@ -26,23 +27,28 @@ internal sealed partial class UnsafeReach : IDisposable
     [ThreadStatic]
     private static UnsafeReach? current;
 
+    [ThreadStatic]
+    private static UnsafeReach? absorber;
+
     private readonly ConcreteType home;
     private readonly IMistType receiver;
     private readonly IMistType result;
     private readonly UnsafeAccessors accessors;
     private readonly MemberType? relocatedTo;
+    private readonly bool absorbs;
     private readonly UnsafeReach? previous;
     private int initializers;
     private Expression? stored;
 
     private UnsafeReach(
-        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null)
+        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null, bool absorbs = false)
     {
         this.home = home;
         this.receiver = receiver;
         this.result = result;
         this.relocatedTo = relocatedTo;
-        accessors = new UnsafeAccessors(home, prefix, diagnostics);
+        this.absorbs = absorbs;
+        accessors = new UnsafeAccessors(home, prefix, diagnostics, spellsOpen: absorbs);
         previous = current;
     }
 
@@ -105,7 +111,7 @@ internal sealed partial class UnsafeReach : IDisposable
     public static string? Implicit(PropertyReferenceExpression reference)
     {
         var property = reference.Property;
-        return current is { } reach && !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, reach.receiver)
+        return current is { } reach && !reach.Reaches(reach.Used(property, reference), property.Modifiers.IsStatic, property.DeclaringType, reach.receiver)
             ? reach.Reached(reference, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, reach.receiver, reach.result), Leading(property.DeclaringType, property.Modifiers.IsStatic, null))
             : null;
     }
@@ -125,10 +131,10 @@ internal sealed partial class UnsafeReach : IDisposable
         var reached = access.Member switch
         {
             FieldResult { Field: var field }
-                when !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, access.Receiver.Type)
+                when !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.Held(access.Receiver))
                 => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type), BodyEmitter.NeedsWritableTemporary(access))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)})",
             PropertyResult { Property: var property }
-                when !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, access.Receiver.Type)
+                when !reach.Reaches(reach.Used(property, access), property.Modifiers.IsStatic, property.DeclaringType, reach.Held(access.Receiver))
                 => reach.Reached(access, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, access.Receiver.Type), Leading(property.DeclaringType, property.Modifiers.IsStatic, target)),
             _ => null,
         };
@@ -148,11 +154,11 @@ internal sealed partial class UnsafeReach : IDisposable
         var (receiverType, explicitReceiver, typeArguments) = invocation.Receiver switch
         {
             MethodReferenceExpression reference => (reach.receiver, null, reference.TypeArguments),
-            MemberAccessExpression access => (access.Receiver.Type, access, access.TypeArguments),
+            MemberAccessExpression access => (reach.Held(access.Receiver), access, access.TypeArguments),
             _ => (null, null, []),
         };
 
-        if(receiverType is null || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType))
+        if(receiverType is null || (explicitReceiver is null && reach.Copies(method)) || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType))
         {
             return null;
         }
@@ -190,7 +196,7 @@ internal sealed partial class UnsafeReach : IDisposable
         return reach.accessors.Constructor(constructor, owner, creation.Type);
     }
 
-    public static (string Helper, string Target, string Close)? Initializer(NewExpression creation)
+    public static Entries? Initializer(NewExpression creation)
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
@@ -202,9 +208,14 @@ internal sealed partial class UnsafeReach : IDisposable
 
         var target = $"__initialized{reach.initializers++}";
 
+        if(reach.absorbs && creation.Initializer.All(entry => entry.MemberName is not null && ReadonlySetters.InitializedBy(creation, entry) is null))
+        {
+            return new Entries($"{reach.Built()}(", target, $" is var {target}", entry => $" && ({entry.TrimEnd(';')}) is var _", $", {target})");
+        }
+
         if(created is StructType)
         {
-            return (reach.Bound(), target, $"return {target}; }})");
+            return new Entries($"{reach.Bound()}(", target, $", {target} => {{ ", entry => $"{entry} ", $"return {target}; }})");
         }
 
         var helper = reach.accessors.Helper("Initialized", name =>
@@ -216,7 +227,7 @@ internal sealed partial class UnsafeReach : IDisposable
             "}",
         ]);
 
-        return (helper, target, "})");
+        return new Entries($"{helper}(", target, $", {target} => {{ ", entry => $"{entry} ", "})");
     }
 
     public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
@@ -241,13 +252,13 @@ internal sealed partial class UnsafeReach : IDisposable
         {
             FieldResult { Field: var field } when !reach.Reaches(field.Modifiers.Accessibility, false, field.DeclaringType, created)
                 => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, creation.Type))}({target}) = {value};",
-            PropertyResult { Property: var property } when !reach.Reaches(Narrowest(property), false, property.DeclaringType, created)
-                => reach.Write(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type), target, value) + ";",
+            PropertyResult { Property: var property } when !reach.Reaches(reach.Used(property, reads: false, writes: true), false, property.DeclaringType, created)
+                => reach.Write(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type), target, entry.TargetType ?? property.Type, value) + ";",
             _ => assignment,
         };
     }
 
-    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render)
+    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay, bool discarded)
     {
         if(current is not { } reach)
         {
@@ -255,14 +266,21 @@ internal sealed partial class UnsafeReach : IDisposable
         }
 
         if(assignment.Target is IndexExpression { Indexer: { } indexer } index
-            && !reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, index.Receiver.Type))
+            && !reach.Reaches(reach.Used(indexer, reads: assignment.IsCoalescing, writes: true), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
+            if(reach.absorbs)
+            {
+                return reach.Stored(assignment, replay(), target => $"{reach.accessors.Indexer(indexer, owner, isSetter: false)}({target})", $"{set}(__t, __k, __v)", render(assignment.Value));
+            }
+
             if(!assignment.IsCoalescing)
             {
-                return $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})";
+                return discarded
+                    ? $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})"
+                    : reach.Assigned(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{set}(__t, __k, __v)", Stored(assignment, render));
             }
 
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
@@ -270,35 +288,48 @@ internal sealed partial class UnsafeReach : IDisposable
             return reach.Coalesced(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", render(assignment.Value));
         }
 
-        var (property, receiverType, renderReceiver) = assignment.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(assignment.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access
-                => (found.Property, access.Receiver.Type, () => render(access.Receiver)),
+                => (found.Property, reach.Held(access.Receiver), () => render(access.Receiver)),
             _ => (null, null, null),
         };
 
-        if(property is null || IsAuto(property) || reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, receiverType))
+        if(property is null || IsAuto(property) || reach.Reaches(reach.Used(property, reads: assignment.IsCoalescing, writes: true), property.Modifiers.IsStatic, property.DeclaringType, receiverType))
         {
             return null;
         }
 
         var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
+
+        if(reach.absorbs)
+        {
+            var at = property.Modifiers.IsStatic ? new Replay(NoTarget(propertyOwner), NoTarget(propertyOwner), null) : replay();
+            return reach.Stored(assignment, at, holder => $"{reach.accessors.Property(property, propertyOwner, isSetter: false)}({holder})", $"{setter}(__t, __v)", render(assignment.Value));
+        }
+
         var target = Leading(property.DeclaringType, property.Modifiers.IsStatic, renderReceiver);
 
-        if(!assignment.IsCoalescing)
+        if(!assignment.IsCoalescing && discarded)
         {
             return $"{setter}({target}, {render(assignment.Value)})";
         }
 
-        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var typedTarget = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : target;
+
+        if(!assignment.IsCoalescing)
+        {
+            return reach.Assigned(InPlace(property), typedTarget, "(object?)null", $"{setter}(__t, __v)", Stored(assignment, render));
+        }
+
+        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
 
         return reach.Coalesced(InPlace(property), typedTarget, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", render(assignment.Value));
     }
 
-    public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate)
+    public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate, Func<Replay> replay)
     {
         if(current is not { } reach)
         {
@@ -308,20 +339,25 @@ internal sealed partial class UnsafeReach : IDisposable
         var postfix = compound.IncrementForm == IncrementForm.Postfix ? "true" : "false";
 
         if(compound.Target is IndexExpression { Indexer: { } indexer } index
-            && !reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, index.Receiver.Type))
+            && !reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             var owner = ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result);
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
+            if(reach.absorbs)
+            {
+                return reach.Updated(compound, replay(), target => $"{get}({target})", $"{set}(__t, __k, __v)", operate);
+            }
+
             return reach.Updated(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", operate("__o"), postfix);
         }
 
-        var (property, receiverType, renderReceiver) = compound.Target switch
+        var (property, receiverType, renderReceiver) = WrittenStatic.Of(compound.Target) switch
         {
             PropertyReferenceExpression implicitProperty => (implicitProperty.Property, reach.receiver, (Func<string>?)null),
             MemberAccessExpression { Member: PropertyResult found, IsConditional: false } access
-                => (found.Property, access.Receiver.Type, () => render(access.Receiver)),
+                => (found.Property, reach.Held(access.Receiver), () => render(access.Receiver)),
             _ => (null, null, null),
         };
 
@@ -333,6 +369,13 @@ internal sealed partial class UnsafeReach : IDisposable
         var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
+
+        if(reach.absorbs)
+        {
+            var at = property.Modifiers.IsStatic ? new Replay(NoTarget(propertyOwner), NoTarget(propertyOwner), null) : replay();
+            return reach.Updated(compound, at, holder => $"{getter}({holder})", $"{setter}(__t, __v)", operate);
+        }
+
         var target = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : Leading(property.DeclaringType, false, renderReceiver);
 
         return reach.Updated(InPlace(property), target, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", operate("__o"), postfix);
@@ -340,7 +383,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Unreached(CountedSlice slice, IMistType receiverType)
     {
-        if(current is not { } reach)
+        if(current is not { absorbs: false } reach)
         {
             return null;
         }
@@ -364,7 +407,7 @@ internal sealed partial class UnsafeReach : IDisposable
     {
         if(current is not { } reach
             || index.Indexer is not { } indexer
-            || reach.Reaches(Narrowest(indexer), false, indexer.DeclaringType, index.Receiver.Type))
+            || reach.Reaches(reach.Used(indexer, reads: true, writes: false), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
             return null;
         }
@@ -381,9 +424,10 @@ internal sealed partial class UnsafeReach : IDisposable
     public static string? Function(FunctionReferenceExpression function, Func<Expression, string> render)
     {
         var method = function.Method;
-        var receiverType = function.Receiver?.Type;
+        var receiverType = function.Receiver is { } held ? current?.Held(held) : null;
 
         if(current is not { } reach
+            || (function.Receiver is null && reach.Copies(method))
             || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType ?? reach.receiver))
         {
             return null;
@@ -491,7 +535,7 @@ internal sealed partial class UnsafeReach : IDisposable
         return member switch
         {
             FieldResult { Field: var field } => Reaches(field.Modifiers.Accessibility, false, field.DeclaringType, created),
-            PropertyResult { Property: var property } => Reaches(Narrowest(property), false, property.DeclaringType, created),
+            PropertyResult { Property: var property } => Reaches(Used(property, reads: false, writes: true), false, property.DeclaringType, created),
             _ => true,
         };
     }
@@ -513,6 +557,11 @@ internal sealed partial class UnsafeReach : IDisposable
                 }
             }
 
+            return true;
+        }
+
+        if(absorbs && Absorbed(accessibility, isStatic, declaring, receiverType))
+        {
             return true;
         }
 
@@ -669,10 +718,11 @@ internal sealed partial class UnsafeReach : IDisposable
             : $"{accessors.Property(property, owner, isSetter: false)}({leading})";
     }
 
-    private string Write(Property property, IMistType owner, string target, string value)
+    private string Write(Property property, IMistType owner, string target, IMistType slot, string value)
     {
         return IsAuto(property)
             ? $"{accessors.BackingField(property, owner)}({target}) = {value}"
+            : absorbs ? Stored(target, "(object?)null", $"{accessors.Property(property, owner, isSetter: true)}(__t, __v)", Entered(slot, value))
             : $"{accessors.Property(property, owner, isSetter: true)}({target}, {value})";
     }
 

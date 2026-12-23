@@ -193,6 +193,7 @@ internal static class DefaultEmitter
         {
             var (slot, value, binding) = assignment;
             using var through = TypeEmitter.Substituting(assignment.Path);
+            using var reached = UnsafeReach.Within(DefaultWitnesses.Declaring(slot), value);
 
             if(binding is not null)
             {

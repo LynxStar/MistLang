@@ -196,7 +196,7 @@ internal static partial class TypeEmitter
                 EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
             }
 
-            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
+            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? MemberAccessibility.Widest(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
             writer.WriteLine($"    => {call}");
             writer.WriteBlankLine();
         }

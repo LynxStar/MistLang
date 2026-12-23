@@ -65,7 +65,7 @@ internal static partial class AbstractDispatch
     private static bool SharesRoute(ConcreteType owner, Answering answering)
     {
         return owner is StructType && answering is { Shadowed: true, AllDefault: true } && !Dispatched(answering.Member)
-            && TypeEmitter.RestatedAccessibility(answering.Member, owner) != Accessibility.Private;
+            && MemberAccessibility.Widest(answering.Member, owner) != Accessibility.Private;
     }
 
     private static List<Answering> Members(

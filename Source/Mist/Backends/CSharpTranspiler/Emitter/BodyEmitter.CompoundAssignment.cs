@@ -257,6 +257,7 @@ internal static partial class BodyEmitter
             PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
             IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers: var modifiers } } when UnknownPlaceRelays.IsRelayed(target) => modifiers with { IsRef = true },
             _ => null,
         };
     }

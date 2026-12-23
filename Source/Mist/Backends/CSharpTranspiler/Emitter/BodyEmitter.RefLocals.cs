@@ -108,8 +108,16 @@ internal static partial class BodyEmitter
         {
             AssignmentExpression assignment => (assignment.Target, assignment.Value),
             CompoundAssignmentExpression compound => (compound.Target, compound.Value),
+            InvocationExpression call when Operands.ReceiverOf(call) is { } receiver && UnknownPlaceRelays.Within(receiver) is not null => (receiver, call.Arguments.FirstOrDefault(ContainsAwait)),
             _ => (expression, null),
         };
+        if(value is not null && !blockingAwaits && ContainsAwait(value) && UnknownPlaceRelays.Within(target) is { MemberName: var relayed })
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
+                new NameValue(relayed), new EnumValue("its receiver is closed with 'unknown' and a value the write takes awaits; store that value in a local first"));
+            return;
+        }
+
         if(value is null || blockingAwaits || UnitHoisting.WrittenLocation(target) is not { } written || UnitHoisting.IsRefused(written.Location))
         {
             return;

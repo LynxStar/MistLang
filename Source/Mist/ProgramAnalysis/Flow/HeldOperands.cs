@@ -17,7 +17,8 @@ internal static class HeldOperands
         {
             InvocationExpression invocation => OfCall(invocation),
             NewExpression creation
-                => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i)),
+                => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i), InitializerExits.FollowArguments(creation))
+                    .Concat(OfEntries(creation)),
             ArrayLiteralExpression literal
                 => Held(literal.Elements, i => BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction when tuple.Elements.Count == deconstruction.Targets.Count
@@ -33,9 +34,14 @@ internal static class HeldOperands
         return Held(operands, i => i < taken || LocalLifetimes.Hands(call.Arguments, call.Parameters, i - taken));
     }
 
-    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index)
+    private static IEnumerable<Expression> OfEntries(NewExpression creation)
     {
-        if(LocalLifetimes.Settled(operands, index) == index)
+        return creation.Initializer.Where(LocalLifetimes.Stores).SelectMany(entry => At([entry.Value], 0, InitializerExits.Follow(creation, entry)));
+    }
+
+    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index, bool exitFollows = false)
+    {
+        if(!exitFollows && LocalLifetimes.Settled(operands, index) == index)
         {
             return [];
         }
@@ -50,8 +56,8 @@ internal static class HeldOperands
         };
     }
 
-    private static IEnumerable<Expression> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken)
+    private static IEnumerable<Expression> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken, bool exitFollows = false)
     {
-        return Enumerable.Range(0, operands.Count).Where(taken).SelectMany(i => At(operands, i));
+        return Enumerable.Range(0, operands.Count).Where(taken).SelectMany(i => At(operands, i, exitFollows));
     }
 }

@@ -602,16 +602,16 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: NewExpression creation }:
-                foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state))
+                foreach(var passed in Passed(creation.Arguments, creation.Constructor?.ParametersList, state, InitializerExits.FollowArguments(creation)))
                 {
                     yield return passed;
                 }
 
-                foreach(var entry in creation.Initializer)
+                foreach(var entry in creation.Initializer.Where(Stores))
                 {
-                    if(entry.Member is FieldResult { Field: var field } && Keeps(field) && Source(entry.Value, state) is { } stored)
+                    foreach(var stored in HandedOn([entry.Value], 0, state, InitializerExits.Follow(creation, entry)))
                     {
-                        yield return new(stored, false, entry.Value);
+                        yield return stored;
                     }
                 }
 
@@ -626,7 +626,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             if(owners.AliasableAt(operands[index]) is { } handed && state.ContainsKey(handed))
             {
                 var settled = Settled(operands, index);
-                yield return new(handed, false, operands[settled], AtArgument: settled != index);
+                yield return new(handed, false, operands[settled],
+                    AtArgument: settled != index || (node is NewExpression creation && InitializerExits.FollowArguments(creation)));
             }
         }
 
@@ -662,29 +663,34 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
+    internal static bool Stores(ObjectInitializerAssignment entry)
+    {
+        return entry.Member is FieldResult { Field: var field } && Keeps(field);
+    }
+
     private static bool Keeps(Field field)
     {
         return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type));
     }
 
     private IEnumerable<Change> Passed(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Holdings state)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Holdings state, bool exitFollows = false)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            foreach(var passed in Hands(arguments, parameters, i) ? HandedOn(arguments, i, state) : [])
+            foreach(var passed in Hands(arguments, parameters, i) ? HandedOn(arguments, i, state, exitFollows) : [])
             {
                 yield return passed;
             }
         }
     }
 
-    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state)
+    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state, bool exitFollows = false)
     {
         var settled = Settled(operands, index);
-        var held = HeldOperands.At(operands, index).Where(state.ContainsKey);
+        var held = HeldOperands.At(operands, index, exitFollows).Where(state.ContainsKey);
         return (Source(operands[index], state) is { } source ? held.Append(source) : held).Distinct(ReferenceEqualityComparer.Instance)
-            .Select(owner => new Change(owner!, false, operands[settled], AtArgument: settled != index));
+            .Select(owner => new Change(owner!, false, operands[settled], AtArgument: exitFollows || settled != index));
     }
 
     internal static bool Hands(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
@@ -707,9 +713,9 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],
             InvocationExpression invocation => TakenReceiver(invocation).Concat(TakenArguments(invocation.Arguments, invocation.Parameters, invocation)),
-            NewExpression creation => TakenArguments(creation.Arguments, creation.Constructor?.ParametersList, null)
-                .Concat(creation.Initializer.Where(entry => entry.Member is FieldResult { Field: var field } && Keeps(field))
-                    .Select(entry => new TakenValue(entry.Value))),
+            NewExpression creation => TakenArguments(creation.Arguments, creation.Constructor?.ParametersList, null, InitializerExits.FollowArguments(creation))
+                .Concat(creation.Initializer.Where(Stores)
+                    .Select(entry => new TakenValue(entry.Value, SettlesAt: InitializerExits.Follow(creation, entry) ? entry.Value : null))),
             _ => [],
         };
     }
@@ -724,14 +730,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     }
 
     private static IEnumerable<TakenValue> TakenArguments(
-        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, InvocationExpression? call)
+        IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, InvocationExpression? call, bool exitFollows = false)
     {
         for(var i = 0; i < arguments.Count; i++)
         {
             if(Peeled(arguments[i]) is SwitchExpression or CoalesceExpression && Hands(arguments, parameters, i))
             {
                 var settled = Settled(arguments, i);
-                yield return new TakenValue(arguments[i], call, settled == i ? null : arguments[settled]);
+                yield return new TakenValue(arguments[i], call, settled == i && !exitFollows ? null : arguments[settled]);
             }
         }
     }

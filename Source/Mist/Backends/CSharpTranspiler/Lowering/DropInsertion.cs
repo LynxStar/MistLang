@@ -507,7 +507,7 @@ internal static partial class DropInsertion
 
         foreach(var parameter in method.ParametersList)
         {
-            var release = LocalLifetimes.IsTracked(parameter.Type)
+            var release = LocalLifetimes.IsTracked(parameter.Type) || lifetimes.TaskOf(parameter) is not null
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null

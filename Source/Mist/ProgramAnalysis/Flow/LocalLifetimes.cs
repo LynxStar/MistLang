@@ -214,9 +214,14 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             var lifetimes = new LocalLifetimes(owners, root, plan);
             var entry = Nothing;
+            foreach(var (stored, task) in owners.Tasks)
+            {
+                plan.HoldTask(stored, task);
+            }
+
             foreach(var owner in owners.Entered)
             {
-                plan.Enter(owner, entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
+                plan.Enter(owner, owners.Tasks.ContainsKey(owner) ? Holding.Unowned : entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
                 entry = entry.SetItem(owner, plan.EntryOf(owner));
             }
 
@@ -286,7 +291,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } variable } when owners.Introduced(variable) is { } introduced:
-                state = state.SetItem(introduced, Holding.Owned);
+                state = state.SetItem(introduced, introduced is Parameter && owners.Tasks.ContainsKey(introduced) ? Holding.Unowned : Holding.Owned);
                 break;
 
             case { Kind: FlowStepKind.Leave or FlowStepKind.End, Node: var scope }:
@@ -325,11 +330,6 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         foreach(var followed in owners.Aliasable)
         {
             plan.Follow(followed);
-        }
-
-        foreach(var (holder, held) in owners.Tasks)
-        {
-            plan.HoldTask(holder, held);
         }
 
         foreach(var held in owners.HeldOperands)

@@ -154,13 +154,15 @@ public sealed class AsyncCallGraphDecisionTests
     [Trait("Tier", "2")]
     [InlineData("late")]
     [InlineData("deconstructed")]
+    [InlineData("parameter")]
     public void AFollowedTaskHolderPromotesAMethodButNotAConstructor(string holder)
     {
         var f = new LifetimeFragments();
         var widget = HandBuiltModel.Class("Widget");
         var start = new Method("Start", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var constructor = new Constructor(widget.Name, widget, [], default) { DeclaringType = widget, Body = body() };
-        var method = new Method("Use", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = widget, Body = body() };
+        var taken = new Parameter("p", f.Task);
+        var constructor = new Constructor(widget.Name, widget, [taken], default) { DeclaringType = widget, Body = body() };
+        var method = new Method("Use", f.Void, [taken], new MemberModifiers { IsStatic = true }) { DeclaringType = widget, Body = body() };
         widget.ConstructorsList.Add(constructor);
         widget.MethodsList.Add(method);
         f.AddSourceTypes(widget);
@@ -173,8 +175,9 @@ public sealed class AsyncCallGraphDecisionTests
         Block body()
         {
             var held = f.Local("t", f.Task);
-            return holder == "late"
-                ? HandBuiltModel.Block(LifetimeFragments.Declare(held, null), LifetimeFragments.Run(LifetimeFragments.Assign(held, f.Call(start))))
+            var stored = new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(taken), f.Call(start), f.Task);
+            return holder == "parameter" ? HandBuiltModel.Block(LifetimeFragments.Run(stored))
+                : holder == "late" ? HandBuiltModel.Block(LifetimeFragments.Declare(held, null), LifetimeFragments.Run(LifetimeFragments.Assign(held, f.Call(start))))
                 : HandBuiltModel.Block(new TupleDeconstructionStatement([held, f.Local("n", f.Int32)], f.Tuple(f.Call(start), HandBuiltModel.Literal(f.Int32, 1))));
         }
     }

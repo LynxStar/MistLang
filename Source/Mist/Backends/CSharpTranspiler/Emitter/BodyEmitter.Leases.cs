@@ -519,11 +519,13 @@ internal static partial class BodyEmitter
             LocalDeclarationStatement declaration when TaskResult.Awaits(declaration.Local.Type)
                 && statements.Skip(index + 1).OfType<Statement>().ToList() is var later
                 && LifetimeLowering.ReleaseOf(declaration, later) is var release
-                && (release is not LifetimeRelease.None || (awaitsCleanup && ReplacedTasks.Owed(declaration, later, release).Count > 0))
+                && (release is not LifetimeRelease.None || (awaitsCleanup && (ReplacedTasks.Owed(declaration, later, release).Count > 0 || ReplacedTasks.OwesLast(declaration.Local, declaration.Local.Type, later, release))))
                 => (true, declaration.Initializer),
             TupleDeconstructionStatement tuple when tuple.Targets.Any(target => TaskResult.Awaits(target.Type)
                 && (LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None
-                    || (awaitsCleanup && ReplacedTasks.Owed(target, tuple, statements.Skip(index + 1).OfType<Statement>(), LifetimeRelease.None, HeldTask.Unread).Count > 0)))
+                    || (awaitsCleanup && statements.Skip(index + 1).OfType<Statement>().ToList() is var rest
+                        && (ReplacedTasks.Owed(target, [tuple, .. rest], LifetimeRelease.None, HeldTask.Unread).Count > 0
+                            || ReplacedTasks.OwesLast(target, target.Type, rest, LifetimeRelease.None)))))
                 => (true, tuple.Initializer),
             _ => (false, null),
         };

@@ -150,6 +150,10 @@ internal static partial class BodyEmitter
             {
                 writeBacks.AddRange(Held(method, body, spell, holder, owing));
                 EmitWrapped(writeBacks, 0, () => EmitBlock(body, owing, diagnostics), owing);
+                foreach(var parameter in method.ParametersList)
+                {
+                    _ = replacedTasks?.Remove(parameter);
+                }
             }));
         }
         finally
@@ -211,13 +215,13 @@ internal static partial class BodyEmitter
             held.Add((flag, DropInsertion.EndChain(name, type, blockingAwaits, constructionReceiver)));
         }
 
+        held.AddRange(DeclareReplacedParameters(method, body, writer));
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
-            var name = LocalNames.ParameterCell(parameter) is { } cell
-                ? $"{cell}.Value"
-                : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-            held.Add((flag, ConstructionLowering.Guard(parameter, CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
+            held.Add((flag, LifetimeLowering.Active.TaskOf(parameter) is { } task
+                ? TaskReleases.Held(slot(parameter), parameter.Type, task, !AwaitsReleases)
+                : ConstructionLowering.Guard(parameter, slot(parameter), parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
         }
 
         if(owner is not null)
@@ -230,6 +234,13 @@ internal static partial class BodyEmitter
         }
 
         return held;
+
+        string slot(Parameter parameter)
+        {
+            return CapturedReceivers.ParameterRead(parameter) ?? (LocalNames.ParameterCell(parameter) is { } cell
+                ? $"{cell}.Value"
+                : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name));
+        }
     }
 
     private static void EmitWrapped(
@@ -326,7 +337,6 @@ internal static partial class BodyEmitter
                 var later = Remainder(statements, i + 1);
                 var release = LifetimeLowering.ReleaseOf(declaration, later, awaitFollows);
                 var replaced = atExit(() => DeclareReplacedTasks(declaration, later, release, writer));
-                List<(string?, string)> owing = replaced is null ? [] : [(null, replaced)];
                 if(release is not LifetimeRelease.None)
                 {
                     string? guard;
@@ -337,7 +347,7 @@ internal static partial class BodyEmitter
                     }
 
                     var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later), absentable: declaration.Initializer is null));
-                    EmitWrapped([.. owing, (guard, ended)], 0, () =>
+                    EmitWrapped([.. replaced, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
                         EndInitializerLoans(declaration.Initializer, writer);
@@ -355,9 +365,9 @@ internal static partial class BodyEmitter
 
                 EndInitializerLoans(declaration.Initializer, writer);
                 EmitSettled(writer);
-                if(replaced is not null)
+                if(replaced.Count > 0)
                 {
-                    EmitWrapped(owing, 0, () => emitFrom(i + 1), writer);
+                    EmitWrapped(replaced, 0, () => emitFrom(i + 1), writer);
                     _ = replacedTasks?.Remove(declaration.Local);
                     return;
                 }

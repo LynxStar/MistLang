@@ -35,7 +35,7 @@ internal sealed class AsyncCallGraph
         foreach(var source in bodies.Where(source => source.Member is Method))
         {
             var method = (Method)source.Member!;
-            if(AsyncPromotion.CanPromote(method) && !IsSpecial(method) && source.Root is Block body && ReleasesTask(body))
+            if(AsyncPromotion.CanPromote(method) && !IsSpecial(method) && source.Root is Block body && ReleasesTask(body, method))
             {
                 _ = Promoted.Add(method);
             }
@@ -114,13 +114,19 @@ internal sealed class AsyncCallGraph
     }
 
     // A special member completes a followed holder where it stands, so a synchronous delegate may still reach it.
-    private static bool ReleasesTask(Block body, bool special = false)
+    private static bool ReleasesTask(Block body, Method? method, bool special = false)
     {
         var lifetimes = LocalLifetimes.Plan(body);
         return DropInsertion.ReleasedBindings(body, lifetimes).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type) && !(special && lifetimes.TaskOf(binding.Local) is not null))
             || OwnNodes(body).Any(node => node is ExpressionStatement { Expression: not InvocationExpression { InAsyncContext: false } and var discarded }
                 && DropInsertion.IsDiscardedTask(discarded))
-            || (!special && ReleasesTarget(body, lifetimes));
+            || (!special && (ReleasesTarget(body, lifetimes) || (method is not null && ReleasesParameter(body, method))));
+    }
+
+    private static bool ReleasesParameter(Block body, Method method)
+    {
+        return method.ParametersList.Exists(parameter => TaskHolders.Following(parameter, body) is not null) && LocalLifetimes.Plan(body, method) is var lifetimes
+            && method.ParametersList.Exists(parameter => lifetimes.TaskOf(parameter) is not null && lifetimes.ReleaseOf(parameter) is not LifetimeRelease.None);
     }
 
     private static bool ReleasesTarget(Block body, LifetimePlan lifetimes)
@@ -147,7 +153,7 @@ internal sealed class AsyncCallGraph
             Register(AsyncConstruction.Chained(constructor), caller);
         }
 
-        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null } or AsyncBlockExpression) && ReleasesTask(body, IsSpecial(caller)))
+        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null } or AsyncBlockExpression) && ReleasesTask(body, caller as Method, IsSpecial(caller)))
         {
             _ = Promoted.Add(caller);
         }

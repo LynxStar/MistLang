@@ -1,7 +1,9 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -9,7 +11,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// <summary>
 /// The holders whose scope awaits the task they hold at its end (structured-concurrency 7.4), rather than the task one
 /// initializer gave them. A path that hands the task on, or returns it, leaves nothing owed until another is stored. A task
-/// something may have read is owed only while it runs, because its reader saw its fault.
+/// something may have read is owed only while it runs, because its reader saw its fault. A task passed in stays its caller's
+/// (7.7), so a parameter owes only one the body stores in it.
 /// </summary>
 internal static class TaskHolders
 {
@@ -21,14 +24,21 @@ internal static class TaskHolders
             return null;
         }
 
-        return declaration.Initializer is not { } initializer ? Reading(local, scope)
-            : IsHandedOn(local, scope) ? Reading(local, scope, IsStarted(initializer))
+        return declaration.Initializer is not { } initializer ? Reading(local, local.Type, scope)
+            : IsHandedOn(local, scope) ? Reading(local, local.Type, scope, IsStarted(initializer))
             : null;
     }
 
     public static HeldTask? Following(LocalVariable target, Expression element, object scope)
     {
-        return Holds(target) ? Reading(target, scope, IsStarted(element)) : null;
+        return Holds(target) ? Reading(target, target.Type, scope, IsStarted(element)) : null;
+    }
+
+    public static HeldTask? Following(Parameter parameter, object body)
+    {
+        return parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
+            && TaskResult.IsTask(OptionalUnion.InnerType(parameter.Type) ?? parameter.Type) && IsAssigned(parameter, body)
+                ? Reading(parameter, parameter.Type, body) : null;
     }
 
     public static bool HoldsFromDeclaration(LocalVariable local)
@@ -52,14 +62,31 @@ internal static class TaskHolders
             ? deconstruction.Targets.Zip(tuple.Elements) : [];
     }
 
-    public static bool Names(object node, LocalVariable local)
+    public static bool Names(object node, object holder)
     {
-        return node is LocalReferenceExpression reference && ReferenceEquals(reference.Local, local);
+        return node is LocalReferenceExpression { Local: var local } && (ReferenceEquals(local, holder) || (holder is Parameter && ReferenceEquals(local.Parameter, holder)));
     }
 
-    private static HeldTask? Reading(LocalVariable local, object scope, bool started = true)
+    public static bool IsTaskReference(IMistType type)
     {
-        return started && !MayBeRead(local, scope) ? HeldTask.Unread : HoldsValueTask(local.Type) ? null : HeldTask.Read;
+        return TaskResult.IsTask(OptionalUnion.InnerType(type) ?? type) && !HoldsValueTask(type);
+    }
+
+    public static IEnumerable<Expression> LentAt(object node, object holder)
+    {
+        var (arguments, parameters) = node switch
+        {
+            InvocationExpression call => (call.Arguments, call.Parameters),
+            NewExpression { Constructor: { } constructor } creation => (creation.Arguments, constructor.ParametersList),
+            _ => ([], null),
+        };
+        return arguments.Where((argument, index) => Names(argument, holder)
+            && parameters is not null && index < parameters.Count && parameters[index].Modifier.Direction is ByRefDirection.Ref);
+    }
+
+    private static HeldTask? Reading(object holder, IMistType type, object scope, bool started = true)
+    {
+        return started && !MayBeRead(holder, scope) ? HeldTask.Unread : HoldsValueTask(type) ? null : HeldTask.Read;
     }
 
     private static bool Holds(LocalVariable local)
@@ -67,9 +94,9 @@ internal static class TaskHolders
         return !local.IsRef && TaskResult.Awaits(local.Type) && !LocalLifetimes.IsTracked(local.Type);
     }
 
-    private static bool IsAssigned(LocalVariable local, object scope)
+    private static bool IsAssigned(object holder, object scope)
     {
-        return BodyWalker.DescendantsAndSelf(scope).Any(node => node is AssignmentExpression assignment && Names(assignment.Target, local));
+        return BodyWalker.DescendantsAndSelf(scope).Any(node => node is AssignmentExpression assignment && Names(assignment.Target, holder));
     }
 
     private static bool IsHandedOn(LocalVariable local, object scope)
@@ -77,7 +104,7 @@ internal static class TaskHolders
         return PurityJudge.ScopeNodes(scope).SelectMany(RelevantHandoffs.Of).Any(handoff => Names(handoff.Operands[handoff.Index], local));
     }
 
-    private static bool MayBeRead(LocalVariable local, object scope)
+    private static bool MayBeRead(object holder, object scope)
     {
         var settled = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach(var node in PurityJudge.ScopeNodes(scope))
@@ -98,6 +125,6 @@ internal static class TaskHolders
             }
         }
 
-        return BodyWalker.DescendantsAndSelf(scope).Any(node => Names(node, local) && !settled.Contains(node));
+        return BodyWalker.DescendantsAndSelf(scope).Any(node => Names(node, holder) && !settled.Contains(node));
     }
 }

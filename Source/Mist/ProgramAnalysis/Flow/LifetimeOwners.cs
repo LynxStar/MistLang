@@ -103,6 +103,11 @@ internal sealed class LifetimeOwners
                 owners.Enter(parameter, root);
             }
 
+            foreach(var parameter in method.ParametersList.Where(parameter => owners.Follow(parameter, TaskHolders.Following(parameter, root), root)))
+            {
+                owners.Entered.Add(parameter);
+            }
+
             if(method is Constructor constructor && holder is not null)
             {
                 foreach(var field in holder.FieldsList.Where(field => field.Modifiers.IsStatic == constructor.Modifiers.IsStatic && ReplacementLifetimes.Ends(field.Type)))
@@ -147,7 +152,7 @@ internal sealed class LifetimeOwners
         {
             if(node is ForStatement { Initializer: LocalDeclarationStatement initializer } loop)
             {
-                owners.Follow(initializer.Local, TaskHolders.Following(initializer, loop), loop);
+                _ = owners.Follow(initializer.Local, TaskHolders.Following(initializer, loop), loop);
                 owners.Declare(initializer, loop);
             }
 
@@ -205,6 +210,11 @@ internal sealed class LifetimeOwners
                     {
                         _ = owners.aliasable.Add(parameter);
                         owners.homes[parameter] = function.Body;
+                    }
+
+                    foreach(var parameter in function.Function.ParametersList)
+                    {
+                        _ = owners.Follow(parameter, TaskHolders.Following(parameter, function.Body), function.Body);
                     }
 
                     break;
@@ -318,7 +328,7 @@ internal sealed class LifetimeOwners
         return owner switch
         {
             LocalVariable local => LocalLifetimes.IsTracked(local.Type) || LocalLifetimes.IsRelevant(local.Type) || TaskResult.Awaits(local.Type),
-            Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
+            Parameter parameter => LocalLifetimes.IsTracked(parameter.Type) || TaskResult.Awaits(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type),
             _ => ReferenceEquals(owner, BodyView.ThisRoot),
@@ -384,7 +394,7 @@ internal sealed class LifetimeOwners
         {
             if(statement is LocalDeclarationStatement declaration)
             {
-                Follow(declaration.Local, TaskHolders.Following(declaration, block), block);
+                _ = Follow(declaration.Local, TaskHolders.Following(declaration, block), block);
                 Declare(declaration, block);
             }
             else if(statement is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } deconstruction
@@ -392,7 +402,7 @@ internal sealed class LifetimeOwners
             {
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
-                    Follow(deconstruction.Targets[i], TaskHolders.Following(deconstruction.Targets[i], tuple.Elements[i], block), block);
+                    _ = Follow(deconstruction.Targets[i], TaskHolders.Following(deconstruction.Targets[i], tuple.Elements[i], block), block);
                     if(Owns(deconstruction.Targets[i]))
                     {
                         homes[deconstruction.Targets[i]] = block;
@@ -403,14 +413,16 @@ internal sealed class LifetimeOwners
         }
     }
 
-    private void Follow(LocalVariable local, HeldTask? held, object home)
+    private bool Follow(object holder, HeldTask? held, object home)
     {
-        if(held is { } followed)
+        if(held is not { } followed)
         {
-            tasks[local] = followed;
-            _ = aliasable.Add(local);
-            homes[local] = home;
+            return false;
         }
+
+        tasks[holder] = followed;
+        homes[holder] = home;
+        return aliasable.Add(holder);
     }
 
     private void Declare(LocalDeclarationStatement declaration, object home)

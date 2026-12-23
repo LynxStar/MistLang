@@ -241,7 +241,7 @@ internal static class SlotBridgeEmitter
         if(answer is not { Member: { } source } || !SlotLift.ErasesResult(Result(slot)) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
             || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
             || (!qualified && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is not null)
-            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
+            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(type, slot, source, substitution, inherited)))
         {
             return;
         }
@@ -258,7 +258,7 @@ internal static class SlotBridgeEmitter
         var (type, _, _, substitution, fillers, bridged) = closing;
         if(!UnionSpecialization.Specializes(slot) || Answer(closing, slot) is not { Member: { ImplementedClosing: null } source }
             || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-            || !ImplementsImplicitly(slot, source, substitution, ConformanceAnswers.SourceClosing(source, fillers, type)))
+            || !ImplementsImplicitly(type, slot, source, substitution, ConformanceAnswers.SourceClosing(source, fillers, type)))
         {
             return;
         }
@@ -296,9 +296,9 @@ internal static class SlotBridgeEmitter
             && SlotLift.Reached(closing.Conformer).Any(listed => ContextKeys.Same(listed, closing.Type));
     }
 
-    private static bool ImplementsImplicitly(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
+    private static bool ImplementsImplicitly(ConcreteType conformer, Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
     {
-        return answer.Modifiers.Accessibility == Accessibility.Public
+        return answer.Modifiers.Accessibility == Accessibility.Public && !MemberAccessibility.Confines(answer, conformer)
             && Declared(slot.ReturnType, SlotSignatures.Closing(slot, answer, substitution)) == Spelled(answer.ReturnType, inherited)
             && OverloadNames.Spelled(slot) == OverloadNames.Spelled(answer)
             && !AsyncPromotion.IsPromoted(answer)

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -41,14 +42,9 @@ internal static partial class ConstructorWitnesses
             : [];
     }
 
-    public static IEnumerable<ConstructorFactoryWitness> ReadsForCreation(IMistType type)
+    internal static IEnumerable<ConstructorInput> DefaultInputs(IMistType type)
     {
-        return Factories(CreationInputs(type));
-    }
-
-    public static IEnumerable<ConstructorFactoryWitness> ReadsForDefault(IMistType type)
-    {
-        return Factories(DefaultInputs(ClosedProduct(type), []));
+        return DefaultInputs(ClosedProduct(type), [], nested: false);
     }
 
     internal static IEnumerable<ConstructorInput> ArgumentInputs(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
@@ -67,8 +63,28 @@ internal static partial class ConstructorWitnesses
             .Where(factory => !IsNativeAbstractParameter(factory.Parameter));
     }
 
+    internal static bool BuildsInStaticStorage(ConcreteType declaration)
+    {
+        return Stored(declaration).Count > 0 && (StaticStorage(declaration).Any(body => BodyEmitter.ReadsStoredFactories(body, declaration))
+            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Select(ancestor => ancestor.Definition)
+                .Any(ancestor => StaticStorage(ancestor)
+                    .Concat(ancestor.MethodsList.Where(method => method.Modifiers.IsStatic).Select(method => method.Body))
+                    .OfType<object>().Any(body => BodyEmitter.ReadsStoredFactories(body, ancestor)))));
+    }
+
+    private static IEnumerable<object> StaticStorage(ConcreteType declaration)
+    {
+        return declaration.FieldsList.Where(field => field.Modifiers.IsStatic).Select(object? (field) => field.Initializer)
+            .Concat(declaration.PropertiesList.Where(property => property.Modifiers.IsStatic).SelectMany(property => new object?[]
+            {
+                property.Initializer, property.Getter?.Body, property.Getter?.ExpressionBody, property.Setter?.Body, property.Setter?.ExpressionBody,
+            }))
+            .Concat(declaration.ConstructorsList.Where(constructor => constructor.Modifiers.IsStatic).Select(constructor => constructor.Body))
+            .OfType<object>();
+    }
+
     private static IEnumerable<ConstructorInput> Inputs(
-        IReadOnlyList<ConstructorFactoryWitness> witnesses, TypeSubstitution substitution, HashSet<string> visiting)
+        IReadOnlyList<ConstructorFactoryWitness> witnesses, TypeSubstitution substitution, HashSet<string> visiting, bool nested = false)
     {
         foreach(var witness in witnesses)
         {
@@ -78,12 +94,12 @@ internal static partial class ConstructorWitnesses
                 var factory = IsNativeAbstractParameter(parameter) ? Select(parameter, signature) : forwarded;
                 if(factory is not null)
                 {
-                    yield return new ConstructorInput(parameter, factory);
+                    yield return new ConstructorInput(parameter, factory, nested);
                 }
             }
             else if(Defaultability.DeclarationOf(product) is { } declaration && visiting.Add(FactoryKey(product, signature)))
             {
-                foreach(var input in ProductInputs(product, DefaultWitnesses.ConstructionOf(declaration), visiting))
+                foreach(var input in ProductInputs(product, DefaultWitnesses.ConstructionOf(declaration), visiting, nested: true))
                 {
                     yield return input;
                 }
@@ -93,11 +109,11 @@ internal static partial class ConstructorWitnesses
         }
     }
 
-    private static IEnumerable<ConstructorInput> DefaultInputs(IMistType type, HashSet<string> visiting)
+    private static IEnumerable<ConstructorInput> DefaultInputs(IMistType type, HashSet<string> visiting, bool nested)
     {
         if(type is TypeParameter parameter)
         {
-            yield return new ConstructorInput(parameter);
+            yield return new ConstructorInput(parameter, Nested: nested);
             yield break;
         }
 
@@ -107,7 +123,7 @@ internal static partial class ConstructorWitnesses
             yield break;
         }
 
-        foreach(var input in ProductInputs(type, DefaultWitnesses.Of(declaration), visiting))
+        foreach(var input in ProductInputs(type, DefaultWitnesses.Of(declaration), visiting, nested))
         {
             yield return input;
         }
@@ -116,12 +132,17 @@ internal static partial class ConstructorWitnesses
     }
 
     private static IEnumerable<ConstructorInput> ProductInputs(
-        IMistType product, IReadOnlyList<TypeParameter> defaults, HashSet<string> visiting)
+        IMistType product, IReadOnlyList<TypeParameter> defaults, HashSet<string> visiting, bool nested = false)
     {
         var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
-        return Inputs(RequiredBy(product), closing, visiting).Concat(defaults.SelectMany(parameter =>
-            DefaultInputs(ClosedProduct(closing.Apply(parameter, interner: null)), visiting)));
+        return Inputs(RequiredBy(product), closing, visiting, nested).Concat(defaults
+            .Select(parameter => ClosedProduct(closing.Apply(parameter, interner: null)))
+            .SelectMany(argument => DefaultInputs(argument, visiting, nested || argument is not TypeParameter)));
     }
 }
 
-internal readonly record struct ConstructorInput(TypeParameter Parameter, ConstructorFactoryWitness? Factory = null);
+/// <summary>
+/// A hidden value the emitted C# reads to build a product. A <paramref name="Nested"/> one is read inside a lambda the
+/// backend writes, where a struct's own field is out of reach.
+/// </summary>
+internal readonly record struct ConstructorInput(TypeParameter Parameter, ConstructorFactoryWitness? Factory = null, bool Nested = false);

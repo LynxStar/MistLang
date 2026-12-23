@@ -322,7 +322,11 @@ internal static partial class BodyEmitter
 
             if(statements[i] is LocalDeclarationStatement declaration)
             {
-                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
+                var later = Remainder(statements, i + 1);
+                var release = LifetimeLowering.ReleaseOf(declaration, later, awaitFollows);
+                var replaced = atExit(() => DeclareReplacedTasks(declaration, later, release, writer));
+                List<(string?, string)> owing = replaced is null ? [] : [(null, replaced)];
+                if(release is not LifetimeRelease.None)
                 {
                     string? guard;
                     using(Evaluating(declaration))
@@ -331,14 +335,15 @@ internal static partial class BodyEmitter
                         guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     }
 
-                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, statements.Skip(i + 1))));
-                    EmitWrapped([(guard, ended)], 0, () =>
+                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later)));
+                    EmitWrapped([.. owing, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
                         EndInitializerLoans(declaration.Initializer, writer);
                         EmitSettled(writer);
                         emitFrom(i + 1, held: declaration.Local);
                     }, writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
                     return;
                 }
 
@@ -349,6 +354,13 @@ internal static partial class BodyEmitter
 
                 EndInitializerLoans(declaration.Initializer, writer);
                 EmitSettled(writer);
+                if(replaced is not null)
+                {
+                    EmitWrapped(owing, 0, () => emitFrom(i + 1), writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
+                    return;
+                }
+
                 continue;
             }
 
@@ -424,7 +436,7 @@ internal static partial class BodyEmitter
         if(scope is ExpressionStatement statement && EndedValues.Discard(task) is not DiscardedLifetime.Scope)
         {
             held = TemporaryName();
-            type = ConditionalLowering.DeclareStarted((CoalesceExpression)Operands.Unwrapped(task), name, writer);
+            type = ConditionalLowering.DeclareStarted(Operands.Unwrapped(task), name, writer);
             EmitStatement(statement, writer, diagnostics);
         }
         else
@@ -1185,6 +1197,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case MemberAccessExpression read when DemandedVariant(read) is { } demanded:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {demanded})");
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
@@ -1388,7 +1406,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
-                if(EmitCapturedRebind(assignment, writer, diagnostics))
+                if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
                     break;
                 }
@@ -2857,7 +2875,11 @@ internal static partial class BodyEmitter
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
-        var target = constructionFactory is not null
+        var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
+            && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
+        var target = creatingMethod is not null
+            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
@@ -2868,7 +2890,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        var callsFactory = constructionFactory is not null || constraintFactory;
+        var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
         if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {

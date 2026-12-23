@@ -116,7 +116,7 @@ internal sealed class StampRepresentation : IDisposable
                 || ConstructorWitnesses.Stored(declaration).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter))));
     }
 
-    internal static bool Holds(IMistType type, Func<IMistType, bool> keeps)
+    internal static bool Holds(IMistType type, Func<IMistType, bool> keeps, bool inherited = false)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<IMistType>([type]);
@@ -139,6 +139,11 @@ internal sealed class StampRepresentation : IDisposable
             foreach(var field in layout.Fields)
             {
                 pending.Push(field.Type);
+            }
+
+            if(inherited && layout.BaseType is { } baseType)
+            {
+                pending.Push(baseType);
             }
         }
 

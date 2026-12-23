@@ -33,6 +33,12 @@ internal static class TaskCombinators
         used = true;
     }
 
+    public static string Replacing()
+    {
+        used = true;
+        return $"{TypeNames.Of("MistTasks")}.Replacing";
+    }
+
     public static bool Combines(Method callee)
     {
         return callee is { Name: "WhenAll" or "WhenAny", ParametersList.Count: 1 }
@@ -100,6 +106,32 @@ internal static class TaskCombinators
             {
                 writer.WriteLine(
                     $"return {TypeNames.Of("System.Threading.Tasks.TaskExtensions")}.Unwrap({TypeNames.Of("System.Threading.Tasks.Task")}.WhenAny(tasks));");
+            }
+
+            var pending = TypeNames.Of("System.Threading.Tasks.Task");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static T Replacing<T>(T value, T old, {TypeNames.Of("System.Collections.Generic.List")}<{pending}> replaced, {TypeNames.Of("System.Func")}<T, {pending}> task, bool read)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (task(old) is { } pending && !(read && pending.IsCompleted))");
+                using(writer.Block())
+                {
+                    writer.WriteLine("lock (replaced)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("if (replaced.Count == replaced.Capacity)");
+                        using(writer.Block())
+                        {
+                            writer.WriteLine("_ = replaced.RemoveAll(static task => task.IsCompletedSuccessfully);");
+                        }
+
+                        writer.WriteBlankLine();
+                        writer.WriteLine("replaced.Add(pending);");
+                    }
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine("return value;");
             }
 
             writer.WriteBlankLine();

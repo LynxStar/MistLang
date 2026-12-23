@@ -109,10 +109,10 @@ internal static class SlotBridgeEmitter
     }
 
     /// <summary>
-    /// A base class's qualified member whose own forwarder C# already matches stays with C#'s interface mapping, where a
-    /// public member of the deriving type comes first, as it does for a slot whose type is not erased. A lifted slot the
-    /// deriving type refills names another C# interface, which the base class's forwarder does not implement. A base class
-    /// that lists the closing of a required erased slot itself keeps its qualified member as the answer.
+    /// A base class's qualified member whose own forwarder C# already matches stays with C#'s interface mapping, as it does
+    /// for a slot whose type is not erased. A lifted slot the deriving type refills names another C# interface, which the
+    /// base class's forwarder does not implement. A base class that lists the closing of a required erased slot itself keeps
+    /// its qualified member as the answer.
     /// </summary>
     private static bool IsLeftToBaseClass(ConcreteType type, IMistType reached, Method slot, Method qualified, TypeSubstitution substitution)
     {

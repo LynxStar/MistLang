@@ -210,14 +210,7 @@ internal static partial class BodyEmitter
             held.Add((flag, DropInsertion.EndChain(name, type, blockingAwaits, constructionReceiver)));
         }
 
-        var released = DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active);
-        foreach(var parameter in method.ParametersList.Where(parameter => LifetimeLowering.Active.FlagsOnlyReplacement(parameter)
-            && !released.Exists(ended => ReferenceEquals(ended.Parameter, parameter))))
-        {
-            _ = LifetimeLowering.EnterFlag(parameter, writer);
-        }
-
-        foreach(var (parameter, release) in released)
+        foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             var name = LocalNames.ParameterCell(parameter) is { } cell
@@ -327,7 +320,6 @@ internal static partial class BodyEmitter
                 }
             }
 
-            LifetimeLowering.FlagReplaced(statements[i], writer);
             if(statements[i] is LocalDeclarationStatement declaration)
             {
                 if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
@@ -352,14 +344,7 @@ internal static partial class BodyEmitter
 
                 using(Evaluating(declaration))
                 {
-                    if(LifetimeLowering.Active.FlagsOnlyReplacement(declaration.Local))
-                    {
-                        _ = LifetimeLowering.Declare(declaration, LifetimeRelease.None, writer, diagnostics, awaitFollows);
-                    }
-                    else
-                    {
-                        EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
-                    }
+                    EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
                 }
 
                 EndInitializerLoans(declaration.Initializer, writer);

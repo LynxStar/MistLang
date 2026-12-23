@@ -54,9 +54,15 @@ internal static class StoredDefaults
         var definition = (receiver as ConstructedType)?.Definition ?? receiver;
         var entries = InScope.Where(entry => ReferenceEquals(entry.Receiver, definition) && ReferenceEquals(entry.Restated.Method, selected.SourceDeclaration ?? selected)
             && (closing is null || ContextKeys.Same(substitution.Apply(entry.Restated.Closing, interner: null), closing))
-            && (entry.Restated.CalledFrom is not { } callers || callers.Any(caller => ReferenceEquals(caller, BodyEmitter.ImplicitWriter)))
-            && !ConstructionLowering.TracksAbstractDispatch(entry.Restated.Method)).Select(entry => entry.Member).Distinct().ToList();
-        return entries is [var only] ? only : null;
+            && (entry.Restated.CalledFrom is null || IsKeptForWriter(entry))
+            && !ConstructionLowering.TracksAbstractDispatch(entry.Restated.Method)).ToList();
+        var answering = entries.Exists(IsKeptForWriter) ? entries.FindAll(IsKeptForWriter) : entries;
+        return answering.Select(entry => entry.Member).Distinct().ToList() is [var only] ? only : null;
+    }
+
+    private static bool IsKeptForWriter(Entry entry)
+    {
+        return entry.Restated.CalledFrom?.Any(caller => ReferenceEquals(caller, BodyEmitter.ImplicitWriter)) == true;
     }
 
     public static Entry? Restated(Method method, MemberType? owner, IMistType? closing = null)

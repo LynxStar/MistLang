@@ -169,22 +169,32 @@ public sealed class RestatedDefaultStorageTests
         Assert.Contains($"Leaf.{QualifiedCall.HiddenName(root)}(@this)", writer.ToString(), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AnInheritedBodysCallOfADefaultOnThis_LendsTheDerivedStructsStorage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInheritedBodysCallOfADefaultOnThis_LendsTheDerivedStructsStorage(bool rivalled)
     {
         var (shape, twice, structure) = AsyncChild(qualified: false, asyncDefault: false, writes: true, plain: true);
+        twice.ParametersList.Add(new Parameter("by", shape.Integer));
         var reader = CloneFragments.Method(structure, "Reader", shape.Integer,
-            DeclarationFragments.Returning(CloneFragments.Call(twice, new ThisExpression(HandBuiltModel.Node(), structure), 40)), DeclarationFragments.Public with { IsAsync = true });
+            DeclarationFragments.Returning(CloneFragments.Call(twice, new ThisExpression(HandBuiltModel.Node(), structure), 40, HandBuiltModel.Literal(shape.Integer, 1L))),
+            DeclarationFragments.Public with { IsAsync = true });
         var leaf = new StructType("Leaf", "Refusal", null, null, null) { BaseType = structure };
+        if(rivalled)
+        {
+            leaf.BaseAbstractTypes.Add((AbstractType)twice.DeclaringType!);
+            _ = CloneFragments.Method(leaf, "Twice", shape.Integer, twice.Body, parameters: new Parameter("by", shape.Text));
+        }
+
         using var signatures = Entered(shape, structure, leaf);
         using var promotion = AsyncPromotion.Enter(shape.Fragment.Built.Model);
         var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
 
         MethodEmitter.Emit(reader, emitReadonly: false, writer, diagnostics, leaf);
 
-        var restated = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => ReferenceEquals(entry.Method, twice));
+        var restated = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => ReferenceEquals(entry.Method, twice) && entry.GeneratedName is not null);
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains($"return Leaf.{restated.GeneratedName}(@this);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"return Leaf.{restated.GeneratedName}(@this, 1);", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Theory]

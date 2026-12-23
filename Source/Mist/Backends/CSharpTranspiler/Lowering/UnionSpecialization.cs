@@ -623,6 +623,13 @@ internal sealed partial class UnionSpecialization
             return carried.Of(type).Any(parameter => widths.ContainsKey(TypeParameterReach.Declared(parameter)));
         }
 
+        // The copies of a specialized type each close a type nested in it, so no copy of a method stands where that type is open.
+        IEnumerable<TypeParameter> left(Method method, IReadOnlyList<IMistType> arguments)
+        {
+            return TypeParameterReach.Copied(method.DeclaringType, arguments).Concat(arguments.SelectMany(TypeParameterReach.Spelled)
+                .Where(parameter => typeOwners.TryGetValue(TypeParameterReach.Declared(parameter), out var owner) && types.ContainsKey(owner)));
+        }
+
         HashSet<string> seen(object declaration)
         {
             if(!seenByDeclaration.TryGetValue(declaration, out var names))
@@ -666,7 +673,7 @@ internal sealed partial class UnionSpecialization
         void admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             if(!methods.TryGetValue(method, out var list)
-                || TypeParameterReach.Copied(method.DeclaringType, closing).Count > 0
+                || left(method, closing).Any()
                 || !seen(method).Add(Name(method, closing)))
             {
                 return;
@@ -703,7 +710,7 @@ internal sealed partial class UnionSpecialization
         }
 
         var reaching = calls.Where(call => methods.ContainsKey(call.Method))
-            .Select(call => (Call: call, Parameters: TypeParameterReach.Copied(call.Method.DeclaringType, call.Arguments).Select(TypeParameterReach.Declared).ToHashSet()))
+            .Select(call => (Call: call, Parameters: left(call.Method, call.Arguments).Select(TypeParameterReach.Declared).ToHashSet()))
             .Where(entry => entry.Parameters.Count > 0)
             .ToList();
 

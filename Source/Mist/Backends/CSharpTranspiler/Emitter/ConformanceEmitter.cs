@@ -16,23 +16,13 @@ internal static class ConformanceEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, VariadicUseRegistry? uses = null)
     {
-        var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
-
-        var own = type.ConformancesList.Where(conformance => reached.Add(TypeNameEmitter.Emit(conformance.AbstractType))).SelectMany(conformance => conformance.Mappings);
-
-        foreach(var mapping in own.Concat(AbsorbedAbstracts.InheritedMappings(type)))
+        foreach(var mapping in Written(type))
         {
-            if((mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
-                || (mapping is PropertyMapping keyed && ClosingProperties.IsKeyed(keyed.Target)))
-            {
-                continue;
-            }
-
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(mapping.Declarer, type) ?? mapping.Declarer);
 
             switch(mapping)
             {
-                case MethodMapping method when IsDeclared(method):
+                case MethodMapping method:
                     foreach(var width in TypeEmitter.RestatedWidths(method.Target, uses, type))
                     {
                         using var specialized = width?.Enter();
@@ -51,6 +41,16 @@ internal static class ConformanceEmitter
                     break;
             }
         }
+    }
+
+    /// <summary>The mappings the type answers with an explicit member of its own, rather than through a dispatcher.</summary>
+    public static IEnumerable<MemberMapping> Written(ConcreteType type)
+    {
+        var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
+        return type.ConformancesList.Where(conformance => reached.Add(TypeNameEmitter.Emit(conformance.AbstractType))).SelectMany(conformance => conformance.Mappings)
+            .Concat(AbsorbedAbstracts.InheritedMappings(type))
+            .Where(mapping => mapping is MethodMapping method ? !AbstractDispatch.Dispatches(type, method) && IsDeclared(method)
+                : mapping is not PropertyMapping property || !ClosingProperties.IsKeyed(property.Target));
     }
 
     private static void EmitMethod(

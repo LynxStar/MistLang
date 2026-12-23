@@ -120,12 +120,54 @@ internal sealed class Origins
             LocalReferenceExpression local => OfLocal(local.Local),
             ThisExpression => This,
             FieldReferenceExpression field => Through(This, field.Field, thisType),
-            MemberAccessExpression { Member: FieldResult found } access => Through(Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
+            MemberAccessExpression { Member: FieldResult found } access => Through(
+                OwnedTypes.IsValue(found.Field.Type) ? OfStorage(access.Receiver) : Of(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
             MemberAccessExpression { Member: EnumMemberResult } variant => IsUnchangeable(variant.Type) ? Origin.Own : Origin.External,
             BackingFieldReferenceExpression backing => Through(This, backing.Property),
             IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
             _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
+    }
+
+    /// <summary>
+    /// Whose the elements of a tuple are, which <see cref="Of(Expression)"/> cannot say: a tuple copied by value may still
+    /// hold objects the scope does not own, so storing it asks that question and reading an element asks this one.
+    /// </summary>
+    public Origin OfStorage(Expression expression)
+    {
+        if(!HoldsElements(expression.Type))
+        {
+            return Of(expression);
+        }
+
+        return expression switch
+        {
+            LocalReferenceExpression local => OfLocal(local.Local, asStorage: true),
+            FieldReferenceExpression field => ThroughStorage(This, field.Field, thisType),
+            MemberAccessExpression { Member: FieldResult found } access => ThroughStorage(OfStorage(access.Receiver), found.Field, HolderTypeOf(access.Receiver)),
+            BackingFieldReferenceExpression { Property.Modifiers.IsStatic: false } => This,
+            IndexExpression { Indexer: null } element => Of(element.Receiver),
+            InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true }
+                or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
+                or PropertyReferenceExpression { Property.Modifiers.IsRef: true } => OfReferent(expression),
+            InvocationExpression or PropertyReferenceExpression or MemberAccessExpression { Member: PropertyResult }
+                or ExtensionPropertyAccessExpression or IndexExpression => Origin.Own,
+            ImplicitConversionExpression { Operator: null } conversion => OfStorage(conversion.Operand),
+            AssignmentExpression assignment => OfStorage(assignment.Value),
+            CoalesceExpression coalesce => Worst(OfStorage(coalesce.Left), OfStorage(coalesce.Right)),
+            SwitchExpression chosen => chosen.Arms.Select(arm => OfStorage(arm.Result)).Aggregate(Origin.Own, Worst),
+            _ => Of(expression),
+        };
+    }
+
+    public static Origin ThroughStorage(Origin holder, Field field, IMistType? holderType)
+    {
+        return HoldsElements(field.Type) && !field.Modifiers.IsStatic ? holder : Through(holder, field, holderType);
+    }
+
+    public static bool HoldsElements(IMistType type)
+    {
+        return OwnedTypes.Unwrapped(type) is ITupleType;
     }
 
     private void KeepFresh()
@@ -237,6 +279,11 @@ internal sealed class Origins
         return !survey.Assigned.Contains(local) && (local.IsReadonly || !survey.Aliased.Contains(local));
     }
 
+    private bool ElementsWritten(LocalVariable local)
+    {
+        return IsClosure && !survey.Own.Contains(local) ? enclosing!.ElementsWritten(local) : survey.ElementsWritten.Contains(local);
+    }
+
     public Origin OfCaptures(object closure)
     {
         if(captures.TryGetValue(closure, out var known))
@@ -270,7 +317,7 @@ internal sealed class Origins
         {
             var captured = node switch
             {
-                LocalReferenceExpression reference when !names.Contains(reference.Local) => OfLocal(reference.Local),
+                LocalReferenceExpression reference when !names.Contains(reference.Local) => OfLocal(reference.Local, asStorage: IsUnchangeable(reference.Local.Type)),
                 ThisExpression or FieldReferenceExpression or PropertyReferenceExpression or BackingFieldReferenceExpression => This,
                 InvocationExpression { Method: { DeclaringType: not null, Modifiers.IsStatic: false } } call when Operands.ReceiverOf(call) is null => This,
                 InvocationExpression { Method: { DeclaringType: null } called } when FunctionOf(called) is { } function => OfCaptures(function, visited),
@@ -463,7 +510,7 @@ internal sealed class Origins
         }
     }
 
-    private Origin RefOrigin(LocalVariable local)
+    private Origin RefOrigin(LocalVariable local, bool asStorage)
     {
         if(!tracingRefOrigins.Add(local))
         {
@@ -472,7 +519,7 @@ internal sealed class Origins
 
         try
         {
-            return ReferentsOf(local).Select(OfReferent).DefaultIfEmpty(Origin.External).Aggregate(Worst);
+            return ReferentsOf(local).Select(referent => OfReferent(referent, asStorage)).DefaultIfEmpty(Origin.External).Aggregate(Worst);
         }
         finally
         {
@@ -536,7 +583,7 @@ internal sealed class Origins
         return (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level ?? method.DeclaredThisTier ?? ThisTier.None;
     }
 
-    private Origin OfLocal(LocalVariable local)
+    private Origin OfLocal(LocalVariable local, bool asStorage = false)
     {
         if(!IsOwnBinding(local))
         {
@@ -547,10 +594,10 @@ internal sealed class Origins
 
             if(capturesAreInputs)
             {
-                return !local.IsRef && IsOwnCopy(local) && ReadableCapture(local) ? Origin.Frozen : Origin.External;
+                return !local.IsRef && IsCopy(local, asStorage) && ReadableCapture(local) && !(asStorage && ElementsWritten(local)) ? Origin.Frozen : Origin.External;
             }
 
-            return enclosing!.OfLocal(local);
+            return enclosing!.OfLocal(local, asStorage);
         }
 
         return local switch
@@ -561,11 +608,11 @@ internal sealed class Origins
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,
             { Ownership: OwnershipKind.Frozen } when survey.Assigned.Contains(local) => Origin.External,
             { Ownership: OwnershipKind.Frozen } => survey.Leased.TryGetValue(local, out var lender) ? Worst(Origin.Frozen, Of(lender)) : Origin.Frozen,
-            { IsRef: true, Parameter: null } => RefOrigin(local),
+            { IsRef: true, Parameter: null } => RefOrigin(local, asStorage),
             { IsRef: true } => Origin.External,
             { Parameter.IsFlattened: true } when local.Type is not ITupleType && survey.Assigned.Contains(local) => Origin.External,
             { Parameter.IsFlattened: true } => local.Type is ITupleType ? Origin.Own : Origin.Frozen,
-            _ when IsOwnCopy(local) => Origin.Own,
+            _ when IsCopy(local, asStorage) => Origin.Own,
             _ when survey.Bindings.TryGetValue(local, out var source) && !survey.Assigned.Contains(local) && !survey.Aliased.Contains(local) =>
                 source.Narrowed ? Origin.External : ThroughHops(Of(source.Scrutinee), source.Hops),
             _ when fresh.Contains(local) => Origin.Own,
@@ -573,7 +620,7 @@ internal sealed class Origins
         };
     }
 
-    public Origin OfReferent(Expression referent)
+    public Origin OfReferent(Expression referent, bool asStorage = false)
     {
         var (byRef, isStatic, receiver) = OriginSurvey.Unwrapped(referent) switch
         {
@@ -586,7 +633,7 @@ internal sealed class Origins
 
         if(!byRef)
         {
-            return Of(referent);
+            return asStorage ? OfStorage(referent) : Of(referent);
         }
 
         if(isStatic || Kind is ScopeKind.Readonly)
@@ -619,9 +666,10 @@ internal sealed class Origins
         return origin;
     }
 
-    private static bool IsOwnCopy(LocalVariable local)
+    private static bool IsCopy(LocalVariable local, bool asStorage)
     {
-        return IsOwnCopy(local.Type) && !(LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local));
+        return (IsOwnCopy(local.Type) || (asStorage && HoldsElements(local.Type)))
+            && !(LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local));
     }
 
     private static bool IsOwnCopy(IMistType type)

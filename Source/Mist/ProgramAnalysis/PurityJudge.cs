@@ -471,7 +471,7 @@ internal static partial class PurityJudge
                 return false;
             }
 
-            return local.IsRef && JudgeWrite(origins.Of(reference), $"'{local.Name}'", reference);
+            return local.IsRef && JudgeWrite(origins.OfStorage(reference), $"'{local.Name}'", reference);
         }
 
         private bool JudgeWrite(Origin holder, string what, Expression at)
@@ -567,7 +567,7 @@ internal static partial class PurityJudge
                 return origins.InitializesStatics(field.DeclaringType) ? Origin.Own : Origin.External;
             }
 
-            return receiver is null ? origins.This : origins.Of(receiver);
+            return receiver is null ? origins.This : origins.OfStorage(receiver);
         }
 
         private Origin HolderOf(Property property, Expression? receiver)

@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -81,6 +82,26 @@ public sealed class SelfClosedBaseTests
         using var operand = SlotReach.OfConverted(grown, "value");
 
         Assert.Equal("value.__default_K", BodyEmitter.ReadDefault(first.Settled));
+    }
+
+    [Fact]
+    public void AClosureOfAnAbsorbedMethod_CapturesTheFactoryAndDefaultOfTheParameterItsClosingFills()
+    {
+        first.ConstraintsList.AddRange([new KeywordConstraint(TypeParameterConstraintKind.Default), new ConstructorConstraint([])]);
+        second.ConstraintsList.AddRange([new KeywordConstraint(TypeParameterConstraintKind.Default), new ConstructorConstraint([])]);
+        var swap = Nested("Swap", Closed(basis, second, first));
+        var zero = Closure(new DefaultExpression(HandBuiltModel.Node(), first));
+        var built = Closure(new NewExpression(HandBuiltModel.Node(), first, [], null, [], null));
+
+        using var inherited = TypeEmitter.Substituting([(ConstructedType)swap.BaseType!]);
+
+        Assert.Equal([second], BodyEmitter.StructDefaultCaptures(zero, swap));
+        Assert.Same(second, Assert.Single(BodyEmitter.StructFactoryCaptures(built, swap)).Parameter);
+    }
+
+    private static LambdaExpression Closure(Expression body)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], body, null, false, new FunctionType([], body.Type));
     }
 
     private StructType Nested(string name, MistType? baseType = null)

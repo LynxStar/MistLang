@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -31,7 +32,7 @@ internal static class ConformanceEmitter
 
             switch(mapping)
             {
-                case MethodMapping method:
+                case MethodMapping method when IsDeclared(method):
                     foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
@@ -60,11 +61,32 @@ internal static class ConformanceEmitter
         var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
         using var copy = TypeEmitter.Copying(contract, mapping.Source, copied);
         var typeParams = MethodEmitter.ForwardingTypeArguments(contract, mapping.Source);
-        var name = $"{interfaceName}.{OverloadNames.Spelled(contract)}";
+        var name = $"{interfaceName}.{(copied is null ? SlotName(mapping) : OverloadNames.Spelled(contract))}";
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
-            $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
+            $"{MappedDefaultCall.Name(type, mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
+    }
+
+    internal static bool IsDeclared(MethodMapping mapping)
+    {
+        return mapping.Target.EnclosingConditions.Count == 0 || Specialized(mapping.Declarer) is not { } closing
+            || OverloadResolution.AdmitsConstraintOverload(mapping.Target, TypeSubstitution.ForReceiver(closing), new());
+    }
+
+    internal static string SlotName(MethodMapping mapping)
+    {
+        var slot = mapping.Target;
+        var declared = slot is { DeclarationNode: { } node, DeclaringType: { } owner }
+            ? owner.MethodsList.Find(method => ReferenceEquals(method.DeclarationNode, node)) ?? slot : slot;
+
+        return UnionSpecialization.CopyOf(slot) is null && Specialized(mapping.Declarer) is { } closing
+            && UnionSpecialization.CollidingName(declared, closing) is { } renamed ? renamed : OverloadNames.Spelled(slot);
+    }
+
+    private static ConstructedType? Specialized(IMistType declarer)
+    {
+        return TypeNameEmitter.Closed(declarer) is ConstructedType closing && UnionSpecialization.NameOf(closing) is not null ? closing : null;
     }
 
     private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)

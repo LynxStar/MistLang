@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -76,6 +77,25 @@ internal sealed class DispatchedUnionDeclarations
         return Run(contract, writesUnion: false, Returning(Literal(integer, 4L)));
     }
 
+    public Method Qualified(MemberType owner)
+    {
+        owner.BaseAbstractTypes.Add(Contract);
+        return Run(owner, writesUnion: true, Returning(Literal(integer, 6L)), closing: Contract);
+    }
+
+    public void DropTaskIn(Method method)
+    {
+        _ = built.Model.RegisterType(new ClassType("Task<>", "Standard", new Scope(null), null, null));
+        built.Model.TaskDrops.RecordDrop(method);
+    }
+
+    public StructType DeclareStruct(string name)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, null) { Assembly = assembly, Modifiers = Public };
+        Register(type);
+        return type;
+    }
+
     public Method SecondSlotOfSibling(bool defaulted, bool framework = false)
     {
         var contract = new AbstractType("IOther", "Probe", null, null, null)
@@ -105,6 +125,7 @@ internal sealed class DispatchedUnionDeclarations
 
     public string Emit(MemberType type)
     {
+        using var promotion = AsyncPromotion.Enter(built.Model);
         using var specialization = Enter();
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
@@ -196,8 +217,8 @@ internal sealed class DispatchedUnionDeclarations
         var method = new Method("Run", integer, [new Parameter("value", inBody || union is null ? parameter : union)], Public)
         {
             DeclaringType = owner,
-            ImplementedClosing = closing,
             Body = body,
+            ImplementedClosing = closing,
         };
         parameter.DeclaringMethod = method;
         method.TypeParametersList.Add(parameter);
@@ -205,7 +226,7 @@ internal sealed class DispatchedUnionDeclarations
         return method;
     }
 
-    private ClassType Declare(string name, Accessibility access)
+    public ClassType Declare(string name, Accessibility access)
     {
         var type = Class(name);
         type.Assembly = assembly;

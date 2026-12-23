@@ -26,6 +26,12 @@ internal static class CopyVisibility
         return Sites(type).All(site => IsEmitted(site) || Exposes(declaring, site));
     }
 
+    public static bool AdmitsInAssembly(MemberType declaring, Method method, IReadOnlyList<IMistType> arguments)
+    {
+        return arguments.SelectMany(Sites).All(site => site.Access is Accessibility.Public or Accessibility.Internal
+            || site.Type is not DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient }) || Admits(declaring, method, arguments);
+    }
+
     public static bool Exposes(MemberType declaring, IMistType type)
     {
         return Sites(type).All(site => Exposes(declaring, site));

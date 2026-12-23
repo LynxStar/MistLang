@@ -121,6 +121,45 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return null;
     }
 
+    public static IMistType? SkippedOwner(MemberType declaring)
+    {
+        for(var copy = UnionSpecialization.Current(); copy is not null;)
+        {
+            if(UnsafeReach.DerivesFrom(copy, declaring))
+            {
+                return null;
+            }
+
+            if(For(copy) is not { } placement)
+            {
+                copy = copy.Enclosing;
+                continue;
+            }
+
+            var enclosing = copy.Enclosing;
+            for(var owner = ((MemberType)copy.Definition).DeclaringType; owner is not null && !ReferenceEquals(owner, placement.Owner); owner = owner.DeclaringType)
+            {
+                var closing = (IMistType?)enclosing ?? owner;
+                if(UnsafeReach.DerivesFrom(closing, declaring))
+                {
+                    return UnsafeReach.ClosedOwner(declaring, closing);
+                }
+
+                enclosing = enclosing?.Enclosing;
+            }
+
+            copy = placement.Construction;
+        }
+
+        return null;
+    }
+
+    public static IEnumerable<IMistType> Exposed(ConstructedType instance, CarrierVisibility.Site site)
+    {
+        var copy = new EmittedCopy(instance, site);
+        return SignatureTypes((MemberType)instance.Definition, exposedOnly: true, copy).Select(type => copy.Substitution.Apply(type, interner: null));
+    }
+
     private static bool NamesFurther(ConstructedType instance, MemberType definition, CarrierVisibility.Site site, FurtherNames further)
     {
         bool named(bool exported, bool widened)
@@ -209,7 +248,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var constraints = UnionSpecialization.Specializes(definition) ? []
             : definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList).OfType<ConstructorConstraint>();
         var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly, copy) ? ConstructorWitnesses.Stored(concrete) : [];
-        return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature))
+        return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature.Append(factory.Parameter)))
             .Concat(definition.NestedTypes.OfType<MemberType>()
                 .Where(nested => !(exposedOnly && IsHidden(definition, nested.Modifiers.Accessibility, copy)) && !UnionSpecialization.Specializes(nested))
                 .SelectMany(nested => ConstructorInputs(nested, exposedOnly, copy)));

@@ -140,7 +140,7 @@ internal static class MethodEmitter
         var promoted = closing is null ? null : PromotedSlot(method, closing);
         if(promoted is { Slot: var awaited } && self is ConcreteType completer)
         {
-            EmitCompletedForm(completer, method, awaited, hidden!, copy, receiver is null && emitReadonly, writer, diagnostics);
+            EmitCompletedForm(completer, method, awaited, hidden!, copy, declared.Accessibility, receiver is null && emitReadonly, writer, diagnostics);
         }
 
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
@@ -160,7 +160,7 @@ internal static class MethodEmitter
 
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(method.Name, copy)}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy)}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
@@ -183,14 +183,15 @@ internal static class MethodEmitter
     }
 
     private static void EmitCompletedForm(
-        ConcreteType owner, Method method, Method slot, string hidden, IReadOnlyList<IMistType>? copy, bool isReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
+        ConcreteType owner, Method method, Method slot, string hidden, IReadOnlyList<IMistType>? copy, Accessibility accessibility, bool isReadonly,
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
         _ = EmitSignature(method, diagnostics, out var callName, hidden);
         var signature = EmitSignature(method, diagnostics, out _, UnionSpecialization.Copied(QualifiedCall.CompletedName(method), copy), completes: slot);
         var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
             .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(slot, parameter, method, index)));
         writer.WriteBlankLine();
-        SlotBridgeBody.Emit(owner, method, writer, string.Join(" ", ConstraintLines(method).Prepend($"public {(isReadonly ? "readonly " : "")}{signature}")),
+        SlotBridgeBody.Emit(owner, method, writer, string.Join(" ", ConstraintLines(method).Prepend($"{MemberModifierEmitter.Spell(accessibility)}{(isReadonly ? "readonly " : "")}{signature}")),
             callName, string.Join(", ", arguments));
     }
 
@@ -238,6 +239,11 @@ internal static class MethodEmitter
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
         var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
+        if(UnionSpecialization.CopyOf(method) is not null)
+        {
+            accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);
+        }
+
         writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = accessibility }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name, hidden));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)", receiver, AsyncPromotion.Declaration(method));

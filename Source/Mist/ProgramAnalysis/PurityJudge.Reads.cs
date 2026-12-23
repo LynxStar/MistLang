@@ -36,6 +36,16 @@ internal static partial class PurityJudge
         };
     }
 
+    internal static Finding CaptureChanges(LocalReferenceExpression reference, ScopeDescription scope)
+    {
+        return new Finding(
+            ProgramAnalysisDiagnostics.PureScopeReadsMutable, reference.Node, [reference],
+            [
+                new NameValue($"captured variable '{reference.Local.Name}'"), new NameValue(scope.Text),
+                new NameValue("it can be assigned after the capture, so its value is not fixed for the lambda's life"),
+            ]);
+    }
+
     private sealed partial class Walk
     {
         private void JudgeFieldRead(Expression at, Field field, Expression? receiver)
@@ -192,9 +202,8 @@ internal static partial class PurityJudge
                     return;
                 }
 
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeReadsMutable, reference.Node, [reference],
-                    new NameValue($"captured variable '{local.Name}'"), new NameValue(scope.Text), new NameValue("it can be assigned after the capture, so its value is not fixed for the lambda's life"));
+                var refused = CaptureChanges(reference, scope);
+                Refuse(refused.Descriptor, refused.At, refused.About, refused.Args);
                 return;
             }
 

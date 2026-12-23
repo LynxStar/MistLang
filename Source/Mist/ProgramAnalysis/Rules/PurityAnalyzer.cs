@@ -207,14 +207,43 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             switch(closure)
             {
                 case LambdaExpression lambda when LambdaKind(lambda) is { } kind:
-                    Report(PurityJudge.Judge(lambda, kind, ScopeDescription.Lambda(kind), OriginsFor(lambda, kind), inference.Of, inference.RefusingCloneImplementation));
+                    ReportClosure(lambda, kind, ScopeDescription.Lambda(kind));
                     break;
 
                 case LocalFunctionStatement function when KindOf(function.Function.Modifiers) is { } kind:
-                    Report(PurityJudge.Judge(
-                        function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name), OriginsFor(function, kind), inference.Of, inference.RefusingCloneImplementation));
+                    ReportClosure(function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name));
                     break;
             }
+        }
+
+        private void ReportClosure(object closure, ScopeKind kind, ScopeDescription scope)
+        {
+            var findings = PurityJudge.Judge(closure, kind, scope, OriginsFor(closure, kind), inference.Of, inference.RefusingCloneImplementation).ToList();
+            Report(findings);
+
+            if(kind is ScopeKind.Pure)
+            {
+                var refused = findings.SelectMany(finding => finding.About).SelectMany(BodyWalker.DescendantsAndSelf).ToHashSet(ReferenceEqualityComparer.Instance);
+                Report(CapturedTupleWrites.Of(closure, ScopesAround(closure)).Where(read => !refused.Contains(read))
+                    .Select(read => PurityJudge.CaptureChanges(read, scope)));
+            }
+        }
+
+        private List<object> ScopesAt(Expression expression)
+        {
+            var closure = closures.FindLast(closure => BodyWalker.DescendantsAndSelf(closure).Contains(expression));
+            return closure is null ? context.RootOf(expression) is { } root ? [root] : [] : [closure, .. ScopesAround(closure)];
+        }
+
+        private List<object> ScopesAround(object closure)
+        {
+            var scopes = new List<object>();
+            for(var outer = enclosingOf.GetValueOrDefault(closure); outer is not null; outer = enclosingOf.GetValueOrDefault(outer))
+            {
+                scopes.Add(outer is SourceRoot source ? source.Root : outer);
+            }
+
+            return scopes;
         }
 
         private static ScopeKind? LambdaKind(LambdaExpression lambda)
@@ -268,6 +297,14 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type),
                     new NameValue($"pure only once the static initializers of '{declaring.Name}' have run, and a call through the function value can be the first use of the type"));
+            }
+            else if(!reference.Method.Modifiers.IsPure && LocalFunctionReads.Entered(reference) is not null
+                && CapturedTupleWrites.Of(reference, ScopesAt(reference)).FirstOrDefault() is { Local: var captured })
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
+                    new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type),
+                    new NameValue($"pure only until captured variable '{captured.Name}' is written, which can happen after this conversion"));
             }
         }
 

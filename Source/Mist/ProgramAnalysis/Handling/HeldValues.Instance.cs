@@ -122,8 +122,9 @@ internal sealed partial class HeldValues
 
         if(HomeOf(called).Contains(Held.This))
         {
-            Link(called);
             state = Move(state, called);
+            called = called with { Context = [] };
+            Link(called);
         }
 
         return StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;

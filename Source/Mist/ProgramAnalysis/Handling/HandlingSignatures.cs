@@ -102,20 +102,26 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
 
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
         var check = new HandlingCheck(body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
-        var ordered = body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty
-            ? new HandlingCheck(body.Member, body.Roots, new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, movesOf), purity, Changeability, signatureOf, FormattedBy) : null;
+        var inOrder = values.HasContext || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
+            ? new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, movesOf) : null;
+        var ordered = inOrder is null ? null : new HandlingCheck(body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
         foreach(var function in body.Functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
+            Publish(function.Function, new HandlingSignature(misuses, [.. returnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
-        var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy);
-        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(check.Unseen.Union(values.LinkedTo(check.Unseen.Select(held => held.Source).OfType<InstancePart>())))));
+        var results = body.Member is Constructor ? [] : body.Roots.SelectMany(returnedBy);
+        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.Union(values.HasContext ? inOrder!.LeftAtExit : []).SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(check.Unseen.Union(values.LinkedTo(check.Unseen.Select(held => held.Source).OfType<InstancePart>())))));
+
+        ImmutableHashSet<Held> returnedBy(object returning)
+        {
+            return values.HasContext ? values.ReturnedBy(returning).Union(inOrder!.ReturnedBy(returning)) : values.ReturnedBy(returning);
+        }
 
         ImmutableHashSet<Held> outside(IEnumerable<Held> held)
         {

@@ -39,7 +39,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
 
     private IEnumerable<HandlingUse> At(object node)
     {
-        return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(ImpliedChanges(node))
+        return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(ImpliedChanges(node)).Concat(PassesContext(node)).Concat(DropsContext(node))
             .Concat(values.CallsAt(node).SelectMany(called => Passes(called, node as Expression)).Select(use => node is Expression call ? use with { Site = call.Node } : use));
     }
 
@@ -282,7 +282,7 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
             }
 
             ImmutableHashSet<Held> changed = [.. signature.Misuses.SelectMany(misuse => misuse.Source is InstancePart part
-                ? Closed(misuse, called, HeldValues.IsOnOwnInstance(called) ? ReachedIn(part) : own) : [])];
+                ? Closed(misuse, called, HeldValues.IsOnOwnInstance(called) ? ReachedIn(part).Union(values.InstanceAt(at, part)) : own) : [])];
 
             yield return new HandlingUse(HandlingKind.Changed, changed, receiver.Node, receiver.Node, receiver, $"call '{called.Name}'");
         }

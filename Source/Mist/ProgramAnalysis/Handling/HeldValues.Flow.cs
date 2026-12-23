@@ -208,6 +208,11 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 return state;
 
             case { Kind: FlowStepKind.Evaluate, Node: Expression evaluated }:
+                if(IsOrdered && evaluated is InvocationExpression)
+                {
+                    entering[evaluated] = entering.TryGetValue(evaluated, out var known) ? Join(known, state) : state;
+                }
+
                 return CallsAt(evaluated).Aggregate(state, StoreThrough);
 
             default:
@@ -286,6 +291,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             : local.IsReceiver ? [new Held(Held.This)]
             : local.Parameter is { } parameter ? [new Held(parameter)]
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
+            : clauses.TryGetValue(local, out var clause) ? [new Held(clause)]
             : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
             : Held.Nothing;
 

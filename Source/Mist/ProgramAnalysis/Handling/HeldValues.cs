@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -38,7 +39,7 @@ internal sealed partial class HeldValues
 
         foreach(var root in roots)
         {
-            Relate(root, null);
+            Relate(root, null, member is Method method ? Clauses(method, null) : null);
         }
 
         foreach(var argument in roots.OfType<Expression>())
@@ -138,7 +139,7 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> CallsAt(object node)
     {
-        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node));
+        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node)).Select(called => InContext(called, node));
     }
 
     public CalledMember? SetterAt(Expression target, Expression value)
@@ -250,6 +251,8 @@ internal sealed partial class HeldValues
             InstancePart part when called.RunsOnInstance => IsOnOwnInstance(called)
                 ? [.. ReceiverOf(called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
                 : ReceiverOf(called),
+            ContextBinding clause when called.DeclaringType is not null || called.Member is not Method { DeclaringBlock: null } nested || nested.ContextBindingsList.Contains(clause)
+                => called.Context.Where(given => ReferenceEquals(given.Clause, clause)).Aggregate(Held.Nothing, (held, given) => held.Union(HeldBy(given))),
             _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
             _ => [new Held(source)],
         };
@@ -289,8 +292,10 @@ internal sealed partial class HeldValues
         return values.Aggregate(Held.Nothing, (held, value) => held.Union(Of(value)));
     }
 
-    private void Relate(object node, Expression? scrutinee)
+    private void Relate(object node, Expression? scrutinee, Ambient? ambient)
     {
+        RelateContext(node, ambient);
+
         if(node is FunctionReferenceExpression or PropertySubpattern or ListPattern or IndexExpression or CloneExpression or ForEachStatement)
         {
             implied.Add(node);
@@ -348,6 +353,11 @@ internal sealed partial class HeldValues
                 Pattern or PropertySubpattern or ListPatternElement => scrutinee,
                 SwitchArm when child is Pattern => scrutinee,
                 _ => null,
+            }, node switch
+            {
+                WithBlockStatement block when ReferenceEquals(child, block.Body) => new Ambient(block.KeyType, block.Value, null, ambient),
+                LocalFunctionStatement function => Clauses(function.Function, ambient),
+                _ => ambient,
             });
         }
     }

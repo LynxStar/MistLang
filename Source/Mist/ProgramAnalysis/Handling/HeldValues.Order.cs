@@ -27,6 +27,9 @@ internal sealed partial class HeldValues
 
     public Moves? Left { get; private set; }
 
+    public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).SelectMany(entry => entry.Value
+        .Where(held => held.Source is not InstancePart && (IsInstanceFollowed || !HandlingPromises.IsPromised(held.Source))).Select(held => new Placed(entry.Key, held)))];
+
     private static bool IsOwnPlace(object? node)
     {
         return node is FieldReferenceExpression { Field.Modifiers.IsStatic: false }
@@ -71,7 +74,7 @@ internal sealed partial class HeldValues
             InstancePart { Place: WholeInstance } => [],
             InstancePart part => changeability.Closed(held.OnlyIf, called.Closing)
                 .SelectMany(parameter => HeldBy(state, SlotOf(part.Place)).Select(value => value with { OnlyIf = value.OnlyIf ?? parameter })),
-            var source => IsParameterOf(called, source) ? Mapped(called, source, held.OnlyIf) : [],
+            var source => source is ContextBinding || IsParameterOf(called, source) ? Mapped(called, source, held.OnlyIf) : [],
         };
     }
 

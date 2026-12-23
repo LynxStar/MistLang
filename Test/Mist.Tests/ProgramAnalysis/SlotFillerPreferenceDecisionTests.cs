@@ -140,4 +140,41 @@ public sealed class SlotFillerPreferenceDecisionTests
             return method;
         }
     }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void AQualifiedMemberKeepsTheSlotFromAnOverloadThatLeavesItToAnInheritedMethod(bool strengthened, bool hasInherited, bool kept)
+    {
+        var fragment = new DeclarationFragments();
+        var (contract, first, second) = (fragment.Abstract("IShow"), fragment.Abstract("IFirst"), fragment.Abstract("ISecond"));
+        var (root, leaf) = (fragment.Class("Root"), fragment.Class("Leaf"));
+        leaf.BaseType = root;
+        root.BaseAbstractTypes.Add(contract);
+        leaf.BaseAbstractTypes.Add(contract);
+        var slot = declare(contract, first);
+        var qualified = declare(root, first, contract);
+        _ = hasInherited ? declare(root, first) : null;
+        _ = declare(leaf, strengthened ? second : null);
+
+        var answer = QualifiedAnswers.Method(leaf, contract, slot, TypeSubstitution.Empty, fragment.Built.Interner);
+
+        Assert.Same(kept ? qualified : null, answer);
+
+        Method declare(MemberType owner, AbstractType? bound, AbstractType? closing = null)
+        {
+            var item = new TypeParameter("T", 0, owner.Scope, null);
+            item.ConstraintsList.AddRange(bound is null ? [] : [new TypeConstraint(bound)]);
+            var method = new Method("Show", fragment.Built.Type("String"), [new Parameter("value", item)], DeclarationFragments.Public)
+            {
+                DeclarationNode = HandBuiltModel.Node(20),
+                DeclaringType = owner,
+                ImplementedClosing = closing,
+            };
+            method.TypeParametersList.Add(item);
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
 }

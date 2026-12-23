@@ -131,6 +131,16 @@ internal static class ConformanceAnswers
         }
     }
 
+    public static bool LeavesToInherited(Method slot, Method own, TypeSubstitution substitution, TypeSubstitution chain,
+        IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> inherited, TypeInterner? interner)
+    {
+        return !Admits(slot, new ConformanceAnalyzer.Filler(own, null, null, chain), substitution, interner)
+            && inherited.Any(link => link.Type.MethodsList.Exists(candidate =>
+                candidate is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
+                && new ConformanceAnalyzer.Filler(candidate, null, null, link.Chain) is var filler
+                && InheritedConditions.SetApart(own, candidate) && Answers(slot, filler, substitution, interner) && Admits(slot, filler, substitution, interner)));
+    }
+
     private static bool Answers(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)
     {
         return filler.Method is { } method && method.Name == slot.Name

@@ -45,9 +45,22 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
+                var hidden = HiddenBelow(slot, source, substitution, fillers);
+                if(type is ClassType && hidden
+                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified && !ReferenceEquals(qualified.DeclaringType, type))
+                {
+                    foreach(var arguments in UnionSpecialization.CopiesOf(slot, qualified))
+                    {
+                        using var copy = TypeEmitter.Copying(slot, qualified, arguments);
+                        SlotBridgeBody.EmitForwarder(type, slot, qualified, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    }
+
+                    continue;
+                }
+
                 if(AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
                 {
-                    if(type is ClassType conformer && HiddenBelow(slot, source, substitution, fillers)
+                    if(type is ClassType conformer && hidden
                         && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is { } mapping)
                     {
                         InheritedDefaultBridges.EmitInheritedMapping(conformer, mapping, interfaceName, writer, diagnostics, ref anyEmitted);
@@ -63,7 +76,7 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
                 var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
-                        || HiddenBelow(slot, source, substitution, fillers))
+                        || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null))
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
                 if(same && !renamed && (SamePassing(slot, source)
@@ -83,8 +96,7 @@ internal static class ConstraintSlotBridgeEmitter
 
     private static bool HiddenBelow(Method slot, Method source, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
     {
-        return OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null
-            && fillers.TakeWhile(nearer => !ReferenceEquals(nearer.Method, source)).Any(nearer => nearer.Method is { } method && method.Name == source.Name
+        return fillers.TakeWhile(nearer => !ReferenceEquals(nearer.Method, source)).Any(nearer => nearer.Method is { } method && method.Name == source.Name
                 && InheritedConditions.SetApart(method, source)
                 && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }

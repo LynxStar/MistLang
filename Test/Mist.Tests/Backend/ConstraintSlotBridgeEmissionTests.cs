@@ -123,6 +123,21 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData("class", true)]
+    [InlineData("IShow", false)]
+    public void AnInheritedQualifiedMemberBehindAnOverloadApartInItsConstraint_KeepsTheSlotOfAClassThatListsTheAbstractAgain(string nearer, bool bridged)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var contract = (AbstractType)slot.DeclaringType!;
+        var qualified = Generic(picker, "W", "", Accessibility.Private, closing: contract);
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add(contract);
+        _ = Generic(derived, "V", nearer);
+
+        Assert.Equal(bridged ? $"string Probe.IPicker.Pick<T>(T value) => this.{QualifiedCall.HiddenName(qualified)}<T>(value);" : "", Bridge(derived));
+    }
+
+    [Theory]
     [InlineData("class", Accessibility.Public, "((Probe.IPicker)this).Pick<Probe.IShow>", "((Probe.IPicker)this).Pick<Probe.IShow>")]
     [InlineData("class", Accessibility.Private, "((Probe.IPicker)this).Pick<Probe.IShow>", "((Probe.IPicker)this).Pick<Probe.IShow>")]
     [InlineData("", Accessibility.Public, "Pick<Probe.IShow>", "this.Pick<Probe.IShow>")]
@@ -184,13 +199,15 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return (slot, picker);
     }
 
-    private Method Generic(MemberType owner, string typeParameter, string constraints, Accessibility access = Accessibility.Public, string name = "Pick")
+    private Method Generic(MemberType owner, string typeParameter, string constraints, Accessibility access = Accessibility.Public, string name = "Pick",
+        AbstractType? closing = null)
     {
         var parameter = new TypeParameter(typeParameter, 0, new Scope(owner.Scope), declaringType: null);
         var method = new Method(name, built.Type("String"), [new Parameter("value", parameter)], Public with { Accessibility = access })
         {
             DeclaringType = owner,
             DeclarationNode = HandBuiltModel.Node(),
+            ImplementedClosing = closing,
         };
         method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);

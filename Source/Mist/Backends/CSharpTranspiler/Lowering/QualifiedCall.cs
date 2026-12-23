@@ -286,7 +286,8 @@ internal static class QualifiedCall
         }
 
         var slot = selected!.SourceDeclaration ?? selected;
-        return Plain(type, slot, substitution) is { DeclaringType: ConcreteType } filler && OverloadNames.Of(filler) is null
+        return Plain(type, slot, substitution) is { DeclaringType: ConcreteType } filler
+            && (OverloadNames.Of(filler) is null || ConformanceAnswers.Mapped(type, closing, slot, substitution, filler, interner: null) is not null)
             && ConformanceAnalyzer.ReceiverChain(type).TakeWhile(link => !ReferenceEquals(link.Type, filler.DeclaringType)).Any(link =>
                 link.Type.MethodsList.Exists(nearer => nearer.Name == slot.Name && InheritedConditions.SetApart(nearer, filler)
                     && SlotSignatures.Answers(slot, nearer, substitution, link.Substitution, interner: null)))

@@ -40,8 +40,23 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
-                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source)
-                    || AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
+                if(filler?.Method is not { } source)
+                {
+                    continue;
+                }
+
+                if(AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
+                {
+                    if(type is ClassType conformer && HiddenBelow(slot, source, substitution, fillers)
+                        && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is { } mapping)
+                    {
+                        InheritedDefaultBridges.EmitInheritedMapping(conformer, mapping, interfaceName, writer, diagnostics, ref anyEmitted);
+                    }
+
+                    continue;
+                }
+
+                if(AsyncPromotion.IsPromoted(source))
                 {
                     continue;
                 }

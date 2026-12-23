@@ -1,6 +1,8 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -221,6 +223,62 @@ public sealed class RestatedDefaultStorageTests
         Assert.Equal(!mapped, writer.ToString().Contains("GetAwaiter", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("sum", true, false, false)]
+    [InlineData("sum", false, false, false)]
+    [InlineData("sum", false, true, false)]
+    [InlineData("compound", true, false, false)]
+    [InlineData("absent", true, false, false)]
+    [InlineData("own call", true, false, false)]
+    [InlineData("lent field", true, false, true)]
+    [InlineData("lent field", false, true, true)]
+    public void ADefaultCalledOnAField_KeepsWhatItsMemberWritesAcrossAnAwaitOrIsRefused(string shape, bool plain, bool asyncDefault, bool refused)
+    {
+        var (built, twice, structure) = AsyncChild(qualified: false, asyncDefault, writes: true, plain, (owner, fixture) => WritesAcrossAnAwait(owner, fixture, shape));
+        var integer = built.Integer;
+        var member = structure.MethodsList.Single(method => method.Name is "Pick" or "Next");
+        var holder = HandBuiltModel.Class("Holder");
+        var kept = new Field("kept", structure, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = holder };
+        holder.FieldsList.Add(kept);
+        var show = CloneFragments.Method(holder, "Show", integer, DeclarationFragments.Returning(CloneFragments.Call(twice, new FieldReferenceExpression(HandBuiltModel.Node(), kept), 43)));
+        built.Fragment.Built.Model.TaskDrops.RecordDrop(structure.MethodsList.Single(method => method.Name == "Slow"));
+        using var promotion = AsyncPromotion.Enter(built.Fragment.Built.Model);
+        using var signatures = Entered(built, structure, holder);
+        var (body, call, diagnostics) = (new CSharpWriter(), new CSharpWriter(), new DiagnosticBag());
+
+        MethodEmitter.Emit(member, emitReadonly: false, body, diagnostics, structure);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        MethodEmitter.Emit(show, emitReadonly: false, call, diagnostics, holder);
+
+        Assert.Equal(refused, diagnostics.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number));
+        Assert.Equal(!refused, call.ToString().Contains("Value.Twice(new MistAsyncLoan<Value>(() => ref this.kept))", StringComparison.Ordinal));
+        Assert.Equal(!refused, body.ToString().Contains("(MistAsyncLoan<Value> @this)", StringComparison.Ordinal));
+        Assert.Contains("await ", body.ToString(), StringComparison.Ordinal);
+        Assert.Equal(refused, Regex.IsMatch(body.ToString(), @"@this\.Value\.((Counter|Spare) [+]?=|Move\()[^;]*await "));
+    }
+
+    private static Block WritesAcrossAnAwait(StructType owner, QualifiedFixture fixture, string shape)
+    {
+        var integer = fixture.Integer;
+        var spare = new Field("Spare", fixture.Interner.GetOrCreateUnionType([integer, fixture.Fragment.Built.Type("Void")]), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = owner };
+        owner.FieldsList.Add(spare);
+        var literal = HandBuiltModel.Literal(integer);
+        var counter = new FieldReferenceExpression(HandBuiltModel.Node(), owner.FieldsList[0]);
+        var slow = CloneFragments.Method(owner, "Slow", integer, DeclarationFragments.Returning(literal), DeclarationFragments.Public with { IsStatic = true });
+        var move = CloneFragments.Method(owner, "Move", integer, DeclarationFragments.Returning(literal));
+        move.ParametersList.AddRange([new Parameter("from", integer, shape == "lent field" ? new ParameterModifier(false, true, default, ByRefDirection.Ref) : default), new Parameter("n", integer)]);
+        var awaited = CloneFragments.Call(slow, receiver: null, 41);
+        Expression held = shape switch
+        {
+            "sum" => new AssignmentExpression(HandBuiltModel.Node(), counter, new BinaryExpression(HandBuiltModel.Node(), counter, BinaryOperatorKind.Add, awaited, integer), integer),
+            "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), counter, BinaryOperatorKind.Add, awaited, integer, null, IncrementForm.None),
+            "absent" => new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), spare), awaited, spare.Type, isCoalescing: true),
+            _ => CloneFragments.Call(move, new ThisExpression(HandBuiltModel.Node(), owner), 42, counter, awaited),
+        };
+        return HandBuiltModel.Block(new ExpressionStatement(held),
+            new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), counter, literal, integer)), CloneFragments.Return(counter));
+    }
+
     private static bool Refusals(InvocationExpression call)
     {
         var diagnostics = new DiagnosticBag();
@@ -228,7 +286,7 @@ public sealed class RestatedDefaultStorageTests
         return diagnostics.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number);
     }
 
-    internal static IDisposable Entered(QualifiedFixture shape, params StructType[] structures)
+    internal static IDisposable Entered(QualifiedFixture shape, params ConcreteType[] structures)
     {
         var unit = new CompilationUnit { SourcePath = "default.mist" };
         unit.Types.AddRange(structures);
@@ -258,7 +316,8 @@ public sealed class RestatedDefaultStorageTests
         return (shape, twice, structure);
     }
 
-    private static (QualifiedFixture Shape, Method Twice, StructType Structure) AsyncChild(bool qualified, bool asyncDefault, bool writes, bool plain = false)
+    private static (QualifiedFixture Shape, Method Twice, StructType Structure) AsyncChild(bool qualified, bool asyncDefault, bool writes, bool plain = false,
+        Func<StructType, QualifiedFixture, Block>? body = null)
     {
         var shape = new QualifiedFixture(withDefault: true);
         _ = shape.Contract.MethodsList.Remove(shape.Slot);
@@ -279,7 +338,7 @@ public sealed class RestatedDefaultStorageTests
         {
             DeclaringType = structure,
             DeclarationNode = HandBuiltModel.Node(50),
-            Body = DeclarationFragments.Returning(answer),
+            Body = body?.Invoke(structure, shape) ?? DeclarationFragments.Returning(answer),
             ImplementedClosing = qualified ? shape.OfInt : null,
         };
         structure.MethodsList.Add(member);

@@ -187,10 +187,15 @@ internal static partial class UnitHoisting
             || (expression is SwitchExpression choice && (includeRelevantBindings ? BodyEmitter.SwitchOwns(choice) : BodyEmitter.SwitchNeedsHandoff(choice)))
             || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression, needsStatement: inlineSpreads).Any()
-            || BodyEmitter.SavesHeldCompoundTarget(expression)
+            || BodyEmitter.SavesHeldCompoundTarget(expression) || StoresPresentLate(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
             || (!inlineClones && (PlaceDeferral(operands, expression) >= 0 || DefersOnItsPath(expression, operands)))
             || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings, inlineSpreads));
+    }
+
+    private static bool StoresPresentLate(Expression expression)
+    {
+        return expression is AssignmentExpression { IsCoalescing: true } && BodyEmitter.ReplaysLentReceiver(expression);
     }
 
     // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
@@ -400,7 +405,7 @@ internal static partial class UnitHoisting
             var conditionalClones = cloneBoundary >= 0 && operands[cloneBoundary].Conditional;
             var lower = (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment
-                    && (TaggedOptional.VoidArm(assignment.Target.Type) is not null || BodyEmitter.TracksCoalescingTarget(assignment.Target)))
+                    && (TaggedOptional.VoidArm(assignment.Target.Type) is not null || BodyEmitter.TracksCoalescingTarget(assignment.Target) || StoresPresentLate(assignment)))
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || (expression is SwitchExpression or CoalesceExpression
                     && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)

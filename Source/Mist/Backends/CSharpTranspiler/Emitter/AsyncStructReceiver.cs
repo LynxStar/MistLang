@@ -68,6 +68,11 @@ internal static class AsyncStructReceiver
         writer.Append("default!");
     }
 
+    public static void RefuseHeld(Method method, SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        AsyncLentLocations.Refuse(method, node, "the default runs a member that holds the struct's location while it awaits; store the awaited value in a local first", diagnostics);
+    }
+
     public static void RefuseDefault(Method method, SyntaxNode node, DiagnosticBag diagnostics)
     {
         AsyncLentLocations.Refuse(method, node, "the abstract default has no storage cell for the implementing struct", diagnostics);

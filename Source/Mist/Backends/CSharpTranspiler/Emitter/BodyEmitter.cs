@@ -561,7 +561,6 @@ internal static partial class BodyEmitter
 
             case ExpressionStatement exprStmt:
                 {
-                    using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
                     using var hoisted = EmitHoisted(exprStmt.Expression, writer, diagnostics, discarded: true);
 
                     if(hoisted.Consumes(exprStmt.Expression))
@@ -1200,6 +1199,11 @@ internal static partial class BodyEmitter
 
             case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing) && !SuppliesStorageForm(losing):
                 AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
+                writer.Append("default!");
+                break;
+
+            case InvocationExpression held when LosesHeldStorage(held):
+                AsyncStructReceiver.RefuseHeld(held.Method!, held.Node, diagnostics);
                 writer.Append("default!");
                 break;
 

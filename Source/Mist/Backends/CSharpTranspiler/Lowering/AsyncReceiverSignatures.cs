@@ -20,7 +20,7 @@ internal static class AsyncReceiverSignatures
     private static IReadOnlySet<(object Member, StructType Receiver)>? losing;
 
     [ThreadStatic]
-    private static IReadOnlySet<object>? lent;
+    private static IReadOnlyDictionary<object, bool>? lent;
 
     public static bool Writes(object member, StructType receiver)
     {
@@ -39,7 +39,12 @@ internal static class AsyncReceiverSignatures
 
     public static bool TakesLoan(object member)
     {
-        return lent?.Contains(member) == true;
+        return lent?.GetValueOrDefault(member) == true;
+    }
+
+    public static bool RefusesLoan(object member)
+    {
+        return lent?.TryGetValue(member, out var takes) == true && !takes;
     }
 
     public static bool MayAliasReceiver(Method method)
@@ -180,7 +185,7 @@ internal static class AsyncReceiverSignatures
 
     private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
         IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<(object Member, StructType Receiver)>? outerLosing,
-        IReadOnlySet<object>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored) : IDisposable
+        IReadOnlyDictionary<object, bool>? outerLent, IReadOnlyList<StoredDefaults.Entry>? outerStored) : IDisposable
     {
         public void Dispose()
         {

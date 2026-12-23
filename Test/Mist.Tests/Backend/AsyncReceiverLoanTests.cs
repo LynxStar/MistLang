@@ -153,21 +153,24 @@ public sealed class AsyncReceiverLoanTests
 
         Emit(raise, Use(Run(CallOn(Ref(kept), raise))));
 
-        Assert.Matches(@"var (\w+) = await Sink\.Risky\(\);\s+@this\.Value\.Count = \1;", Result());
+        Assert.Matches(@"int (\w+) = await Sink\.Risky\(\);\s+@this\.Value\.Count = \1;", Result());
     }
 
     [Theory]
     [InlineData("store awaited", false)]
-    [InlineData("store awaited sum", true)]
-    [InlineData("compound awaited", true)]
+    [InlineData("store awaited sum", false)]
+    [InlineData("store awaited where absent", false)]
+    [InlineData("compound awaited", false)]
     [InlineData("compound", false)]
     [InlineData("read then await", false)]
     [InlineData("compound awaited on an object held as a parameter's type", false)]
-    [InlineData("own call with awaited argument", true)]
+    [InlineData("own call with awaited argument", false)]
+    [InlineData("own call that also lends the field", true)]
     [InlineData("own call", false)]
     public void OnlyStorageHeldWhileTheExpressionSuspendsRulesOutALoan(string shape, bool holds)
     {
         var plus = new Method("Plus", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = meter };
+        var move = new Method("Move", f.Int32, [new Parameter("from", f.Int32, new ParameterModifier(false, true, default, ByRefDirection.Ref)), new Parameter("n", f.Int32)], default) { DeclaringType = meter };
         var level = new Field("Level", f.Int32, default, default) { DeclaringType = f.Box };
         var held = new Field("held", Bounded(meter, f.Box), default, default) { DeclaringType = meter };
         var onObject = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Level", f.Int32, member: new FieldResult(level, f.Box, []));
@@ -175,6 +178,8 @@ public sealed class AsyncReceiverLoanTests
         {
             "store awaited" => Store(count, f.Call(f.Risky)),
             "store awaited sum" => Store(count, Add(Number(1), f.Call(f.Risky))),
+            "store awaited where absent" => new AssignmentExpression(HandBuiltModel.Node(), Ref(count), f.Call(f.Risky), f.Int32, isCoalescing: true),
+            "own call that also lends the field" => CallOn(new ThisExpression(HandBuiltModel.Node(), meter), move, Ref(count), f.Call(f.Risky)),
             "compound awaited" => Compound(Ref(count), f.Call(f.Risky)),
             "compound" => Compound(Ref(count), Number(1)),
             "compound awaited on an object held as a parameter's type" => Compound(onObject, f.Call(f.Risky)),

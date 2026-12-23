@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -15,12 +17,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which members take a plain struct receiver as a loan that finds its storage again on each use. A StrongBox cannot name a
 /// field or an array element, and C# cannot keep the reference a loan returns across an await, so a member qualifies only
-/// when a call lends it such a location and no expression in its body holds the receiver's storage while it suspends. A void
+/// when a call lends it such a location and no expression in its body holds the receiver's storage while it suspends. A store
+/// in the receiver and a call on it only take the awaited value first (<see cref="SettlesBeforeUse"/>), so neither holds it. A void
 /// argument moves ahead of its call and can leave the receiver bound to a reference, which no loan can capture.
 /// </summary>
 internal static class AsyncReceiverLoans
 {
-    public static IReadOnlySet<object> Of(Model model)
+    public static IReadOnlyDictionary<object, bool> Of(Model model)
     {
         var roots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         var owners = new Dictionary<object, MemberType?>(ReferenceEqualityComparer.Instance);
@@ -59,12 +62,13 @@ internal static class AsyncReceiverLoans
             }
         }
 
+        var asked = wanted.ToList();
         _ = wanted.RemoveWhere(member => HoldsReceiver(roots[member], StoredDefaults.Of(member) is not null, StoredDefaults.Synchronous(member as Method) is not null));
         while(wanted.RemoveWhere(member => PassedTo(member, roots[member], owners[member]).Any(callee => !wanted.Contains(callee))) > 0)
         {
         }
 
-        return wanted;
+        return asked.ToDictionary(member => member, wanted.Contains, ReferenceEqualityComparer.Instance);
     }
 
     internal static bool HoldsReceiver(object body, bool restated = false, bool blocks = false)
@@ -80,11 +84,10 @@ internal static class AsyncReceiverLoans
             });
         }
 
-        var settled = nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression).Where(StoresAwaitedValue)
-            .ToHashSet<object>(ReferenceEqualityComparer.Instance);
         return nodes.Any(node => node switch
         {
-            AssignmentExpression assignment => !settled.Contains(assignment) && Suspends(assignment.Value)
+            Expression expression when SettlesBeforeUse(expression, restated) => false,
+            AssignmentExpression assignment => Suspends(assignment.Value)
                 && Deconstructions.Pairs(assignment).Any(pair => OnReceiver(pair.Target)),
             CompoundAssignmentExpression compound => OnReceiver(compound.Target)
                 && (Suspends(compound.Value) || AsyncOperators.Applies(AsyncOperators.Called(compound))),
@@ -96,10 +99,32 @@ internal static class AsyncReceiverLoans
         });
     }
 
-    internal static bool StoresAwaitedValue(Expression expression)
+    internal static bool SettlesBeforeUse(Expression expression, bool restated)
     {
-        return expression is AssignmentExpression { IsCoalescing: false, Target: FieldReferenceExpression or MemberAccessExpression { Member: FieldResult } } assignment
-            && Exchanges.Unconverted(assignment.Value) is InvocationExpression value && Suspends(value) && OnReceiver(assignment.Target);
+        return expression switch
+        {
+            AssignmentExpression assignment => IsOwnMember(assignment.Target) && Suspends(assignment.Value),
+            CompoundAssignmentExpression { Value: not FlagChangeExpression } compound => IsOwnMember(compound.Target) && Suspends(compound.Value)
+                && !AsyncOperators.Applies(AsyncOperators.Called(compound)) && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones),
+            InvocationExpression call => CallsOnReceiver(call, restated) && call.Arguments.Any(Suspends) && UnitHoisting.PassesOnlyValues(call),
+            _ => false,
+        };
+    }
+
+    private static bool IsOwnMember(Expression target)
+    {
+        return OnReceiver(target) && target switch
+        {
+            FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { IsConditional: false, Member: FieldResult } => true,
+            PropertyReferenceExpression { Property: var property } => !property.Modifiers.IsRef && !IsPromoted(property),
+            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property: var property } } => !property.Modifiers.IsRef && !IsPromoted(property),
+            _ => false,
+        };
+    }
+
+    private static bool IsPromoted(Property property)
+    {
+        return new[] { property.Getter, property.Setter }.Any(accessor => accessor is not null && AsyncPromotion.IsPromoted(accessor));
     }
 
     private static bool LendsCell(IReadOnlyList<Expression> arguments, Method? callee)

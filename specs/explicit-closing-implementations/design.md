@@ -233,12 +233,16 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   to MIST-2350. `MIST0638` is ready for it.
 - An async member that writes its struct runs on a copy where it is called through the abstract, since the
   boxed struct has no storage cell to hand it, so that write is lost. A call of a restated default on the
-  struct itself keeps the write where the call has storage to lend: a local, a class's field, an array
-  element, or a field of one of these (MIST-3764). It has none on a parameter, on `this` in a synchronous
-  member of the struct, or through a generic bound. An async default also has none on a field or an element
-  where its call of a mapped member awaits an argument. There the member runs on a copy and its write is
-  lost, except that a call on the struct itself is refused with `MIST0626` where the member is qualified,
-  or where a synchronous default uses the result of a member Mist made async for the tasks it awaits.
+  struct itself keeps the write where the call has storage to lend: a local, a class's field, a static
+  field, an array element, or a field of one of these (MIST-3764). On a field or an element that includes a
+  member that stores in the struct, or calls on it, a value it awaits. A member that must hold a reference
+  into the struct across an await cannot find a field or an element again, so there the call is refused
+  with `MIST0626`: one that passes a field by `ref` beside an argument that awaits, or that stores an
+  awaited value in a property whose accessor awaits. A call has no storage to lend on a parameter, on a
+  pattern variable, on `this` or a field of `this` in a synchronous member of a struct, or through a generic
+  bound. There the member runs on a copy and its write is lost, except that a call on the struct itself is
+  refused with `MIST0626` where the member is qualified, or where a synchronous default uses the result of a
+  member Mist made async for the tasks it awaits.
 - In a restated default on a struct (Requirement 8.5), a slot whose Answer is neither qualified nor mapped
   is called through a cast of `this` to the closing, which boxes the struct. A mutation that call makes
   is lost, as it is for a projected interface's native default (abstract-type-unification 16.7). A

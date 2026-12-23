@@ -67,7 +67,7 @@ internal static class QualifiedCall
 
         if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
         {
-            return null;
+            return PlainName(receiver, selected);
         }
 
         if(CallReceiver(receiver, selected) is not { } type)
@@ -79,11 +79,23 @@ internal static class QualifiedCall
             ? only switch
             {
                 { Qualified: true } => HiddenName(only.Member),
-                { Member: Method { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
-                { Member: Property { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
+                { Member: Method { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
+                { Member: Property { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
                 _ => InheritedDefaultName(type, selected),
             }
-            : InheritedDefaultName(type, selected);
+            : InheritedDefaultName(type, selected) ?? PlainName(receiver, selected);
+    }
+
+    private static string? PlainName(IMistType? receiver, object? selected)
+    {
+        return selected is Method method && !AbstractDispatch.Dispatched(method) && RestatedReach(receiver, selected) is { Substitution: { } substitution }
+            ? OverloadNames.Of(Plain(restating!.Value.Type, method, substitution))
+            : null;
+    }
+
+    private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)
+    {
+        return ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
     }
 
     /// <summary>
@@ -140,9 +152,9 @@ internal static class QualifiedCall
         return writer is null || ReferenceEquals(Definition(receiver), writer) ? null : Name(writer, selected);
     }
 
-    private static bool IsDerivedStruct(IMistType receiver)
+    private static bool IsDerived(IMistType receiver)
     {
-        return Definition(receiver) is StructType { BaseType: not null };
+        return Definition(receiver) is ConcreteType { BaseType: not null };
     }
 
     private static IMistType Definition(IMistType receiver)
@@ -237,7 +249,7 @@ internal static class QualifiedCall
         return ReachedClosing(receiver, selected, onSelf, throughDefault) is { } closing ? QualifiedAnswers.At(restating!.Value.Type, closing, selected!) : null;
     }
 
-    private static IMistType? ReachedClosing(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
+    private static (IMistType Closing, TypeSubstitution Substitution)? RestatedReach(IMistType? receiver, object? selected)
     {
         var start = receiver is null ? null : OptionalUnion.InnerType(receiver) ?? receiver;
 
@@ -247,19 +259,27 @@ internal static class QualifiedCall
             return null;
         }
 
-        // A subclass can reimplement this closing after the restated body is emitted.
-        var dispatchesDefault = throughDefault && scope.Type is ClassType && selected is Method method
-            && (method.SourceDeclaration ?? method).Body is not null;
-
         var (closing, _, substitution) = ConformanceAnalyzer.ReachedTypes([scope.Through], interner: null, scope.Type).FirstOrDefault(each => ReferenceEquals(each.Abstract, abstractType));
-        if(closing is null)
+        return closing is null ? null : (closing, substitution);
+    }
+
+    private static IMistType? ReachedClosing(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
+    {
+        if(RestatedReach(receiver, selected) is not var (closing, substitution))
         {
             return null;
         }
 
-        return dispatchesDefault || QualifiedAnswers.Splits(scope.Type, abstractType) || DefaultSlots.CompetingClosings(start, selected).Count > 1
-            || (QualifiedAnswers.At(scope.Type, closing, selected!) is { Mapping: not null } answer
-                && (QualifiedAnswers.AnsweredByWith(scope.Type, closing) || OnlyMapped(scope.Type, answer, selected, substitution, onSelf))) ? closing : null;
+        var type = restating!.Value.Type;
+
+        // A subclass can reimplement this closing after the restated body is emitted.
+        var dispatchesDefault = throughDefault && type is ClassType && selected is Method method
+            && (method.SourceDeclaration ?? method).Body is not null;
+
+        return dispatchesDefault || QualifiedAnswers.Splits(type, QualifiedAnswers.SlotOwner(selected)!)
+            || DefaultSlots.CompetingClosings(OptionalUnion.InnerType(receiver!) ?? receiver!, selected).Count > 1
+            || (QualifiedAnswers.At(type, closing, selected!) is { Mapping: not null } answer
+                && (QualifiedAnswers.AnsweredByWith(type, closing) || OnlyMapped(type, answer, selected, substitution, onSelf))) ? closing : null;
     }
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution, bool onSelf)
@@ -269,7 +289,7 @@ internal static class QualifiedCall
             return false;
         }
 
-        var plain = ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+        var plain = Plain(type, slot, substitution);
 
         return plain is null || (onSelf && !ReferenceEquals(plain, mapped) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
             && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any());

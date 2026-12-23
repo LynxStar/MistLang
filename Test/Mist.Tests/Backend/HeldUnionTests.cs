@@ -69,6 +69,50 @@ public sealed class HeldUnionTests
         Assert.Equal("(value is var __e1 && (MistUnion.Held(__e1) is string s))", Is(TypeTest("String", "s")));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32", "Animal", true)]
+    [InlineData("Int32", "Int32", false)]
+    [InlineData("Dog", "Animal", false)]
+    [InlineData("Animal", "Dog", false)]
+    [InlineData("Dog", "Cat", true)]
+    [InlineData("String", "IHold", true)]
+    [InlineData("Dog", "IHold", false)]
+    [InlineData("T", "Animal", false)]
+    [InlineData("Number", "IGet<Int32>", true)]
+    [InlineData("String", "IGet<Int32>", true)]
+    [InlineData("Holder", "IGet<String>", true)]
+    [InlineData("Holder", "IGet<Int32>", false)]
+    [InlineData("Dog", "IGet<Int32>", false)]
+    public void ATestAClosingMakesImpossible_AsksTheBoxedValue(string closing, string tested, bool boxed)
+    {
+        var animal = HandBuiltModel.Class("Animal");
+        var slots = new HandBuiltSlots();
+        var get = new DeclarationFragments().Abstract("IGet");
+        get.TypeParametersList.Add(new TypeParameter("A", 0, get.Scope, get));
+        var holder = HandBuiltModel.Struct("Holder");
+        var ofInteger = slots.Closed(get, model.Type("Int32"));
+        holder.BaseAbstractTypes.Add(ofInteger);
+        var types = new Dictionary<string, IMistType>
+        {
+            ["Animal"] = animal,
+            ["Dog"] = HandBuiltModel.Class("Dog", animal),
+            ["Cat"] = HandBuiltModel.Class("Cat", animal),
+            ["Int32"] = model.Type("Int32"),
+            ["String"] = model.Type("String"),
+            ["IHold"] = new DeclarationFragments().Abstract("IHold"),
+            ["T"] = open,
+            ["Holder"] = holder,
+            ["Number"] = HandBuiltModel.Struct("Number"),
+            ["IGet<Int32>"] = ofInteger,
+            ["IGet<String>"] = slots.Closed(get, model.Type("String")),
+        };
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [types[closing]]));
+
+        Assert.Equal(boxed, HeldUnions.Tests(new TypeTestPattern(HandBuiltModel.Node(), types[tested], null), open));
+        Assert.Equal("(object)v", HeldUnions.Held(new TypeTestPattern(HandBuiltModel.Node(), types[tested], null), open, "v"));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ANegatedTestOfAFilledParameter_AsksTheHeldObject()

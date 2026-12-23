@@ -19,7 +19,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// type splits (<see cref="QualifiedAnswers.Splits"/>) would be ambiguous on the type, so it goes to the closing
 /// that default reaches instead: to the qualified member by name, on a struct to the relay of a `with` mapping's
 /// member, whose own name an overload or a local of the default could take, or else through a cast to that closing
-/// (<see cref="Through"/>), so C# dispatches it there.
+/// (<see cref="Through"/>), so C# dispatches it there. A declaration emitted once per closing spells a type parameter as
+/// its argument, on which C# no longer sees the closing the parameter's constraint names, so a slot read through the
+/// parameter is reached the same two ways (Requirement 7.1): on a class through a cast, so that a deriving class still
+/// answers, and on a struct by name.
 /// </summary>
 internal static class QualifiedCall
 {
@@ -52,6 +55,18 @@ internal static class QualifiedCall
             return SelectedQualified(receiver, selected, selectedClosing, writer)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
                 ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
+        }
+
+        if(InCopy(receiver, selected) is { Type: StructType } copied)
+        {
+            return copied.Answer switch
+            {
+                { Qualified: true } qualified => CallName(qualified.Member),
+                { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
+                { Mapping: not null, Member: Property mapped } => IdentifierSpelling.Of(mapped.Name),
+                { } => StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)?.GeneratedName,
+                _ => OverloadNames.Of(selected is Method slot ? Plain(copied.Type, slot, copied.Substitution) : null),
+            };
         }
 
         if(Within(receiver, selected, OnSelf(target)) is { } within)
@@ -192,8 +207,50 @@ internal static class QualifiedCall
             ? null : DefaultSlots.ConcreteReceiver(receiver);
     }
 
+    public static bool IsConstrainedInCopy(IMistType? receiver, object? selected)
+    {
+        return InCopy(receiver, selected) is not null;
+    }
+
+    public static IMistType? ThroughConstraint(IMistType? receiver, object? selected)
+    {
+        return InCopy(receiver, selected) is { Type: ClassType type, Closing: var closing } ? SlotLift.Base(closing, type) ?? closing : null;
+    }
+
+    private static Constrained? InCopy(IMistType? receiver, object? selected)
+    {
+        if(receiver is null || QualifiedAnswers.SlotOwner(selected) is not { } owner || (OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter)
+        {
+            return null;
+        }
+
+        var closed = TypeNameEmitter.Closed(parameter);
+        if((closed is ConstructedType constructed ? constructed.Definition : closed) is not ConcreteType type)
+        {
+            return null;
+        }
+
+        var bounds = AbstractDispatch.Bounds(parameter).Where(bound => (bound is ConstructedType written ? written.Definition : bound) is AbstractType);
+        var named = ConformanceAnalyzer.ReachedTypes(bounds, interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
+            .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
+
+        if(named is not [var only] || QualifiedAnswers.Reached(closed).FirstOrDefault(each => ContextKeys.Same(each.Closing, only)) is not { Closing: { } reached } found)
+        {
+            return null;
+        }
+
+        var answer = QualifiedAnswers.At(closed, reached, selected!);
+        return answer is { Qualified: true } or { Mapping: not null } || QualifiedAnswers.Splits(type, owner)
+            ? new Constrained(type, reached, found.Substitution, answer) : null;
+    }
+
     public static IMistType? Through(IMistType? receiver, Method? selected, Expression? target = null)
     {
+        if(ThroughConstraint(receiver, selected) is { } constraint)
+        {
+            return constraint;
+        }
+
         return Within(receiver, selected, OnSelf(target), throughDefault: true) is { Qualified: false, Member: Method answering } within
             && restating is { } scope
             && (answering.DeclaringType is AbstractType || MappedName(within) is null)
@@ -346,6 +403,8 @@ internal static class QualifiedCall
 
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
     }
+
+    private sealed record Constrained(ConcreteType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer);
 
     private sealed class Scope(Action restore) : IDisposable
     {

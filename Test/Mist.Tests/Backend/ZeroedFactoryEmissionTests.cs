@@ -235,6 +235,42 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.DoesNotContain("throw", runtime, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ProductHoldingALocalsValue_IsRefusedByTheRegistryThatCannotReadTheLocal()
+    {
+        var supplied = SuppliedForCaptured(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", shapes.Integer)));
+
+        Assert.Contains("(() => throw new System.InvalidOperationException(", supplied, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, ">.__CreateDefault(Settings.Size)));")]
+    [InlineData(Accessibility.Private, "=> throw new System.InvalidOperationException(")]
+    public void ProductHoldingAStaticFieldsValue_IsBuiltWhereTheRegistryCanReadTheField(Accessibility accessibility, string expected)
+    {
+        var size = new Field("Size", shapes.Integer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true, Accessibility = accessibility })
+        {
+            DeclaringType = shapes.Type("Settings"),
+        };
+
+        Assert.Contains(expected, SuppliedForCaptured(new FieldReferenceExpression(HandBuiltModel.Node(), size)), StringComparison.Ordinal);
+    }
+
+    private string SuppliedForCaptured(Expression initializer)
+    {
+        var parameter = Maker();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        var capture = new SlotCapture("N", shapes.Integer, shapes.Integer, initializer, 0);
+        _ = Close(parameter, Holding(Construct(ring, capture.Value)));
+        using var routes = SlotRoutes.Enter([slot]);
+
+        var (_, runtime) = EmitWithRuntime(Creation(parameter));
+
+        return Assert.Single(runtime.Split('\n'), line => line.Contains("return (System.Func<", StringComparison.Ordinal));
+    }
+
     private TypeParameter SelfBuilding()
     {
         var registry = shapes.Type("Registry");

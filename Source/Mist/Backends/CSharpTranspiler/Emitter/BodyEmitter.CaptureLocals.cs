@@ -37,6 +37,9 @@ internal static partial class BodyEmitter
     private static HashSet<SlotCapture>? settled;
 
     [ThreadStatic]
+    private static List<SlotCapture>? evaluatedOutside;
+
+    [ThreadStatic]
     private static int captureLocals;
 
     [ThreadStatic]
@@ -228,8 +231,24 @@ internal static partial class BodyEmitter
         return KeptLocal(capture) is not null || !IsPlainRead(capture.Initializer);
     }
 
+    internal static (string Text, IReadOnlyList<SlotCapture> Captures) OutsideBody(Func<string> render)
+    {
+        var enclosing = (kept, evaluated, evaluatedOutside);
+        var captures = new List<SlotCapture>();
+        (kept, evaluated, evaluatedOutside) = (null, null, captures);
+        try
+        {
+            return (render(), captures);
+        }
+        finally
+        {
+            (kept, evaluated, evaluatedOutside) = enclosing;
+        }
+    }
+
     private static string Evaluation(SlotCapture capture, int precedence, DiagnosticBag diagnostics)
     {
+        evaluatedOutside?.Add(capture);
         if(evaluated?.GetValueOrDefault(capture) is { } bound)
         {
             return bound;

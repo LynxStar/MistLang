@@ -233,8 +233,10 @@ internal static partial class ConstructorWitnesses
 
             if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
+                var refusal = Refusal(product, signature);
+                var (factory, captures) = BodyEmitter.OutsideBody(() => Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0));
                 yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, signature),
-                    Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0), Refusal(product, signature));
+                    captures.All(StampVisibility.Readable) ? factory : refusal, refusal);
             }
         }
     }

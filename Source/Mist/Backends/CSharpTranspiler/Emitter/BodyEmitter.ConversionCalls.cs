@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -24,15 +26,16 @@ internal static partial class BodyEmitter
 
         return Evaluating(unconsumed, cast, cast.Operand, () =>
         {
+            var (operand, entered) = Converted(conversion, cast.Operand, cast.ParameterType, () => Render(cast.Operand, diagnostics), diagnostics);
             if(consumed && cast.Operand is not LiteralExpression && !IsPlainRead(cast.Operand) && boundParts?.ContainsKey(cast.Operand) != true)
             {
                 var name = TemporaryName();
-                var call = OperatorMethods.Call(conversion, owner, [CastLowering.Argument(cast, name)], diagnostics);
+                var call = OperatorMethods.Call(conversion, owner, [CastLowering.Argument(cast, name, entered)], diagnostics);
 
-                return $"({RenderAt(cast.Operand, SwitchPrecedence + 1, diagnostics)} switch {{ var {name} => {call} }})";
+                return $"({(entered ? $"({operand})" : RenderAt(cast.Operand, SwitchPrecedence + 1, diagnostics))} switch {{ var {name} => {call} }})";
             }
 
-            return OperatorMethods.Call(conversion, owner, [CastLowering.Argument(cast, Render(cast.Operand, diagnostics))], diagnostics);
+            return OperatorMethods.Call(conversion, owner, [CastLowering.Argument(cast, operand, entered)], diagnostics);
         }, diagnostics);
     }
 
@@ -55,6 +58,36 @@ internal static partial class BodyEmitter
         sequence.Owners.Add(cast);
 
         return Evaluating(sequence, call, diagnostics);
+    }
+
+    private static bool EntersParameter(Expression operand, IMistType parameter)
+    {
+        return EntersSpelled(operand, parameter) || IsDecomposed(operand, parameter)
+            || UnionEntry.Present(operand.Type, parameter, "") is not null
+            || UnionEntry.Factory(operand.Type, parameter) is not null
+            || UnionEntry.Refinements(operand, parameter).Count > 0;
+    }
+
+    private static (string Operand, bool Entered) Converted(
+        CastOperator? called, Expression operand, IMistType? parameter, Func<string> render, DiagnosticBag diagnostics)
+    {
+        if(called is not { Modifiers.IsIntrinsic: false } || parameter is null || !EntersParameter(operand, parameter)
+            || (CloneDemand.Clones is { } clones && LentCopies.ClonesOperand(called.SourceParameter, operand, clones)))
+        {
+            return (render(), false);
+        }
+
+        var writer = new CSharpWriter();
+        EmitEntering(operand, parameter, writer, diagnostics);
+        return (writer.ToString(), true);
+    }
+
+    private static string ConvertedRead(ImplicitConversionExpression conversion, string read, DiagnosticBag diagnostics)
+    {
+        var entering = conversion is { Operator.Modifiers.IsIntrinsic: false, ParameterType: UnionType or ITupleType }
+            ? EnteringRead(conversion.Operand, conversion.Operand.Type, conversion.ParameterType, read)
+            : null;
+        return CastLowering.Implicit(conversion, entering ?? read, diagnostics, entered: entering is not null);
     }
 
     private static IEnumerable<SlotCapture> ConvertedCaptures(ImplicitConversionExpression conversion)

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -20,7 +21,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        if(refinements.FirstOrDefault(refinement => UnionEntry.Satisfies(value, refinement.Constituent)) is { Entry: { } selected, Constituent: var satisfied })
+        if(refinements.FirstOrDefault(refinement => RefinementDecision.Satisfies(value, refinement.Constituent)) is { Entry: { } selected, Constituent: var satisfied })
         {
             writer.Append($"{selected}(({TypeNameEmitter.Emit(satisfied)})");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);

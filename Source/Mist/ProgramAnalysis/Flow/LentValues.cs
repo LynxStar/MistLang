@@ -112,7 +112,7 @@ internal static class LentValues
     {
         if(scope is LocalDeclarationStatement { Initializer: { } initializer })
         {
-            return InitializerReceivers(initializer);
+            return ReceiversOf(initializer);
         }
 
         var roots = scope switch
@@ -175,6 +175,18 @@ internal static class LentValues
     }
 
     public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
+    {
+        var receivers = ReceiversOf(initializer).ToList();
+        if(receivers.Count == 0 || FlowGraphs.Shared.Check() is not { } ownership)
+        {
+            return receivers;
+        }
+
+        var switchOwners = Nodes([initializer]).OfType<SwitchExpression>().Select(ownership.SwitchFieldOwner).ToList();
+        return receivers.Where(receiver => !switchOwners.Contains(Operands.Unwrapped(receiver)));
+    }
+
+    private static IEnumerable<Expression> ReceiversOf(Expression initializer)
     {
         var kept = Kept(initializer);
         return Nodes([initializer]).SelectMany(node => InitializerReceiver(node, kept));
@@ -366,7 +378,7 @@ internal static class LentValues
 
             foreach(var receiver in receiversOf?.Invoke(node) ?? [])
             {
-                if(!switchOwners.Contains(receiver) && !lent.Contains(receiver))
+                if(!switchOwners.Contains(Operands.Unwrapped(receiver)) && !lent.Contains(receiver))
                 {
                     lent.Add(receiver);
                 }

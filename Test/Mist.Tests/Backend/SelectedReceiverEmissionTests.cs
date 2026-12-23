@@ -59,6 +59,18 @@ public sealed class SelectedReceiverEmissionTests
         Assert.DoesNotContain("ref first", Emit(Access(selected, accessor, new MemberModifiers { IsReadonly = true })), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("linear struct")]
+    [InlineData("owned struct")]
+    public void ACallThatRunsAheadLeavesTheMemberOnTheSelectedLocal(string shape)
+    {
+        var selected = Selected(LendingConventionTests.Type(shape), out _);
+
+        var emitted = Emit(Add(selected, f.Call(f.Pair, f.New(1), Seven)));
+
+        Assert.Matches(@"^scoped ref \w+ (__e\d+) = ref .*ref first\b.*ref second\b.*;\nSink\.Pair\(.*\);\nreturn \(?\1\)?\.Add\(", emitted);
+    }
+
     private LiteralExpression Seven => HandBuiltModel.Literal(f.Int32, 7L);
 
     private Expression Selected(IMistType type, out string lent)

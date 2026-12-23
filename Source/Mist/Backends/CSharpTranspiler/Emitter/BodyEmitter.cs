@@ -1858,9 +1858,8 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
-        var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod)
-            && !OwnedReceivers.Takes(invocation);
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
+        var lendSelectedReceiver = LendsInPlace(invocation);
 
         if(invocation.Method is { } local && ConstructionLowering.TracksLocalFunction(local))
         {

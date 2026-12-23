@@ -26,6 +26,17 @@ internal static partial class BodyEmitter
             && (!RefStructs.Is(type) || !PrivateLocations(source, acrossAwait: false).Any()) && members.Any(StructWrites.ByMember);
     }
 
+    internal static bool LendsCalledReceiver(InvocationExpression call)
+    {
+        return call is { Method: { DeclaringBlock: null } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
+            && LendsInPlace(call) && !call.Arguments.Any(ContainsAwait) && LendsSelectedReceiver(receiver, [method]);
+    }
+
+    private static bool LendsInPlace(InvocationExpression call)
+    {
+        return call.Method is { } method && !AsyncPromotion.EmitsAsync(method) && !OwnedReceivers.Takes(call);
+    }
+
     internal static bool LendsPropertyReceiver(MemberAccessExpression access)
     {
         return access is { IsConditional: false, Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } }

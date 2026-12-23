@@ -3,8 +3,11 @@
 // its scope still owning the value, which is when the lowered release can run.
 
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -126,6 +129,45 @@ public sealed class ExitDropReachabilityTests
     public void AValueLentToAFrozenParameterIsDroppedByItsLender()
     {
         Assert.Equal(["lent t"], Dropped(Run(f.Call(f.Peek, f.New(1)))));
+    }
+
+    [Theory]
+    [InlineData("optional", true)]
+    [InlineData("union", true)]
+    [InlineData("optional of a type that holds one", true)]
+    [InlineData("optional without a drop", false)]
+    public void AUnionFieldOfADroppedValueEndsTheMemberItHolds(string held, bool ends)
+    {
+        var inner = HolderOf("Inner", f.Optional(f.Token));
+        var outer = HolderOf("Outer", held switch
+        {
+            "optional" => f.Optional(f.Token),
+            "union" => f.TokenOrText,
+            "optional of a type that holds one" => f.Optional(inner),
+            _ => f.Optional(f.Text),
+        });
+        var made = f.Local("made", outer);
+        var body = HandBuiltModel.Block(Declare(made, Made(outer)));
+
+        Assert.Equal(ends ? [("made", f.Token.MethodsList[0])] : [], PurityJudge.ExitDrops(body, member: null).Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    [Fact]
+    public void ADeclaredDropEndsItsUnionFieldsToo()
+    {
+        var holder = HolderOf("Outer", f.Optional(f.Token));
+        var drop = new Method("Drop", f.Void, [], default) { DeclaringType = holder, Body = HandBuiltModel.Block(), DeclarationNode = HandBuiltModel.Node() };
+        holder.MethodsList.Add(drop);
+
+        Assert.Equal([("held", f.Token.MethodsList[0])], PurityJudge.ExitDrops(drop.Body, drop).Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    private static ClassType HolderOf(string name, IMistType held)
+    {
+        var holder = HandBuiltModel.Class(name);
+        holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        holder.FieldsList.Add(new Field("held", held, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+        return holder;
     }
 
     private static IEnumerable<string> Dropped(params Statement[] statements)

@@ -736,7 +736,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
     }
 
-    private static Expression Peeled(Expression taken)
+    internal static Expression Peeled(Expression taken)
     {
         return Operands.Unwrapped(CloneCalls.Taken(taken)) switch
         {
@@ -813,7 +813,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
-    private static bool MayThrow(Expression expression)
+    internal static bool MayThrow(Expression expression)
     {
         return expression switch
         {

@@ -69,6 +69,15 @@ internal static class ConformanceAnswers
         return null;
     }
 
+    public static bool IsAmbiguous(
+        Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        var first = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method
+            && method.Name == slot.Name && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner));
+
+        return first?.Method is { ConstraintOverloadName: not null } overload && Admitted(slot, overload, substitution, fillers, interner).Skip(1).Any();
+    }
+
     public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
         var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name

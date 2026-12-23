@@ -603,26 +603,35 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ADefaultTheStructRunsAtClosingsThatDifferOnlyInNullability_AnswersTheirOneCSharpInterfaceOnce(bool competes)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADefaultTheStructRunsAtClosingsThatDifferOnlyInNullability_AnswersTheirOneCSharpInterfaceOnce(bool competes, bool overloaded)
     {
         var box = Contract("IBox<>");
         box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
         box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
         var text = model.Type("String");
         var closings = new[] { new ConstructedType(box, [text]), new ConstructedType(box, [new UnionType([text, model.Type("Void")])]) };
-        var note = calling(box, "Note", box.MethodsList[0]);
         var type = Struct("Root");
         _ = Held(type);
         _ = Size(type);
+        var (integer, wide) = (model.Type("Int32"), new Parameter("by", model.Type("Int64")));
+        if(overloaded)
+        {
+            _ = CloneFragments.Method(box, "Put", integer, null, null, wide);
+            _ = CloneFragments.Method(type, "Put", integer, HandBuiltModel.Block(), null, wide);
+            _ = CloneFragments.Method(type, "Put", integer, HandBuiltModel.Block(), null, new Parameter("by", integer));
+        }
+
+        var note = Calling(box, "Note", box.MethodsList[^1], overloaded ? [HandBuiltModel.Literal(integer, 1L)] : []);
         if(competes)
         {
             foreach(var (closing, name) in closings.Zip(["ILeft", "IRight"]))
             {
                 var child = Abstract(name);
                 child.BaseAbstractTypes.Add(closing);
-                _ = calling(child, $"{name}Add", note);
+                _ = Calling(child, $"{name}Add", note);
                 type.BaseAbstractTypes.Add(child);
             }
 
@@ -638,13 +647,79 @@ public sealed class AbsorbedAbstractsTests
         var running = DefaultMemberDuplication.For(type, type.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, note));
 
         Assert.Equal(competes ? 2 : 1, running.Count);
-        Assert.All(running, entry => Assert.NotNull(entry.SelfName));
+        Assert.All(running, entry => Assert.Equal(competes && !overloaded, entry.SelfName is null));
         _ = Assert.Single(Regex.Matches(Emit(type), @"int \S*IBox<string\??>\.Note\(\)"));
+    }
 
-        Method calling(AbstractType owner, string name, Method called)
+    [Theory]
+    [InlineData("mapped", false, "this.Own()")]
+    [InlineData("mapped", true, "this.Own()")]
+    [InlineData("inherited", false, null)]
+    [InlineData("inherited", true, null)]
+    [InlineData("withheld", false, null)]
+    [InlineData("listed again", false, "this.__Note_Root0()")]
+    public void ADefaultBesideAnotherAnswerAtAClosingThatDiffersOnlyInNullability_AnswersOnlyWhereTheStructWritesNone(
+        string other, bool competes, string? answer)
+    {
+        var box = Contract("IBox<>");
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var text = model.Type("String");
+        var first = new ConstructedType(box, [text]);
+        var second = new ConstructedType(box, [new UnionType([text, model.Type("Void")])]);
+        var note = Calling(box, "Note", box.MethodsList[0]);
+        var root = Struct("Root");
+        _ = Held(root);
+        _ = Size(root);
+        if(other != "mapped")
         {
-            return CloneFragments.Method(owner, name, model.Type("Int32"),
-                HandBuiltModel.Block(new ReturnStatement(CloneFragments.Call(called, receiver: null, 30), model.Type("Int32"))));
+            root.BaseAbstractTypes.Add(first);
+        }
+
+        if(other is "inherited" or "listed again")
+        {
+            _ = QualifiedFixture.Qualified(root, first, "Note", model.Type("Int32"));
+        }
+
+        var type = other == "mapped" ? root : Struct("Leaf", root);
+        if(other == "listed again")
+        {
+            type.BaseAbstractTypes.Add(first);
+        }
+
+        if(other == "mapped")
+        {
+            var own = CloneFragments.Method(type, "Own", model.Type("Int32"), HandBuiltModel.Block());
+            type.ConformancesList.Add(new ConformanceDeclaration(type, first, "Probe", [new MethodMapping(own, note, first)], [], HandBuiltModel.Node()));
+        }
+
+        if(competes)
+        {
+            var child = Abstract("IChild");
+            child.BaseAbstractTypes.Add(second);
+            _ = Calling(child, "Add", note);
+            var rival = Abstract("IRival");
+            _ = Default(rival, "Note");
+            type.BaseAbstractTypes.AddRange([child, rival]);
+        }
+        else
+        {
+            type.ConformancesList.Add(new ConformanceDeclaration(type, second, "Probe", [], [], HandBuiltModel.Node()));
+        }
+
+        var kept = DefaultMemberDuplication.For(type, type.MethodsList);
+        var emitted = Emit(type);
+
+        Assert.Equal(kept.Select(entry => entry.GeneratedName), DefaultMemberDuplication.For(type, DefaultMemberDuplication.Emitted(type)).Select(entry => entry.GeneratedName));
+        var written = Assert.Single(Regex.Matches(emitted, @"int \S*IBox<string\??>\.Note\(\)\s+=> (.+);")).Groups[1].Value;
+        if(answer is not null)
+        {
+            Assert.Equal(answer, written);
+        }
+        else
+        {
+            var running = Assert.Single(kept, entry => ReferenceEquals(entry.Method, note) && ContextKeys.Same(entry.Closing, second));
+            Assert.Contains(running.GeneratedName ?? running.SelfName!, written, StringComparison.Ordinal);
         }
     }
 
@@ -732,6 +807,12 @@ public sealed class AbsorbedAbstractsTests
         Calls(middle, hold);
 
         Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+    }
+
+    private Method Calling(AbstractType owner, string name, Method called, params Expression[] arguments)
+    {
+        return CloneFragments.Method(owner, name, model.Type("Int32"),
+            HandBuiltModel.Block(new ReturnStatement(CloneFragments.Call(called, receiver: null, 30, arguments), model.Type("Int32"))));
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)

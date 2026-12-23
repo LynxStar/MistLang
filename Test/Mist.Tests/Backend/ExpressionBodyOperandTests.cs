@@ -60,7 +60,7 @@ public sealed class ExpressionBodyOperandTests
         var emitted = Standing(lambda);
 
         Assert.Contains("await pending", emitted, StringComparison.Ordinal);
-        Assert.Single(Regex.Matches(emitted, @"\.Drop\(\);"));
+        _ = Assert.Single(Regex.Matches(emitted, @"\.Drop\(\);"));
     }
 
     private LambdaExpression Lambda(Expression body)

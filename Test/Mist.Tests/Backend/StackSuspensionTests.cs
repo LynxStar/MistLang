@@ -393,7 +393,7 @@ public sealed class StackSuspensionTests
         ], f.Integer);
         var idle = HandBuiltModel.Block();
         var body = HandBuiltModel.Block(Run(Slow()));
-        Statement statement = shape switch
+        var statement = shape switch
         {
             "read before the await" => Declare(Local("x", f.Integer), Sum(read, Slow())),
             "lent before the await" => Run(Sum(Call(look, null, 0, Call(make, null, 37)), Slow())),

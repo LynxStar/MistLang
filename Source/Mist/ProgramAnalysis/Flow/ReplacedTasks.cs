@@ -52,7 +52,8 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
     }
 
     /// <summary>
-    /// Whether a call the holder is lent to may leave a task in it that no release of the holder awaits.
+    /// Whether a call the holder is lent to, or a coalescing assignment to a parameter, may leave a task in it that no
+    /// release of the holder awaits.
     /// </summary>
     public static bool OwesLast(object holder, IMistType type, IEnumerable<Statement> statements, LifetimeRelease release)
     {
@@ -62,7 +63,8 @@ internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
         }
 
         var nodes = statements.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
-        return nodes.Exists(node => TaskHolders.LentAt(node, holder).Any())
+        return nodes.Exists(node => TaskHolders.LentAt(node, holder).Any()
+                || (holder is Parameter && node is AssignmentExpression { IsCoalescing: true } assignment && TaskHolders.Names(assignment.Target, holder)))
             && !nodes.OfType<ReturnStatement>().Any(returned => returned.Value is { } value && Operands.Selected(value).Any(leaf => TaskHolders.Names(leaf, holder)));
     }
 

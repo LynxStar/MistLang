@@ -92,6 +92,25 @@ public sealed class LentTaskEmissionTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATaskACoalescingAssignmentStoresInAParameterIsAwaitedUnlessItIsReturned(bool returned)
+    {
+        var parameter = new Parameter("p", f.Optional(f.Task));
+        var store = new AssignmentExpression(HandBuiltModel.Node(), Ref(parameter), Started("First"), f.Task, isCoalescing: true);
+        var emitted = EmittedMethod(f.Function("Keep", HandBuiltModel.Block(Run(store), returned ? Return(Ref(parameter)) : Run(f.Call(f.Risky))), parameter));
+
+        Assert.Contains("p ??= First()", emitted, StringComparison.Ordinal);
+        if(returned)
+        {
+            Assert.DoesNotContain("MistTasks", emitted, StringComparison.Ordinal);
+            return;
+        }
+
+        AssertInOrder(emitted, "var __e2 = p;", "p ??= First()", "finally", "MistTasks.Lend(p, __e1, static ", ", __e2);", "MistTasks.Running(__e1)");
+    }
+
+    [Theory]
     [InlineData(ByRefDirection.In)]
     [InlineData(ByRefDirection.None)]
     public void ACallThatCannotReplaceTheTaskRecordsNothing(object direction)

@@ -389,6 +389,26 @@ public sealed class OverloadNameEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlotCopiedPerClosingIsLeftToTheCopiesThatShareItsName(bool copied)
+    {
+        var copies = new InPlaceUnionCopies();
+        var contract = new AbstractType("IRun", "Probe", new Scope(null), null, null);
+        var runner = copies.Declare("Runner", null, Accessibility.Public);
+        runner.BaseAbstractTypes.Add(contract);
+        _ = copies.Run(contract, Accessibility.Public, copies.Api, isStatic: false);
+        copies.Run(runner, Accessibility.Public, copies.Api, isStatic: false).ConstraintOverloadName = "Run\u02B90";
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using var specialization = copied ? UnionSpecialization.Enter(copies.Built.Model, new DiagnosticBag()) : null;
+        DistinctAnswerEmitter.Emit(runner, writer, new DiagnosticBag(), ref anyEmitted);
+
+        Assert.Equal(!copied, writer.ToString().Contains("IRun.Run<T>(", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void OverloadsADerivedStructAbsorbsFromAGenericBaseTakeTheirOwnNamesWhereTheBaseClauseClosesThemAlike()
     {

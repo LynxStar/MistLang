@@ -254,6 +254,7 @@ internal sealed class StructFlattener
         foreach(var declared in structType.MethodsList)
         {
             if(SignatureKey(declared) == SignatureKey(candidate)
+                && !InheritedConditions.SetApart(declared, candidate)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
                 return true;

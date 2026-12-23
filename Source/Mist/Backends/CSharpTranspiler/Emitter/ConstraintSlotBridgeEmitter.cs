@@ -46,7 +46,8 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type))
+                var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
+                        || HiddenBelow(slot, source, substitution, fillers))
                     && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
@@ -63,6 +64,14 @@ internal static class ConstraintSlotBridgeEmitter
                 }
             }
         }
+    }
+
+    private static bool HiddenBelow(Method slot, Method source, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
+    {
+        return OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null
+            && fillers.TakeWhile(nearer => !ReferenceEquals(nearer.Method, source)).Any(nearer => nearer.Method is { } method && method.Name == source.Name
+                && InheritedConditions.SetApart(method, source)
+                && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }
 
     public static bool Diverges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)

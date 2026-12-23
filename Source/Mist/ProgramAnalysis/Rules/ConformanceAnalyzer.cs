@@ -570,12 +570,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         {
             foreach(var method in type.MethodsList.Where(method => IsPublicInstance(method.Modifiers)))
             {
-                yield return new Filler(method, null, null, substitution);
+                yield return new Filler(method, null, null, substitution) { Receiver = receiver };
             }
 
             if(type.DerivedClone is { } derived)
             {
-                yield return new Filler(derived, null, null, substitution);
+                yield return new Filler(derived, null, null, substitution) { Receiver = receiver };
             }
 
             foreach(var property in type.PropertiesList.Where(property => IsPublicInstance(property.Modifiers)))
@@ -614,5 +614,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         return type.FullyQualifiedName;
     }
 
-    internal sealed record Filler(Method? Method, Property? Property, Indexer? Indexer, TypeSubstitution Substitution);
+    internal sealed record Filler(Method? Method, Property? Property, Indexer? Indexer, TypeSubstitution Substitution)
+    {
+        public IMistType? Receiver { get; init; }
+    }
 }

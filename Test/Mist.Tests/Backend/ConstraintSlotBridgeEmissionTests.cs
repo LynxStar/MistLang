@@ -86,6 +86,19 @@ public sealed class ConstraintSlotBridgeEmissionTests
         Assert.Equal(expected, Bridge(picker));
     }
 
+    [Theory]
+    [InlineData("class", "string Probe.IPicker.Pick<T>(T value) => ((Picker)this).Pick<T>(value);")]
+    [InlineData("IShow", "")]
+    public void AnInheritedAnswerBehindAnOverloadApartInItsConstraint_IsReachedThroughTheClassThatDeclaresIt(string nearer, string expected)
+    {
+        var (slot, picker) = Declare("IShow", "IShow");
+        var derived = HandBuiltModel.Class("Derived", picker);
+        derived.BaseAbstractTypes.Add((AbstractType)slot.DeclaringType!);
+        _ = Generic(derived, "V", nearer);
+
+        Assert.Equal(expected, Bridge(derived));
+    }
+
     [Fact]
     public void AnInterfaceSlotDeclaresItsMethodTypeParametersConstraints()
     {

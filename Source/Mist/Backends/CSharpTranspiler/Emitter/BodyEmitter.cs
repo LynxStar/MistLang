@@ -1427,8 +1427,9 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                using(LocatingValue(elementAccess.Receiver))
+                if(!EmitHeldElementReceiver(elementAccess.Receiver, writer, diagnostics))
                 {
+                    using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 }
 

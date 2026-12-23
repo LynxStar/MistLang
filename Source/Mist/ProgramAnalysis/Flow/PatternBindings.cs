@@ -355,13 +355,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private static IEnumerable<LocalReferenceExpression> Reached(Expression selection, Expression path)
     {
-        var root = Operands.Unwrapped(path);
-        while(root is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
-        {
-            root = Operands.Unwrapped(receiver);
-        }
-
-        if(root is not LocalReferenceExpression { Local: var local } name)
+        if(FieldRoot(path) is not LocalReferenceExpression { Local: var local } name)
         {
             return [];
         }
@@ -376,6 +370,17 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(selection, lender));
     }
 
+    private static Expression FieldRoot(Expression path)
+    {
+        var root = Operands.Unwrapped(path);
+        while(root is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        {
+            root = Operands.Unwrapped(receiver);
+        }
+
+        return root;
+    }
+
     internal static IEnumerable<Expression> LentTemporaries(Expression selection)
     {
         return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(selection, leaf)).Distinct();
@@ -383,7 +388,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private static IEnumerable<Expression> LentTemporaries(Expression selection, Expression leaf)
     {
-        return leaf is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(selection, local) ? []
+        var name = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones) ? FieldRoot(leaf) : leaf;
+        return name is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(selection, local) ? []
             : BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
                 .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, inArm: true)?.Binding, local)))
                 .SelectMany(choice => Operands.Selected(choice.Scrutinee))

@@ -449,7 +449,7 @@ internal static partial class BodyEmitter
     private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, IReadOnlyList<Expression>? later = null)
     {
         using var patterns = LocalNames.EnterPatterns();
-        var source = LocationOperand(argument);
+        var source = NeedsHeldLocation(argument) ? argument : LocationOperand(argument);
         if(LifetimeLowering.LentAt(source) is { } held)
         {
             EmitSequenced(source, "_ = ", writer, diagnostics);

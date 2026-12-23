@@ -22,7 +22,7 @@ internal static partial class BodyEmitter
     {
         var type = TypeNameEmitter.Closed(receiver.Type);
         var source = LocationOperand(receiver);
-        return TypeNameEmitter.IsValueKind(type) && LendingConvention.LocatedStruct(type) && HasLenderSelection(source) && !ContainsAwait(source) && PlanLocation(source).MayHoldSource
+        return TypeNameEmitter.IsValueKind(type) && LendingConvention.LocatedStruct(type) && SelectsLocation(source) && PlanLocation(source).MayHoldSource
             && (!RefStructs.Is(type) || !PrivateLocations(source, acrossAwait: false).Any()) && members.Any(StructWrites.ByMember);
     }
 
@@ -37,6 +37,21 @@ internal static partial class BodyEmitter
         return call.Method is { } method && !AsyncPromotion.EmitsAsync(method) && !OwnedReceivers.Takes(call);
     }
 
+    private static bool SelectsLocation(Expression source)
+    {
+        return HasLenderSelection(source) || SelectedStruct(source) is not null;
+    }
+
+    private static Expression? SelectedStruct(Expression source)
+    {
+        return LocationOperand(source) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field: { Modifiers.IsStatic: false } field }, Receiver: var receiver } access
+            && TypeNameEmitter.Closed(receiver.Type) is var owner && TypeNameEmitter.IsValueKind(owner)
+            && TypeNameEmitter.Closed(access.Type) is var type && TypeNameEmitter.IsValueKind(type) && LendingConvention.LocatedStruct(type)
+            && !(LendingConvention.AllowsPrivateCopy(type) && LendingConvention.AllowsPrivateCopy(owner)) && WritableField(field, access, receiver)
+                ? SelectedStruct(receiver) ?? (HasLenderSelection(receiver) ? receiver : null)
+                : null;
+    }
+
     internal static bool LendsPropertyReceiver(MemberAccessExpression access)
     {
         return access is { IsConditional: false, Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } }
@@ -48,5 +63,11 @@ internal static partial class BodyEmitter
         var source = LocationOperand(index.Receiver);
         return NeedsResumableSelection(source)
             || (!blockingAwaits && !ContainsAwait(source) && !OwnsPatterns(source) && PlanResumablePayload(source, TypeNameEmitter.Closed(source.Type), [index.Index]) is not null);
+    }
+
+    private static string RenderSelectedField(Expression field, Expression selected, string location, DiagnosticBag diagnostics)
+    {
+        using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [selected] = location });
+        return RenderDirectLocation(field, diagnostics, replayStable: true);
     }
 }

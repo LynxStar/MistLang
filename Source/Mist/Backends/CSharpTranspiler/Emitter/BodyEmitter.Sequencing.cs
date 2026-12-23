@@ -464,6 +464,11 @@ internal static partial class BodyEmitter
             return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 
+        if(SelectedStruct(source) is { } selected && NeedsResumableSelection(selected))
+        {
+            return RenderSelectedField(source, selected, PrepareSelectedLocation(selected, writer, diagnostics), diagnostics);
+        }
+
         if(ResumeSelection(source, writer, diagnostics, later) is { } selection)
         {
             return selection;

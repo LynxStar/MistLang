@@ -71,12 +71,48 @@ public sealed class SelectedReceiverEmissionTests
         Assert.Matches(@"^scoped ref \w+ (__e\d+) = ref .*ref first\b.*ref second\b.*;\nSink\.Pair\(.*\);\nreturn \(?\1\)?\.Add\(", emitted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberOfAFieldRunsInsideTheSelectedLocal(bool runsAhead)
+    {
+        var selected = Selected(LendingConventionTests.Type("linear struct"), out _);
+        var owner = (StructType)selected.Type;
+        var field = new Field("In", LendingConventionTests.Type("linear struct"), OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        var inner = new MemberAccessExpression(HandBuiltModel.Node(), selected, field.Name, field.Type, member: new FieldResult(field, owner, []));
+
+        var emitted = Emit(Add(inner, runsAhead ? f.Call(f.Pair, f.New(1), Seven) : Seven));
+
+        Assert.Matches(runsAhead
+            ? @"^scoped ref \w+ (__e\d+) = ref .*ref first\b.*ref second\b.*\)\.In;\nSink\.Pair\(.*\);\nreturn \(?\1\)?\.Add\("
+            : @"^return .*ref first\b.*ref second\b.*\)\.In\)?\.Add\(", emitted);
+    }
+
+    [Theory]
+    [InlineData("linear struct")]
+    [InlineData("owned struct")]
+    public void AnAwaitThatChoosesTheReceiverLeavesTheMemberOnTheSelectedLocal(string shape)
+    {
+        var type = LendingConventionTests.Type(shape);
+        var chosen = Drop(f.Local("pending", f.ValueTaskOf(f.Int32)));
+        var selected = new SwitchExpression(HandBuiltModel.Node(), chosen,
+            [Arm(Ref(f.Local("first", type, OwnershipKind.Owned)), f.Condition()), Arm(Ref(f.Local("second", type, OwnershipKind.Owned)), null)], type);
+
+        Assert.Matches(@"(?s)await pending.*ref first\b.*ref second\b.*\.Add\(7\);$", Emit(Add(selected, Seven)));
+    }
+
     private LiteralExpression Seven => HandBuiltModel.Literal(f.Int32, 7L);
 
     private Expression Selected(IMistType type, out string lent)
     {
         lent = "(flag is var __e1 && __e1 is var _ && flag ? ref first : ref (__e1 is var _ ? ref second : ref MistOwnership.NoMatchingLocation<" + type.Name + ">())))";
         return f.Selected("switch", Ref(f.Local("first", type, OwnershipKind.Owned)), Ref(f.Local("second", type, OwnershipKind.Owned)));
+    }
+
+    private SwitchArm Arm(Expression result, Expression? guard)
+    {
+        return new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), guard, result);
     }
 
     private InvocationExpression Add(Expression receiver, Expression argument)

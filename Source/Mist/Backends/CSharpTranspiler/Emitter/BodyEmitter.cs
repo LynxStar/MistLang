@@ -1859,7 +1859,8 @@ internal static partial class BodyEmitter
 
         string? marker = null;
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
-        var lendSelectedReceiver = LendsInPlace(invocation);
+        var lendSelectedReceiver = LendsInPlace(invocation)
+            && (invocation.Receiver is not MemberAccessExpression lent || !ContainsAwait(lent.Receiver) || LendsCalledReceiver(invocation));
 
         if(invocation.Method is { } local && ConstructionLowering.TracksLocalFunction(local))
         {
@@ -1914,7 +1915,7 @@ internal static partial class BodyEmitter
         }
         else if(invocation.Receiver is MemberAccessExpression callee
             && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
-                || (lendSelectedReceiver && (awaitFollows || HasLenderSelection(callee.Receiver)))))
+                || (lendSelectedReceiver && (awaitFollows || SelectsLocation(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
             // rather than by its domain.

@@ -106,7 +106,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(receiver);
         var plan = PlanLocation(source);
         if((awaitFollows || !LendsHeldSelection(receiver))
-            && !(lendSelection && plan.MayHoldSource && HasLenderSelection(source) && !ContainsAwait(source)))
+            && !(lendSelection && plan.MayHoldSource && (awaitFollows ? HasLenderSelection(source) : SelectsLocation(source))))
         {
             return false;
         }
@@ -220,6 +220,7 @@ internal static partial class BodyEmitter
     {
         var location = PlanLocation(source);
         return NeedsPrivateStorage(source, location, acrossAwait)
+            || (acrossAwait && location.Kind == LocationKind.SelectedField && !NeedsResumableSelection(SelectedStruct(source)!))
             ? new LentLocation(LocationKind.Temporary, false)
             : location;
     }
@@ -228,6 +229,7 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(argument);
         return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
+            || (acrossAwait && SelectedStruct(source) is { } selected && NeedsResumableSelection(selected))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 
@@ -313,6 +315,8 @@ internal static partial class BodyEmitter
             SwitchExpression selection => (LocationKind.Switch, PackTuplePatterns.Reached(selection.Arms)
                 .Any(arm => PlanLocation(arm.Result, selection.Type).MayHoldSource)),
             CoalesceExpression coalesce => (LocationKind.Coalesce, CoalesceMayHoldSource(coalesce)),
+            MemberAccessExpression { Receiver: var owner } when SelectedStruct(source) is { } selected
+                && (PlanLocation(selected).MayHoldSource || SelectsHeldValue(selected)) => (LocationKind.SelectedField, PlanLocation(owner).MayHoldSource),
             MemberAccessExpression { IsConditional: false } access when SelectedField(access) is not null
                 => (LocationKind.FieldProjection, MaySelectLender(access.Receiver)),
             AssignmentExpression { IsCoalescing: false } assignment
@@ -426,6 +430,12 @@ internal static partial class BodyEmitter
                     EmitTemporaryLocation(argument, writer, diagnostics);
                 }
 
+                break;
+            case LocationKind.SelectedField:
+                var selected = SelectedStruct(argument)!;
+                var chosen = new CSharpWriter();
+                EmitLocation(selected, chosen, diagnostics, readOnly);
+                writer.Append(RenderSelectedField(argument, selected, $"({chosen})", diagnostics));
                 break;
             case LocationKind.Assignment:
                 EmitAssignedLocation((AssignmentExpression)argument, writer, diagnostics);
@@ -555,6 +565,7 @@ internal static partial class BodyEmitter
         Switch,
         Coalesce,
         FieldProjection,
+        SelectedField,
         Assignment,
         CompoundAssignment,
     }

@@ -301,7 +301,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
 
         var position = $"passed as the ref receiver of '{method.Name}'";
-        if(ReferenceReceivers.Refused(call, context.RootOf(call), context.Model.TaskDrops) is { } value)
+        if(ReferenceReceivers.Refused(call, context.RootOf(call), context.MemberOf(call), context.Model.TaskDrops) is { } value)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
         }

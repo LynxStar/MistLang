@@ -18,7 +18,7 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class ReferenceReceivers
 {
-    public static string? Refused(InvocationExpression call, object? root, TaskDropRegistry drops)
+    public static string? Refused(InvocationExpression call, object? root, object? member, TaskDropRegistry drops)
     {
         if(Operands.ReceiverOf(call) is not { } receiver)
         {
@@ -43,7 +43,7 @@ internal static class ReferenceReceivers
 
         var lent = value is null ? Transient(receiver) : "a selection";
         return lent is not null
-            && ((value is not null && Suspends(receiver, drops)) || (call.Arguments.Any(argument => Suspends(argument, drops)) && !Blocks(root, call)))
+            && ((value is not null && Suspends(receiver, drops)) || (call.Arguments.Any(argument => Suspends(argument, drops)) && !Blocks(root, member, call)))
                 ? $"{lent} in a call that awaits"
                 : null;
     }
@@ -223,13 +223,9 @@ internal static class ReferenceReceivers
             && (drops.Dropping.Contains(declared) || drops.CalleesOf(declared).Any(callee => Awaits(callee, drops, visited)));
     }
 
-    private static bool Blocks(object? root, InvocationExpression call)
+    private static bool Blocks(object? root, object? member, InvocationExpression call)
     {
-        return root is not null && BodyWalker.DescendantsAndSelf(root, false, static (node, blocks) => node switch
-        {
-            LambdaExpression lambda => TaskResult.Of(lambda.Type is IFunctionType function ? function.ReturnType : lambda.Result?.Type ?? lambda.Type) is null,
-            LocalFunctionStatement or AsyncBlockExpression => false,
-            _ => blocks,
-        }).Any(entry => entry.State && ReferenceEquals(entry.Node, call));
+        return root is not null && BodyWalker.DescendantsAndSelf(root, BlockingWaits.InMember(member), BlockingWaits.Within)
+            .Any(entry => entry.State && ReferenceEquals(entry.Node, call));
     }
 }

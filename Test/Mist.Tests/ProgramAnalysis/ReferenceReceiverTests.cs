@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -149,7 +150,7 @@ public sealed class ReferenceReceiverTests
         var call = FrameFragments.Call(
             f.ClrExtension(ByRefDirection.Ref), Switch(f.Point, Local("a"), where == "arm" ? awaited : Local("b")), 0, where == "arm" ? [] : [argument]);
 
-        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), drops));
+        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), null, drops));
     }
 
     [Theory]
@@ -176,7 +177,42 @@ public sealed class ReferenceReceiverTests
     {
         var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), Receiver(shape), 0, AwaitedRead());
 
-        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), new TaskDropRegistry()));
+        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), null, new TaskDropRegistry()));
+    }
+
+    [Theory]
+    [InlineData("default", "body", true)]
+    [InlineData("default", "async-block", true)]
+    [InlineData("default", "async-block-in-lambda", true)]
+    [InlineData("default", "lift", false)]
+    [InlineData("default", "local-function", false)]
+    [InlineData("default", "async-lambda", false)]
+    [InlineData("default", "async-block-in-async-lambda", false)]
+    [InlineData("async-default", "body", false)]
+    [InlineData("async-default", "async-block", false)]
+    [InlineData("async-default", "lambda", true)]
+    [InlineData("implementation", "body", false)]
+    [InlineData("implementation", "async-block", false)]
+    [InlineData("implementation", "async-block-in-lambda", true)]
+    [InlineData("implementation", "lift-in-lambda", false)]
+    [InlineData("implementation", "local-function-in-lambda", false)]
+    [InlineData("implementation", "lambda-in-local-function", true)]
+    public void AReferenceIsHeldAcrossAWaitThatBlocks(string member, string body, bool accepted)
+    {
+        foreach(var (shape, refused) in new[] { ("switch", Awaited), ("coalesce", Awaited), ("ref-call", Returned), ("span-element", Spanned) })
+        {
+            var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), Receiver(shape), 0, AwaitedRead());
+
+            Assert.Equal(accepted ? null : refused, ReferenceReceivers.Refused(call, Within(call, body), Member(member), new TaskDropRegistry()));
+        }
+    }
+
+    [Fact]
+    public void ASelectionWhoseOwnArmAwaitsIsRefusedWhereTheWaitBlocks()
+    {
+        var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), Switch(f.Point, Local("a"), AwaitedRead()), 0);
+
+        Assert.Equal(Awaited, ReferenceReceivers.Refused(call, FrameFragments.Run(call), Member("default"), new TaskDropRegistry()));
     }
 
     [Fact]
@@ -185,7 +221,7 @@ public sealed class ReferenceReceiverTests
         var share = new Method("Share", f.Point, [], new MemberModifiers { IsStatic = true, IsRef = true });
         var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), FrameFragments.Call(share, null, 0, AwaitedRead()), 0);
 
-        Assert.Null(ReferenceReceivers.Refused(call, Root(call, "method"), new TaskDropRegistry()));
+        Assert.Null(ReferenceReceivers.Refused(call, Root(call, "method"), null, new TaskDropRegistry()));
     }
 
     [Theory]
@@ -216,9 +252,43 @@ public sealed class ReferenceReceiverTests
             : new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, Function(body == "lambda" ? f.Integer : task));
     }
 
+    private object Within(Expression call, string body)
+    {
+        object node = call;
+        foreach(var wrapper in body.Split("-in-"))
+        {
+            node = Nested(node, wrapper);
+        }
+
+        return node as Statement ?? FrameFragments.Run((Expression)node);
+    }
+
+    private object Nested(object inner, string wrapper)
+    {
+        var body = HandBuiltModel.Block(inner as Statement ?? FrameFragments.Run((Expression)inner));
+        return wrapper switch
+        {
+            "body" => inner,
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, Function(f.Integer)),
+            "async-lambda" => new LambdaExpression(HandBuiltModel.Node(), [], null, body, true, Function(task)),
+            "async-block" => new AsyncBlockExpression(HandBuiltModel.Node(), body, task, isValueTask: false),
+            "lift" => new AsyncExpression(HandBuiltModel.Node(), (Expression)inner, task, isLift: true),
+            "local-function" => new LocalFunctionStatement(new Method("Local", f.Integer, [], new MemberModifiers()) { Body = body }, []),
+            _ => throw new ArgumentOutOfRangeException(nameof(wrapper), wrapper, null),
+        };
+    }
+
+    private Method Member(string member)
+    {
+        return new Method("Go", f.Integer, [], new MemberModifiers { IsAsync = member == "async-default" })
+        {
+            DeclaringType = member == "implementation" ? f.Box : new AbstractType("IGo", "Probe", new Scope(null), null, null),
+        };
+    }
+
     private static string? Refused(InvocationExpression call)
     {
-        return ReferenceReceivers.Refused(call, null, new TaskDropRegistry());
+        return ReferenceReceivers.Refused(call, null, null, new TaskDropRegistry());
     }
 
     private string? Refused(Expression receiver)

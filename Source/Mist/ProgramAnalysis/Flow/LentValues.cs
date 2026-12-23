@@ -325,7 +325,7 @@ internal static class LentValues
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(RepeatedRoots(statement), node => HeldReceiver(node));
+        return In(RepeatedRoots(statement), node => HeldReceiver(node), statement);
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
@@ -373,14 +373,14 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    public static Expression? HeldScrutinee(object node)
+    public static Expression? HeldScrutinee(object node, Statement? scope = null)
     {
         return node is IsPatternExpression test && PatternBindings.Temporary(test.Scrutinee)
             && Operands.Unwrapped(test.Scrutinee) is not ResultPropagationExpression
-            && !PatternBindings.HasOwner(test.Pattern, test.Scrutinee) ? test.Scrutinee : null;
+            && !PatternBindings.HasOwner(test, scope) ? test.Scrutinee : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, IEnumerable<Expression>>? receiversOf, Statement? scope = null)
     {
         var lent = new List<Expression>();
         var ownership = receiversOf is not null ? FlowGraphs.Shared.Check() : null;
@@ -402,7 +402,7 @@ internal static class LentValues
                 }
             }
 
-            if(HeldScrutinee(node) is { } scrutinee && !lent.Contains(scrutinee))
+            if(HeldScrutinee(node, scope) is { } scrutinee && !lent.Contains(scrutinee))
             {
                 lent.Add(scrutinee);
             }

@@ -32,7 +32,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var guards = GuardChain.Split(branch.Condition);
+        var guards = LifetimeLowering.OwedApart(branch.Condition) is null ? GuardChain.Split(branch.Condition) : [[branch.Condition]];
         if(branch.ElseBranch is { } outside && bound.All(LifetimeLowering.Active.EndsOnFailure)
             && bound.OfType<RelevantPatternLifetime>().Any(lifetime => RefStructs.Is(lifetime.Site.Binding.Type))
             && !blockingAwaits && ContainsAwait(outside))
@@ -62,6 +62,7 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 using var scope = EnterPatternOwners(bound, writer, failing: true);
+                using var apart = EvaluateApart(branch.Condition, writer, diagnostics, branch.ThenBranch, branch);
                 using var hoisted = EmitHoisted(branch.Condition, writer, diagnostics);
                 writer.Write("if (");
                 EmitExpression(branch.Condition, writer, diagnostics);
@@ -112,7 +113,11 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            EmitWithPatternOwners(bound, () => GuardChain.EmitNested(guards, BinaryOperatorKind.LogicalAnd, writer, diagnostics, () => EmitBlock(branch.ThenBranch, writer, diagnostics)), writer);
+            EmitWithPatternOwners(bound, () =>
+            {
+                using var apart = EvaluateApart(branch.Condition, writer, diagnostics, branch.ThenBranch, branch);
+                GuardChain.EmitNested(guards, BinaryOperatorKind.LogicalAnd, writer, diagnostics, () => EmitBlock(branch.ThenBranch, writer, diagnostics));
+            }, writer);
         }
     }
 

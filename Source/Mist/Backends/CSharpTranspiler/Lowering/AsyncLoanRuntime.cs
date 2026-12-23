@@ -56,6 +56,7 @@ internal static class AsyncLoanRuntime
             writer.WriteLine($"internal MistAsyncLoan({runtime}.LoanLocation<T> location) => this.location = location;");
             writer.WriteLine($"private MistAsyncLoan({cell}<T> cell) : this({runtime}.CellLocation(cell)) => NativeCell = cell;");
             writer.WriteLine($"internal static MistAsyncLoan<T> Hold(T value) => new(new {cell}<T>(value));");
+            writer.WriteLine("internal static MistAsyncLoan<T> Receiving(MistAsyncLoan<T> receiver) => typeof(T).IsValueType ? receiver : Hold(receiver.Value);");
             writer.WriteLine($"public static implicit operator MistAsyncLoan<T>({cell}<T> cell) => new(cell);");
             writer.WriteLine($"internal {cell}<T> NativeCell {{ get; }} = null!;");
             writer.WriteLine("public ref T Value => ref location();");

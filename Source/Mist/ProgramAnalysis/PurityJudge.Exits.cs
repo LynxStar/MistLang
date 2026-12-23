@@ -232,7 +232,7 @@ internal static partial class PurityJudge
 
             var matched = nodes.OfType<SwitchExpression>().Where(choice => planned().HoldsScrutinee(choice)
                 && !planned().Handoffs.Any(handoff => ReferenceEquals(handoff.Holder, choice.Scrutinee))).Select(choice => choice.Scrutinee);
-            var tested = nodes.Select(LentValues.HeldScrutinee).OfType<Expression>().Where(scrutinee => !lent.Contains(scrutinee));
+            var tested = nodes.Select(node => LentValues.HeldScrutinee(node)).OfType<Expression>().Where(scrutinee => !lent.Contains(scrutinee));
             foreach(var scrutinee in matched.Concat(tested))
             {
                 foreach(var (drop, isAwait) in Ending(scrutinee.Type, awaitable: false))

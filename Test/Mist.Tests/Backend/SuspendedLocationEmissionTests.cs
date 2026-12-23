@@ -437,6 +437,11 @@ public sealed class SuspendedLocationEmissionTests
     [InlineData("indexer", "assigned", true, true)]
     [InlineData("property", "assigned", false, false)]
     [InlineData("a property with a setter", "assigned", true, false)]
+    [InlineData("method", "assigned", true, true)]
+    [InlineData("method", "compounded", true, true)]
+    [InlineData("method", "coalesced", true, true)]
+    [InlineData("method", "assigned", false, false)]
+    [InlineData("method", "assigned after an await ahead", true, false)]
     public void AnAwaitedValueIsNotWrittenThroughAReferenceAMemberReturns(string member, string form, bool awaited, bool refused)
     {
         var node = HandBuiltModel.Node();
@@ -445,10 +450,17 @@ public sealed class SuspendedLocationEmissionTests
         var getter = new PropertyAccessor { IsAuto = true };
         var box = Ref(f.Local("box", f.Box));
         var property = new Property("Slot", type, modifiers) { DeclaringType = f.Box, Getter = getter, Setter = modifiers.IsRef ? null : getter };
-        Expression target = member == "indexer"
-            ? new IndexExpression(HandBuiltModel.Node(37), box, HandBuiltModel.Literal(f.Int32, 0L), type) { Indexer = new Indexer(type, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = f.Box, Getter = getter } }
-            : new MemberAccessExpression(HandBuiltModel.Node(37), box, property.Name, type, member: new PropertyResult(property, f.Box, []));
-        Expression value = awaited ? Drop(f.Local("pending", f.ValueTaskOf(f.Int32))) : HandBuiltModel.Literal(f.Int32, 7L);
+        var returning = new Method("Slot", type, [], modifiers) { DeclaringType = f.Box };
+        Expression target = member switch
+        {
+            "indexer" => new IndexExpression(HandBuiltModel.Node(37), box, HandBuiltModel.Literal(f.Int32, 0L), type) { Indexer = new Indexer(type, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = f.Box, Getter = getter } },
+            "method" => new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, box, returning.Name, type), [], type, returning, []),
+            _ => new MemberAccessExpression(HandBuiltModel.Node(37), box, property.Name, type, member: new PropertyResult(property, f.Box, [])),
+        };
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        var pick = new Method("Pick", f.Int32, [new Parameter("u", unit)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression value = form == "assigned after an await ahead" ? f.Call(pick, Drop(f.Local("pending", f.ValueTaskOf(unit))))
+            : awaited ? Drop(f.Local("pending", f.ValueTaskOf(f.Int32))) : HandBuiltModel.Literal(f.Int32, 7L);
         Expression write = form == "compounded"
             ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, type, null, IncrementForm.None)
             : new AssignmentExpression(node, target, value, type, form == "coalesced");

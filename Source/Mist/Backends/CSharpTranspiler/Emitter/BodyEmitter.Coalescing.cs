@@ -27,7 +27,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitCoalesceTest(Expression left, string? present, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitSubExpression(left, RelationalPrecedence, writer, diagnostics);
+        EmitLiftedCarrier(left, RelationalPrecedence, writer, diagnostics);
         if(TaggedOptional.VoidArm(left.Type) is { } tag)
         {
             writer.Append(present is null ? $" is {{ Is{tag}: true }}" : $" is {{ Is{tag}: false }} {present}");

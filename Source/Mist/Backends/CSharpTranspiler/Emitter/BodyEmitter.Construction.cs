@@ -345,7 +345,7 @@ internal static partial class BodyEmitter
         {
             if(awaited.Receiver is MemberAccessExpression { IsConditional: true })
             {
-                var present = PresentName(awaited);
+                var present = TemporaryName();
                 writer.Append($"({RenderAt(task, RelationalPrecedence, diagnostics)} is {{ }} {present} ? ");
                 EmitAwaitedConstruction(output => output.Append(present), writer);
                 writer.Append(" : default)");

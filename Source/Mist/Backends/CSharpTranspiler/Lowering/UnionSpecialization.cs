@@ -585,6 +585,7 @@ internal sealed partial class UnionSpecialization
         }
 
         var fillers = new CyclicSlotFillers(interner, calls.Select(call => (call.Method, call.Arguments)));
+        var absent = new AbsentArguments(model, uses, NeedsSpecialization);
         do
         {
             var before = -1;
@@ -623,7 +624,7 @@ internal sealed partial class UnionSpecialization
                 }
             }
         }
-        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes));
+        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes) || absent.Require(requiredMethods, requiredTypes));
 
         calls = Dispatched(calls.ConvertAll(call => call with { Arguments = blocks.Arguments(call) }), dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());

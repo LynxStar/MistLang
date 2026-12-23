@@ -63,9 +63,16 @@ internal static partial class PurityJudge
     {
         if(StartOf(root) is not { } start)
         {
-            yield break;
+            return [];
         }
 
+        return tiers is null
+            ? FlowGraphs.Shared.ExitsOf(root, member, ExitDrops(root, start, member, nodes, LocalTiers.Current))
+            : ExitDrops(root, start, member, nodes, tiers);
+    }
+
+    private static IEnumerable<ExitDrop> ExitDrops(object root, object start, object? member, IReadOnlyList<object>? nodes, LocalTiers tiers)
+    {
         nodes ??= ScopeNodes(start).ToList();
         LifetimePlan? lifetimes = null;
         var owning = root switch
@@ -74,8 +81,6 @@ internal static partial class PurityJudge
             _ => member is Method { Body: { } body } method && ReferenceEquals(body, start) ? method : null,
         };
         var holder = owning is { Name: "Drop", DeclaringType: ConcreteType declaring } && declaring.MethodsList.Contains(owning) ? declaring : null;
-
-        tiers ??= LocalTiers.Current;
 
         LifetimePlan planned()
         {

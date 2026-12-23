@@ -177,6 +177,16 @@ internal static class InheritedDefaultBridges
         return IdentifierSpelling.Generated(RelayPrefix, $"{identity}_{conformance}_{mapping}");
     }
 
+    private static string RelayVisibility(ConcreteType type, Method slot)
+    {
+        if(type is StructType || UnionSpecialization.CopyOf(slot) is null)
+        {
+            return RelayVisibility(type, MethodEmitter.SignatureTypes(slot));
+        }
+
+        return MethodEmitter.CopyAccess(slot, type) == Accessibility.Public ? "protected " : "private protected ";
+    }
+
     private static string RelayVisibility(ConcreteType type, IEnumerable<IMistType> signature)
     {
         if(type is StructType)
@@ -207,7 +217,7 @@ internal static class InheritedDefaultBridges
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
-        var visibility = isRelay ? RelayVisibility(type, MethodEmitter.SignatureTypes(slot)) : "";
+        var visibility = isRelay ? RelayVisibility(type, slot) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);

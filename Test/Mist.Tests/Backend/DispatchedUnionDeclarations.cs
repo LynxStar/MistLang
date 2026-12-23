@@ -26,6 +26,9 @@ internal sealed class DispatchedUnionDeclarations
         assembly.CompilationUnits.Add(unit);
         built.Type("String").Modifiers = Public;
         Hidden = Declare("Hidden", Accessibility.Internal);
+        Compiled = Class("Compiled");
+        Compiled.Assembly = new MistAssembly("Framework", MistAssemblyKind.Ambient);
+        Compiled.Modifiers = Hidden.Modifiers;
         Contract = new AbstractType("IRun", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public with { Accessibility = access } };
         Register(Contract);
         Slot = Run(Contract, writesUnion: !defaulted, defaulted ? Returning(Literal(integer, 0L)) : null);
@@ -36,6 +39,8 @@ internal sealed class DispatchedUnionDeclarations
     public IMistType Integer => integer;
 
     public ClassType Hidden { get; }
+
+    public ClassType Compiled { get; }
 
     public AbstractType Contract { get; }
 
@@ -114,13 +119,39 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
-    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false)
+    public StructType ImplementingStruct(string name)
+    {
+        var type = Struct(name);
+        type.Assembly = assembly;
+        type.Modifiers = Public;
+        type.BaseAbstractTypes.Add(Contract);
+        Register(type);
+        return type;
+    }
+
+    public ClassType Qualifying(string name)
+    {
+        var type = Implementing(name, Accessibility.Public);
+        _ = Run(type, writesUnion: false, Returning(Literal(integer, 6L)), closing: Contract);
+        return type;
+    }
+
+    public ClassType Mapping(string name)
+    {
+        var type = Declare(name, Accessibility.Public);
+        var own = Run(type, writesUnion: false, Returning(Literal(integer, 7L)));
+        type.ConformancesList.Add(new ConformanceDeclaration(type, Contract, "Probe", [new MethodMapping(own, Slot, Contract)], [], Node()));
+        return type;
+    }
+
+    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false, IMistType? closing = null)
     {
         var parameter = new TypeParameter("T", 0, owner.Scope, null);
         var union = writesUnion ? built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]) : null;
         var method = new Method("Run", integer, [new Parameter("value", inBody || union is null ? parameter : union)], Public)
         {
             DeclaringType = owner,
+            ImplementedClosing = closing,
             Body = body,
         };
         parameter.DeclaringMethod = method;

@@ -414,6 +414,11 @@ internal static partial class TypeEmitter
                         {
                             EmitClosingForwarder(inherited.Method, inherited.Closing, concrete!, generated, explicitDispatchers, writer, diagnostics);
                         }
+                        else if(inherited is { Explicit: false, GeneratedName: null } && MethodEmitter.CopyAccess(inherited.Method, type) != Accessibility.Public)
+                        {
+                            EmitClosingForwarder(inherited.Method, inherited.Closing, concrete!,
+                                AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method), explicitDispatchers, writer, diagnostics);
+                        }
 
                         EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
                             explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
@@ -543,8 +548,8 @@ internal static partial class TypeEmitter
             return;
         }
 
-        var accessibility = explicitClosing is null ? "public " : "";
-        if(generatedName is not null)
+        var accessibility = explicitClosing is null ? MemberModifierEmitter.Spell(MethodEmitter.CopyAccess(method, owner)) : "";
+        if(generatedName is not null && UnionSpecialization.CopyOf(method) is null)
         {
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
             accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);

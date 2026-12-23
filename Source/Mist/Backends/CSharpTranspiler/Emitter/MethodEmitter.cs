@@ -55,7 +55,7 @@ internal static class MethodEmitter
         {
             Accessibility = closing is null ? StructAccessibility.Of(declared.Accessibility, self, method) : Accessibility.Public,
         };
-        if(closing is null && copy is not null)
+        if(copy is not null)
         {
             declared = declared with { Accessibility = UnionSpecialization.CopyAccessibility(method, self, declared.Accessibility) };
         }
@@ -385,6 +385,11 @@ internal static class MethodEmitter
         return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
             .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
             .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
+    }
+
+    internal static Accessibility CopyAccess(Method method, MemberType? owner)
+    {
+        return UnionSpecialization.CopyOf(method) is null ? Accessibility.Public : UnionSpecialization.CopyAccessibility(method, owner, Accessibility.Public);
     }
 
     internal static Accessibility ClosedSignatureAccessibility(Method method)

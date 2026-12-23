@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -49,9 +50,13 @@ internal static class ConstraintSlotBridgeEmitter
                 var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution)
                     && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
+                var narrows = source.ImplementedClosing is null && UnionSpecialization.Specializes(source.SourceDeclaration ?? source)
+                    && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
+                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && !renamed && (SamePassing(slot, source)
-                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
+                var implements = same && !renamed && (SamePassing(slot, source)
+                    || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } });
+                if(implements && !narrows)
                 {
                     continue;
                 }
@@ -59,6 +64,11 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
+                    if(implements && MethodEmitter.CopyAccess(source, source.DeclaringType) == Accessibility.Public)
+                    {
+                        continue;
+                    }
+
                     SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted);
                 }
             }

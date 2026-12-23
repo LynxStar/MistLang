@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -37,6 +38,11 @@ internal static partial class TypeEmitter
             {
                 ConstructionDispatch.EmitConstrainedMethod(method, prefix, writer, diagnostics);
             }
+        }
+
+        if(MethodEmitter.CopyAccess(method, method.DeclaringType) != Accessibility.Public)
+        {
+            prefix = $"internal {prefix}";
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);

@@ -303,6 +303,13 @@ internal static class SlotLift
             .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Select(reached => reached.Substitution);
     }
 
+    public static IReadOnlyList<AssociatedType> AtEachClosing(AssociatedType type)
+    {
+        return type.Arguments.Count > 0 ? [type]
+            : [.. TypeSlots.Through(type.Receiver, interner: null).Where(reached => ReferenceEquals(reached.Slot, type.Slot))
+                .Select(reached => TypeSlots.Reference(type.Receiver, type.Slot, reached.Closing, [], interner: null))];
+    }
+
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)
     {
         if(conformer is not AbstractType)

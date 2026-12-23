@@ -1,7 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -87,6 +85,16 @@ public sealed class DynamicDispatchEmissionTests
             HandBuiltModel.Node(), count, BinaryOperatorKind.GreaterThan, HandBuiltModel.Literal(slots.Int, 5L), truth);
 
         Assert.Equal(expected, Emit(new BinaryExpression(HandBuiltModel.Node(), test, Enum.Parse<BinaryOperatorKind>(kind), compared, truth)));
+    }
+
+    [Fact]
+    public void AnArgumentOfATypeWithNoCSharpNameIsPassedWithoutComplaint()
+    {
+        var shape = new AnonymousType(["Name"], [slots.Int]);
+        var take = new Method("Take", slots.Int, [new Parameter("given", UnknownType.Instance)], default) { DeclaringType = box, Scope = new Scope(null) };
+        var receiver = HandBuiltRefinements.Local(slots.Closed(box, slots.Int), "b");
+
+        Assert.Equal("b.Take(shape)", Emit(ValueRouteProbes.Through(receiver, take, [], [HandBuiltRefinements.Local(shape, "shape")], [])));
     }
 
     private static string Emit(Expression expression)

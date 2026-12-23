@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -90,7 +89,7 @@ public sealed class UnknownListPatternEmissionTests
     private HandBuiltModel ModelWithTest(IMistType subject, Pattern pattern)
     {
         var built = new HandBuiltModel();
-        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new Mist.ProgramModel.Model.CompilationUnit
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit
         {
             SourcePath = "hand-built.mist",
             HasTopLevelStatements = true,

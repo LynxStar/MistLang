@@ -381,7 +381,7 @@ public sealed class SlotRouteDecisionTests
         var held = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
         held.TypeParametersList.Add(new TypeParameter("T", 0, held.Scope, held));
 
-        IEnumerable<TypeParameter> inherited(ConstructedType closing)
+        static IEnumerable<TypeParameter> inherited(ConstructedType closing)
         {
             var derived = new AbstractType("ISub", "Probe", new Scope(null), null, null);
             derived.BaseAbstractTypes.Add(closing);

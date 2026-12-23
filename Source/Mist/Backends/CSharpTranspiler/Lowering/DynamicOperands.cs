@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
-using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -42,6 +41,7 @@ internal static class DynamicOperands
 
     public static bool Spells(IMistType type)
     {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
         return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
     }
 

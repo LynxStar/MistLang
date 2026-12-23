@@ -96,7 +96,7 @@ public sealed class ValueRouteSpecializationTests
         var (holder, _) = Holder();
         var (same, tested) = Same();
         var root = new SourceRoot(
-            new NewExpression(HandBuiltModel.Node(), slots.Closed(holder, tested), [], null, [], []), same.DeclaringType as MistType, MistAssembly.Synthetic, same);
+            new NewExpression(HandBuiltModel.Node(), slots.Closed(holder, tested), [], null, [], []), same.DeclaringType, MistAssembly.Synthetic, same);
 
         IReadOnlyList<TypeParameter> unspelled(IMistType argument, params TypeParameter[] routed)
         {

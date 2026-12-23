@@ -69,7 +69,7 @@ internal static class QualifiedCall
                 { Qualified: true } qualified => CallName(qualified.Member),
                 { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
                 { Mapping: not null, Member: Property mapped } => IdentifierSpelling.Of(mapped.Name),
-                { } => StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)?.GeneratedName,
+                { } => CopyName(StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)),
                 _ => OverloadNames.Of(selected is Method slot ? Plain((StructType)copied.Type, slot, copied.Substitution) : null),
             };
         }
@@ -219,7 +219,9 @@ internal static class QualifiedCall
 
     public static IMistType? ThroughConstraint(IMistType? receiver, object? selected)
     {
-        return InCopy(receiver, selected) is { Type: not StructType and var type, Closing: var closing } ? SlotLift.Base(closing, type) ?? closing : null;
+        return InCopy(receiver, selected) is { Type: var type, Closing: var closing } copied
+            && (type is not StructType || (copied.Answer is { Qualified: false, Mapping: null } && StructRestatement(TypeNameEmitter.Closed(receiver!), selected, closing) is null))
+            ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
     private static Constrained? InCopy(IMistType? receiver, object? selected)
@@ -260,7 +262,7 @@ internal static class QualifiedCall
         }
 
         var answer = QualifiedAnswers.At(closed, reached, selected!);
-        return answer is { Qualified: true } or { Mapping: not null } || QualifiedAnswers.Splits(type, owner)
+        return answer is { Qualified: true } or { Mapping: not null } || QualifiedAnswers.Splits(type, owner) || DefaultSlots.CompetingClosings(closed, selected).Count > 1
             ? new Constrained(type, reached, found.Substitution, answer) : null;
     }
 

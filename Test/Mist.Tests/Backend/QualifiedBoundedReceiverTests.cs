@@ -141,6 +141,23 @@ public sealed class QualifiedBoundedReceiverTests
             (Render(call), Render(count), Render(last)));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ACopyReachesADefaultThroughTheConstrainedClosingWhereClosingsCompete(bool structure, bool competing)
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        ConcreteType argument = structure ? new StructType("Value", "Refusal", null, null, null) : shape.Concrete;
+        argument.BaseAbstractTypes.Clear();
+        argument.BaseAbstractTypes.AddRange(competing ? [shape.OfInt, shape.OfText] : [shape.OfInt]);
+        var item = Bounded("W", shape.OfInt);
+        var (call, _, _) = Reads(shape, Count(shape), item);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        Assert.Equal(competing ? "((Refusal.IG<int>)sink).Pick()" : "sink.Pick()", Render(call));
+    }
+
     [Fact]
     public void ACopyOverATypeQualifyingNothingKeepsThePlainNames()
     {

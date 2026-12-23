@@ -79,6 +79,17 @@ public sealed class SelfCallRouteTests
         Assert.Contains(group ? "return ((Probe.ISized<Const_1>)this).Size;" : "return ((Probe.ISized<Const_1>)this).Size();", lines);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ASelectedDefaultOnAStructIsItsCopyForThatClosing(long picked)
+    {
+        var both = Conforming(HandBuiltModel.Struct("Both"), 1, 2);
+
+        Assert.Null(QualifiedCall.ThroughSelectedDefault(both, size, At(picked)));
+        Assert.Equal($"SizeǀRestatedǀProbe_ISized_Const_{picked}", QualifiedCall.Name(both, size, At(picked)));
+    }
+
     private (AbstractType Type, TypeParameter Slot, Method Member) Sized(string name, string member)
     {
         var type = (AbstractType)HandBuiltSlots.Generic(new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public }, "N", slots.Int);

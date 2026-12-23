@@ -22,13 +22,15 @@ internal static partial class BodyEmitter
         var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
             .Concat(Defaults(NestedInputs(body)))
             .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(CallDefaultReads))
+            .Concat(StampDefaultReads(body))
+            .Select(TypeParameterReach.Written)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }
 
     internal static IEnumerable<TypeParameter> DefaultReads(object node)
     {
-        return DirectDefaultReads(node).Concat(node is NewExpression or DefaultExpression ? Defaults(HiddenInputs(node)) : CallDefaultReads(node));
+        return DirectDefaultReads(node).Concat(node is NewExpression or DefaultExpression or ArrayCreationExpression or StackallocExpression ? Defaults(HiddenInputs(node)) : CallDefaultReads(node));
     }
 
     private static IEnumerable<TypeParameter> DirectDefaultReads(object node)
@@ -61,7 +63,7 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<TypeParameter> Defaults(IEnumerable<ConstructorInput> inputs)
     {
-        return inputs.Where(input => input.Factory is null).Select(input => input.Parameter);
+        return inputs.Where(input => input.Factory is null).Select(input => TypeParameterReach.Written(input.Parameter));
     }
 
     internal static bool ReadsStoredDefaults(object body, ConcreteType owner)
@@ -97,6 +99,7 @@ internal static partial class BodyEmitter
             return supplied;
         }
 
+        parameter = TypeParameterReach.Written(parameter);
         var name = DefaultConstraintWitness.Name(parameter);
         if(capturedDefaults?.Contains(parameter) == true)
         {

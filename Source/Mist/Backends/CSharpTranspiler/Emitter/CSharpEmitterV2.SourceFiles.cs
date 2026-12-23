@@ -14,11 +14,15 @@ internal sealed partial class CSharpEmitterV2
     /// what an extension method or a bare ambient name in the body still binds through -- less those
     /// <see cref="UsingSelection"/> finds C# has no namespace for. Nothing is added: a directive the
     /// source did not write could make one of the program's own names ambiguous, so a name the emitter
-    /// supplies is shortened only as far as these directives allow (<see cref="TypeNames"/>).
+    /// supplies is shortened only as far as these directives allow (<see cref="TypeNames"/>). A copy held outside its
+    /// declaration's file brings the directives its body was written under.
     /// </summary>
-    private static void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
+    private void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
     {
-        foreach(var ns in usings.Directives(unit, assembly))
+        var held = UnionSpecialization.InheritedInto(unit);
+        var sources = held.Count == 0 ? []
+            : programModel.Assemblies.SelectMany(from => from.CompilationUnits.Where(source => source.Types.Any(held.Contains)).Select(source => usings.Directives(source, from)));
+        foreach(var ns in sources.Append(usings.Directives(unit, assembly)).SelectMany(directives => directives).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");
         }

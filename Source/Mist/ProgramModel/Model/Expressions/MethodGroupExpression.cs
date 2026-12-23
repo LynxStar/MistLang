@@ -54,6 +54,8 @@ internal sealed class MethodGroupExpression : Expression
     /// <summary>Never empty.</summary>
     public IReadOnlyList<Method> Candidates { get; }
 
+    public IReadOnlyList<Method> LessSpecific { get; init; } = [];
+
     /// <summary>
     /// Selection needs it to substitute -- see <c>OverloadResolution.ParameterType</c>.
     /// </summary>
@@ -97,8 +99,19 @@ internal sealed class MethodGroupExpression : Expression
 
     public MethodGroupExpression ThroughClosing(IReadOnlyList<SlotCapture> captures)
     {
-        return new MethodGroupExpression(Node, Receiver, MemberName, Candidates, ReceiverConstructed, IsConditional)
+        return Copy(Candidates, LessSpecific, captures);
+    }
+
+    public MethodGroupExpression Widened()
+    {
+        return Copy([.. Candidates, .. LessSpecific], [], ClosingCaptures);
+    }
+
+    private MethodGroupExpression Copy(IReadOnlyList<Method> candidates, IReadOnlyList<Method> lessSpecific, IReadOnlyList<SlotCapture> closingCaptures)
+    {
+        return new MethodGroupExpression(Node, Receiver, MemberName, candidates, ReceiverConstructed, IsConditional)
         {
+            LessSpecific = lessSpecific,
             Paths = Paths,
             BoundReceiverType = BoundReceiverType,
             EnclosingType = EnclosingType,
@@ -107,7 +120,7 @@ internal sealed class MethodGroupExpression : Expression
             StatedShared = StatedShared,
             StatedSharedCaptures = StatedSharedCaptures,
             ReceiverCaptures = ReceiverCaptures,
-            ClosingCaptures = captures,
+            ClosingCaptures = closingCaptures,
         };
     }
 

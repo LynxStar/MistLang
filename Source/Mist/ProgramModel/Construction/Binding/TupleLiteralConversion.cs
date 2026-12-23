@@ -128,9 +128,9 @@ internal static class TupleLiteralConversion
                 : null;
     }
 
-    private static bool FitsElement(
+    internal static bool FitsElement(
         Expression element, IMistType slot, TypeInterner interner,
-        Func<Expression, IMistType, bool?>? decideElement, ILambdaTrials? lambdas)
+        Func<Expression, IMistType, bool?>? decideElement = null, ILambdaTrials? lambdas = null)
     {
         if(decideElement?.Invoke(element, slot) is { } decided)
         {

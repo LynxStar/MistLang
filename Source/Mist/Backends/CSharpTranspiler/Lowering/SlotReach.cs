@@ -71,6 +71,8 @@ internal sealed class SlotReach : IDisposable
 
     public static string Read(TypeParameter slot, string fallback)
     {
+        slot = TypeParameterReach.Written(slot);
+
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
@@ -184,6 +186,8 @@ internal sealed class SlotReach : IDisposable
 
     private static bool IsSupplied(TypeParameter slot)
     {
+        slot = TypeParameterReach.Written(slot);
+
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             if(reach.sources.TryGetValue(slot, out var source))
@@ -407,11 +411,17 @@ internal sealed class SlotReach : IDisposable
 
     public static string? Factory(ConstructorFactoryWitness witness)
     {
+        return Factory(witness.Parameter, witness.Index)
+            ?? (witness.Parameter is SettledParameter { Written: var written } ? Factory(written, witness.Index) : null);
+    }
+
+    private static string? Factory(TypeParameter parameter, int index)
+    {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             foreach(var (held, source) in reach.factories)
             {
-                if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                if(ReferenceEquals(held.Parameter, parameter) && held.Index == index)
                 {
                     return source;
                 }
@@ -422,6 +432,11 @@ internal sealed class SlotReach : IDisposable
     }
 
     public static string? Default(IMistType type)
+    {
+        return Passed(type) ?? (type is SettledParameter { Written: var written } ? Passed(written) : null);
+    }
+
+    private static string? Passed(IMistType type)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {

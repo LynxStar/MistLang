@@ -101,7 +101,7 @@ internal sealed partial class SlotRoutes : IDisposable
 
     public static bool IsValueRouted(TypeParameter parameter)
     {
-        return parameter is SpecializedSlot || current?.valueRouted.Contains(parameter) == true;
+        return parameter is SpecializedSlot || current?.valueRouted.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static bool RoutesAny => current?.valueRouted.Count > 0;

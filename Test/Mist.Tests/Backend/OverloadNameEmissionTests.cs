@@ -247,6 +247,27 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void AConstraintFactoryPassesTheMarkerOfTheConstructorItCalls()
+    {
+        show.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var chosen = Constructor(slots.ArrayOf(slots.Refinements.Built.Interner.GetOrCreateUnknownValue(slots.Int)));
+        _ = Constructor(slots.ArrayOf(slots.Literal(2)));
+        var plain = Constructor(slots.Int);
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([], [show]);
+        var model = slots.Refinements.Built.Model;
+        var made = new TypeParameter("T", 0, new Scope(null), null);
+        made.ConstraintsList.AddRange(new[] { chosen, plain }.Select(constructor => new ConstructorConstraint([constructor.ParametersList[0].Type])));
+        var maker = HandBuiltModel.Class("Maker<>");
+        maker.TypeParametersList.Add(made);
+        model.ConstructorConstraintClosures.RecordType(maker, [show], HandBuiltModel.Node());
+
+        var witnesses = ConstraintClosureMap.Build(model, new DiagnosticBag()).For(show);
+
+        Assert.Equal([$"default({OverloadNames.Marker(chosen)}), arg0", "arg0"], witnesses.Select(ConstructorConstraintInterfaces.Arguments));
+    }
+
+    [Fact]
     public void CoincidingIndexersTakeAMarkerFirstAndAnAccessPassesIt()
     {
         var three = Indexer(Ring(3));

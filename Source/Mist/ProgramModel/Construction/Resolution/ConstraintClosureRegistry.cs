@@ -212,6 +212,24 @@ internal sealed class ConstraintClosureRegistry
         };
     }
 
+    public void Absorb(ConstraintClosureRegistry attempted)
+    {
+        foreach(var (key, closure) in attempted.closures)
+        {
+            _ = closures.TryAdd(key, closure);
+        }
+
+        foreach(var (node, site) in attempted.sites)
+        {
+            sites[node] = site;
+        }
+
+        typeClosings.AddRange(attempted.typeClosings);
+        memberClosings.AddRange(attempted.memberClosings);
+        closings.AddRange(attempted.closings);
+        openClosings.AddRange(attempted.openClosings);
+    }
+
     private static bool Contains(Scope scope, Scope? inner)
     {
         for(var current = inner; current is not null; current = current.Parent)

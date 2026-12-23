@@ -135,6 +135,7 @@ internal sealed partial class CSharpEmitterV2
         GenericReadonlyLoan.Used = false;
         NullableLocations.Reset();
         ArrayLowering.Reset();
+        HeldFactories.Reset();
         ArrayEnumeration.Reset();
         StaticHolders.Reset();
         ClosingWitnesses.Reset();

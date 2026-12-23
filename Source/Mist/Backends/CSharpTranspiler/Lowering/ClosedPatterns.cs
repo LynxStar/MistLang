@@ -74,38 +74,7 @@ internal static class ClosedPatterns
 
     private static IReadOnlyList<Pattern> Narrowed(IReadOnlyList<Pattern> operands)
     {
-        return [.. operands.Select((operand, i) => operands.Take(i).Select(Tested).LastOrDefault(tested => tested is not null) is { } tested
-            && ReferenceEquals(Closed(tested), tested) ? Against(operand, tested) : operand)];
-    }
-
-    private static IMistType? Tested(Pattern pattern)
-    {
-        return pattern switch
-        {
-            TypeTestPattern { TestsAbsence: false } test => test.NarrowedType,
-            PropertyPattern { TypeTest: { TestsAbsence: false } heading } => heading.NarrowedType,
-            ConjunctionPattern every => every.Operands.Select(Tested).LastOrDefault(tested => tested is not null),
-            _ => null,
-        };
-    }
-
-    private static Pattern Against(Pattern pattern, IMistType named)
-    {
-        return pattern switch
-        {
-            ComparisonPattern constant when IsOfAnotherType(constant) => new ComparisonPattern(constant.Node, named, constant.Kind, constant.Bound),
-            NegatedPattern negated when Against(negated.Operand, named) is var operand && !ReferenceEquals(operand, negated.Operand)
-                => new NegatedPattern(negated.Node, negated.NarrowedType, operand),
-            ConjunctionPattern every when Against(every.Operands, named) is { } operands => new ConjunctionPattern(every.Node, every.NarrowedType, operands) { UnionInput = every.UnionInput },
-            DisjunctionPattern any when Against(any.Operands, named) is { } operands => new DisjunctionPattern(any.Node, any.NarrowedType, operands),
-            _ => pattern,
-        };
-    }
-
-    private static List<Pattern>? Against(IReadOnlyList<Pattern> operands, IMistType named)
-    {
-        var read = operands.Select(operand => Against(operand, named)).ToList();
-        return read.SequenceEqual(operands, ReferenceEqualityComparer.Instance) ? null : read;
+        return ConjunctionConstants.Narrowed(operands, tested => ReferenceEquals(Closed(tested), tested), IsOfAnotherType);
     }
 
     private static bool HoldsPresent(Pattern pattern, IMistType input)
@@ -156,13 +125,14 @@ internal static class ClosedPatterns
     {
         var tested = Closed(TypeNameEmitter.PresentOnly(test.NarrowedType) ?? test.NarrowedType);
         var constituent = test.Constituent is { } entry ? Closed(TypeNameEmitter.PresentOnly(entry) ?? entry) : null;
+        var testsAbsence = test.TestsAbsence || ClosedArmTests.PresentBeside(test) is not null;
 
-        return ReferenceEquals(tested, test.NarrowedType) && ReferenceEquals(constituent, test.Constituent)
+        return ReferenceEquals(tested, test.NarrowedType) && ReferenceEquals(constituent, test.Constituent) && testsAbsence == test.TestsAbsence
             ? test
             : new TypeTestPattern(test.Node, tested, test.Binding, constituent, test.Refinement)
             {
                 IsFailed = test.IsFailed,
-                TestsAbsence = test.TestsAbsence,
+                TestsAbsence = testsAbsence,
                 TupleSlotConstituents = test.TupleSlotConstituents,
             };
     }

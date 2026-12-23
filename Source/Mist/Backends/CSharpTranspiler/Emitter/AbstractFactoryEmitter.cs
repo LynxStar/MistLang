@@ -7,7 +7,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// An abstract keeps no fields, so a default that builds the abstract's own type parameter through a factory
-/// (<see cref="ConstructorConstraintInterfaces.IsConfined(TypeParameter)"/>) reads it from a member of the interface, which
+/// (<see cref="ClosingWitnesses.IsAnsweredByConformers"/>) reads it from a member of the interface, which
 /// every conformer answers with the constructor its closing chose.
 /// </summary>
 internal static class AbstractFactoryEmitter
@@ -43,6 +43,6 @@ internal static class AbstractFactoryEmitter
 
     private static IEnumerable<ConstructorFactoryWitness> Factories(AbstractType definition)
     {
-        return ConstructorWitnesses.Of(definition.TypeParametersList).Where(factory => ConstructorConstraintInterfaces.IsConfined(factory.Parameter));
+        return ConstructorWitnesses.Of(definition.TypeParametersList).Where(factory => ClosingWitnesses.IsAnsweredByConformers(factory.Parameter));
     }
 }

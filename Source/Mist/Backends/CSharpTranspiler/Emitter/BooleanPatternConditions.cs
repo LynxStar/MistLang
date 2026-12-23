@@ -122,6 +122,15 @@ internal static class BooleanPatternConditions
         return (text, type);
     }
 
+    private static string ComparedValue(ComparisonPattern comparison, string value, string bound)
+    {
+        var (held, type) = EnumValue(comparison.NarrowedType, value, "?.");
+        var (constant, family) = EnumValue(comparison.Bound.Type, bound, ".");
+        var number = ClrEnumNumber.Has(type) && !ClrEnumNumber.Has(family) ? $"({ClrEnumNumber.Compared(type)}?)" : "";
+
+        return $"({number}{held} {Symbol(comparison.Kind)} {constant})";
+    }
+
     private static IMistType Unrefined(IMistType type)
     {
         return TypeNameEmitter.Closed(type) switch
@@ -142,8 +151,7 @@ internal static class BooleanPatternConditions
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when ClosedPatterns.IsOfAnotherType(comparison) => $"({OfItsOwnType(comparison, value, expression)})",
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
-            ComparisonPattern comparison when ReadsEnumValue(comparison) =>
-                $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
+            ComparisonPattern comparison when ReadsEnumValue(comparison) => ComparedValue(comparison, value, expression(comparison.Bound)),
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
                 || NarrowsForOperand(conjunction, subject) || BodyEmitter.NarrowsToUnion(conjunction)

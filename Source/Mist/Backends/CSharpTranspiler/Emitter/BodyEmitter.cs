@@ -2262,12 +2262,6 @@ internal static partial class BodyEmitter
             return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(variant.Type)} {held} && {held} == {Render(variant, diagnostics)}";
         }
 
-        if(ComparesOnlyPresent(comparison))
-        {
-            var present = TemporaryName();
-            return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
-        }
-
         if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
         {
             return stepped;
@@ -3054,6 +3048,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedConstruction(newExpression, diagnostics);
+        newExpression = ConstructorWitnesses.WithFilledInputs(newExpression);
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var restated = ConstructorWitnesses.Restated(newExpression);
@@ -3146,7 +3141,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        var emittedConstructor = splitConstructor is null ? newExpression.Constructor : selected;
+        var emittedConstructor = splitConstructor is null && !GenericReadonlyLoan.AppliesTo(selected) ? newExpression.Constructor : selected;
         EmitArguments(
             newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
             writer, diagnostics, emittedConstructor, construction);

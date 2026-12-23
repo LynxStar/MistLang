@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -23,6 +24,36 @@ internal sealed class RefLocalScopes
     private readonly Dictionary<Expression, int> evaluations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, int> held = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<int, RefLocalScopes> views = [];
+    private readonly RefLocalScopes? receiverBound;
+    private readonly int getterRead;
+    private readonly bool forStores;
+    private RefLocalScopes? byRefIndexes;
+
+    private RefLocalScopes(bool forStores = false)
+    {
+        this.forStores = forStores;
+    }
+
+    private RefLocalScopes(RefLocalScopes receiverBound)
+    {
+        this.receiverBound = receiverBound;
+        declarations = receiverBound.declarations;
+        initializers = receiverBound.initializers;
+        allocations = receiverBound.allocations;
+        evaluations = receiverBound.evaluations;
+    }
+
+    private RefLocalScopes(RefLocalScopes outer, int getterRead, Dictionary<StackallocExpression, int> allocations)
+    {
+        receiverBound = outer.receiverBound;
+        declarations = outer.declarations;
+        initializers = outer.initializers;
+        evaluations = outer.evaluations;
+        scoped = outer.scoped;
+        this.allocations = allocations;
+        this.getterRead = getterRead;
+    }
 
     public static RefLocalScopes Of(object root)
     {
@@ -33,26 +64,11 @@ internal sealed class RefLocalScopes
         }
 
         var scopes = new RefLocalScopes();
-        scopes.Read(root, forStores: false);
-
-        // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
-        var previous = -1;
-        while(previous != scopes.scoped.Count)
-        {
-            previous = scopes.scoped.Count;
-            foreach(var rebind in rebinds)
-            {
-                var local = rebind.Local!;
-                if(scopes.initializers.TryGetValue(local, out var initializer) && !scopes.OutlivesSource(rebind)
-                    && scopes.Depth(rebind.Source, MethodScope) > scopes.Depth(initializer, MethodScope))
-                {
-                    _ = scopes.scoped.Add(local);
-                    scopes.held.Clear();
-                }
-            }
-        }
-
-        return scopes;
+        scopes.Read(root);
+        scopes.Settle(rebinds);
+        var settled = new RefLocalScopes(scopes);
+        settled.Settle(rebinds);
+        return settled;
     }
 
     /// <summary>
@@ -61,8 +77,8 @@ internal sealed class RefLocalScopes
     /// </summary>
     public static RefLocalScopes OfStores(object body)
     {
-        var scopes = new RefLocalScopes();
-        scopes.Read(body, forStores: true);
+        var scopes = new RefLocalScopes(forStores: true);
+        scopes.Read(body);
         return scopes;
     }
 
@@ -78,10 +94,47 @@ internal sealed class RefLocalScopes
 
     public bool OutlivesSource(RefRebindStatement rebind)
     {
-        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && Depth(rebind.Source, MethodScope) > depth;
+        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
     }
 
-    private void Read(object root, bool forStores)
+    private void Settle(List<RefRebindStatement> rebinds)
+    {
+        // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
+        var previous = -1;
+        while(previous != scoped.Count)
+        {
+            previous = scoped.Count;
+            foreach(var rebind in rebinds)
+            {
+                var local = rebind.Local!;
+                if(initializers.TryGetValue(local, out var initializer) && !OutlivesSource(rebind)
+                    && SourceDepth(rebind.Source) > SourceDepth(initializer))
+                {
+                    _ = scoped.Add(local);
+                    held.Clear();
+                    views.Clear();
+                }
+            }
+        }
+    }
+
+    private int SourceDepth(Expression source)
+    {
+        if(receiverBound is null)
+        {
+            return Depth(source, MethodScope);
+        }
+
+        var read = receiverBound.Depth(source, MethodScope);
+        if(!views.TryGetValue(read, out var view))
+        {
+            views[read] = view = new RefLocalScopes(this, read, allocations);
+        }
+
+        return view.Depth(source, MethodScope);
+    }
+
+    private void Read(object root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
         var scrutinees = FrameLifetimes.ScrutineesIn(nodes);
@@ -167,10 +220,12 @@ internal sealed class RefLocalScopes
                 => ValueDepth(access.Receiver),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver, receiver),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false } } access
-                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver),
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) && !LendsOtherStorage(property, property.Modifiers) => Depth(access.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
-            IndexExpression { Indexer.Modifiers.IsRef: true } index when OwnedTypes.IsValueHolder(index.Receiver.Type) => Depth(index.Receiver),
+            IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
+                => OwnedTypes.IsValueHolder(index.Receiver.Type) && !LendsOtherStorage(indexer, indexer.Modifiers)
+                    ? Depth(index.Receiver) : ByRefIndexDepth(index),
             InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
             ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand, receiver),
             _ => 0,
@@ -218,9 +273,72 @@ internal sealed class RefLocalScopes
         return depth;
     }
 
+    // C# lets what a getter returned outlive the block where a ref local is rebound, though not where a ref struct is stored.
+    private static bool LendsGetterRead(IndexExpression index)
+    {
+        return index is { Indexer.ParametersList: [{ Modifier.Direction: ByRefDirection.Ref or ByRefDirection.In }], ParameterType: { } type }
+            && ReferenceReceivers.IsGetterRead(index.Index, type);
+    }
+
+    private int GetterDepth(Expression read)
+    {
+        return Operands.Unwrapped(read) switch
+        {
+            MemberAccessExpression access => ValueDepth(access.Receiver),
+            IndexExpression index => IndexedDepth(index),
+            _ => 0,
+        };
+    }
+
     private int IndexedDepth(IndexExpression index)
     {
-        return Math.Max(ValueDepth(index.Receiver), LentDepth([index.Index], index.Indexer?.ParametersList));
+        return Math.Max(ValueDepth(index.Receiver), IndexDepth(index));
+    }
+
+    /// <summary>
+    /// Asks with no <see cref="allocations"/>, because C# gives a <c>stackalloc</c> the method's scope in any block.
+    /// </summary>
+    private int ByRefIndexDepth(IndexExpression index)
+    {
+        if(receiverBound is null)
+        {
+            return 0;
+        }
+
+        byRefIndexes ??= allocations.Count == 0 ? this : new RefLocalScopes(this, getterRead, []);
+        return byRefIndexes.IndexDepth(index);
+    }
+
+    /// <summary>
+    /// C# lets what a getter returns outlive the block and ends every other value with it. The emitter writes some getter
+    /// reads as such a value, such as a dependent parameter read through an abstract, and nothing here tells them apart.
+    /// So every getter read lasts no longer than what the getter was given, nor than <see cref="getterRead"/>: the depth
+    /// <see cref="receiverBound"/> gives the whole source, where a struct's ref-returning member lends for as long as its
+    /// receiver lives and a class's indexer lends forever.
+    /// </summary>
+    private int IndexDepth(IndexExpression index)
+    {
+        if(receiverBound is null)
+        {
+            return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
+        }
+
+        if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])
+        {
+            return ValueDepth(index.Index);
+        }
+
+        if(modifier.IsScoped || modifier.Direction is not (ByRefDirection.Ref or ByRefDirection.In))
+        {
+            return LentDepth(index.Index, modifier);
+        }
+
+        return Math.Max(ValueDepth(index.Index), index.ParameterType switch
+        {
+            { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => RefStructs.Is(index.Index.Type) ? getterRead : Math.Max(getterRead, GetterDepth(index.Index)),
+            _ => evaluations.GetValueOrDefault(index.Index),
+        });
     }
 
     private int CallDepth(InvocationExpression call)
@@ -232,11 +350,21 @@ internal sealed class RefLocalScopes
             _ when call.Signature is { ClrReceiver: { IsRef: true, IsScoped: false } taken }
                 => Math.Max(LentDepth(receiver, taken), ReferenceReceivers.Temporary(call) is null ? 0 : evaluations.GetValueOrDefault(call)),
             _ when call.Signature is { ClrReceiver: { IsRef: false, IsScoped: true } } => 0,
-            { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
+            { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } lender
+                && !LendsOtherStorage(lender, lender.Modifiers) => Depth(receiver),
             _ => ValueDepth(receiver),
         };
 
         return Math.Max(depth, LentDepth(call.Arguments, call.Parameters));
+    }
+
+    /// <summary>
+    /// MIST0268 keeps a Mist struct's member from returning the receiver's own storage, so what it lends outlives the
+    /// receiver. A .NET member marked <c>UnscopedRef</c> may return it, and the projection does not record the mark.
+    /// </summary>
+    private bool LendsOtherStorage(object member, MemberModifiers modifiers)
+    {
+        return receiverBound is not null && modifiers.IsRef && !ForeignMembers.Is(member);
     }
 
     private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)

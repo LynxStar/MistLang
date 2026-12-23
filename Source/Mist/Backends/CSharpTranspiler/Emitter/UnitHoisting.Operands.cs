@@ -22,6 +22,7 @@ internal static partial class UnitHoisting
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor, emptySpreads: creation.EmptySpreads),
                 .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
             MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access)],
+            MemberAccessExpression access when IsLocationReading(reading) && BodyEmitter.HeldSelection(access) is not null => [new Operand(access.Receiver, Reading: reading)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
@@ -370,7 +371,7 @@ internal static partial class UnitHoisting
 
     private static Operand MemberReceiver(MemberAccessExpression access)
     {
-        return !access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver)
+        return !access.IsConditional && (BodyEmitter.LendsHeldSelection(access.Receiver) || BodyEmitter.HeldSelection(access.Receiver) is not null)
             ? new Operand(access.Receiver, Reading: Reading.Location)
             : Receiver(access.Receiver);
     }

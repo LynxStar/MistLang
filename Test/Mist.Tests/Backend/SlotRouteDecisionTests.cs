@@ -374,6 +374,26 @@ public sealed class SlotRouteDecisionTests
         Assert.Contains(marker.TypeParametersList[1], routed);
     }
 
+    [Fact]
+    public void AnAbstractThatClosesItsBaseWithUnknownRoutesThatSlotAndOneThatClosesItWithAValueDoesNot()
+    {
+        var sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var held = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
+        held.TypeParametersList.Add(new TypeParameter("T", 0, held.Scope, held));
+
+        static IEnumerable<TypeParameter> inherited(ConstructedType closing)
+        {
+            var derived = new AbstractType("ISub", "Probe", new Scope(null), null, null);
+            derived.BaseAbstractTypes.Add(closing);
+            return SlotRoutes.InheritedUnknown(derived);
+        }
+
+        Assert.Equal([sized.TypeParametersList[0]], inherited(slots.Closed(sized, UnknownType.Instance)));
+        Assert.Equal([ring.TypeParametersList[0]], inherited(slots.Closed(held, slots.Closed(ring, UnknownType.Instance))));
+        Assert.Empty(inherited(slots.Closed(sized, slots.Literal(5))));
+        Assert.Empty(inherited(slots.Closed(held, UnknownType.Instance)));
+    }
+
     private (Method Method, TypeParameter Parameter) Measure(string parameter)
     {
         var declared = new TypeParameter(parameter, 0, new Scope(null), null) { IsDependent = true, Domain = (MistType)slots.Int };

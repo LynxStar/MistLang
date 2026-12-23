@@ -60,6 +60,24 @@ public sealed class MatchedSubjectsDecisionTests
         Assert.Empty(SlotBases.Forwards(ancestor));
     }
 
+    [Fact]
+    public void AMemberTheTestedAncestorLacksIsReadFromTheSubjectNamedAgainBehindTheTest()
+    {
+        var subject = slots.Closed(derived, UnknownType.Instance);
+        var own = new Field("Own", slots.Int, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = derived };
+        derived.FieldsList.Add(own);
+        var zero = new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 0));
+        var after = new PropertyPattern(HandBuiltModel.Node(), subject,
+            [new PropertySubpattern(HandBuiltModel.Node(), own.Name, zero, slots.Int, new FieldResult(own, derived, []))]);
+        var test = new TypeTestPattern(HandBuiltModel.Node(), slots.Closed(ancestor, slots.Literal(4)), null);
+
+        using var bases = SlotBases.Enter(ModelWithTest(subject, new ConjunctionPattern(HandBuiltModel.Node(), subject, [test, after])).Model);
+
+        Assert.Same(subject, SlotBases.Matched(after));
+        Assert.Same(own, Assert.Single(SlotBases.Forwards(derived)).Member);
+        Assert.Empty(SlotBases.Forwards(ancestor));
+    }
+
     private PropertyPattern ReadOther(IMistType subject)
     {
         var zero = new ComparisonPattern(HandBuiltModel.Node(), slots.Int, ComparisonKind.Equal, HandBuiltModel.Literal(slots.Int, 0));

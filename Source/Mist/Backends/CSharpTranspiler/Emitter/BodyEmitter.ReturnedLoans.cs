@@ -10,7 +10,7 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(expression) is InvocationExpression call
             && call.Receiver is not MemberAccessExpression { IsConditional: true }
-            && GenericReadonlyLoan.ReturnsLoan(call.Method) ? call : null;
+            && GenericReadonlyLoan.ReturnsLoan(call.Method) && UnknownLocationRelays.Of(call) is null ? call : null;
     }
 
     private static void EmitReturnedLoan(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics, Expression? original = null)

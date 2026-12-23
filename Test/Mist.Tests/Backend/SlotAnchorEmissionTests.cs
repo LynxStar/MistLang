@@ -74,6 +74,30 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
+    public void AVariadicStructIsNamedWithItsAnchorsAndTestedAtTheViewItsSpecializationDeclares()
+    {
+        var family = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Row<,>"), "N", slots.Int);
+        var slot = family.TypeParametersList[0];
+        var pack = new TypeParameter("TArgs", 1, family.Scope, family) { PackKind = TypePackKind.Unbracketed };
+        family.TypeParametersList.Add(pack);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("Probe.Row_1<Const_7, int>", TypeNameEmitter.Emit(closed(slots.Literal(7))));
+        Assert.Equal("Probe.Row_1<Anchor_Integral_Min_Max, int>", TypeNameEmitter.Emit(closed(UnknownType.Instance)));
+        Assert.Equal("x is Probe.Row_1ǀ<int>", Asked(closed(UnknownType.Instance)));
+
+        using var specialization = Monomorph.For([pack], [1])!.Enter();
+        Assert.True(SlotAnchors.DeclaresView(family));
+        Assert.Equal("Row_1ǀ<T1>", SlotAnchors.ViewDeclared(family));
+
+        ConstructedType closed(IMistType argument)
+        {
+            return slots.Closed(family, argument, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([slots.Int])));
+        }
+    }
+
+    [Fact]
     public void ATestHoldingAnUnknownArgumentBesideASlotTheObjectCannotStateNamesTheView()
     {
         var grid = Grid(out var slot, "T");

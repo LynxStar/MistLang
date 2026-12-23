@@ -383,7 +383,7 @@ internal static partial class TypeNameEmitter
         return !ContainsUnknown(Closed(type)) && !ReachesUnknownValue(type);
     }
 
-    private static bool ReachesUnknownValue(IMistType type)
+    internal static bool ReachesUnknownValue(IMistType type)
     {
         return Closed(type) switch
         {

@@ -267,12 +267,28 @@ internal static class SlotBridgeEmitter
         foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
         {
             using var copy = TypeEmitter.Copying(slot, source, arguments);
-            var owner = type is StructType ? type : source.DeclaringType;
-            if(UnionSpecialization.CopyAccessibility(source, owner, Accessibility.Public) != Accessibility.Public)
+            if(IsRestricted(type, source))
             {
                 SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, uses: closing.Uses);
             }
         }
+    }
+
+    public static bool Forwards(ConcreteType type, Method slot, ConformanceAnswers.MethodAnswer answer, TypeSubstitution substitution)
+    {
+        return (SlotLift.ErasesResult(Result(slot))
+                && Declared(slot.ReturnType, SlotSignatures.Closing(slot, answer.Member, substitution)) != Spelled(answer.Member.ReturnType, answer.Source))
+            || UnionSpecialization.CopiesOf(slot, answer.Member).All(arguments =>
+            {
+                using var copy = TypeEmitter.Copying(slot, answer.Member, arguments);
+                return arguments is not null && IsRestricted(type, answer.Member);
+            });
+    }
+
+    private static bool IsRestricted(ConcreteType type, Method source)
+    {
+        var owner = type is StructType ? type : source.DeclaringType;
+        return UnionSpecialization.CopyAccessibility(source, owner, Accessibility.Public) != Accessibility.Public;
     }
 
     private static ConformanceAnswers.MethodAnswer? Answer(Closing closing, Method slot)

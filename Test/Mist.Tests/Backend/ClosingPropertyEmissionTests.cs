@@ -316,23 +316,50 @@ public sealed class ClosingPropertyEmissionTests
         Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ASwitchThatChoosesALocationTestsOneCopyOfTheStructLocal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASwitchThatChoosesALocationNumbersItsArmsInOneSwitchThatSharesTheirReads(bool guarded)
     {
         using var routes = SlotRoutes.Enter([slot]);
         using var properties = Keyed();
         var (holder, tested) = Counted(isRef: false);
-        var arms = new[] { tested(1), tested(2), new CatchAllPattern(HandBuiltModel.Node(), holder, null) }
-            .Select((pattern, i) => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltRefinements.Local(slots.Int, $"n{i}")));
-        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+        var guard = guarded ? HandBuiltRefinements.Local(slots.Refinements.Bool, "ready") : null;
 
-        BodyEmitter.EmitLocation(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(holder, "a"), [.. arms], slots.Int), writer, diagnostics);
+        var emitted = Located(holder, [(tested(1), guard), (tested(2), null), (new CatchAllPattern(HandBuiltModel.Node(), holder, null), null)],
+            i => HandBuiltRefinements.Local(slots.Int, $"n{i}"));
 
-        var emitted = writer.ToString();
-        Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("? ref n1 : ref", emitted, StringComparison.Ordinal);
-        Assert.Equal(2, emitted.Split($" = {CopyOf("a", emitted)}.Size : ").Length - 1);
-        Assert.DoesNotContain("a.", emitted, StringComparison.Ordinal);
+        var number = NumberOf(emitted);
+        var subject = guarded ? CopyOf("a", emitted) : "a";
+        Assert.NotEqual(number, subject);
+        Assert.Contains($"{number} == 0 ? ref n0 : ref ({number} == 1 ? ref n1 : ref (", emitted, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(emitted, @"(__e\d+) = \w+\.Size : \1").Select(read => read.Value).Distinct());
+        Assert.Equal(2, emitted.Split($" = {subject}.Size : ").Length - 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArmThatLendsTheStructItTestsNeverReadsTheNumberOfTheArmAsThatStruct(bool guarded)
+    {
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var (holder, tested) = Counted(isRef: false);
+        holder.Modifiers = new MemberModifiers { IsOwned = true };
+        LocalVariable[] bound = [new("v", holder) { Ownership = OwnershipKind.Borrowed }, new("w", holder) { Ownership = OwnershipKind.Borrowed }];
+        var guard = guarded ? HandBuiltRefinements.Local(slots.Refinements.Bool, "ready") : null;
+
+        var emitted = Located(holder, [(whole(0), null), (whole(1), guard), (new CatchAllPattern(HandBuiltModel.Node(), holder, null), null)],
+            i => i < 2 ? new LocalReferenceExpression(HandBuiltModel.Node(), bound[i]) : HandBuiltRefinements.Local(holder, "b"));
+
+        Assert.DoesNotContain($"{NumberOf(emitted)}.", emitted, StringComparison.Ordinal);
+        Assert.Matches(@"== 0 \? ref a : ref \(__e\d+ == 1 \? ref a : ref \(__e\d+ == 2 \? ref b", emitted);
+
+        PropertyPattern whole(int arm)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), holder, ((PropertyPattern)tested(arm + 1)).Subpatterns, bound[arm]);
+        }
     }
 
     [Fact]
@@ -585,6 +612,20 @@ public sealed class ClosingPropertyEmissionTests
         {
             return new SwitchArm(HandBuiltModel.Node(), pattern, when, HandBuiltModel.Literal(slots.Int, result));
         }
+    }
+
+    private static string Located(IMistType subject, (Pattern Pattern, Expression? Guard)[] arms, Func<int, Expression> result)
+    {
+        var (writer, diagnostics) = (new CSharpWriter(), new DiagnosticBag());
+        var chosen = arms.Select((arm, i) => new SwitchArm(HandBuiltModel.Node(), arm.Pattern, arm.Guard, result(i))).ToArray();
+        BodyEmitter.EmitLocation(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "a"), [.. chosen], chosen[0].Result.Type), writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
+    private static string NumberOf(string emitted)
+    {
+        return Assert.Single(Regex.Matches(emitted, @" \} is var (__e\d+) && ")).Groups[1].Value;
     }
 
     private static string CopyOf(string local, string emitted)

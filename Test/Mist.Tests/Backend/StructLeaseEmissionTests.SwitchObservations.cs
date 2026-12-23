@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -87,6 +88,78 @@ public sealed partial class StructLeaseEmissionTests
         {
             return Tests(structure, held, Tests(source, next, Equal(1)), binding);
         }
+    }
+
+    [Fact]
+    public void AnArmLendsTheLocalItsGuardTestedFromOneNativeSwitch()
+    {
+        var structure = Affine();
+        var (tested, other) = (Ref(new LocalVariable("tested", structure)), Ref(new LocalVariable("other", structure)));
+
+        var (code, diagnostics) = EmitGuardLoan(tested, other);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal("Bump(ref (source switch { { Next: 2 } => 0, Kind { Next: 1 } when new bool?(true).GetValueOrDefault() && tested is var _ => 1, var _ => 2 } is var __e1"
+            + " && __e1 == 0 ? ref other : ref (__e1 == 1 ? ref tested : ref (__e1 == 2 ? ref other : ref MistOwnership.NoMatchingLocation<Chit>()))));\n", code);
+    }
+
+    [Fact]
+    public void AnArmLendsTheFieldItsGuardTestedAndSharesTheReadAnUntypedArmMade()
+    {
+        var structure = Affine();
+        var holder = HandBuiltModel.Class("Holder");
+        var held = new Field("Held", structure, default, Public) { DeclaringType = holder };
+
+        var (code, diagnostics) = EmitGuardLoan(Access(Ref(new LocalVariable("holder", holder)), held), Ref(new LocalVariable("other", structure)));
+
+        Assert.Empty(diagnostics);
+        var reads = Regex.Matches(code, @"(?<slot>__e\d+ \|\| \(\(__e\d+) = (?<from>__e\d+)\.Next\)");
+        Assert.Equal(2, reads.Count);
+        Assert.Equal(reads[0].Groups["slot"].Value, reads[1].Groups["slot"].Value);
+        Assert.Equal("__e1", reads[0].Groups["from"].Value);
+        Assert.Contains($"({reads[1].Groups["from"].Value} = __e1 as Kind)", code, StringComparison.Ordinal);
+        Assert.Matches(@"holder is var (__e\d+) && .* \? ref \1\.Held : ref \(", code);
+    }
+
+    [Fact]
+    public void AnArmThatReadsAStackOnlyBindingSharesTheReadThatChoseIt()
+    {
+        var structure = Affine();
+        var span = HandBuiltModel.Struct("View");
+        var source = HandBuiltModel.Struct("Source");
+        span.Modifiers = span.Modifiers with { IsRef = true };
+        source.Modifiers = source.Modifiers with { IsRef = true };
+        var next = new Property("Next", model.Type("Int32"), Public) { DeclaringType = source };
+        var items = new Property("Items", span, Public) { DeclaringType = source };
+        var view = new LocalVariable("view", span);
+        var pick = new Method("Pick", structure, [new Parameter("view", span)], Public with { IsStatic = true, IsRef = true }) { DeclaringType = HandBuiltModel.Class("Program") };
+        var fallback = Ref(new LocalVariable("fallback", structure));
+        var binds = new PropertyPattern(HandBuiltModel.Node(), source,
+            [.. Tests(source, next, Equal(1)).Subpatterns, .. Tests(source, items, new CatchAllPattern(HandBuiltModel.Node(), span, view)).Subpatterns], null);
+        var choice = Choose(Ref(new LocalVariable("source", source)),
+            Arm(Tests(source, next, Equal(2)), fallback), Arm(binds, Call(pick, null, 0, Ref(view))), Fallback(source, fallback));
+
+        var (code, diagnostics) = Emit(HandBuiltModel.Block(new ExpressionStatement(Call(Bump(structure), null, 0, choice))), LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = __e1\.Next\)").Select(read => read.Value).ToList();
+        Assert.Equal(2, reads.Count);
+        Assert.Single(reads.Distinct());
+        Assert.Matches(@"\(false \? __e1\.Items : default!\) is var (__e\d+) && .*\(\1 = __e1\.Items\).*\(\1 is var (__e\d+)\).* \? ref Pick\(\2\) : ref \(", code);
+    }
+
+    private (string Code, IReadOnlyList<Diagnostic> Diagnostics) EmitGuardLoan(Expression tested, Expression other)
+    {
+        var source = HandBuiltModel.Class("Source");
+        var kind = HandBuiltModel.Class("Kind", source);
+        var next = Next(source);
+        var typed = new PropertyPattern(HandBuiltModel.Node(), kind, Tests(source, next, Equal(1)).Subpatterns, null, new TypeTestPattern(HandBuiltModel.Node(), kind, null));
+        var lent = new LocalVariable("lent", tested.Type) { Ownership = OwnershipKind.Borrowed };
+        var guard = new IsPatternExpression(HandBuiltModel.Node(), tested, new CatchAllPattern(HandBuiltModel.Node(), tested.Type, lent), model.Type("Boolean"));
+        var choice = Choose(Ref(new LocalVariable("source", source)),
+            Arm(Tests(source, next, Equal(2)), other), Arm(typed, Ref(lent), guard), Fallback(source, other));
+
+        return Emit(HandBuiltModel.Block(new ExpressionStatement(Call(Bump(tested.Type), null, 0, choice))), LocalTiers.Declared);
     }
 
     private Property Next(ClassType source)

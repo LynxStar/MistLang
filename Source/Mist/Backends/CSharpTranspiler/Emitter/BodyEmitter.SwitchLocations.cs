@@ -77,6 +77,11 @@ internal static partial class BodyEmitter
             for(var i = 0; i < arms.Length; i++)
             {
                 using var results = LocalNames.RenamePatternBindings(carried[i]);
+                foreach(var (test, lent) in GuardLocations(arms[i].Guard).Where(guard => LocationOperand(guard.Test.Scrutinee) is LocalReferenceExpression))
+                {
+                    BindPatternLocations(test.Pattern, test.Scrutinee, test, LocatePatternSource(test.Scrutinee, diagnostics, lent));
+                }
+
                 writer.Append($"{(i == 0 ? "" : "(")}{subject} == {i}{(byRef ? " ? ref " : " ? ")}");
                 emitResult(arms[i]);
                 writer.Append(byRef ? " : ref " : " : ");
@@ -87,7 +92,7 @@ internal static partial class BodyEmitter
         }
 
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);
-        var observed = live ? ObserveStoredLocation(selection, arms, storage!) : null;
+        var observed = ObserveArmTests(selection, arms, storage);
 
         for(var i = 0; i < arms.Length; i++)
         {
@@ -107,7 +112,7 @@ internal static partial class BodyEmitter
             if(observed is not null)
             {
                 BindPatternLocations(arm.Pattern, selection.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(selection));
-                writer.Append(i == 0 ? $"{observed.Value.Reads.Declarations()} && " : "");
+                writer.Append(i == 0 ? $"{observed.Value.Reads.Declarations(subject)} && " : "");
                 writer.Append(SwitchObservations.Render(observed.Value.Tests[i], subject, diagnostics));
                 if(arm.Guard is { } guard)
                 {
@@ -189,14 +194,23 @@ internal static partial class BodyEmitter
             var patterns = BodyWalker.DescendantsAndSelf(arm.Pattern);
             if(arm.Guard is { } guard)
             {
-                var tests = BodyWalker.DescendantsAndSelf(guard).ToList();
-                if(tests.OfType<IsPatternExpression>().SelectMany(test => LocationBindings(test.Pattern, test.Scrutinee, test, held: false))
-                    .Any(binding => reads.Contains(binding.Local)))
+                foreach(var (test, lent) in GuardLocations(guard).Reverse())
                 {
-                    return null;
+                    if(!lent.Any(binding => reads.Contains(binding.Local)))
+                    {
+                        continue;
+                    }
+
+                    if(LocationOperand(test.Scrutinee) is not LocalReferenceExpression lender)
+                    {
+                        return null;
+                    }
+
+                    reads.ExceptWith(lent.Select(binding => binding.Local));
+                    _ = reads.Add(lender.Local);
                 }
 
-                patterns = patterns.Concat(tests);
+                patterns = patterns.Concat(BodyWalker.DescendantsAndSelf(guard));
             }
 
             reads.ExceptWith(StoredBindings(selection, arm, storage));
@@ -212,15 +226,21 @@ internal static partial class BodyEmitter
         return [.. carried.Select(bindings => bindings.Select(binding => (binding, TemporaryName())).ToArray())];
     }
 
-    private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveStoredLocation(
-        SwitchExpression selection, SwitchArm[] arms, PatternStorage storage)
+    private static IEnumerable<(IsPatternExpression Test, PatternLocationBinding[] Lent)> GuardLocations(Expression? guard)
+    {
+        return guard is null ? [] : BodyWalker.DescendantsAndSelf(guard).OfType<IsPatternExpression>()
+            .Select(test => (test, LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray())).Where(test => test.Item2.Length > 0);
+    }
+
+    private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveArmTests(
+        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage)
     {
         if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)))
         {
             return null;
         }
 
-        var reads = new SwitchObservations();
+        var reads = new SwitchObservations(allowStackStorage: !arms.Any(arm => arm.Guard is { } guard && ContainsAwait(guard)), observesCasts: true);
         var tests = new List<SwitchObservations.Decision>();
         foreach(var arm in arms)
         {

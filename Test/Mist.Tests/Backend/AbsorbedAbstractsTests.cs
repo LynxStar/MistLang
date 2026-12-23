@@ -259,7 +259,7 @@ public sealed class AbsorbedAbstractsTests
         var again = Struct("Again", root, hold);
         _ = Held(again, hold);
 
-        Assert.IsType<PropertyMapping>(Assert.Single(AbsorbedAbstracts.Mappings(again)));
+        _ = Assert.IsType<PropertyMapping>(Assert.Single(AbsorbedAbstracts.Mappings(again)));
     }
 
     [Theory]

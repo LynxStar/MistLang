@@ -88,19 +88,19 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
         }
 
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
-        var check = new HandlingCheck(body.Member, values, purity, Changeability, signatureOf, FormattedBy);
+        var check = new HandlingCheck(body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
         foreach(var function in body.Functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Stored));
+            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Linked, []));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
         var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy);
-        Publish(body.Member, new HandlingSignature(misuses, outside(results), outside(values.Stored)));
+        Publish(body.Member, new HandlingSignature(misuses, outside(results), [.. values.Linked.SelectMany(placed => outside([placed.Held]).Select(held => placed with { Held = held }))], outside(check.Unseen.Union(values.LinkedTo(check.Unseen.Select(held => held.Source).OfType<InstancePart>())))));
 
         ImmutableHashSet<Held> outside(IEnumerable<Held> held)
         {

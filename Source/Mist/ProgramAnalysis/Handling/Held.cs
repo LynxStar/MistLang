@@ -6,10 +6,20 @@ namespace Mist.ProgramAnalysis.Handling;
 
 internal readonly record struct Held(object Source, TypeParameter? OnlyIf = null)
 {
-    public static readonly object This = new();
+    public static readonly InstancePart This = new("");
+
+    public static readonly object Anything = new();
 
     public static ImmutableHashSet<Held> Nothing { get; } = [];
 }
+
+/// <summary>
+/// The member's own instance as a source: what its field or automatic property of this name reaches, or all of it where
+/// <see cref="Place"/> is empty.
+/// </summary>
+internal sealed record InstancePart(string Place);
+
+internal readonly record struct Placed(string Place, Held Held);
 
 internal enum HandlingKind
 {
@@ -24,27 +34,28 @@ internal readonly record struct Misuse(object Source, HandlingKind Kind, TypePar
 /// <summary>
 /// What a caller has to know of a member to follow a readonly value through a call of it (readonly-contexts Requirement 22).
 /// <see cref="Misuses"/> is each thing it does with a parameter, or with its instance, that a readonly parameter would
-/// refuse, <see cref="Results"/> is what its result may come from, and <see cref="Stored"/> is what it may leave in its own
-/// instance: harmless where the caller follows that instance, and a misuse everywhere else. That is the only misuse of a
-/// parameter written readonly, since the member's own body is refused for any other. A source is the declaration's own
-/// <see cref="Parameter"/>, a setter's value, or <see cref="Held.This"/>, and for a local function also a variable of the
-/// body around it. OnlyIf is the type parameter whose argument decides whether anything can change the value, and null
-/// where something can whatever the argument is.
+/// refuse, <see cref="Results"/> is what its result may come from, and <see cref="Stored"/> is what it may leave in each
+/// field of its own instance, from another field of it included: harmless where the caller follows that instance, and a
+/// misuse everywhere else. That is the only misuse of a parameter written readonly, since the member's own body is refused
+/// for any other. <see cref="Unseen"/> is what it lets code reach that none of these describe, <see cref="Held.Anything"/>
+/// where that cannot be told. A source is the declaration's own <see cref="Parameter"/>, a setter's value, or an
+/// <see cref="InstancePart"/>, and for a local function also a variable of the body around it. OnlyIf is the type parameter
+/// whose argument decides whether anything can change the value, and null where something can whatever the argument is.
 /// </summary>
-internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Held> Stored)
+internal sealed record HandlingSignature(ImmutableHashSet<Misuse> Misuses, ImmutableHashSet<Held> Results, ImmutableHashSet<Placed> Stored, ImmutableHashSet<Held> Unseen)
 {
-    public static HandlingSignature Nothing { get; } = new([], [], []);
+    public static HandlingSignature Nothing { get; } = new([], [], [], []);
 
     public IEnumerable<Misuse> MisusesOf(object source, bool isInstanceFollowed)
     {
         var misuses = source is Parameter { Modifier.IsReadonly: true } ? [] : Misuses.Where(misuse => ReferenceEquals(misuse.Source, source));
 
         return isInstanceFollowed ? misuses
-            : misuses.Union(Stored.Where(held => ReferenceEquals(held.Source, source)).Select(held => new Misuse(source, HandlingKind.Kept, held.OnlyIf)));
+            : misuses.Union(Stored.Where(placed => ReferenceEquals(placed.Held.Source, source)).Select(placed => new Misuse(source, HandlingKind.Kept, placed.Held.OnlyIf)));
     }
 
     public bool Same(HandlingSignature other)
     {
-        return Misuses.SetEquals(other.Misuses) && Results.SetEquals(other.Results) && Stored.SetEquals(other.Stored);
+        return Misuses.SetEquals(other.Misuses) && Results.SetEquals(other.Results) && Stored.SetEquals(other.Stored) && Unseen.SetEquals(other.Unseen);
     }
 }

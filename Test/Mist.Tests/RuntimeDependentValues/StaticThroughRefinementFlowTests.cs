@@ -317,8 +317,12 @@ public sealed class StaticThroughRefinementFlowTests
 
     private IEnumerable<string> Reported(Method method, ClassType declaration, ClassType? nested = null)
     {
-        var through = nested is null ? ThroughRange(declaration) : Within(nested, ThroughRange(declaration));
-        var call = Call(method, new TypeReferenceExpression(HandBuiltModel.Node(), through));
+        return Reported(method, ThroughRange(declaration), nested);
+    }
+
+    private IEnumerable<string> Reported(Method method, ConstructedType closing, ClassType? nested)
+    {
+        var call = Call(method, new TypeReferenceExpression(HandBuiltModel.Node(), nested is null ? closing : Within(nested, closing)));
 
         return slots.Refinements.Built.Analyze(new StaticThroughRefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(call)))
             .Select(reported => reported.Message.Split("and ")[^1].TrimEnd('.'));
@@ -344,6 +348,33 @@ public sealed class StaticThroughRefinementFlowTests
             ["'Get' is reached through 'Counter<unknown>', which names no single value of 'N', and it reads 'hits'.",
                 "'Get' is reached through 'Forwarding<unknown>', which names no single value of 'N', and it reads 'hits'."],
             reported.Select(each => each.Message));
+    }
+
+    [Fact]
+    public void ASlotWrittenUnknownIsFollowedThroughBasesAndEnclosingTypes()
+    {
+        var get = Method(counter, "Get", Returns(ReadsHits()));
+        var derived = Derived("Der<>", parameter => slots.Closed(counter, parameter));
+        var outer = Derived("Out<>", parameter => slots.Closed(counter, parameter));
+        var inner = Nested(outer, "In", slots.Closed(counter, outer.TypeParametersList[0]));
+        var valued = Nested(outer, "Four", slots.Closed(counter, slots.Literal(4)));
+
+        foreach(var (declaration, nested) in new[] { (derived, null), (outer, inner) })
+        {
+            var holder = nested ?? declaration;
+
+            Assert.Equal(["it reads 'hits' in 'Get'"], ReportedThroughUnknown(Method(holder, "Calls", Returns(Call(get))), declaration, nested));
+            Assert.Equal(["it reads 'hits'"], ReportedThroughUnknown(Method(holder, "Reads", Returns(ReadsHits())), declaration, nested));
+            Assert.Empty(ReportedThroughUnknown(Method(holder, "Twice", ReturnsFour()), declaration, nested));
+        }
+
+        Assert.Empty(ReportedThroughUnknown(Method(valued, "Calls", Returns(Call(get))), outer, valued));
+        Assert.Empty(ReportedThroughUnknown(Method(valued, "Reads", Returns(ReadsHits())), outer, valued));
+    }
+
+    private IEnumerable<string> ReportedThroughUnknown(Method method, ClassType declaration, ClassType? nested)
+    {
+        return Reported(method, slots.Closed(declaration, UnknownType.Instance), nested);
     }
 
     private TypeReferenceExpression Unknown(ClassType definition)

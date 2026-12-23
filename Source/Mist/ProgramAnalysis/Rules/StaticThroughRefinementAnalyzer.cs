@@ -31,8 +31,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
             }
 
             var refined = RefinementClosings.Slot(closing)?.Parameter;
-            List<TypeParameter> unnamed = [.. Unknown(closing, owner), .. refined is null ? [] : Refined(closing, owner)];
-            if(unnamed is not [var first, ..])
+            if((refined ?? RefinementClosings.UnspecifiedSlot(closing)) is null || Unnamed(closing, owner) is not [var first, ..] unnamed)
             {
                 continue;
             }
@@ -57,7 +56,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static List<TypeParameter> Refined(IMistType closing, MemberType? owner)
+    private static List<TypeParameter> Unnamed(IMistType closing, MemberType? owner)
     {
         var written = Ancestry.Unwrap(closing) as ConstructedType;
         var reached = new HashSet<(MistType Declaration, TypeParameter Slot)>();
@@ -77,7 +76,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
     private static void Reach(MistType declaration, TypeSubstitution substitution, HashSet<(MistType Declaration, TypeParameter Slot)> reached)
     {
         var added = StaticThroughRefinement.SlotsInScope(declaration)
-            .Where(slot => substitution.Apply(slot, interner: null) is RefinementArgument && reached.Add((declaration, slot))).ToList();
+            .Where(slot => substitution.Apply(slot, interner: null) is UnknownType or UnknownValueType && reached.Add((declaration, slot))).ToList();
         if(added.Count == 0)
         {
             return;
@@ -97,14 +96,5 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         {
             Reach(enclosing, substitution, reached);
         }
-    }
-
-    private static List<TypeParameter> Unknown(IMistType closing, MemberType? declaring)
-    {
-        return declaring is not null
-            && Ancestry.Unwrap(closing) is ConstructedType { Definition: MistType held } constructed
-            && Ancestry.PathTo(held, declaring) is { } path
-            ? [.. RefinementClosings.UnknownSlots(declaring, TypeSubstitution.ForPath(constructed, path, interner: null))]
-            : [];
     }
 }

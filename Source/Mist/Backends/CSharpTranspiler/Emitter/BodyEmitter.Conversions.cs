@@ -14,16 +14,13 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     /// <summary>
-    /// The operand is emitted ONCE in every form, which is what makes a side-effecting one safe. C#'s two
-    /// runtime-checked spellings each bind what they tested -- <c>as</c> answers the value or null, an
-    /// <c>is</c> pattern binds it -- so neither wants the operand again. The carrier's narrowing accessor
-    /// exposes the held value as the constituent, and a refinement checks its predicate on that value.
+    /// The operand is emitted ONCE in every form, which is what makes a side-effecting one safe: <c>as</c> answers the
+    /// value or null, and an <c>is</c> pattern binds it.
     /// <para>
-    /// Two spellings rather than one because C#'s <c>as</c> demands a reference or nullable target, so a
-    /// value target goes through a pattern instead. <see cref="TypeNameEmitter.IsValueKind"/> decides,
-    /// being the same authority that spells the optional this produces. A target whose spelling drops a
-    /// length takes the pattern too, <c>as</c> being able to test only the spelling; see
-    /// <see cref="ErasedShape"/>.
+    /// C#'s <c>as</c> demands a reference or nullable target, so a value target goes through a pattern instead.
+    /// <see cref="TypeNameEmitter.IsValueKind"/> decides, being the same authority that spells the optional this
+    /// produces. A target whose spelling drops a length takes the pattern too, <c>as</c> being able to test only the
+    /// spelling; see <see cref="ErasedShape"/>.
     /// </para>
     /// </summary>
     private static void EmitAs(

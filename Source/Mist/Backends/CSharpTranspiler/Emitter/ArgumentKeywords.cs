@@ -10,28 +10,12 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// The by-ref keyword an ARGUMENT takes, read from the parameter it fills.
-/// <para>
-/// Mist has one by-ref spelling and C# has three, so the call site cannot carry the answer: the
-/// grammar offers only <c>ref</c> (Mist.storm's RefArgument) and binding drops even that. The callee
-/// is the only surviving record, which is also the one C# insists both sides agree on.
-/// </para>
-/// <para>
-/// A SIBLING of <see cref="RefKeywords"/> rather than part of it. That one spells a DECLARATION,
-/// whose alphabet is "" / ref / ref readonly; this spells a USE, whose alphabet is "" / ref / in /
-/// out. Sharing a signature would put the CLR calling convention and the ownership-lending
-/// modifiers in one function that has to mean different things to each caller.
-/// </para>
+/// The by-ref keyword an ARGUMENT takes, read from the parameter it fills. <see cref="ByRefDirection"/> documents why
+/// neither the call site nor the parameter's modifiers can supply it. <see cref="RefKeywords"/> spells a DECLARATION,
+/// whose keywords differ.
 /// </summary>
 internal static class ArgumentKeywords
 {
-    /// <summary>
-    /// No inference here. Deciding what a parameter IS belongs to whatever built it -- the
-    /// projector reading CLR metadata, or the builder reading Mist source -- because only they can
-    /// see the evidence. A genuine <c>in</c> and an <c>[In] ref</c> reach this function as the same
-    /// modifier flags and need opposite keywords, so any rule written here from the flags alone is
-    /// wrong for one of them whichever way it goes.
-    /// </summary>
     public static string For(Parameter parameter, Method? callee = null)
     {
         if(AsyncLentLocations.TakesCell(callee, parameter))

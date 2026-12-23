@@ -41,7 +41,7 @@ public sealed class FrameStoreScopeTests
         Statement statement = site switch
         {
             "if condition" => new IfStatement(condition, empty, null),
-            "else-if condition" => new IfStatement(HandBuiltModel.Literal(f.Model.Type("Boolean"), true), empty, new IfStatement(condition, empty, null)),
+            "else-if condition" => new IfStatement(Ref(Parameter("b", f.Model.Type("Boolean"))), empty, new IfStatement(condition, empty, null)),
             "foreach collection" => Loop(store),
             "foreach collection beside an arm that binds" => Loop(Arm(store, Local("q", f.Span), Ref(s))),
             "if condition that binds" => new IfStatement(Both(binding, condition), empty, null, conditionBinds: true),

@@ -382,6 +382,8 @@ internal static partial class BodyEmitter
         {
             var reads = SharedReads.Plan([arm.Pattern], inPlace: true);
             using var planned = reads?.Enter();
+            using var copies = new NarrowedCopyScope(WritesPatternReceiver(arm.Pattern)
+                && RepeatsNarrowedWrite(PackTuplePatterns.Reached(choice.Arms).Select(reached => reached.Pattern), choice.Scrutinee.Type));
             var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
                 ? sharedReads.RenderForwarded(arm, storage.Tested, choice.Scrutinee.Type, diagnostics)
                 : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics, storage.TestedLoan);

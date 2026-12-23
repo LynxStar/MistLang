@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -13,11 +14,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// The arms of a switch whose scrutinee an arm lends are tested one by one on the live location, which C# reads again for
 /// each. Where that repeats a read a program can tell from one, the arms share <see cref="SwitchObservations"/>. C# tests
 /// any struct but a by-value local on a copy, so a getter that writes its own struct there keeps the separate tests: read
-/// in place, its write would reach the original. A struct that cannot be copied is tested in place already.
+/// in place, its write would reach the original. An owned struct is read in place, so a getter two tests repeat has to be
+/// shared: run again, it would answer from its own write. Where no plan shares it, each test keeps a copy of its own.
 /// </summary>
 internal static partial class BodyEmitter
 {
     private sealed record ObservedStorage(PatternStorage Located, Dictionary<SwitchArm, SwitchObservations.Decision> Tests) : PatternStorage(Located.Location);
+
+    [ThreadStatic]
+    private static bool testsNarrowedCopies;
 
     private static (SwitchObservations Reads, Dictionary<SwitchArm, SwitchObservations.Decision> Tests)? ObserveRepeatedReads(
         SwitchExpression choice, PatternStorage storage, bool ordered = false)
@@ -25,9 +30,10 @@ internal static partial class BodyEmitter
         var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
         var held = HeldType(choice, storage);
         var whole = SameLocationType(held, choice.Scrutinee.Type);
-        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsBesideSlot(arm.Pattern, choice.Scrutinee.Type) || WritesOpenedCopy(arm.Pattern))
+        if(storage.Copy is not null || !(ordered || RepeatsRead(arms) || RepeatsNarrowedWrite(arms.Select(arm => arm.Pattern), held))
+            || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsBesideSlot(arm.Pattern, choice.Scrutinee.Type))
             || (!(whole && TestedInPlace(choice.Scrutinee)) && arms.Any(arm => WritesTestedCopy(arm.Pattern) && !(whole && WritesPatternReceiver(arm.Pattern))))
-            || ObserveArmTests(choice, arms, storage, held) is not var (reads, tests))
+            || ObserveArmTests(choice, arms, storage, held, keepsWrites: true) is not var (reads, tests))
         {
             return null;
         }
@@ -73,19 +79,49 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static bool WritesOpenedCopy(Pattern pattern)
+    private static string RenderRepeatableTest(IsPatternExpression test, PatternStorage storage, IEnumerable<PatternLocationBinding> stored, DiagnosticBag diagnostics)
     {
-        return BodyWalker.DescendantsAndSelf(pattern).Any(node => node switch
+        var (pattern, type) = (test.Pattern, test.Scrutinee.Type);
+        var repeats = RepeatsNarrowedWrite([pattern], type);
+        if(repeats && sharedReads is null && SameLocationType(storage.Carrier ?? type, type) && Evaluated(pattern).Count == 0
+            && !BorrowsBesideSlot(pattern, type) && !RunsGetterBesideInstanceSlot(StructClauses(pattern, type)))
         {
-            PropertySubpattern part => opens(part.MemberType, part.Pattern),
-            ListPatternElement { Subpattern: { } part, ScrutineeType: { } type } => opens(type, part),
-            TuplePattern tuple when TypeNameEmitter.TupleSlots(OptionalUnion.InnerType(tuple.NarrowedType) ?? tuple.NarrowedType) is { } slots => slots.Zip(tuple.Elements).Any(slot => opens(slot.First, slot.Second)),
-            _ => false,
-        });
+            var reads = new SwitchObservations(observesCasts: true, storage: storage, keepsWrites: true);
+            var bindings = DeclaredArmBindings(BodyWalker.DescendantsAndSelf(pattern)).Except(stored.Select(binding => binding.Local)).ToHashSet();
+            if((reads.PlanOpened(pattern, type, bindings) ?? reads.PlanOpened(pattern, type, bindings)) is { } shared && reads.HasReads)
+            {
+                return $"{reads.Declarations(storage.Location)} && {SwitchObservations.Render(shared, storage.Location, diagnostics)}";
+            }
+        }
 
-        static bool opens(IMistType type, Pattern part)
+        using var copies = new NarrowedCopyScope(repeats);
+        return RenderLocatedPattern(pattern, storage.Location, type, diagnostics, storage.TestedLoan);
+    }
+
+    private static bool RepeatsNarrowedWrite(IEnumerable<Pattern> patterns, IMistType type)
+    {
+        var seen = new HashSet<string>();
+        return patterns.Where(WritesPatternReceiver).SelectMany(pattern => NarrowedWrites(pattern, type, "", narrowed: false)).Any(path => !seen.Add(path));
+    }
+
+    private static IEnumerable<string> NarrowedWrites(Pattern pattern, IMistType type, string path, bool narrowed)
+    {
+        switch(pattern)
         {
-            return TypeNameEmitter.Closed(type) is UnionType && WritesTestedCopy(part);
+            case PropertyPattern property:
+                narrowed |= !SameLocationType(type, property.NarrowedType);
+                return property.Subpatterns.Where(part => PatternCalls.TestsOrBinds(part.Pattern)).SelectMany(part =>
+                {
+                    var member = $"{path}.{part.MemberName}";
+                    var writes = narrowed && TypeNameEmitter.IsValueKind(property.NarrowedType) && RunsGetter(part) && StructWrites.ByGetter(((PropertyResult)part.Member).Property);
+                    return NarrowedWrites(part.Pattern, part.MemberType, member, narrowed).Concat(writes ? [member] : []);
+                });
+            case ListPattern list:
+                return list.Elements.SelectMany((element, at) => element is { Subpattern: { } part, ScrutineeType: { } item } ? NarrowedWrites(part, item, $"{path}[{at}]", narrowed) : []);
+            case TuplePattern:
+                return [];
+            default:
+                return Parts(pattern).SelectMany(part => NarrowedWrites(part, type, path, narrowed));
         }
     }
 
@@ -99,5 +135,20 @@ internal static partial class BodyEmitter
             TuplePattern => false,
             _ => Parts(pattern).Any(WritesTestedCopy),
         };
+    }
+
+    private sealed class NarrowedCopyScope : IDisposable
+    {
+        private readonly bool previous = testsNarrowedCopies;
+
+        public NarrowedCopyScope(bool copies)
+        {
+            testsNarrowedCopies |= copies;
+        }
+
+        public void Dispose()
+        {
+            testsNarrowedCopies = previous;
+        }
     }
 }

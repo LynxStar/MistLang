@@ -363,7 +363,7 @@ internal static partial class BodyEmitter
         }
         else if(storage is not null && BorrowsTested(test.Pattern, test.Scrutinee, storage))
         {
-            var condition = RenderLocatedPattern(test.Pattern, storage.Location, test.Scrutinee.Type, diagnostics, storage.TestedLoan);
+            var condition = RenderRepeatableTest(test, storage, bindings, diagnostics);
             var select = string.Join(" && ", new[] { storage.Selection, afterSelection?.Cells(storage.Location) }.OfType<string>());
             writer.Append(select.Length > 0 ? $"({select} && {condition})" : condition);
         }

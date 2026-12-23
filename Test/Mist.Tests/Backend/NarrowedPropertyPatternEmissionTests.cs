@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -67,23 +68,69 @@ public sealed class NarrowedPropertyPatternEmissionTests
         Assert.Matches(@"MistOwnership\.NarrowedPayload\(in held\)\)*\.Up is 1", emitted);
     }
 
+    [Theory]
+    [InlineData("optional", "arms")]
+    [InlineData("union", "arms")]
+    [InlineData("optional", "alternatives")]
+    [InlineData("union", "alternatives")]
+    [InlineData("optional", "a test")]
+    [InlineData("optional", "members")]
+    [InlineData("union", "members")]
+    public void AGetterTwoTestsRepeatIsReadOnceWhereTheStructIsHeld(string shape, string form)
+    {
+        IMistType matched = new UnionType([c.U.Blade, shape == "optional" ? c.U.F.Model.Type("Void") : c.U.Text]);
+        Pattern first = Ups(9, shape == "union"), second = Ups(1, shape == "union");
+        if(form == "members")
+        {
+            var slot = OwnedSlotFragments.Hold(c.U.Gauge, "Slot", matched);
+            (first, second) = (holding(slot, first), holding(slot, second));
+            matched = c.U.Gauge;
+        }
+
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), matched, [first, second]);
+
+        var emitted = form == "a test" ? Emit(matched, either) : EmitSwitch(matched, form == "alternatives" ? [either] : [first, second]);
+
+        var reads = Regex.Matches(emitted, @"(__e\d+) \|\| \(\(__e\d+ = (?<read>[^=]*)\.Up\) is var _ && \(\1 = true\)\)");
+        Assert.True(reads.Count == 2, emitted);
+        _ = Assert.Single(reads.Select(found => found.Value).Distinct());
+        Assert.EndsWith(shape == "optional" ? ")" : ".StoredBlade", reads[0].Groups["read"].Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetValueOrDefault", emitted, StringComparison.Ordinal);
+
+        PropertyPattern holding(Field slot, Pattern part)
+        {
+            return Clause(c.U.Gauge, new PropertySubpattern(HandBuiltModel.Node(), slot.Name, part, slot.Type, new FieldResult(slot, c.U.Gauge, [])), constituent: false);
+        }
+    }
+
     private IMistType Integer => c.U.F.Int32;
 
-    private PropertyPattern Ups()
+    private PropertyPattern Ups(long value = 1, bool constituent = true)
     {
-        var one = new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.Equal, HandBuiltModel.Literal(Integer, 1L));
-        return Clause(c.U.Blade, new PropertySubpattern(HandBuiltModel.Node(), up.Name, one, Integer, new PropertyResult(up, c.U.Blade, [])));
+        var equal = new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.Equal, HandBuiltModel.Literal(Integer, value));
+        return Clause(c.U.Blade, new PropertySubpattern(HandBuiltModel.Node(), up.Name, equal, Integer, new PropertyResult(up, c.U.Blade, [])), constituent);
     }
 
-    private static PropertyPattern Clause(IMistType narrowed, PropertySubpattern part)
+    private static PropertyPattern Clause(IMistType narrowed, PropertySubpattern part, bool constituent = true)
     {
-        return new PropertyPattern(HandBuiltModel.Node(), narrowed, [part], null, new TypeTestPattern(HandBuiltModel.Node(), narrowed, null, narrowed));
+        return new PropertyPattern(HandBuiltModel.Node(), narrowed, [part], null, new TypeTestPattern(HandBuiltModel.Node(), narrowed, null, constituent ? narrowed : null));
     }
 
-    private string Emit(IMistType matched, PropertyPattern pattern)
+    private string Emit(IMistType matched, Pattern pattern)
+    {
+        return Emit(matched, held => new IsPatternExpression(HandBuiltModel.Node(), held, pattern, c.U.F.Model.Type("Boolean")));
+    }
+
+    private string EmitSwitch(IMistType matched, IEnumerable<Pattern> patterns)
+    {
+        return Emit(matched, held => new SwitchExpression(HandBuiltModel.Node(), held,
+            [.. patterns.Append(new CatchAllPattern(HandBuiltModel.Node(), matched, null)).Select((pattern, i) => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(Integer, (long)i)))], Integer));
+    }
+
+    private string Emit(IMistType matched, Func<Expression, Expression> tested)
     {
         var held = new LocalVariable("held", matched) { Ownership = OwnershipKind.Owned };
-        var test = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(held), pattern, c.U.F.Model.Type("Boolean"));
+        var test = tested(UsesFragments.Ref(held));
         _ = c.Static("Probe", [], new LocalDeclarationStatement(held, null), CheckFragments.Run(test));
         using var graphs = FlowGraphs.Enter(c.U.F.Model.Model);
         var program = c.Program with { Bodies = [.. c.Program.Bodies, new SourceRoot(up.Getter!.Body!, c.U.Blade, MistAssembly.Synthetic, up)] };

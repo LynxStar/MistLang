@@ -139,11 +139,9 @@ internal static partial class BodyEmitter
 
     private static string? RenderNarrowedProperties(PropertyPattern property, string location, string? loan, IMistType type, DiagnosticBag diagnostics)
     {
-        var held = TypeNameEmitter.Closed(property.NarrowedType);
-        var payload = TypeNameEmitter.IsReferenceKind(held) ? null
-            : loan is null ? StoredLocations.Of(location, type, property.NarrowedType, narrowed: true)
-            : BorrowedCarrier.Member(type, property.NarrowedType) is { } member ? $"{loan}.{member}" : null;
-        if(payload is null && !TypeNameEmitter.IsReferenceKind(held))
+        var reference = TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(property.NarrowedType));
+        var payload = reference ? null : NarrowedLocation(location, loan, type, property.NarrowedType);
+        if(testsNarrowedCopies || (payload is null && !reference))
         {
             return null;
         }
@@ -155,13 +153,20 @@ internal static partial class BodyEmitter
             test = RenderPatternCondition(new PropertyPattern(property.Node, property.NarrowedType, [], holder, property.TypeTest), location, diagnostics);
         }
 
-        if(payload is not null)
+        var members = new PropertyPattern(property.Node, property.NarrowedType, property.Subpatterns, property.Binding);
+        return $"({test} && {RenderLocatedPattern(members, payload ?? holder!.Name, property.NarrowedType, diagnostics)})";
+    }
+
+    private static string? NarrowedLocation(string location, string? loan, IMistType type, IMistType narrowed)
+    {
+        var stored = loan is null ? StoredLocations.Of(location, type, narrowed, narrowed: true)
+            : BorrowedCarrier.Member(type, narrowed) is { } member ? $"{loan}.{member}" : null;
+        if(stored is not null)
         {
             LifetimeLowering.RequireRuntime();
         }
 
-        var members = new PropertyPattern(property.Node, property.NarrowedType, property.Subpatterns, property.Binding);
-        return $"({test} && {RenderLocatedPattern(members, payload ?? holder!.Name, property.NarrowedType, diagnostics)})";
+        return stored;
     }
 
     private static string RenderBindingLast(List<(LocalVariable Binding, string Location)> late, Func<string> render)

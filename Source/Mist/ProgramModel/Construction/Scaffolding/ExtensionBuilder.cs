@@ -47,7 +47,7 @@ internal sealed class ExtensionBuilder
 
         var receiverName = ast.ReceiverName.Lexeme;
 
-        var extensionBlock = new ExtensionBlock(receiverName, namespaceName, extensionScope, ast);
+        var extensionBlock = new ExtensionBlock(receiverName, namespaceName, extensionScope, ast) { Assembly = pending.Assembly };
 
         if(ast.TypeParams is not null)
         {

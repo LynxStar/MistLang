@@ -46,7 +46,8 @@ internal static partial class BodyEmitter
         if(LeavesOutliveSelection(choice.Scrutinee)
             && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any()))
         {
-            storage = new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice));
+            var (selected, isBorrow) = PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice);
+            storage = isBorrow ? new PatternStorage($"{selected}.Value", Loan: selected) : new PatternStorage(selected);
             return null;
         }
 
@@ -73,7 +74,7 @@ internal static partial class BodyEmitter
         var live = storage?.Selection is not null || RetestsLocation(selection, storage)
             || (storage is not null && !copies && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
-        var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
+        var arms = PackTuplePatterns.Reached(selection).ToArray();
         var testsEachArm = live && (!SplitsPatterns || TestsEachArm(selection, copied));
         if(!testsEachArm && SelectionBindings(selection, arms, storage) is { } carried)
         {
@@ -277,29 +278,30 @@ internal static partial class BodyEmitter
     }
 
     private static (SwitchObservations Reads, SwitchObservations.Decision[] Tests)? ObserveArmTests(
-        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage, IMistType held)
+        SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage, IMistType held, bool keepsWrites = false)
     {
-        var opened = TypeNameEmitter.Closed(held) is UnionType;
-        if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || (opened && arms.Any(arm => WritesTestedCopy(arm.Pattern))) || arms.Any(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, selection.Scrutinee.Type))))
+        var opensWrite = TypeNameEmitter.Closed(held) is UnionType && arms.Any(arm => WritesTestedCopy(arm.Pattern));
+        var located = storage is { Copy: null } && arms.Any(arm => WritesPatternReceiver(arm.Pattern)) ? storage : null;
+        if((arms.Count(arm => ObservesMember(arm.Pattern)) < 2 && (located is null || !RepeatsNarrowedWrite(arms.Select(arm => arm.Pattern), held)))
+            || (opensWrite && located is null) || arms.Any(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, selection.Scrutinee.Type))))
         {
             return null;
         }
 
-        var reads = new SwitchObservations(allowStackStorage: !arms.Any(arm => arm.Guard is { } guard && ContainsAwait(guard)), observesCasts: true);
-        var tests = new List<SwitchObservations.Decision>();
-        foreach(var arm in arms)
+        var reads = new SwitchObservations(allowStackStorage: !arms.Any(arm => arm.Guard is { } guard && ContainsAwait(guard)), observesCasts: true, located, keepsWrites || opensWrite);
+        var tests = plan();
+        tests = located is not null && tests.Length < arms.Length ? plan() : tests;
+        return reads.HasReads && tests.Length == arms.Length ? (reads, tests) : null;
+
+        SwitchObservations.Decision[] plan()
         {
-            var bindings = RequiredArmBindings(arm, LifetimeLowering.Active).Materialized;
-            bindings.ExceptWith(StoredBindings(selection, arm, storage));
-            if(reads.Plan(arm, held, bindings, opensCarrier: true) is not { } test)
+            return [.. arms.Select(arm =>
             {
-                return null;
-            }
-
-            tests.Add(test);
+                var bindings = RequiredArmBindings(arm, LifetimeLowering.Active).Materialized;
+                bindings.ExceptWith(StoredBindings(selection, arm, storage));
+                return reads.Plan(arm, held, bindings, opensCarrier: true);
+            }).OfType<SwitchObservations.Decision>()];
         }
-
-        return reads.HasReads ? (reads, [.. tests]) : null;
     }
 
     private static IEnumerable<LocalVariable> StoredBindings(SwitchExpression selection, SwitchArm arm, PatternStorage? storage)

@@ -34,7 +34,7 @@ internal static class TupleNameBridgeEmitter
                     || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
                     || ConformanceAnswers.Mapped(type, reached, slot, answer) is not null
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
-                    || !Differ([(slot.Type, answer.Type)], closing, filled.Source))
+                    || !(Differ([(slot.Type, answer.Type)], closing, filled.Source) || MemberAccessibility.Confines(answer, type)))
                 {
                     continue;
                 }
@@ -49,7 +49,8 @@ internal static class TupleNameBridgeEmitter
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner: null) is not { } answer
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
                     || OverloadNames.Marker(slot) is not null || OverloadNames.Marker(answer) is not null
-                    || !Differ([(slot.Type, answer.Type), .. Paired(slot.ParametersList, answer.ParametersList)], closing, ConformanceAnswers.SourceClosing(answer, fillers)))
+                    || !(Differ([(slot.Type, answer.Type), .. Paired(slot.ParametersList, answer.ParametersList)], closing, ConformanceAnswers.SourceClosing(answer, fillers))
+                        || MemberAccessibility.Confines(answer, type)))
                 {
                     continue;
                 }

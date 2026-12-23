@@ -33,8 +33,14 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).Concat(RestatedBodies(model, methods, bodies))
+        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).Concat(QualifiedExposures(model)).Concat(RestatedBodies(model, methods, bodies))
             .Concat(AbsorbedNames(model, bodies)).Concat(CrossedExposures()).Concat(ReachedApart()).ToList())
+        {
+            Grant(type, widened);
+        }
+
+        Widen(widened);
+        foreach(var type in UnreachedParts(model, bodies).ToList())
         {
             Grant(type, widened);
         }

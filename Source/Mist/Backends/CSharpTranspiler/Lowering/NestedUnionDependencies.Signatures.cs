@@ -57,6 +57,22 @@ internal sealed partial class NestedUnionDependencies
             .SelectMany(site => Widenable(Written(member).Select(type => site.Receiver.Apply(type, interner: null)), Accessibility.Internal, site.Places)));
     }
 
+    private IEnumerable<IMistType> QualifiedExposures(ProgramModelClass model)
+    {
+        foreach(var type in SourceTypes.Of(model).OfType<ConcreteType>())
+        {
+            var signatures = type.MethodsList.Where(method => method.ImplementedClosing is not null).Concat<object>(type.PropertiesList.Where(property => property.ImplementedClosing is not null))
+                .SelectMany(Written).Where(NamesRestricted).ToList();
+            foreach(var (places, receiver) in signatures.Count == 0 ? [] : Sites(type))
+            {
+                foreach(var named in Widenable(signatures.Select(signature => receiver.Apply(signature, interner: null)), Accessibility.Internal, places))
+                {
+                    yield return named;
+                }
+            }
+        }
+    }
+
     public bool Admits(IMistType signature, Accessibility access, IMistType owner)
     {
         var places = Places(owner).ToList();
@@ -107,6 +123,11 @@ internal sealed partial class NestedUnionDependencies
         }
 
         var declared = UngrantedAccess(type);
+        if(IsAssemblyOnly(type) && (declared == Accessibility.Public || GrantsAssemblyAccess(type)))
+        {
+            return new(Accessibility.Internal);
+        }
+
         return declared == Accessibility.Protected ? new(declared, GrantsAssemblyAccess(type)) : new(EmittedAccess(type));
     }
 

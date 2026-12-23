@@ -21,6 +21,17 @@ internal static class MemberAccessibility
         return IsConfined(access, owner, member) || IsReached(access, member) ? Accessibility.Internal : access;
     }
 
+    /// <summary>
+    /// The level of a member the backend writes beside the program's own, which the program gave none: the widest one the types
+    /// in its signature admit. <see cref="NestedUnionDependencies"/> widens those types, so a call from outside the type reaches it.
+    /// </summary>
+    public static Accessibility Widest(object member, MemberType owner)
+    {
+        var named = NestedUnionDependencies.Written(member).ToList();
+        return new[] { Accessibility.Public, Accessibility.Internal }.Where(access => named.TrueForAll(type => UnionSpecialization.Admits(type, access, owner)))
+            .DefaultIfEmpty(Accessibility.Private).First();
+    }
+
     public static bool Confines(Method answer, ConcreteType conformer)
     {
         return IsConfined(answer.Modifiers.Accessibility, Emitted(answer.DeclaringType, conformer), answer);

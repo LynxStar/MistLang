@@ -529,6 +529,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.DependentArgumentNotAssignable"] = "Dependent type argument 'arg0' of type 'arg1' is not assignable to dependent parameter 'arg2' of type 'arg3'.",
         ["ProgramAnalysisDiagnostics.DependentForwardNotConvertible"] = "Dependent type parameter 'arg0' of type 'arg1' on 'arg2' cannot be forwarded to parameter 'arg3' of type 'arg4' on 'arg5' because 'arg1' is not implicitly convertible to 'arg4'.",
         ["ProgramAnalysisDiagnostics.DependentParameterConflictsWithMember"] = "Dependent type parameter 'arg0' conflicts with member 'arg0' declared in type 'arg1'. Rename either the parameter or the member.",
+        ["ProgramAnalysisDiagnostics.TypeParameterConflictsWithMember"] = "Member 'arg0' has the same name as type parameter 'arg0' of 'arg1'. Rename one of them.",
         ["ProgramAnalysisDiagnostics.ConstraintStrengthened"] = "'arg0' constrains parameter 'arg1' more than the member it implements: 'arg2' does not imply 'arg3'.",
         ["ProgramAnalysisDiagnostics.RefinementReturnUnproven"] = "Member 'arg0' produces 'arg1', which is not proven to satisfy the refinement contract 'arg2' required by 'arg3'.",
         ["ProgramAnalysisDiagnostics.BaseConstructorUnsatisfied"] = "Base class 'arg0' requires constructor arguments that are not provided.",

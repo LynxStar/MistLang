@@ -268,12 +268,18 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(false, "Go")]
-    [InlineData(true, "Run")]
-    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgain(bool listed, string answer)
+    [InlineData(false, false, "Go")]
+    [InlineData(true, false, "Go")]
+    [InlineData(true, true, "Run")]
+    public void AStructAnswersARestrictedCopyByItsBasesMappingUnlessItListsTheAbstractAgainAndFillsTheSlot(bool listed, bool fills, string answer)
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: true);
-        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking"), "Deriving");
+        var conformer = declarations.StructDerivingFrom(declarations.MappingStruct("Taking", fills: !fills), "Deriving");
+        if(fills)
+        {
+            declarations.Fill(conformer);
+        }
+
         if(listed)
         {
             conformer.BaseAbstractTypes.Add(declarations.Contract);

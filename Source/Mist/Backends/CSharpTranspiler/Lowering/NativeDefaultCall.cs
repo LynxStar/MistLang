@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,11 +12,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A C# class or struct never inherits an interface's members, so a call that selected a projected
 /// interface's member on a value of a conforming concrete type is written through that interface, closed as
 /// the receiver reaches it. Selection reaches the interface's member only where the type declares none of
-/// its own, which is also when C# runs the most specific native default.
+/// its own, which is also when C# runs the most specific native default. A struct's qualified member is called by its
+/// hidden name instead (<see cref="QualifiedCall.Name"/>), since the cast would box the struct and lose what it writes.
 /// </summary>
 internal static class NativeDefaultCall
 {
-    public static IMistType? ReceiverType(IMistType receiver, Method? selected)
+    public static IMistType? ReceiverType(IMistType receiver, Method? selected, bool spellsQualified = false)
     {
         if(selected is not { Modifiers.IsStatic: false, DeclaringType: AbstractType { Assembly.Kind: MistAssemblyKind.Ambient } owner })
         {
@@ -24,7 +26,7 @@ internal static class NativeDefaultCall
 
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
 
-        if(Definition(start) is not ConcreteType)
+        if(Definition(start) is not ConcreteType || ((spellsQualified || Definition(start) is StructType) && QualifiedAnswers.Call(start, selected) is [{ Qualified: true }]))
         {
             return null;
         }

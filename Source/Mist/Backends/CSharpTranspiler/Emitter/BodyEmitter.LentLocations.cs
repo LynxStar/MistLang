@@ -136,7 +136,7 @@ internal static partial class BodyEmitter
     internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
     {
         return !blockingAwaits && MayBeStruct(receiver) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
-            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(receiver));
+            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(SelectedStruct(receiver) ?? receiver));
     }
 
     internal static bool LendsHeldElementReceiver(Expression receiver)

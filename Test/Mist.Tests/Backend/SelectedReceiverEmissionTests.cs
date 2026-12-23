@@ -87,17 +87,27 @@ public sealed class SelectedReceiverEmissionTests
     [InlineData(true)]
     public void AMemberOfAFieldRunsInsideTheSelectedLocal(bool runsAhead)
     {
-        var selected = Selected(LendingConventionTests.Type("linear struct"), out _);
-        var owner = (StructType)selected.Type;
-        var field = new Field("In", LendingConventionTests.Type("linear struct"), OwnershipKind.Unrestricted, default) { DeclaringType = owner };
-        owner.FieldsList.Add(field);
-        var inner = new MemberAccessExpression(HandBuiltModel.Node(), selected, field.Name, field.Type, member: new FieldResult(field, owner, []));
-
-        var emitted = Emit(Add(inner, runsAhead ? f.Call(f.Pair, f.New(1), Seven) : Seven));
+        var emitted = Emit(Add(FieldOf(Selected(LendingConventionTests.Type("linear struct"), out _)), runsAhead ? f.Call(f.Pair, f.New(1), Seven) : Seven));
 
         Assert.Matches(runsAhead
             ? @"^scoped ref \w+ (__e\d+) = ref .*ref first\b.*ref second\b.*\)\.In;\nSink\.Pair\(.*\);\nreturn \(?\1\)?\.Add\("
             : @"^return .*ref first\b.*ref second\b.*\)\.In\)?\.Add\(", emitted);
+    }
+
+    [Theory]
+    [InlineData("linear struct", "[]", true)]
+    [InlineData("linear struct", ".Add", true)]
+    [InlineData("linear struct", "[]", false)]
+    public void AMemberWhoseArgumentAwaitsRunsOnTheLocalSelectedBeforeIt(string shape, string member, bool ofField)
+    {
+        var selected = Selected(LendingConventionTests.Type(shape), out _);
+        var receiver = ofField ? FieldOf(selected) : selected;
+        var argument = Drop(f.Local("pending", f.ValueTaskOf(f.Int32)));
+
+        var emitted = Emit(member == ".Add" ? Add(receiver, argument) : Access(receiver, member, default, argument));
+
+        var called = (ofField ? @"\.In\)*" : "") + (member == ".Add" ? @"\.Add\(\2\)" : @"\[\2\]");
+        Assert.Matches($@"(?s)^int (\w+) = 0;.*\1 = 1;.*int (\w+) = await pending;\s*return \(+\1 == 0 \? ref first : ref second\)+{called};$", emitted);
     }
 
     [Theory]
@@ -121,6 +131,14 @@ public sealed class SelectedReceiverEmissionTests
         return f.Selected("switch", Ref(f.Local("first", type, OwnershipKind.Owned)), Ref(f.Local("second", type, OwnershipKind.Owned)));
     }
 
+    private static MemberAccessExpression FieldOf(Expression selected)
+    {
+        var owner = (StructType)selected.Type;
+        var field = new Field("In", LendingConventionTests.Type("linear struct"), OwnershipKind.Unrestricted, default) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        return new MemberAccessExpression(HandBuiltModel.Node(), selected, field.Name, field.Type, member: new FieldResult(field, owner, []));
+    }
+
     private SwitchArm Arm(Expression result, Expression? guard)
     {
         return new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, null), guard, result);
@@ -133,7 +151,7 @@ public sealed class SelectedReceiverEmissionTests
         return new InvocationExpression(HandBuiltModel.Node(), callee, [argument], f.Int32, add, [argument.Type]);
     }
 
-    private Expression Access(Expression receiver, string accessor, MemberModifiers modifiers)
+    private Expression Access(Expression receiver, string accessor, MemberModifiers modifiers, Expression? argument = null)
     {
         var owner = (MemberType)receiver.Type;
         if(accessor == ".Up")
@@ -142,7 +160,7 @@ public sealed class SelectedReceiverEmissionTests
             return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, f.Int32, member: new PropertyResult(property, owner, []));
         }
 
-        return new IndexExpression(HandBuiltModel.Node(), receiver, Seven, f.Int32)
+        return new IndexExpression(HandBuiltModel.Node(), receiver, argument ?? Seven, f.Int32)
         {
             Indexer = new Indexer(f.Int32, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = owner },
         };

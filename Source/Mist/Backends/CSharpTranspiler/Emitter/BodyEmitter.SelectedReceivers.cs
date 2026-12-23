@@ -84,8 +84,15 @@ internal static partial class BodyEmitter
     private static bool ResumesSelection(IndexExpression index)
     {
         var source = LocationOperand(index.Receiver);
-        return NeedsResumableSelection(source)
+        return NeedsResumableSelection(SelectedStruct(source) ?? source) || ReplaysSelectedField(index)
             || (!blockingAwaits && !ContainsAwait(source) && !OwnsPatterns(source) && PlanResumablePayload(source, TypeNameEmitter.Closed(source.Type), [index.Index]) is not null);
+    }
+
+    internal static bool ReplaysSelectedField(IndexExpression index)
+    {
+        var source = LocationOperand(index.Receiver);
+        return !blockingAwaits && ContainsAwait(index.Index) && source is MemberAccessExpression { Receiver: var owner } && TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(owner.Type))
+            && !ContainsAwait(source) && !OwnsPatterns(source) && IsSuspendingPlainSelection(source) && LendsSelectedReceiver(source, StructWrites.Members(index));
     }
 
     private static string RenderSelectedField(Expression field, Expression selected, string location, DiagnosticBag diagnostics)

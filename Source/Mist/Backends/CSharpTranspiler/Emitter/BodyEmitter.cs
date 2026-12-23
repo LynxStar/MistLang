@@ -2549,7 +2549,8 @@ internal static partial class BodyEmitter
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
                 break;
 
-            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || (hoisted is not null && ReadsClosingProperty(list)):
+            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType)
+                || QualifiedCall.IsConstrainedInCopy(list.NarrowedType, list.CountMember?.Property) || (hoisted is not null && ReadsClosingProperty(list)):
                 EmitListByClosing(list, hoisted, writer, diagnostics);
                 break;
 

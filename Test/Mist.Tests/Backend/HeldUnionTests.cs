@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -94,6 +95,74 @@ public sealed class HeldUnionTests
         Assert.Equal("value switch { var __e1 when (MistUnion.Held(__e1) is string s) => 1, var _ => 0 }", Emit(choice));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACombinedTestInACopyClosedWithAUnion_AsksTheHeldObject(bool closed)
+    {
+        using var held = HeldUnions.Enter([open]);
+        using var copy = closed ? Copy(Union()) : null;
+
+        Assert.Equal("(value is var __e1 && !((__e1 is var __e2 && (MistUnion.Held(__e2) is int))))", Is(Not(TypeTest("Int32", null))));
+        Assert.Equal("(value is var __e1 && ((__e1 is var __e2 && (MistUnion.Held(__e2) is int)) || !((__e1 is var __e3 && (MistUnion.Held(__e3) is string)))))",
+            Is(Or(TypeTest("Int32", null), Not(TypeTest("String", null)))));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACombinedSwitchArmInACopyClosedWithAUnion_AsksTheHeldObject()
+    {
+        var node = HandBuiltModel.Node();
+        var integer = model.Type("Int32");
+        var choice = new SwitchExpression(node, Value(),
+        [
+            new SwitchArm(node, Not(TypeTest("Int32", null)), null, HandBuiltModel.Literal(integer, 1)),
+            new SwitchArm(node, new CatchAllPattern(node, open, null), null, HandBuiltModel.Literal(integer, 0)),
+        ], integer);
+
+        using var held = HeldUnions.Enter([open]);
+        using var copy = Copy(Union());
+
+        Assert.Equal("value switch { var __e1 when !((__e1 is var __e2 && (MistUnion.Held(__e2) is int))) => 1, var _ => 0 }", Emit(choice));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACombinationBesideATest_MeetsTheObjectThatTestHeld()
+    {
+        var integer = model.Type("Int32");
+        var five = new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 5));
+
+        using var held = HeldUnions.Enter([open]);
+        using var copy = Copy(Union());
+
+        Assert.Equal("(value is var __e1 && (MistUnion.Held(__e1) is int n and not 5))",
+            Is(new ConjunctionPattern(HandBuiltModel.Node(), integer, [TypeTest("Int32", "n"), Not(five)])));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACopyClosedWithAnOptional_BoxesOnlyForATypeItCannotHold()
+    {
+        using var copy = Copy(new UnionType([model.Type("Int32"), model.Type("Void")]));
+
+        Assert.Equal("value is not int", Is(Not(TypeTest("Int32", null))));
+        Assert.Equal("(value is var __e1 && ((__e1 is int) || (__e1 is var __e2 && ((object)__e2 is string))))",
+            Is(Or(TypeTest("Int32", null), TypeTest("String", null))));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACombinationThatAsksNoType_StandsAsWrittenInACopy()
+    {
+        using var held = HeldUnions.Enter([open]);
+        using var copy = Copy(Union());
+        var any = new CatchAllPattern(HandBuiltModel.Node(), open, null);
+
+        Assert.Equal("value is (var _ or var _)", Is(Or(any, any)));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void ATestOfTheParameterItself_StandsAsWritten()
@@ -131,6 +200,21 @@ public sealed class HeldUnionTests
     private TypeTestPattern TypeTest(string name, string? binding)
     {
         return new TypeTestPattern(HandBuiltModel.Node(), model.Type(name), binding is null ? null : new LocalVariable(binding, model.Type(name)));
+    }
+
+    private IDisposable Copy(IMistType closing)
+    {
+        return TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [closing]));
+    }
+
+    private NegatedPattern Not(Pattern operand)
+    {
+        return new NegatedPattern(HandBuiltModel.Node(), open, operand);
+    }
+
+    private DisjunctionPattern Or(params Pattern[] operands)
+    {
+        return new DisjunctionPattern(HandBuiltModel.Node(), open, operands);
     }
 
     private LocalReferenceExpression Value()

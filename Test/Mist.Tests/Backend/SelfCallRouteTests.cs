@@ -134,6 +134,26 @@ public sealed class SelfCallRouteTests
     }
 
     [Fact]
+    public void ARoutedDefaultADerivedStructAnswersItself_IsCalledUnderThatMembersName()
+    {
+        var child = new AbstractType("IChild", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        child.BaseAbstractTypes.Add(At(2));
+        _ = Declare(child, "Twice", Call(size, [], [], []));
+        var root = HandBuiltModel.Struct("Root");
+        root.Modifiers = Public;
+        root.BaseAbstractTypes.Add(child);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = Public;
+        leaf.BaseType = root;
+        _ = Declare(leaf, "Size", HandBuiltModel.Literal(slots.Int, 3L));
+        using var routes = SlotRoutes.Enter([n]);
+
+        Assert.Contains("return SizeǀRestatedǀProbe_ISized(2);", Body(root));
+        Assert.Contains("return Size();", Body(leaf));
+        Assert.Null(AbstractDispatch.RestatedCallName(size, leaf));
+    }
+
+    [Fact]
     public void AStructsCopyOfADefaultCallsItsParentsSlotAtTheValueItWasGiven()
     {
         var (parent, k, foo) = Sized("IBase<>", "Foo");

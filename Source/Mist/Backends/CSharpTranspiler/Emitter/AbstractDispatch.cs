@@ -144,7 +144,8 @@ internal static partial class AbstractDispatch
 
         foreach(var bound in Bounds(receiver))
         {
-            for(var type = Definition(bound) as ConcreteType; type is not null; type = Definition(type.BaseType) as ConcreteType)
+            // A struct is emitted with every default it restates, its base struct's included, so what it leaves out is not there to call.
+            for(var type = Definition(bound) as ConcreteType; type is not null; type = type is ClassType ? Definition(type.BaseType) as ConcreteType : null)
             {
                 if(DefaultMemberDuplication.Restates(type, member))
                 {

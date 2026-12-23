@@ -221,7 +221,8 @@ internal static class ConstructorEmitter
                     BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
                 }
                 else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons, hidden: hidden) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons,
+                    hidden: owing?.Parameters.Any(owed => owed.Construction is not null) == true ? [$"{ConstructionLowering.Runtime()}.Call {construction}", .. hidden] : hidden) is { } host)
                 {
                     hosted.Add(host);
                 }
@@ -235,7 +236,7 @@ internal static class ConstructorEmitter
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
-            heldAtBody = [.. ChainOperands.OwedAtCall(constructor, held?.AtBody, clauseFlags).Where(ChainOperands.Endable)];
+            heldAtBody = [.. ChainOperands.OwedAtCall(constructor, held?.AtBody, clauseFlags)];
             var ends = ChainGuards.Guards(chain) ? ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags) : null;
             var passes = BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList)
                 || (ends is not null && chain!.ParametersList is [.., { IsFlattened: true }]);

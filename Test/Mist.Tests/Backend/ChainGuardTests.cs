@@ -135,6 +135,37 @@ public sealed class ChainGuardTests
     }
 
     [Fact]
+    public void ARelevantStructEndsWhereTheChainedConstructorThrowsOnlyIfItWasConstructed()
+    {
+        var counted = f.RelevantStruct("Counted");
+        var chained = Declared(parent);
+        var derived = HandBuiltModel.Class("Derived", parent);
+        var source = Declared(derived, new Parameter("n", f.Int32), new Parameter("s", counted));
+        using var guards = Guarding(parent, derived);
+
+        var emitted = Emit(source);
+
+        Assert.True(ChainGuards.Guards(chained));
+        Assert.Matches(@" : base\(new MistOwnership\.LentEnds\(\(\) => \{ if \(ǀconstructionCall\.HasArgument\(1\)\) \{ s\.\w*Drop\(.*\); \} \}\)\)", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALaterArgumentThatThrowsEndsARelevantStructItDoesNotRead(bool reads)
+    {
+        var counted = f.RelevantStruct("Counted");
+        var held = new Parameter("s", counted);
+        var measure = new Method("Measure", f.Int32, [new Parameter("c", counted)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var chained = Declared(parent, new Parameter("n", f.Int32));
+        var source = Chaining(chained, [held], reads ? f.Call(measure, LifetimeFragments.Ref(held)) : f.Call(f.Risky));
+
+        var emitted = Emit(source);
+
+        Assert.Equal(!reads, Regex.IsMatch(emitted, @"__ChainArgument\d+\(MistConstruction\.Call ǀconstructionCall, Counted s\)[\s\S]*catch\s*\{\s*if \(ǀconstructionCall\.HasArgument\(0\)\) \{ s\.\w*Drop\("));
+    }
+
+    [Fact]
     public void AHierarchyThatOwnsNothingKeepsItsImplicitChain()
     {
         var derived = HandBuiltModel.Class("Derived", parent);

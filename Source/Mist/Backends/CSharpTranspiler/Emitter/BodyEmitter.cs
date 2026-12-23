@@ -632,15 +632,39 @@ internal static partial class BodyEmitter
     private static void EmitOperand(
         IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && RespelledOperands.Conversion(operands, position, declared, closed) is { } pinned)
+        var operand = operands[position];
+        var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false }
+            ? RespelledOperands.Conversion(operands, position, declared, closed)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
         {
-            writer.Append($"(({pinned})");
-            EmitSubExpression(operands[position], PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"{closing})");
             return;
         }
 
-        EmitSubExpression(operands[position], precedence, writer, diagnostics);
+        if(declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count)
+        {
+            EmitSubExpression(operand, precedence, writer, diagnostics);
+            return;
+        }
+
+        if(pinned is not null)
+        {
+            EmitPinnedArgument(operand, slot!, pinned, writer, diagnostics);
+            return;
+        }
+
+        if(EntersParameter(operand, slot!))
+        {
+            EmitEntering(operand, slot!, writer, diagnostics);
+            return;
+        }
+
+        EmitSubExpression(operand, precedence, writer, diagnostics);
     }
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
@@ -1333,6 +1357,11 @@ internal static partial class BodyEmitter
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
+            case CastExpression { ParameterType: null, Operator: null, IsConditional: false } cast when EntersSpelled(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { Operator: null, IsConditional: false } cast when IsDecomposed(cast.Operand, cast.Type):
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
                     () => $"(({TypeNameEmitter.Emit(cast.Type)}){RenderDecomposed(cast.Operand, cast.Type, diagnostics)})", diagnostics));
@@ -1370,8 +1399,13 @@ internal static partial class BodyEmitter
                 // parameter reaches one a restated default released converts through `object`, as it does
                 // when it enters implicitly: C# knows no conversion from it to the closed type.
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
-                    () => CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics)))
-                        ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
+                    () =>
+                    {
+                        var (operand, entered) = Converted(cast.Operator, cast.Operand, cast.ParameterType, () => LentOperand(cast.Operator, cast.Operand, diagnostics), diagnostics);
+                        var argument = CastLowering.Argument(cast, operand, entered);
+                        return CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
+                            ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({argument}))";
+                    }, diagnostics));
                 break;
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
@@ -1380,7 +1414,12 @@ internal static partial class BodyEmitter
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics));
+                {
+                    var (operand, entered) = Converted(conversion.Operator, conversion.Operand, conversion.ParameterType,
+                        () => LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics);
+                    writer.Append(CastLowering.Implicit(conversion, operand, diagnostics, entered));
+                }
+
                 break;
 
             case AsExpression asExpression:
@@ -2124,6 +2163,11 @@ internal static partial class BodyEmitter
         {
             var present = TemporaryName();
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
         }
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";

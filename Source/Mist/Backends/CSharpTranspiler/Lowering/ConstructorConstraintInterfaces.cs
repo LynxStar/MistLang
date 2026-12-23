@@ -125,20 +125,27 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static string Arguments(ConstructorWitness witness)
     {
-        var arguments = witness.Factory.Select((type, i) =>
-            !ReferenceEquals(type, witness.Declared[i]) && IsOpen(witness.Declared[i])
-                ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
-                : $"arg{i}");
+        var arguments = witness.Factory.Select((type, i) => witness.Constructor is { } constructor
+            ? GenericReadonlyLoan.Lent(converted(type, i), constructor.ParametersList[i], constructor, witness.Declared[i])
+            : converted(type, i));
 
         return string.Join(", ", OverloadNames.Marker(witness.Constructor) is { } marker
             ? arguments.Prepend(OverloadNames.MarkerArgument(marker))
             : arguments);
+
+        string converted(IMistType type, int i)
+        {
+            return !ReferenceEquals(type, witness.Declared[i]) && (IsOpen(witness.Declared[i]) || AppliedSlotLifts.Erased(witness.Signature[i]) is not null)
+                ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
+                : $"arg{i}";
+        }
     }
 
     private static string Suffix(IReadOnlyList<IMistType> signature)
     {
         return string.Join("_", signature.Select((type, i) =>
-            IsOpen(type) ? i.ToString(CultureInfo.InvariantCulture) : Identifier(type)));
+            !IsOpen(type) ? Identifier(type)
+                : ReferenceEquals(Erased(type), type) ? i.ToString(CultureInfo.InvariantCulture) : $"{i.ToString(CultureInfo.InvariantCulture)}b"));
     }
 
     private static IEnumerable<int> OpenPositions(IReadOnlyList<IMistType> signature)
@@ -153,7 +160,7 @@ internal static class ConstructorConstraintInterfaces
 
     public static bool IsConfined(IReadOnlyList<IMistType> signature)
     {
-        return signature.Any(type => !NamesParameter(type) && !CarrierVisibility.IsPublic(type));
+        return signature.Any(type => !NamesParameter(type) && !CarrierVisibility.IsPublic(Erased(type)));
     }
 
     /// <summary>
@@ -163,12 +170,17 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static bool IsOpen(IMistType type)
     {
-        return NamesParameter(type) || TypeParameterReach.Spelled(type).Count > 0;
+        return NamesParameter(type) || TypeParameterReach.Spelled(Erased(type)).Count > 0;
     }
 
     private static bool NamesParameter(IMistType type)
     {
-        return TypeParameterReach.Collect(type).Count > 0;
+        return TypeParameterReach.Collect(Erased(type)).Count > 0;
+    }
+
+    private static IMistType Erased(IMistType type)
+    {
+        return type is ConstructedType ? SlotLift.Erased(type) ?? type : type;
     }
 
     private static string Identifier(IMistType type)

@@ -1,9 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -44,7 +44,9 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            var selected = Selected(definition, closure.TypeArgument, closure.Closed);
+            var selected = definition is ConcreteType concrete
+                ? ConstructorConstraintSelection.Find(concrete, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType), closure.Closed, interner: null)
+                : null;
             if(AsyncConstruction.Applies(selected))
             {
                 AsyncMemberPosition.Refuse(closure.Node, "a synchronous constructor constraint", diagnostics);
@@ -56,7 +58,8 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected));
+            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected,
+                closure.Bounds, TypeSubstitution.ForReceiver(closure.TypeArgument as ConstructedType)));
         }
 
         return map;
@@ -95,22 +98,6 @@ internal sealed class ConstraintClosureMap
                 || TypeIdentity.DiffersAtMostInTupleNames(pair.First, pair.Second));
     }
 
-    /// <summary>
-    /// Matched as the constraint rule admits a constructor, by identity once the closure substitutes its
-    /// parameter types.
-    /// </summary>
-    private static Constructor? Selected(MemberType definition, IMistType typeArgument, IReadOnlyList<IMistType> closed)
-    {
-        var substitution = TypeSubstitution.ForReceiver(typeArgument as ConstructedType);
-
-        return (definition as ConcreteType)?.ConstructorsList.Find(constructor =>
-            !constructor.Modifiers.IsStatic
-            && constructor.Modifiers.Accessibility == Accessibility.Public
-            && constructor.ParametersList.Count == closed.Count
-            && constructor.ParametersList.Select((parameter, i) =>
-                ConversionRelation.IsIdentity(substitution.Apply(parameter.Type, interner: null), closed[i])).All(same => same));
-    }
-
     private static MemberType? Definition(IMistType typeArgument)
     {
         return typeArgument switch
@@ -124,7 +111,12 @@ internal sealed class ConstraintClosureMap
 
 /// <param name="Signature">The declaration's, which names the interface.</param>
 /// <param name="Closed">The same signature as a closing use fills it.</param>
-internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null)
+internal sealed record ConstructorWitness(
+    IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Constructor = null,
+    IReadOnlyList<IMistType>? Bounds = null, TypeSubstitution? Closing = null)
 {
-    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) => ConstructorConstraintInterfaces.IsOpen(type) ? Declared[i] : Closed[i])];
+    public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
+        !ConstructorConstraintInterfaces.IsOpen(type) ? AppliedSlotLifts.Erased(type) ?? Closed[i]
+            : AppliedSlotLifts.Erased(type) is null || Bounds is null ? Declared[i]
+            : AppliedSlotConstraints.Spelling(Declared[i], Closing ?? TypeSubstitution.Empty, Bounds[i], interner: null) ?? Declared[i])];
 }

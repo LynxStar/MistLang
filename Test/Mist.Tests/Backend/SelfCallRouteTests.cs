@@ -240,7 +240,7 @@ public sealed class SelfCallRouteTests
         var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, shared) { DeclaringType = box };
         var size = new Property("hits", slots.Int, shared) { DeclaringType = box, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
         Expression read = property ? new PropertyReferenceExpression(HandBuiltModel.Node(), size) : new FieldReferenceExpression(HandBuiltModel.Node(), hits);
-        box.MethodsList.RemoveAll(method => method.Name == "Raise");
+        _ = box.MethodsList.RemoveAll(method => method.Name == "Raise");
         box.PropertiesList.AddRange(property ? [size] : []);
         box.FieldsList.AddRange(property ? [] : [hits]);
         _ = Declare(box, "Read", Lambda(read));

@@ -436,9 +436,9 @@ internal static class TypeArgumentInference
     }
 
     /// <summary>
-    /// The argument an unknown slot is read from, carried one level down into its type's own arguments.
-    /// A slot nested deeper, <c>List&lt;int[]&gt;</c>, has no value the argument can read: its elements
-    /// may differ, so an unknown there infers nothing (runtime-dependent-values Requirement 8.3).
+    /// An unknown slot is read from the argument one level down, in its type's own arguments. A slot nested
+    /// deeper has no value the argument can read: the elements it sits among may differ, so an unknown there
+    /// infers nothing (runtime-dependent-values Requirement 8.3).
     /// </summary>
     private sealed record SlotReading(ISlotInference Slots, IOverload Method, Expression Argument, ConstructedType? Closing, int Ordinal, bool Nested = false, IMistType? Shown = null);
 

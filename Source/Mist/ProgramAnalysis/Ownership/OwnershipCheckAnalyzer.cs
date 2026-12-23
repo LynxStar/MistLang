@@ -3,8 +3,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// Reports what <see cref="OwnershipResults"/> holds for the bodies in scope, and judges nothing: the check has
-/// already run, once for the compile, and this only turns each body's findings into diagnostics. A finding is
+/// Reports what <see cref="OwnershipResults"/> holds for the bodies in scope, and judges nothing. A finding is
 /// handed to <see cref="AnalysisContext.Report"/> with the operand it is about, so one that stands on an
 /// expression the binder or an earlier rule refused is not reported again.
 /// </summary>

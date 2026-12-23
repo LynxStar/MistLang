@@ -9,9 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     /// <summary>
-    /// Each target spelled with its own type rather than through <c>var</c>, so both Mist forms lower to
-    /// one shape and the types are the ones the MODEL resolved -- a <c>var</c> form would hand the choice
-    /// back to C#'s inference, which types a target by the element as C# sees it and not as Mist does.
+    /// Each target is spelled with the type the model resolved rather than <c>var</c>, which would let C# type it by the
+    /// element as C# sees it.
     /// </summary>
     private static void EmitDeconstruction(
         TupleDeconstructionStatement deconstruction, CSharpWriter writer, DiagnosticBag diagnostics)

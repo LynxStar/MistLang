@@ -166,7 +166,7 @@ internal static partial class MatchedSpaces
     }
 
     // A struct value converts to each struct closing it inherits, so a test of one passes every value as a test of its
-    // own type does (struct-inheritance Requirement 4). C# relates class types, so a class test stays as it was.
+    // own type does (struct-inheritance Requirement 4). C# relates class types itself, so only structs are followed.
     private static bool Inherits(IMistType type, IMistType tested)
     {
         var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);

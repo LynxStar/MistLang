@@ -28,9 +28,8 @@ internal sealed class Parameter(
 
     /// <summary>
     /// Declared with <c>params</c>, so the call site supplies a flat comma-separated list where this
-    /// one slot stands. True for both spellings: a value pack (<c>params TArgs args</c>), whose type
-    /// is the tuple the pack expands to, and the homogeneous form (<c>params string[] parts</c>),
-    /// whose type is a real array.
+    /// one slot stands: a value pack (<c>params TArgs args</c>), whose type is the tuple the pack
+    /// expands to, or a collection (<c>params string[] parts</c>).
     /// </summary>
     public bool IsFlattened { get; internal set; }
 

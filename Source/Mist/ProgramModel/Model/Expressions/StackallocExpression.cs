@@ -7,7 +7,7 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// <summary>
 /// A stack allocation (<c>stackalloc T[size]</c>), whose <see cref="Expression.Type"/> is the span it
 /// produces. Distinct from <see cref="ArrayCreationExpression"/> despite the identical shape: the two
-/// differ in where the memory lives, which is the whole of what the syntax chooses between.
+/// differ in where the memory lives.
 /// </summary>
 internal sealed class StackallocExpression(
     SyntaxNode node,

@@ -15,8 +15,7 @@ internal static partial class OperatorBinder
     private static Expression BindIs(
         IsExpressionRelationalNode node, BindingContext ctx, BuilderContext context)
     {
-        // The target type is pushed away for the same reason the cast arm pushes it away: a test asks
-        // what the scrutinee already is, so the boolean this position expects is the one type it is not.
+        // A test asks what the scrutinee already is, so the boolean this position expects is the one type it is not.
         Expression scrutinee;
         using(ctx.PushTargetType(null))
         {

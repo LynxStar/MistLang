@@ -9,10 +9,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-/// <summary>
-/// <see cref="ValueTargets"/> pairs each value with its destination type. Conversion decisions belong to
-/// <see cref="Assignability"/>.
-/// </summary>
 internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 {
     public string Id => "assignability-core";

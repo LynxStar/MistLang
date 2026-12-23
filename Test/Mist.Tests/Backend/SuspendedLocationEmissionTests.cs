@@ -521,6 +521,9 @@ public sealed class SuspendedLocationEmissionTests
     [Theory]
     [InlineData(false, "", "await pending;\nbox.Slot() = Sink.Pick(Standard.Void.Instance, other);")]
     [InlineData(true, "", "var __e1 = box.Slot();\nawait pending;\nbox.Slot() = (__e1 += Sink.Pick(Standard.Void.Instance, other));")]
+    [InlineData(false, "awaits in place", "int __e1 = await pending;\nbox.Slot() = __e1;")]
+    [InlineData(true, "awaits in place", "var __e1 = box.Slot();\nint __e2 = await pending;\nbox.Slot() = (__e1 += __e2);")]
+    [InlineData(false, "awaits in an argument", "int __e1 = await pending;\nbox.Slot() = Sink.Pick(__e1, other);")]
     [InlineData(false, "runs code", null)]
     [InlineData(true, "runs code", null)]
     [InlineData(false, "is dispatched", null)]
@@ -540,9 +543,11 @@ public sealed class SuspendedLocationEmissionTests
         };
         var target = new InvocationExpression(HandBuiltModel.Node(37), new MemberAccessExpression(node, Ref(local), slot.Name, f.Int32), [], f.Int32, slot, []);
         var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
-        var pick = new Method("Pick", f.Int32, [new Parameter("u", unit), new Parameter("b", f.Box)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        IMistType awaited = otherwise.StartsWith("awaits", StringComparison.Ordinal) ? f.Int32 : unit;
+        var pick = new Method("Pick", f.Int32, [new Parameter("u", awaited), new Parameter("b", f.Box)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var other = Ref(f.Local("other", f.Box));
-        var value = f.Call(pick, Drop(f.Local("pending", f.ValueTaskOf(unit))), otherwise == "has its receiver replaced" ? Assign(local, other) : other);
+        var pending = Drop(f.Local("pending", f.ValueTaskOf(awaited)));
+        var value = otherwise == "awaits in place" ? pending : f.Call(pick, pending, otherwise == "has its receiver replaced" ? Assign(local, other) : other);
         Expression write = compounded
             ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None)
             : new AssignmentExpression(node, target, value, f.Int32);

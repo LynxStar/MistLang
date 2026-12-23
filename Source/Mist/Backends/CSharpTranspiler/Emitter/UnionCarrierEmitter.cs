@@ -99,7 +99,7 @@ internal static partial class UnionCarrierEmitter
                 var narrowName = source.Reference();
                 writer.WriteBlankLine();
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
-                writer.WriteLine($"    => {string.Join(" : ", arms)};");
+                writer.WriteLine($"    => {Joined(arms, "value")};");
 
                 if(narrow.Constituents.Count == wide.Constituents.Count - 1
                     && OptionalUnion.ContainsVoid(wide) && !OptionalUnion.ContainsVoid(narrow))
@@ -378,14 +378,14 @@ internal static partial class UnionCarrierEmitter
         return test is null ? "" : $"{test} ? new {name}({entry.Tag}, ({TypeNameEmitter.EmitErased(entry.Member)})value) : ";
     }
 
-    private static List<string>? WideningArms(
+    private static List<WideningArm>? WideningArms(
         string name, UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination)
     {
         var source = UnionStorage.Members(narrow);
         var sharesEntry = source.Count < narrow.Constituents.Count || destination.Count < wide.Constituents.Count;
         var grows = narrow.Constituents.Count < wide.Constituents.Count;
 
-        var arms = new List<string>(source.Count);
+        var arms = new List<WideningArm>(source.Count);
         foreach(var entry in source)
         {
             var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
@@ -395,7 +395,7 @@ internal static partial class UnionCarrierEmitter
                 return null;
             }
 
-            arms.Add(entry.Tag == source.Count ? rewrapped : $"value.Is{constituentName} ? {rewrapped}");
+            arms.Add(new WideningArm(constituentName, rewrapped));
         }
 
         return arms;

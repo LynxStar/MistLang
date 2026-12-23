@@ -1,10 +1,14 @@
 using System.Text.RegularExpressions;
 
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -50,6 +54,28 @@ public sealed class UnionCarrierWideningTests
         Assert.Contains("public bool IsInt32 => _tag == 2;", emitted);
         Assert.Contains("new Union_Boolean_Int32_String(2, value.AsInt32)", emitted);
         Assert.Contains("new Union_Boolean_Int32_String(3, value.AsString)", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSpellingWithinTheWiderUnion_HasTheOperatorAndAnotherConvertsWhereItIsUsed(bool plainLast)
+    {
+        const string wider = "Union_Int32_Int64_String";
+        var text = new HandBuiltModel().Type("String");
+        var adult = model.Refine(model.Int, ComparisonKind.GreaterThanOrEqual, 18L, "Adult");
+        var plain = new UnionType([model.Int, text]);
+        var refined = new UnionType([adult, text]);
+        var wide = new UnionType([adult, new StructType("Int64", "Standard", null, null, null), text]);
+        UnionType[] unions = plainLast ? [wide, refined, plain] : [plain, wide, refined];
+
+        Assert.Contains(
+            $"implicit operator {wider}(Union_Int32_String value)\n        => value.IsInt32 ? new {wider}(1, value.AsInt32) : new {wider}(3, value.AsString);",
+            Emit(unions));
+        Assert.Equal($"{wider} x = held;", Declared(unions, wide, refined));
+        Assert.Equal(
+            $"{wider} x = (held is var __e1 ? __e1.IsInt32 ? ({wider})((long)__e1.AsInt32) : ({wider})(__e1.AsString) : default);",
+            Declared(unions, wide, plain));
     }
 
     [Fact]
@@ -111,6 +137,16 @@ public sealed class UnionCarrierWideningTests
     private static ClassType Shared(string name)
     {
         return new ClassType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+    }
+
+    private static string Declared(IReadOnlyList<UnionType> unions, UnionType slot, UnionType held)
+    {
+        var writer = new CSharpWriter();
+        using var carriers = UnionCarriers.Enter(unions);
+        BodyEmitter.ResetTemporaries();
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", held));
+        BodyEmitter.EmitStatement(new LocalDeclarationStatement(new LocalVariable("x", slot), value), writer, new DiagnosticBag());
+        return writer.ToString().Trim();
     }
 
     private static string Emit(IReadOnlyList<UnionType> unions)

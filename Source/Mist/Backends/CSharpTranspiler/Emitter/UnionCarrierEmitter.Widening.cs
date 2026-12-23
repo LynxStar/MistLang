@@ -9,33 +9,62 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class UnionCarrierEmitter
 {
-    private sealed record Widened(UnionType Narrow, UnionType Wide, List<string> Arms, bool Reaches);
+    private sealed record Widened(UnionType Narrow, UnionType Wide, List<WideningArm> Arms, bool Reaches)
+    {
+        public bool ConvertsAs(Widened other)
+        {
+            return Arms.ToHashSet().SetEquals(other.Arms);
+        }
+    }
+
+    private readonly record struct WideningArm(string Name, string Entry);
+
+    private static string Joined(List<WideningArm> arms, string held)
+    {
+        return string.Join(" : ", arms.Select((arm, index) => index == arms.Count - 1 ? arm.Entry : $"{held}.Is{arm.Name} ? {arm.Entry}"));
+    }
 
     /// <summary>
-    /// Several Mist unions share a carrier, as <c>Adult | string</c> and <c>int | string</c> do, and only one of them
-    /// may be within a wider union. The one the carrier is emitted from answers first; another answers only where every
-    /// pair that converts does so alike, because C# takes one operator per pair of carriers. A constituent that is not
-    /// one of the wider union's reaches the one it converts to, in an operator the narrower carrier declares where the
-    /// wider is the more accessible, since C# lets no operator name a type less accessible than its own. C# compiles
-    /// every operator, used or not, so a pair whose payload no C# cast converts gets none.
+    /// Several Mist unions share a carrier, as <c>Adult | string</c> and <c>int | string</c> do, and C# takes one
+    /// operator per pair of carriers, so one spelling answers for it: the one the carrier is emitted from, else the only
+    /// one whose constituents are all the wider union's, else the only one that converts. <see cref="Entering"/> converts
+    /// a value of any other where it is used. A constituent that is not one of the wider union's reaches the one it
+    /// converts to, in an operator the narrower carrier declares where the wider is the more accessible, since C# lets no
+    /// operator name a type less accessible than its own. C# compiles every operator, used or not, so a pair whose
+    /// payload no C# cast converts gets none.
     /// </summary>
-    private static Widened? Widening(UnionCarriers.Carrier source, UnionCarriers.Carrier destination, bool fromSource = false)
+    private static Widened? Widening(UnionCarriers.Carrier source, UnionCarriers.Carrier destination)
     {
         if(WideningArms(destination.Name, source.Union, destination.Union, UnionStorage.Members(destination.Union)) is { } own)
         {
             return new Widened(source.Union, destination.Union, own, Reaches: false);
         }
 
-        var spelled = source.Spelled.SelectMany(narrow => destination.Spelled.Select(wide => Widening(narrow, wide, destination, fromSource)))
-            .OfType<Widened>().DistinctBy(pair => string.Concat(pair.Arms), StringComparer.Ordinal).ToList();
-        return spelled is [var only] ? only : null;
+        var spelled = source.Spelled.SelectMany(narrow => destination.Spelled.Select(wide => Widening(narrow, wide, destination))).OfType<Widened>().ToList();
+        var within = spelled.Where(pair => !pair.Reaches).ToList();
+        return (within.Count > 0 ? within : spelled) is [var first, .. var rest] && rest.TrueForAll(first.ConvertsAs) ? first : null;
     }
 
-    private static Widened? Widening(UnionType narrow, UnionType wide, UnionCarriers.Carrier destination, bool fromSource)
+    private static Widened? Widening(UnionType narrow, UnionType wide, UnionCarriers.Carrier destination)
     {
         var entries = Entries(destination, wide);
         return WideningArms(destination.Name, narrow, wide, entries) is { } arms ? new Widened(narrow, wide, arms, Reaches: false)
-            : ReachingArms(narrow, wide, entries, destination, fromSource) is { } reaching ? new Widened(narrow, wide, reaching, Reaches: true)
+            : ReachingArms(narrow, wide, entries, destination) is { } reaching ? new Widened(narrow, wide, reaching, Reaches: true)
+            : null;
+    }
+
+    public static (string Opening, string Closing)? Entering(
+        UnionType narrow, UnionCarriers.Carrier source, UnionType wide, UnionCarriers.Carrier destination)
+    {
+        if(Widening(narrow, wide, destination) is not { } stated
+            || (Widening(source, destination) is { } declared && declared.ConvertsAs(stated)))
+        {
+            return null;
+        }
+
+        var held = BodyEmitter.TemporaryName();
+        return ReachingArms(narrow, wide, Entries(destination, wide), destination, held) is { } arms
+            ? ("(", $" is var {held} ? {Joined(arms, held)} : default)")
             : null;
     }
 
@@ -55,14 +84,15 @@ internal static partial class UnionCarrierEmitter
         foreach(var destination in carriers)
         {
             if(destination.Name == carrier.Name || Declares(destination, carrier) || !Declares(carrier, destination)
-                || Widening(carrier, destination, fromSource: true) is not { Reaches: true, Arms: var arms })
+                || Widening(carrier, destination) is not { Reaches: true } chosen
+                || ReachingArms(chosen.Narrow, chosen.Wide, Entries(destination, chosen.Wide), destination, "value") is not { } arms)
             {
                 continue;
             }
 
             writer.WriteBlankLine();
             writer.WriteLine($"public static implicit operator {destination.Reference()}({carrier.Name} value)");
-            writer.WriteLine($"    => {string.Join(" : ", arms)};");
+            writer.WriteLine($"    => {Joined(arms, "value")};");
         }
     }
 
@@ -78,39 +108,39 @@ internal static partial class UnionCarrierEmitter
             : other.Site is null ? CarrierVisibility.IsPublic(other.Union) : other.Site == site;
     }
 
-    private static List<string>? ReachingArms(
-        UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination, UnionCarriers.Carrier carrier, bool fromSource)
+    private static List<WideningArm>? ReachingArms(
+        UnionType narrow, UnionType wide, IReadOnlyList<UnionStorage.Entry> destination, UnionCarriers.Carrier carrier, string? outside = null)
     {
+        var held = outside ?? "value";
         var source = UnionStorage.Members(narrow);
-        var arms = new List<string>(source.Count);
+        var arms = new List<WideningArm>(source.Count);
         foreach(var entry in source)
         {
-            var reached = entry.Constituents.Select(member => Reached(member, destination, cast: fromSource)).Distinct().ToList();
+            var reached = entry.Constituents.Select(member => Reached(member, destination, cast: outside is not null)).Distinct().ToList();
             if(reached is not [{ } target])
             {
                 return null;
             }
 
             var name = UnionCarrierNames.ConstituentName(entry.Member, narrow);
-            var rewrapped = Rewrapped(entry.Member, target, wide, carrier, fromSource, $"value.As{name}");
-            arms.Add(entry.Tag == source.Count ? rewrapped : $"value.Is{name} ? {rewrapped}");
+            arms.Add(new WideningArm(name, Rewrapped(entry.Member, target, wide, carrier, outside, $"{held}.As{name}")));
         }
 
         return arms;
     }
 
     private static string Rewrapped(
-        IMistType source, UnionStorage.Entry target, UnionType wide, UnionCarriers.Carrier carrier, bool fromSource, string value)
+        IMistType source, UnionStorage.Entry target, UnionType wide, UnionCarriers.Carrier carrier, string? outside, string value)
     {
         var located = StoredLocations.InCarrier(source) && BodyEmitter.SameLocationType(source, target.Member);
-        if(!fromSource)
+        if(outside is null)
         {
             return $"new {carrier.Name}({target.Tag}, {(located ? StoredLocations.StoresInline(wide) ? "value.Payload" : "value.SharedPayload" : ReachedPayload(value, source, target.Member))})";
         }
 
         if(located)
         {
-            return $"{carrier.Reference()}.{UnionCarrierNames.SharedEntry}({target.Tag}, value.SharedPayload)";
+            return $"{carrier.Reference()}.{UnionCarrierNames.SharedEntry}({target.Tag}, {outside}.SharedPayload)";
         }
 
         var payload = ReachedPayload(value, source, target.Member);

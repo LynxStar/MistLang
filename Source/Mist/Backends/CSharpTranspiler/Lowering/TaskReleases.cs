@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -34,6 +35,20 @@ internal static class TaskReleases
         }
 
         return blocking ? $"{DropInsertion.ScopeExitChain(name, type)};" : $"await {name}.{UnionDropEmitter.AwaitAtScopeExit}();";
+    }
+
+    public static string Held(string name, IMistType type, HeldTask held, bool blocking, bool dropsResult = false, bool absentable = false)
+    {
+        type = TypeNameEmitter.Closed(type);
+        if(held is HeldTask.Unread && (!absentable || !TaskResult.IsTask(type) || TaskResult.IsValueTask(type)))
+        {
+            return Completion(name, type, blocking, dropsResult);
+        }
+
+        var task = BodyEmitter.TemporaryName();
+        return held is HeldTask.Unread
+            ? $"if ({name} is {{ }} {task}) {{ {Completion(task, type, blocking, dropsResult)} }}"
+            : $"if ({Pending(name, type)} is {{ IsCompleted: false }} {task}) {{ {(blocking ? Complete(task) : $"await {task}")}; }}";
     }
 
     public static string Pending(string name, IMistType type)

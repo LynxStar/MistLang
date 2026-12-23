@@ -51,7 +51,56 @@ public sealed class UnitResultSlotsDecisionTests
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("box", box));
 
         Assert.Equal(holds, UnitResultSlots.HoldsItsSpelledType(
-            new MemberAccessExpression(HandBuiltModel.Node(), receiver, "F", Function("void"), member: new FieldResult(field, box, []))));
+            new MemberAccessExpression(HandBuiltModel.Node(), receiver, "F", Function("void"), member: new FieldResult(field, box, [])), enclosing: null));
+    }
+
+    [Theory]
+    [InlineData("field")]
+    [InlineData("property")]
+    [InlineData("method")]
+    [InlineData("indexer")]
+    [InlineData("supplied-indexer")]
+    public void AnInheritedMemberHoldsWhatTheBaseClauseWrites(string member)
+    {
+        foreach(var isImplicit in member.EndsWith("indexer", StringComparison.Ordinal) ? [false] : new[] { false, true })
+        {
+            Assert.False(Inherited(member, clause => new FunctionType([], clause), isImplicit));
+            Assert.True(Inherited(member, _ => Function("void"), isImplicit));
+        }
+
+        Assert.True(Inherited(member, clause => clause, isImplicit: false));
+    }
+
+    private static bool Inherited(string member, Func<TypeParameter, IMistType> written, bool isImplicit)
+    {
+        var holder = HandBuiltModel.Class("Holder");
+        var held = new TypeParameter("T", 0, holder.Scope, holder);
+        holder.TypeParametersList.Add(held);
+        var derived = HandBuiltModel.Class("Mid");
+        var passed = new TypeParameter("U", 0, derived.Scope, derived);
+        derived.TypeParametersList.Add(passed);
+        var clause = new ConstructedType(holder, [written(passed)]);
+        derived.BaseType = clause;
+
+        var node = HandBuiltModel.Node();
+        var receiver = new LocalReferenceExpression(node, new LocalVariable("m", derived));
+        var field = new Field("F", held, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        var property = new Property("P", held, default) { DeclaringType = holder };
+        var method = new Method("G", held, [], default) { DeclaringType = holder };
+        var indexer = member == "indexer" ? new Indexer(held, [], default) { DeclaringType = holder } : null;
+        Expression read = member switch
+        {
+            "field" => isImplicit ? new FieldReferenceExpression(node, field) : new MemberAccessExpression(node, receiver, "F", held, member: new FieldResult(field, holder, [clause])),
+            "property" => isImplicit ? new PropertyReferenceExpression(node, property) { BaseConstructions = [clause] }
+                : new MemberAccessExpression(node, receiver, "P", held, member: new PropertyResult(property, holder, [clause])),
+            "method" => new InvocationExpression(node, isImplicit ? new MethodReferenceExpression(node, method, []) : new MemberAccessExpression(node, receiver, "G", held), [], held, method, [])
+            {
+                ReceiverPath = [clause],
+            },
+            _ => new IndexExpression(node, receiver, receiver, held) { Indexer = indexer, ReceiverPath = [clause] },
+        };
+
+        return UnitResultSlots.HoldsItsSpelledType(read, derived);
     }
 
     [Theory]

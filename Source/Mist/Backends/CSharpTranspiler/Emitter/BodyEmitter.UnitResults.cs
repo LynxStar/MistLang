@@ -118,7 +118,7 @@ internal static partial class BodyEmitter
                 return true;
 
             default:
-                if(!UnitResultSlots.HoldsItsSpelledType(argument))
+                if(!UnitResultSlots.HoldsItsSpelledType(argument, EnclosingType ?? FieldReceiver.Emitting))
                 {
                     return false;
                 }

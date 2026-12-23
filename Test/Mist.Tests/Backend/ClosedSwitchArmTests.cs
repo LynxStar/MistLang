@@ -250,6 +250,31 @@ public sealed class ClosedSwitchArmTests
         Assert.Equal(arms.Take(1), PackTuplePatterns.Reached(arms, Input(shape)));
     }
 
+    [Theory]
+    [InlineData("constant", "Boolean", 2)]
+    [InlineData("constant", "Int32", 3)]
+    [InlineData("negated", "Boolean", 2)]
+    [InlineData("either", "Boolean", 2)]
+    public void AConstantAskedInAGuardAfterEveryClosedValue_IsLeftOut(string shape, string closing, int reached)
+    {
+        ComparisonPattern flag(bool value)
+        {
+            return new ComparisonPattern(HandBuiltModel.Node(), open, ComparisonKind.Equal, HandBuiltModel.Literal(built.Type("Boolean"), value));
+        }
+
+        Pattern last = shape switch
+        {
+            "negated" => Not(Constant("Int32")),
+            "either" => new DisjunctionPattern(HandBuiltModel.Node(), open, [Constant("Int32"), Constant("Int64")]),
+            _ => Constant("Int32"),
+        };
+        var arms = new[] { Arm(flag(true)), Arm(flag(false)), Arm(last) };
+
+        using var closed = Closing(built.Type(closing));
+
+        Assert.Equal(arms.Take(reached), PackTuplePatterns.Reached(arms, open));
+    }
+
     [Fact]
     public void AnArmNoClosingTouches_IsLeftToStage5()
     {

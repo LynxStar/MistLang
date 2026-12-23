@@ -129,7 +129,8 @@ internal static partial class OverloadResolution
             }
         }
 
-        var inapplicable = closed.Where(candidate => candidate.Method is Method method && !AdmitsConstraintOverload(method, candidate.Substitution, interner)).ToList();
+        var inapplicable = closed.Where(candidate => candidate.Method is Method method
+            && BreaksOverload(method, candidate.Substitution, closed.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner)).ToList();
         if(inapplicable.Count > 0)
         {
             closed = [.. closed.Except(inapplicable)];
@@ -209,6 +210,15 @@ internal static partial class OverloadResolution
         return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner);
     }
 
+    internal static bool BreaksOverload(
+        Method method, TypeSubstitution substitution, IEnumerable<(IOverload Method, TypeSubstitution Substitution)> candidates, TypeInterner interner)
+    {
+        return !AdmitsConstraintOverload(method, substitution, interner)
+            || (candidates.Any(rival => InheritedConditions.SetApart(method, rival.Method)
+                    && OverloadSignature.Of(method, substitution, interner) == OverloadSignature.Of(rival.Method, rival.Substitution, interner))
+                && !AdmitsConstraints(method, substitution, interner));
+    }
+
     private static bool AdmitsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
     {
         return method.DeclarationNode is null
@@ -269,7 +279,8 @@ internal static partial class OverloadResolution
                 hidden = i != j
                     && keys[i] == keys[j]
                     && ((closed[i].Method.DeclaringType is AbstractType && Derives(closed[j].Method.DeclaringType, closed[i].Method.DeclaringType))
-                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType))
+                        || (closed[j].Method.DeclaringType is not AbstractType && Derives(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
+                            && !InheritedConditions.SetApart(closed[i].Method, closed[j].Method))
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
                             && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
@@ -511,6 +522,7 @@ internal static partial class OverloadResolution
     private static bool TakeDistinctDeclarations(IOverload left, IOverload right)
     {
         return left.ParametersList.Zip(right.ParametersList).Any(pair => DistinctDeclarations.Among(pair.First.Type, pair.Second.Type))
+            || InheritedConditions.SetApart(left, right)
             || (OverloadFailure.SpellsConditions(left) && !OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right)));
     }
 

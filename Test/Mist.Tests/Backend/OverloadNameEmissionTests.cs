@@ -380,6 +380,57 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void OverloadsADerivedStructAbsorbsApartInTheirConstraintsTakeTheirDeclaringTypesNames()
+    {
+        var model = slots.Refinements.Built;
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+        var (inherited, own) = (declare(root, "Name", "IFirst"), declare(leaf, "Name", "ISecond"));
+        var (repeated, again) = (declare(root, "Same", "IFirst"), declare(leaf, "Same", "IFirst"));
+        using var names = OverloadNames.Enter(OverloadNames.Families([root, leaf], []), [root, leaf]);
+
+        Assert.Equal($"Name{Mark}T{Mark}Probe_dRoot", OverloadNames.Of(inherited));
+        Assert.Equal($"Name{Mark}T{Mark}Probe_dLeaf", OverloadNames.Of(own));
+        Assert.All([repeated, again], method => Assert.Null(OverloadNames.Of(method)));
+
+        Method declare(StructType owner, string name, string bound)
+        {
+            var item = new TypeParameter("T", 0, owner.Scope, null);
+            item.ConstraintsList.Add(new TypeConstraint(model.Type(bound)));
+            var method = new Method(name, model.Type("Int32"), [new Parameter("t", item)], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = owner,
+                Scope = owner.Scope,
+                DeclarationNode = HandBuiltModel.Node(),
+            };
+            method.TypeParametersList.Add(item);
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlotCopiedPerClosingIsLeftToTheCopiesThatShareItsName(bool copied)
+    {
+        var copies = new InPlaceUnionCopies();
+        var contract = new AbstractType("IRun", "Probe", new Scope(null), null, null);
+        var runner = copies.Declare("Runner", null, Accessibility.Public);
+        runner.BaseAbstractTypes.Add(contract);
+        _ = copies.Run(contract, Accessibility.Public, copies.Api, isStatic: false);
+        copies.Run(runner, Accessibility.Public, copies.Api, isStatic: false).ConstraintOverloadName = "Run\u02B90";
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using var specialization = copied ? UnionSpecialization.Enter(copies.Built.Model, new DiagnosticBag()) : null;
+        DistinctAnswerEmitter.Emit(runner, writer, new DiagnosticBag(), ref anyEmitted);
+
+        Assert.Equal(!copied, writer.ToString().Contains("IRun.Run<T>(", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void OverloadsADerivedStructAbsorbsFromAGenericBaseTakeTheirOwnNamesWhereTheBaseClauseClosesThemAlike()
     {
         var model = slots.Refinements.Built;

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -65,6 +66,26 @@ internal static partial class UnitHoisting
             ThisExpression self => IsStructInstance(self.Type),
             _ => false,
         });
+    }
+
+    internal static bool ChangesLater(Expression value, IEnumerable<Expression> following)
+    {
+        if(value is not LocalReferenceExpression { Local: var local })
+        {
+            return false;
+        }
+
+        var later = following.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
+        return later.Exists(node => Writes(node, local))
+            || (later.Exists(node => RunsCode(node) || UnseenWrites.Stores(node).Any())
+                && (local.IsRef || (local.Parameter is { } parameter && LendingConvention.PassesLocation(parameter)) || MayBeWrittenElsewhere(local)));
+    }
+
+    private static bool RunsCode(object node)
+    {
+        return node is InvocationExpression or NewExpression or PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer: not null }
+            or MemberAccessExpression { Member: PropertyResult } or BinaryExpression { Operator.Modifiers.IsIntrinsic: false }
+            or UnaryExpression { Operator.Modifiers.IsIntrinsic: false };
     }
 
     private static bool MayBeWrittenElsewhere(LocalVariable local)

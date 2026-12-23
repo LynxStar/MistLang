@@ -342,6 +342,7 @@ internal static partial class BodyEmitter
             var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
+            using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
             EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
             writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells(held)} ? {held} : default!)");
         }

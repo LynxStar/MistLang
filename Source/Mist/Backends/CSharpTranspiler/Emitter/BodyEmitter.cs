@@ -2009,6 +2009,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var elements = CopyChangedElements(isPattern.Scrutinee, diagnostics);
         var readReceiver = copyBindings && PatternReceiver(isPattern.Scrutinee) is not null;
         var (patternText, hoisted) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
 

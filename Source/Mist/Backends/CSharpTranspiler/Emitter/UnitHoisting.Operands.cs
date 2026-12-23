@@ -243,6 +243,8 @@ internal static partial class UnitHoisting
                 when call.Method is { } member && BodyEmitter.LendsReceiverBeforeAwait(member, access.Receiver, call.Arguments)
                     && (BodyEmitter.IsSuspendingPlainSelection(access.Receiver) || BodyEmitter.CanReplayLocalLocation(access.Receiver))
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
+            MemberAccessExpression { IsConditional: false } access when BodyEmitter.HoldsReceiverAcrossAwait(access.Receiver, call.Arguments)
+                => [new Operand(access.Receiver, Reading: Reading.Location, HoldsReceiver: true)],
             MemberAccessExpression { IsConditional: false } access when BodyEmitter.ReplaysPayload(access.Receiver, call.Arguments) => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [MemberReceiver(access)],
             _ => [new Operand(call.Receiver)],

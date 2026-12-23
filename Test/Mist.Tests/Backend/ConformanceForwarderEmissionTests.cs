@@ -83,4 +83,28 @@ public sealed class ConformanceForwarderEmissionTests
 
         Assert.Equal($"int Probe.INamed.Handle(string p0) => {call};", writer.ToString().Trim());
     }
+
+    [Fact]
+    public void AMappingOntoAnAbstractWithAnAssociatedTypeNamesTheInterfaceItsFillerCloses()
+    {
+        var integer = built.Type("Int32");
+        var contract = new AbstractType("IMade", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
+        contract.TypeSlotsList.Add(new TypeSlot("Made", 0, contract.Scope, contract));
+        var size = new Method("Size", integer, [], DeclarationFragments.Public) { DeclaringType = contract };
+        var count = new Property("Count", integer, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() };
+        var conformer = new ClassType("Half", "Probe", parentScope: null, declaringType: null, declarationNode: null) { Assembly = Source };
+        conformer.NestedTypes.Add(new TypeAlias("Made", "Probe", conformer.Scope, conformer, null!) { AliasedType = built.Type("String") });
+        var whole = new Method("Whole", integer, [], DeclarationFragments.Public) { DeclaringType = conformer };
+        var total = new Property("Total", integer, DeclarationFragments.Public) { DeclaringType = conformer, Getter = new PropertyAccessor() };
+        conformer.ConformancesList.Add(new ConformanceDeclaration(
+            conformer, contract, "Probe", [new MethodMapping(whole, size, contract), new PropertyMapping(total, count, contract)], [], HandBuiltModel.Node()));
+
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref emitted);
+
+        Assert.Equal(
+            ["int Probe.IMade<string>.Size() => this.Whole();", "int Probe.IMade<string>.Count { get => this.Total; }"],
+            writer.ToString().Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+    }
 }

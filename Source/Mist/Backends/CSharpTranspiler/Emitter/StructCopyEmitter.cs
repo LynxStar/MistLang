@@ -49,7 +49,7 @@ internal static class StructCopyEmitter
                 var storage = slot.Storage;
                 var name = storage.Field is { } field
                     ? flattened.Fields.First(candidate => ReferenceEquals(candidate.Field, field)).Name
-                    : storage.Name;
+                    : BackingStorage.MemberName(storage);
                 var target = storage.Property is null ? $"copy.{IdentifierSpelling.Of(name)}" : $"__OwnedBacking_{name}(ref copy)";
                 var copied = Copy(target, slot.Copy, clones, ref counter);
 
@@ -71,7 +71,7 @@ internal static class StructCopyEmitter
         foreach(var slot in slots.Where(slot => slot.Storage.Property is not null))
         {
             writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{BackingStorage.MetadataName(slot.Storage.Property!)}\")]");
-            writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{slot.Storage.Name}(ref {DerivedCloneEmitter.SelfName(type)} target);");
+            writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{BackingStorage.MemberName(slot.Storage)}(ref {DerivedCloneEmitter.SelfName(type)} target);");
         }
 
         if(!DerivedCloneEmitter.IsEmitted(type) && slots.Any(slot => slot.Copy.Kind != OwnedCopyKind.Generic && GenericCloneEmitter.NeedsHelper(slot.Copy.Type)))

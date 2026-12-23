@@ -397,7 +397,7 @@ internal static partial class TypeEmitter
                     continue;
                 }
 
-                using var through = Substituting(inherited.Path);
+                using var through = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(concrete!, inherited));
                 using var written = DependentCarrierNames.WritingInto(type);
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);

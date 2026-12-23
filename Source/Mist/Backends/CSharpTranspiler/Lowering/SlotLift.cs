@@ -77,6 +77,15 @@ internal static class SlotLift
         return [.. typeParameters.SelectMany(Through)];
     }
 
+    /// <summary>
+    /// What the C# declaration of a generic type carries for the slots its own parameters reach, each construction
+    /// passing <see cref="Fillers"/> in the same order. A method nested in the type synthesizes its own beside them.
+    /// </summary>
+    public static IReadOnlyList<AssociatedType> Synthesized(IMistType definition)
+    {
+        return definition is MemberType { TypeParametersList: { Count: > 0 } parameters } ? Synthesized(parameters) : [];
+    }
+
     public static IEnumerable<AssociatedType> Forwarded(IReadOnlyList<TypeParameter> promised, IReadOnlyList<TypeParameter> required)
     {
         var substitution = TypeSubstitution.ForParameters(required, promised);
@@ -129,7 +138,7 @@ internal static class SlotLift
         var available = Through(type.Receiver).ToList();
         var index = type.Arguments.Count == 0 ? SuppliedIndex(type.Receiver, type.Slot, available)
             : available.FindIndex(slot => ConversionRelation.IsIdentity(slot, type));
-        var name = $"__associated_{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
+        var name = $"__associated_{Level(type.Receiver)}{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
         var methodParameters = type.Receiver.DeclaringMethod?.TypeParametersList ?? [];
         var outerParameters = (type.Receiver.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
         while(methodParameters.Concat(outerParameters).Any(parameter => DependentCarrierNames.Parameter(parameter) == name))
@@ -138,6 +147,23 @@ internal static class SlotLift
         }
 
         return name;
+    }
+
+    private static string Level(TypeParameter receiver)
+    {
+        if(receiver.DeclaringMethod is not null || receiver.DeclaringType is not { } owner)
+        {
+            return "";
+        }
+
+        var depth = 0;
+        while(owner.DeclaringType is { } outer)
+        {
+            owner = outer;
+            depth++;
+        }
+
+        return $"type{depth}_";
     }
 
     public static IMistType Constraint(IMistType constraintType, TypeParameter? receiver = null)

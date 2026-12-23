@@ -102,16 +102,23 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    internal static void RefuseSuspendedWrite(Expression expression, DiagnosticBag diagnostics)
+    internal static void RefuseSuspendedWrite(Expression expression, DiagnosticBag diagnostics, bool lowered = false)
     {
-        var (target, awaits) = expression switch
+        var (target, value) = expression switch
         {
-            AssignmentExpression assignment => (assignment.Target, ContainsAwait(assignment.Value)),
-            CompoundAssignmentExpression compound => (compound.Target, CompletesPromoted(compound) || ContainsAwait(compound.Value)),
-            _ => (expression, false),
+            AssignmentExpression assignment => (assignment.Target, assignment.Value),
+            CompoundAssignmentExpression compound => (compound.Target, compound.Value),
+            _ => (expression, null),
         };
+        if(value is null || blockingAwaits || UnitHoisting.IsRefused(target))
+        {
+            return;
+        }
 
-        if(awaits && !blockingAwaits && StorageLocations.ReturnedReference(target) is { } name)
+        var (returned, awaits) = target is InvocationExpression { Signature: { Modifiers.IsRef: true } method }
+            ? (method.Name, UnitHoisting.AwaitsInPlace(value, lowered ? UnitHoisting.Plan(value).Steps : null))
+            : (StorageLocations.ReturnedReference(target), ContainsAwait(value) || (expression is CompoundAssignmentExpression && CompletesPromoted(expression)));
+        if(awaits && returned is { } name)
         {
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
                 new NameValue(name), new EnumValue("the value written through the reference it returns awaits; store that value in a local first"));

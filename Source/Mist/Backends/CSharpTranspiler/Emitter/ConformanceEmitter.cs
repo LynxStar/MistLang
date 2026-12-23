@@ -28,7 +28,7 @@ internal static class ConformanceEmitter
                 continue;
             }
 
-            var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);
+            var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(mapping.Declarer, type) ?? mapping.Declarer);
 
             switch(mapping)
             {

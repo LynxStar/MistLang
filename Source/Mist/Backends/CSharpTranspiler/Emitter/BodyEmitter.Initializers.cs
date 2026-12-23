@@ -1,5 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -22,6 +25,65 @@ internal static partial class BodyEmitter
                 && (creation.Constructor?.DeclaringType is ConcreteType || UsesImplicitStructConstructor(creation))))
             && (InitializerAccessors.Available
                 || creation.Initializer.All(entry => ReadonlySetters.InitializedBy(creation, entry) is null));
+    }
+
+    /// <summary>
+    /// C# drops each field of a ref struct at an await and refuses the whole value until every one is assigned again,
+    /// so entries that assign them all after the last await admit the construction.
+    /// </summary>
+    private static void RefuseSuspendedConstruction(NewExpression creation, DiagnosticBag diagnostics)
+    {
+        if(blockingAwaits || !RefStructs.Is(creation.Type) || !creation.Initializer.Any(entry => ContainsAwait(entry.Value)))
+        {
+            return;
+        }
+
+        if(creation.Initializer.Any(entry => ContainsAwait(entry.Value) && !UnitHoisting.AwaitsInPlace(entry.Value)))
+        {
+            foreach(var argument in creation.Arguments.Where(argument => RefStructs.Is(argument.Type)
+                && (UnitHoisting.ReplacementOf(argument) is not null || Operands.Unwrapped(argument) is LocalReferenceExpression)))
+            {
+                refuse(argument, argument is StackallocExpression ? "this stackalloc span" : EscapeAnalyzer.Describe(argument),
+                    "it is evaluated before the await and used after it");
+            }
+        }
+
+        if(LosesConstruction(creation))
+        {
+            refuse(creation, $"this '{TypeDisplay.Mist(creation.Type)}'", "an entry of its initializer awaits");
+        }
+
+        void refuse(Expression at, string value, string reason)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, at.Node, null, new NameValue(value), new EnumValue(reason));
+        }
+    }
+
+    private static bool LosesConstruction(NewExpression creation)
+    {
+        var made = new LocalReferenceExpression(creation.Node, new LocalVariable("<constructed>", creation.Type));
+        var slots = new LocalAssignmentSlots([made.Local], creation);
+        var whole = slots.Required(new LocalStoragePath(made.Local));
+        var lost = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        foreach(var entry in creation.Initializer)
+        {
+            if(UnitHoisting.AwaitsInPlace(entry.Value))
+            {
+                lost.UnionWith(whole.Count > 0 ? whole : [made.Local]);
+            }
+
+            if(entry.Member is FieldResult { Field: var field } found)
+            {
+                var written = new MemberAccessExpression(entry.Node, made, field.Name, field.Type, member: found);
+                lost.ExceptWith(LocalStoragePath.Of(written) is { } path ? slots.Written(path) : []);
+            }
+            else if(lost.Count > 0)
+            {
+                return true;
+            }
+        }
+
+        return lost.Count > 0;
     }
 
     private static bool NeedsRequiredConstruction(NewExpression creation)

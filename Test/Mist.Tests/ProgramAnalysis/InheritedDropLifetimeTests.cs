@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -212,6 +214,58 @@ public sealed class InheritedDropLifetimeTests
             [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), type, binding) { MovesScrutinee = true }, null, held)], type);
 
         Assert.Equal([held], LentValues.Of(f.Call(look, lent)).Select(found => found.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("base", true)]
+    [InlineData("middle", true)]
+    [InlineData("optional", true)]
+    [InlineData("affine base", false)]
+    [InlineData("no subclass drops", false)]
+    public void ALinearBaseIsFollowedWhereOnlyASubclassDrops(string shape, bool followed)
+    {
+        var (parent, middle) = Hierarchy(shape == "affine base" ? SubstructuralDiscipline.Affine : SubstructuralDiscipline.Linear, drops: shape != "no subclass drops");
+        IMistType type = shape switch { "middle" => middle, "optional" => f.Optional(parent), _ => parent };
+
+        Assert.Equal(followed, LocalLifetimes.IsTracked(type));
+        Assert.Empty(PurityJudge.Drops(type, awaitable: false));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AValueHeldAsABaseEndsWhereItIsDiscardedAndWhereItIsReplaced(bool asMiddle)
+    {
+        var (parent, middle) = Hierarchy(SubstructuralDiscipline.Linear, drops: true);
+        var type = asMiddle ? middle : parent;
+        var local = f.Local("a", type);
+        var discarded = Made(type);
+        var assignment = Assign(local, Made(type));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(discarded), Declare(local, Made(type)), Run(assignment)));
+
+        Assert.True(plan.EndsAtStatement(discarded));
+        Assert.True(plan.Replaces(assignment, out _));
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(local));
+    }
+
+    private (ClassType Parent, ClassType Middle) Hierarchy(SubstructuralDiscipline discipline, bool drops)
+    {
+        var parent = HandBuiltModel.Class("A");
+        var middle = HandBuiltModel.Class("B");
+        var leaf = HandBuiltModel.Class("C");
+        parent.Modifiers = middle.Modifiers = leaf.Modifiers = new MemberModifiers { Discipline = discipline };
+        middle.BaseType = parent;
+        leaf.BaseType = middle;
+        if(drops)
+        {
+            leaf.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = leaf });
+        }
+
+        DropSynthesis.MarkSubclassDrops([parent, middle, leaf]);
+        return (parent, middle);
     }
 
     private Method Taking(MemberType type)

@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -93,7 +94,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return (ClassType.DisciplineArgument(OwnedTypes.Unwrapped(type)) is { } argument
                 ? OwnedTypes.CanCarryLinear(argument) : PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear })
             && !TaskResult.IsTask(type)
-            && PurityJudge.Drops(type, awaitable: false).Any();
+            && (PurityJudge.Drops(type, awaitable: false).Any() || (PurityJudge.DefinitionOf(type) is ConcreteType declared && DropSynthesis.DispatchesToSubclass(declared)));
     }
 
     internal static bool IsRelevant(IMistType type)

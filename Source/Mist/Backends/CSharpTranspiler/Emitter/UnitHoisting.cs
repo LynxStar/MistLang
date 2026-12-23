@@ -34,7 +34,8 @@ internal static partial class UnitHoisting
     private static Block? body;
 
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false, string? CarriedRoot = null,
+        bool Suspends = false)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -52,6 +53,13 @@ internal static partial class UnitHoisting
     public static string? Substitution(Expression expression)
     {
         return ReplacementOf(expression)?.Value;
+    }
+
+    internal static bool AwaitsInPlace(Expression value, Hoisting? ahead = null)
+    {
+        var evaluated = (substitutions?.Keys ?? Enumerable.Empty<Expression>()).Where(expression => ReplacementOf(expression) is { Suspends: false })
+            .Concat((ahead?.Steps ?? []).Where(step => step.Kind != StepKind.Defer).Select(step => step.Expression));
+        return BodyEmitter.ContainsAwait(value, evaluated.ToHashSet<Expression>(ReferenceEqualityComparer.Instance));
     }
 
     internal static string? EnteredArgument(Expression expression)
@@ -875,9 +883,9 @@ internal static partial class UnitHoisting
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,
-            string? selectedRelease = null, string? construction = null)
+            string? selectedRelease = null, string? construction = null, bool suspends = false)
         {
-            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction));
+            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction, Suspends: suspends));
         }
 
         public void BindPosition(Expression index, string text)

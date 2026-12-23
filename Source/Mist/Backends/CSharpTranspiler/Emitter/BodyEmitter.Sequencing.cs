@@ -240,7 +240,7 @@ internal static partial class BodyEmitter
                     EmitSequenced(step.Expression, "return ", writer, diagnostics);
                 }
 
-                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())", suspends: !blockingAwaits);
                 continue;
             }
 

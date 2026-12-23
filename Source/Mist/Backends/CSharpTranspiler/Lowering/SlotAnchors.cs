@@ -58,7 +58,7 @@ internal sealed class SlotAnchors : IDisposable
 
     public static bool Viewed(MemberType type)
     {
-        return type is StructType { DeclaringType: null, IsRef: false, BaseType: null } && Own(type) is { Count: > 0 } own
+        return type is StructType { IsRef: false } and ({ BaseType: null } or { DeclaringType: not null }) && Own(type) is { Count: > 0 } own
             && own.Count == SlotRoutes.ValueRouted(type).Count && type.TypeParametersList.TrueForAll(parameter => !parameter.IsPack);
     }
 
@@ -70,7 +70,12 @@ internal sealed class SlotAnchors : IDisposable
 
     public static string ViewName(MemberType type)
     {
-        return $"{TypeEmitter.CleanName(type)}{Stored}";
+        return $"{TypeEmitter.CleanName(type)}{ViewSuffix(type)}";
+    }
+
+    public static string ViewSuffix(IMistType type)
+    {
+        return type is MemberType { DeclaringType: not null } nested && Own(nested) is { Count: > 1 } own ? $"{Stored}{own.Count}" : Stored;
     }
 
     public static IReadOnlyList<TypeParameter> Ordinary(MemberType type)

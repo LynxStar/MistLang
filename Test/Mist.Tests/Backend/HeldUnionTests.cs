@@ -317,7 +317,7 @@ public sealed class HeldUnionTests
 
         using var held = HeldUnions.Enter([open], splitting: true);
 
-        Assert.Contains(accessor, Carrier(wide, Union()));
+        Assert.Contains(accessor, Carrier(wide, Union()).ReplaceLineEndings("\n"));
         Assert.DoesNotContain("Union_Boolean_Int32_String?", Carrier(Union(), wide));
     }
 

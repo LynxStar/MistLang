@@ -25,9 +25,14 @@ internal sealed record TypeResult(
     IMistType Type, IReadOnlyList<ConstructedType>? BaseConstructions = null, bool IsFailed = false, TypeParameter? Slot = null) : LookupResult;
 
 /// <summary>Overload resolution is deferred to the invocation site.</summary>
+/// <param name="LessSpecific">
+/// The methods of extension blocks whose receiver another block found is more specific than, for a use that none of
+/// <see cref="Methods"/> answers.
+/// </param>
 internal sealed record MethodGroupResult(
     IReadOnlyList<Method> Methods,
-    IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? Paths = null) : LookupResult;
+    IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? Paths = null,
+    IReadOnlyList<Method>? LessSpecific = null) : LookupResult;
 
 /// <param name="DeclaringType">
 /// Where it was found, which is not necessarily where the lookup started -- it may be a base type.

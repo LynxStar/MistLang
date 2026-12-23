@@ -143,8 +143,22 @@ internal static class DerivedConformances
             (var source, var target) when LiteralBinder.ArrayElementType(source) is { } element
                 && LiteralBinder.ArrayElementType(target) is { } targetElement => Converted(element, targetElement),
             (var source, var target) when Clonable(target) is { } self => Deriving(source, self),
+            (IFunctionType source, IFunctionType target) => Converted(source.ReturnType, target.ReturnType),
+            (var source, ConstructedType { Definition: AbstractType definition } target) when TestedSelves(target).Any() =>
+                Closings(source, definition).SelectMany(given => Covariant(given, target, definition)),
             _ => [],
         };
+    }
+
+    private static IEnumerable<ConstructedType> Closings(IMistType source, AbstractType definition)
+    {
+        return source is ConstructedType given && ReferenceEquals(given.Definition, definition) ? [given] : ConversionClassifier.ClosingsOf(source, definition);
+    }
+
+    private static IEnumerable<ConcreteType> Covariant(ConstructedType given, ConstructedType target, AbstractType definition)
+    {
+        return definition.TypeParametersList.Zip(given.TypeArguments, target.TypeArguments)
+            .Where(slot => ClrSpelling.IsCovariant(definition, slot.First)).SelectMany(slot => Converted(slot.Second, slot.Third));
     }
 
     private static IMistType? Clonable(IMistType type)

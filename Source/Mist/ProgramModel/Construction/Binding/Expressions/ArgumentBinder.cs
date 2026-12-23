@@ -104,7 +104,7 @@ internal static class ArgumentBinder
             var targetFailed = targetFailures is not null && i < targetFailures.Count
                 ? targetFailures[i]
                 : fallbackTarget?.IsFailed == true;
-            if(defersContextual && !targetFailed && (NeedsTarget(expressions[i]) || FlagsBinder.AwaitsOverload(expressions[i], ctx, context)))
+            if(defersContextual && !targetFailed && (NeedsTarget(expressions[i]) || ArrayArguments.AwaitsElementType(expressions[i]) || FlagsBinder.AwaitsOverload(expressions[i], ctx, context)))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
                 boundRefs.Add(written[i]);
@@ -113,10 +113,11 @@ internal static class ArgumentBinder
             }
 
             var target = targets is not null && i < targets.Count ? targets[i] : fallbackTarget?.Type;
-            // A switch must contribute the type of its arms before inference can close the slot.
+            // A switch must contribute the type of its arms, and an array literal that of its elements, before inference can close the slot.
             var expressionTarget = target is not null
                 && inferredParameters is { Count: > 0 }
-                && ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                && (ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                    || SuppliesElementType(expressions[i], target, inferredParameters, ctx))
                 && TypeParameterOccurrences.In(target).Overlaps(inferredParameters)
                     ? null
                     : target;
@@ -127,7 +128,7 @@ internal static class ArgumentBinder
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
                 var argument = defersContextual && !targetFailed && !written[i]
-                    ? BindTupleArgument(expressions[i], ctx, context)
+                    ? ArrayArguments.Bind(expressions[i], ctx, context) ?? BindTupleArgument(expressions[i], ctx, context)
                     : ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
                     written[i] ? Lent(argument, ctx) : argument, target,
@@ -150,6 +151,41 @@ internal static class ArgumentBinder
         }
 
         return new BoundArguments(bound, boundRefs, emptySpreads) { Written = boundFrom };
+    }
+
+    /// <summary>
+    /// Whether an array literal's own elements say what an open <c>K[]</c> is closed at. An element with no type of its own
+    /// still needs the target, and inside the method declaring <c>K</c> a composite element may convert to a slot naming it.
+    /// </summary>
+    private static bool SuppliesElementType(
+        ExpressionNode expression, IMistType target, IReadOnlyList<TypeParameter> inferred, BindingContext ctx)
+    {
+        var element = target;
+        while(LiteralBinder.ArrayElementType(element) is { } inner)
+        {
+            element = inner;
+        }
+
+        return !ReferenceEquals(element, target)
+            && TypeParameterOccurrences.In(element).Overlaps(inferred)
+            && (element is TypeParameter || ctx.EnclosingMethod?.TypeParametersList.Exists(inferred.Contains) != true)
+            && PrimaryOf(Unparenthesized(expression)) is ArrayLiteralExpressionPrimaryNode { Elements: not null } literal
+            && HasOwnType(literal);
+    }
+
+    private static bool HasOwnType(PrimaryNode? value)
+    {
+        return value switch
+        {
+            ArrayLiteralExpressionPrimaryNode { Elements: { } elements } => elements.Expressions.Prepend(elements.First).All(hasOwnType),
+            TupleLiteralExpressionPrimaryNode tuple => tuple.TupleLiteralElements.Prepend(tuple.Rest).Prepend(tuple.First).All(element => element.Children().OfType<ExpressionNode>().All(hasOwnType)),
+            _ => true,
+        };
+
+        static bool hasOwnType(ExpressionNode element)
+        {
+            return element is not LambdaFormExpressionNode && !NeedsTarget(element) && HasOwnType(PrimaryOf(Unparenthesized(element)));
+        }
     }
 
     /// <summary>
@@ -293,7 +329,7 @@ internal static class ArgumentBinder
     internal static Expression? Deferred(ExpressionNode expression)
     {
         return expression is LambdaFormExpressionNode { Lambda: { } lambda } ? new UnboundLambdaExpression(lambda)
-            : NeedsTarget(expression) ? new UnboundContextualExpression(expression)
+            : NeedsTarget(expression) || ArrayArguments.AwaitsElementType(expression) ? new UnboundContextualExpression(expression)
             : null;
     }
 
@@ -531,6 +567,11 @@ internal static class ArgumentBinder
         var effective = parameters is null ? null : ValuePack.Expand(parameters, substitution, interner);
         var contextuallyBound = arguments.Select((argument, i) =>
         {
+            if(argument is ArrayLiteralExpression literal)
+            {
+                return ArrayArguments.Settle(literal, ArrayTargets(effective, arguments.Count, i, substitution, interner), ctx, context);
+            }
+
             if(argument is MethodGroupExpression || (argument is not (TupleLiteralExpression or SwitchExpression) && !TupleArgumentConversion.IsDeferred(argument)))
             {
                 return argument;
@@ -579,6 +620,20 @@ internal static class ArgumentBinder
 
         var placed = effective is { Count: > 0 } ? SpreadPlaces.Lent(contextuallyBound, effective) : contextuallyBound;
         return MethodGroupConversion.Settle(placed, effective, substitution, context, ctx.Scope);
+    }
+
+    private static List<IMistType> ArrayTargets(
+        IReadOnlyList<Parameter>? parameters, int count, int index, TypeSubstitution substitution, TypeInterner interner)
+    {
+        if(parameters is not { Count: > 0 } || parameters[ValuePack.SlotOf(parameters, count, index)] is not { Modifier.IsRef: false } parameter)
+        {
+            return [];
+        }
+
+        var element = ValuePack.ElementOf(parameter);
+        IReadOnlyList<IMistType> targets = element is null ? [parameter.Type] : count == parameters.Count ? [parameter.Type, element] : [element];
+
+        return [.. targets.Select(target => substitution.Apply(target, interner))];
     }
 
     /// <summary>

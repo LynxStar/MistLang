@@ -217,6 +217,21 @@ internal static partial class PostfixBinder
             return BindFunctionInvocation(node, receiver, arguments, ctx, context, captures ?? []);
         }
 
+        return ExtensionFallback.Bind(
+            node, group, arguments, ctx, context, answering => BindMethodInvocation(node, receiver, answering, arguments, typeArguments, ctx, context, isImplicit, captures));
+    }
+
+    private static Expression BindMethodInvocation(
+        Storm.Runtime.SyntaxNode node,
+        Expression receiver,
+        MethodGroupExpression group,
+        ArgumentListNode? arguments,
+        IReadOnlyList<IMistType>? typeArguments,
+        BindingContext ctx,
+        BuilderContext context,
+        bool isImplicit,
+        IReadOnlyList<SlotCapture>? captures)
+    {
         if(group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
         {
             var retained = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths).Arguments;
@@ -231,13 +246,13 @@ internal static partial class PostfixBinder
         var interner = context.ProgramModel.TypeInterner;
         var inferred = new Dictionary<OverloadChoice<Method>, SlotInference>(ReferenceEqualityComparer.Instance);
 
-        (bound, var choice) = FlagsBinder.Choose(bound, arguments, ctx, context, tried =>
+        (bound, var choice) = ArrayArguments.Choose(bound, arguments, ctx, context, (tried, retypesArrays) =>
         {
             var captured = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
             var selection = OverloadResolution.Select(
                 group.Candidates, tried, group.ReceiverConstructed, typeArguments, interner,
                 writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver);
+                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver, retypesArrays: retypesArrays);
             inferred.Add(selection, captured);
             return selection;
         });
@@ -420,6 +435,7 @@ internal static partial class PostfixBinder
                 node, receiver, memberName, group.Methods, constructed, isConditional: true)
             {
                 Paths = group.Paths,
+                LessSpecific = group.LessSpecific ?? [],
                 BoundReceiverType = projected,
             };
         }
@@ -458,7 +474,12 @@ internal static partial class PostfixBinder
         {
             var (owned, slots) = ReceiverSlots.Own(receiver, constructed, context.ProgramModel.TypeInterner);
             var (paths, constrained) = ReceiverSlots.Own(receiver, group.Paths, context.ProgramModel.TypeInterner);
-            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned) { Paths = paths, ReceiverCaptures = [.. slots, .. constrained] };
+            return new MethodGroupExpression(node, receiver, memberName, group.Methods, owned)
+            {
+                Paths = paths,
+                LessSpecific = group.LessSpecific ?? [],
+                ReceiverCaptures = [.. slots, .. constrained],
+            };
         }
 
         if(HiddenOn(constructed, found, ctx.AccessAt(node), node, context)
@@ -499,7 +520,7 @@ internal static partial class PostfixBinder
                 ? blockClosing.Apply(extensionProperty.Property.Type, interner)
                 : extensionProperty.Property.Type;
 
-            return new ExtensionPropertyAccessExpression(
+            var read = new ExtensionPropertyAccessExpression(
                 node,
                 receiver,
                 extensionProperty.Property,
@@ -509,6 +530,8 @@ internal static partial class PostfixBinder
                 Block = extensionProperty.Block,
                 BlockClosing = extensionProperty.BlockClosing,
             };
+            context.ProgramModel.GenericCalls.Record(read);
+            return read;
         }
 
         // DeclaredType and not every resolved type: `Length` on an array is a type PARAMETER, and it

@@ -63,6 +63,14 @@ internal sealed class VariadicUseRegistry
         return recorded.TryAdd(string.Join("_", observed), observed);
     }
 
+    public void Absorb(VariadicUseRegistry attempted)
+    {
+        foreach(var (method, observed) in attempted.All())
+        {
+            _ = Record(method, observed);
+        }
+    }
+
     public IEnumerable<(Method Method, IReadOnlyList<int> Widths)> All()
     {
         foreach(var (method, recorded) in widths)

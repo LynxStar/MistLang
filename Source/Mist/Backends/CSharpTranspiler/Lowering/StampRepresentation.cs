@@ -57,7 +57,7 @@ internal sealed class StampRepresentation : IDisposable
 
     public static bool IsManaged(TypeParameter parameter)
     {
-        return current?.managed.Contains(parameter) == true;
+        return current?.managed.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static HashSet<TypeParameter> Decide(

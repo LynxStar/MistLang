@@ -176,7 +176,7 @@ internal static partial class TypeEmitter
                 EmitClosingForwarder(method, entry.Closing, owner, generated, explicitDispatchers, writer, diagnostics);
             }
 
-            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? RestatedAccessibility(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
+            WriteHeader(MemberModifierEmitter.Spell(GeneratedAccessibility(method) ?? MemberAccessibility.Widest(method, owner)) + MethodEmitter.EmitSignature(method, diagnostics, generated), MethodEmitter.ConstraintLines(method), writer);
         }
         else
         {
@@ -207,15 +207,15 @@ internal static partial class TypeEmitter
         writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
     }
 
-    private static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry uses, MemberType writer)
+    internal static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry? uses, MemberType writer)
     {
-        return Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)
+        return uses is null || Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)
             ? [null]
             : [.. MonomorphSet.MethodSpecializations(method, uses, writer)];
     }
 
     [return: NotNullIfNotNull(nameof(name))]
-    private static string? AtWidths(Method method, string? name)
+    internal static string? AtWidths(Method method, string? name)
     {
         return name is not null && Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
             ? MonomorphSet.SpecializedName(name, monomorph.Widths)

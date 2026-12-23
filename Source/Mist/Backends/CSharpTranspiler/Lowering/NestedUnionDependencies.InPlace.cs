@@ -76,7 +76,7 @@ internal sealed partial class NestedUnionDependencies
                         yield return type;
                     }
 
-                    var body = bodies.Value[method.DeclaringType].Where(root => ReferenceEquals(root.Member, method))
+                    var body = bodies.Value[method.DeclaringType].Where(root => ReferenceEquals(root.Member, UnionSpecialization.SourceMember(method)))
                         .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).SelectMany(NamedTypes)
                         .Select(type => closing.Apply(type, interner: null)).SelectMany(Named);
                     foreach(var type in body.Where(type => !Reaches(places, type)))
@@ -89,8 +89,8 @@ internal sealed partial class NestedUnionDependencies
     }
 
     /// <summary>
-    /// A default's copy is written again in each type that takes the default, which can stand outside the place that
-    /// lets the abstract name the copy's type arguments.
+    /// A default is written again in each type that takes it, which can stand outside the place that lets the abstract name the
+    /// types in its body, or the type arguments of its copy.
     /// </summary>
     private IEnumerable<IMistType> RestatedBodies(
         ProgramModelClass model, IReadOnlyCollection<Method> methods, Lazy<ILookup<MistType?, SourceRoot>> bodies)
@@ -102,14 +102,40 @@ internal sealed partial class NestedUnionDependencies
             var reached = AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null);
             var written = reached.SelectMany(entry => defaults[entry.Definition].SelectMany(method => bodies.Value[method.DeclaringType]
                 .Where(root => ReferenceEquals(root.Member, method)).SelectMany(root => BodyTypes(root, entry.Substitution)))).ToList();
-            foreach(var (places, receiver) in written.Count == 0 ? [] : Sites(type))
+            foreach(var named in BeyondReach(type, written))
             {
-                foreach(var named in written.Select(each => receiver.Apply(each, interner: null)).SelectMany(Named).Where(named => !Reaches(places, named)))
+                yield return named;
+            }
+        }
+
+        var plain = SourceTypes.Of(model).OfType<AbstractType>().Where(type => type.DeclaringType is not null)
+            .SelectMany(type => type.MethodsList.Where(method => method is { Body: not null, Modifiers.IsStatic: false } && !UnionSpecialization.Specializes(method)))
+            .Select(method => (Method: method, Types: bodies.Value[method.DeclaringType].Where(root => ReferenceEquals(root.Member, method))
+                .SelectMany(root => BodyTypes(root, TypeSubstitution.Empty)).Where(NamesRestricted).ToList()))
+            .Where(entry => entry.Types.Count > 0).ToDictionary(entry => entry.Method, entry => entry.Types);
+        foreach(var type in plain.Count == 0 ? [] : SourceTypes.Of(model).OfType<ConcreteType>().Where(type => type.BaseAbstractTypes.Count > 0 || type is StructType { BaseType: not null }))
+        {
+            if(!AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type).Concat(AbsorbedAbstracts.Conformed(type)), interner: null)
+                .Any(entry => entry.Definition.MethodsList.Exists(plain.ContainsKey)))
+            {
+                continue;
+            }
+
+            foreach(var entry in DefaultMemberDuplication.For(type, DefaultMemberDuplication.Emitted(type)).Where(entry => entry is { Forwarded: false, Unreached: false, NeedsAsyncStorage: false }))
+            {
+                var closing = DefaultMemberDuplication.Closing(type, entry);
+                foreach(var named in BeyondReach(type, plain.GetValueOrDefault(entry.Method, []).ConvertAll(each => closing.Apply(each, interner: null))).Where(CanWiden))
                 {
                     yield return named;
                 }
             }
         }
+    }
+
+    private IEnumerable<IMistType> BeyondReach(ConcreteType type, List<IMistType> written)
+    {
+        return (written.Count == 0 ? [] : Sites(type)).SelectMany(site => written.Select(each => site.Receiver.Apply(each, interner: null))
+            .SelectMany(Named).Where(named => !Reaches(site.Places, named)));
     }
 
     private static IEnumerable<IMistType?> Owners(Method method)

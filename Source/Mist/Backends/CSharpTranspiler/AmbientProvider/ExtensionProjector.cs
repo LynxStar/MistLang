@@ -5,7 +5,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
-using ParameterModifier = Mist.ProgramModel.Model.Enums.ParameterModifier;
 using ProgramModelType = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
@@ -177,7 +176,7 @@ internal static class ExtensionProjector
             Scope = methodScope,
             ProjectedBlock = extensionBlock,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
-            ClrReceiver = Receiver(method, receiverParam),
+            ClrReceiver = ParameterProjector.BuildModifier(receiverParam),
             ClrHidesAttribute = ClrAttributes.AnyUnreadable(method.GetCustomAttributesData()),
         };
 
@@ -199,19 +198,6 @@ internal static class ExtensionProjector
         }
 
         list.Add(extensionBlock);
-    }
-
-    /// <summary>
-    /// C# reads a method by the ref-safety rules its module was compiled under. A module without the attribute predates
-    /// the rule that a ref struct result may refer to what a by-ref parameter names, so its receiver counts as scoped.
-    /// </summary>
-    private static ParameterModifier Receiver(MethodInfo method, ParameterInfo receiver)
-    {
-        var modifier = ParameterProjector.BuildModifier(receiver);
-        return modifier.IsRef && !method.ReturnType.IsByRef
-            && !ClrAttributes.Contain(method.Module.GetCustomAttributesData(), "System.Runtime.CompilerServices.RefSafetyRulesAttribute")
-                ? modifier with { IsScoped = true }
-                : modifier;
     }
 
     /// <summary>

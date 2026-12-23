@@ -72,9 +72,40 @@ public sealed class ClrReadonlyMethodProjectionTests
         Assert.False(length.Modifiers.IsReadonly || chars.Modifiers.IsReadonly);
     }
 
+    [Theory]
+    [InlineData(nameof(Counter.Count), false)]
+    [InlineData(nameof(Counter.Shared), true)]
+    public void AStructSetterIsReadonlyExactlyWhenItsMetadataMarksIt(string name, bool isReadonly)
+    {
+        var built = new HandBuiltModel();
+        var owner = HandBuiltModel.Struct(nameof(Counter));
+        var resolver = new AmbientTypeResolver(
+            new Dictionary<string, DeclaredType> { [AmbientTypeResolver.BuildFQN(typeof(Counter))] = owner },
+            new Dictionary<string, IMistType> { ["System.Int32"] = built.Type("Int32") },
+            built.Interner,
+            new DiagnosticBag());
+
+        PropertyProjector.Project(owner, typeof(Counter), resolver);
+
+        Assert.Equal(isReadonly, owner.PropertiesList.Single(property => property.Name == name).Setter?.IsClrReadonly);
+    }
+
     private struct Counter
     {
+        private int[] cells;
         private int count;
+
+        public int Count
+        {
+            readonly get => count;
+            set => count = value + 1;
+        }
+
+        public readonly int Shared
+        {
+            get => cells[0];
+            set => cells[0] = value;
+        }
 
         public readonly int Peek()
         {
@@ -88,7 +119,7 @@ public sealed class ClrReadonlyMethodProjectionTests
 
         public static Counter Make()
         {
-            return default;
+            return new Counter { cells = [0] };
         }
     }
 }

@@ -104,6 +104,84 @@ public sealed class StackSuspensionTests
     }
 
     [Theory]
+    [InlineData("leaves the loop", 1)]
+    [InlineData("leaves the method", 1)]
+    [InlineData("leaves from a branch", 1)]
+    [InlineData("leaves a loop nested in it", 0)]
+    [InlineData("leaves whatever the branch does", 0)]
+    [InlineData("leaves before the task starts", 0)]
+    [InlineData("leaves after awaiting in place", 0)]
+    public void AnEnumeratorIsRefusedWhereCSharpHasAPendingTasksExitRunOnIntoTheNextRound(string shape, int expected)
+    {
+        var walk = HandBuiltModel.Struct("Walk");
+        walk.Modifiers = new MemberModifiers { IsRef = true };
+        var pending = Call(new Method("Later", f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]), [],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Box }, null, 0);
+        var condition = HandBuiltModel.Literal(f.Model.Type("Boolean"));
+        Statement leave = new BreakStatement();
+        Statement[] body = shape switch
+        {
+            "leaves the loop" => [Run(pending), leave],
+            "leaves the method" => [Run(pending), Return(HandBuiltModel.Literal(f.Integer, 1))],
+            "leaves from a branch" => [new IfStatement(condition, HandBuiltModel.Block(Run(pending), leave), null)],
+            "leaves a loop nested in it" => [new WhileStatement(condition, HandBuiltModel.Block(Run(pending), leave)), leave],
+            "leaves whatever the branch does" => [new IfStatement(condition, HandBuiltModel.Block(Run(pending), leave), null), leave],
+            "leaves before the task starts" => [new IfStatement(condition, HandBuiltModel.Block(leave), null), HandBuiltModel.Block(Run(pending)), leave],
+            _ => [Run(Slow()), leave],
+        };
+        var loop = new ForEachStatement(Local("x", f.Integer), Ref(Local("q", f.Box), 37), HandBuiltModel.Block(body))
+        {
+            GetEnumerator = new Method("GetEnumerator", walk, [], default) { DeclaringType = f.Box },
+        };
+
+        var found = Judge([Run(Slow()), loop]);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'q' across an await: the loop that iterates it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("before the await", "it ends with the expression that makes it, after the await")]
+    [InlineData("after the await", null)]
+    [InlineData("on the path that does not await", null)]
+    [InlineData("in the round before the await", null)]
+    [InlineData("after the await, for a value that may keep it", "'c' may keep it until its scope ends")]
+    public void ALentTemporaryIsRefusedWhereItsDeclarationHoldsItOverAnAwait(string made, string? reason)
+    {
+        var lease = HandBuiltModel.Struct("Lease");
+        lease.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear, IsRef = true };
+        lease.MethodsList.Add(new Method("Drop", f.Model.Type("Void"), [], default) { DeclaringType = lease });
+        var keeps = made.EndsWith("may keep it", StringComparison.Ordinal);
+        var peek = Static("Peek", keeps ? f.Holder : f.Integer, new Parameter("n", f.Integer),
+            new Parameter("t", lease, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen)));
+        var pair = Static("Pair", f.Integer, new Parameter("a", f.Integer), new Parameter("b", f.Integer));
+        var one = HandBuiltModel.Literal(f.Integer, 1);
+        var temporary = Call(Static("MakeLease", lease), null, 37);
+        Expression initializer = made switch
+        {
+            "before the await" => Call(pair, null, 0, Call(peek, HandBuiltModel.Literal(f.Box), 0, one, temporary), Slow()),
+            "after the await" => Call(pair, null, 0, Slow(), Call(peek, HandBuiltModel.Literal(f.Box), 0, one, temporary)),
+            _ when keeps => Call(peek, HandBuiltModel.Literal(f.Box), 0, Slow(), temporary),
+            _ => new SwitchExpression(HandBuiltModel.Node(), one,
+                [
+                    new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Integer, null), HandBuiltModel.Literal(f.Model.Type("Boolean")), Call(peek, HandBuiltModel.Literal(f.Box), 0, one, temporary)),
+                    new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Integer, null), null, Slow()),
+                ], f.Integer),
+        };
+        Statement declaration = Declare(Local("c", initializer.Type), initializer);
+        var found = Judge(made.StartsWith("in the round", StringComparison.Ordinal)
+            ? [new WhileStatement(HandBuiltModel.Literal(f.Model.Type("Boolean")), HandBuiltModel.Block(declaration))]
+            : [declaration]);
+
+        Assert.Equal(reason is null ? 0 : 1, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains(" across an await: ", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Contains(reason!, diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("read after the await", 1)]
     [InlineData("finished before the await", 0)]
     [InlineData("in a lambda that blocks instead", 0)]
@@ -527,6 +605,11 @@ public sealed class StackSuspensionTests
         unit.Types.AddRange(types);
         f.Model.Model.AddSelfAssembly("structs").CompilationUnits.Add(unit);
         return Judge(Return(HandBuiltModel.Literal(f.Integer, 1)));
+    }
+
+    private Method Static(string name, IMistType returns, params Parameter[] parameters)
+    {
+        return new Method(name, returns, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
     }
 
     private IReadOnlyList<Diagnostic> Judge(params Statement[] body)

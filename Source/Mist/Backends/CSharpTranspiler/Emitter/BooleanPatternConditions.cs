@@ -44,10 +44,16 @@ internal static class BooleanPatternConditions
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
                 || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject))
                 || UnknownClosings.ReadsMembers(property),
-            TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
+            TuplePattern tuple => ContainsCondition(tuple, BodyEmitter.MatchedElements(tuple, subject)),
             ListPattern list => BodyEmitter.ReadsClosingProperty(list) || list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,
         };
+    }
+
+    private static bool ContainsCondition(TuplePattern tuple, IReadOnlyList<IMistType>? slots)
+    {
+        return tuple.Elements.Where((element, ordinal) =>
+            ContainsCondition(element, slots?[ordinal] is TypeParameter slot ? slot : element.NarrowedType, null)).Any();
     }
 
     public static bool ContainsUnselectedVoid(Pattern pattern)

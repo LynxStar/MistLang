@@ -2472,7 +2472,8 @@ internal static partial class BodyEmitter
         // nothing binds a temporary for the comparison's sake.
         var compared = Compared(typeTest.NarrowedType);
         var deferred = DeferPatternCopy(typeTest.Binding, hoisted, Declaring(typeTest));
-        var designation = typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null;
+        var designation = BindPresentOnly(typeTest.Binding, typeTest.NarrowedType, hoisted)
+            ?? (typeTest.Binding is { } binding ? LocalNames.Designation(binding) : null);
         var bound = deferred ?? (compared && designation is null or "_" ? TemporaryName() : designation);
         var copied = deferred is null ? CopiedBinding(typeTest) : $"var {deferred}";
 
@@ -2714,6 +2715,7 @@ internal static partial class BodyEmitter
         PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var bound = DeferPatternCopy(property.Binding, hoisted)
+            ?? (property.TypeTest is { } heading ? BindPresentOnly(property.Binding, heading.NarrowedType, hoisted) : null)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)
         {

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.Semantics;
@@ -158,6 +159,80 @@ public sealed class UnknownClosingTestEmissionTests
         Assert.EndsWith("(int)((dynamic)__e2).Count is var count && (dynamic)__e1 is var source)", Emit(Test(test)), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ABindingOfAStruct_HoldsACopyOfTheBoxTheTestAsked()
+    {
+        var asked = Slip();
+
+        Assert.Equal(
+            $"(held is object __e1 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Slip<object>)) && {Copied("__e1")} is var source)",
+            Emit(Test(new TypeTestPattern(HandBuiltModel.Node(), asked, new LocalVariable("source", asked)))));
+    }
+
+    [Fact]
+    public void ABindingOfAStructJoinedToATest_HoldsACopyOfTheBoxTheTestAsked()
+    {
+        var asked = Slip();
+        var joined = new ConjunctionPattern(HandBuiltModel.Node(), asked,
+            [new TypeTestPattern(HandBuiltModel.Node(), asked, null), new CatchAllPattern(HandBuiltModel.Node(), asked, new LocalVariable("source", asked))]);
+
+        Assert.EndsWith($"&& {Copied("__e2")} is var source)", Emit(Test(joined)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAsToAStruct_AnswersACopyOfTheBoxTheTestAsked()
+    {
+        var asked = Slip();
+        var narrowed = new AsExpression(HandBuiltModel.Node(), Held(), asked, AsConversionKind.Narrowing, null, SizedSequenceTypes.OptionalOf(asked));
+
+        Assert.Contains($" ? {Copied("__as0")} : ", Emit(narrowed), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AViewedStruct_IsCopiedWhereItEntersAPlace()
+    {
+        var asked = Slip();
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", asked));
+        var place = new LocalVariable("place", asked);
+
+        Assert.Contains($"place = {Copied("source")};", Emit(new LocalDeclarationStatement(place, source)), StringComparison.Ordinal);
+        Assert.Equal($"place = {Copied("source")}", Emit(new AssignmentExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), place), source, asked)));
+        Assert.Equal($"{Copied("source")} is var place", Emit(new IsPatternExpression(HandBuiltModel.Node(), source, new CatchAllPattern(HandBuiltModel.Node(), asked, place), model.Type("Boolean"))));
+    }
+
+    [Fact]
+    public void AViewedStruct_IsNotCopiedWhereItsMemberIsReadOrWritten()
+    {
+        var asked = Slip();
+        var integer = model.Type("Int32");
+        var count = new Field("Count", integer, default, default);
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", asked));
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), source, count.Name, integer, member: new FieldResult(count, asked, []));
+
+        Assert.DoesNotContain("GetObjectValue", Emit(member), StringComparison.Ordinal);
+        Assert.Equal("source.Count = 9", Emit(new AssignmentExpression(HandBuiltModel.Node(), member, HandBuiltModel.Literal(integer, 9L), integer)));
+    }
+
+    [Fact]
+    public void AViewedClass_IsSharedWhereItEntersAPlace()
+    {
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", Asked));
+
+        Assert.Contains("place = source;", Emit(new LocalDeclarationStatement(new LocalVariable("place", Asked), source)), StringComparison.Ordinal);
+    }
+
+    private static string Copied(string read)
+    {
+        return $"((dynamic)System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue((object){read}))";
+    }
+
+    private static ConstructedType Slip()
+    {
+        var slip = HandBuiltModel.Struct("Slip<>");
+        slip.TypeParametersList.Add(new TypeParameter("T", 0, slip.Scope, slip));
+        return new ConstructedType(slip, [UnknownType.Instance]);
+    }
+
     private (ClassType Cell, TypeParameter Slot) Cell()
     {
         var cell = UnknownViewDecisionTests.Generic("Cell<,>", null, "T");
@@ -181,6 +256,16 @@ public sealed class UnknownClosingTestEmissionTests
     private IsPatternExpression Test(Pattern pattern)
     {
         return new IsPatternExpression(HandBuiltModel.Node(), Held(), pattern, model.Type("Boolean"));
+    }
+
+    private static string Emit(Statement statement)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(statement), writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static string Emit(Expression expression)

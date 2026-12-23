@@ -534,8 +534,11 @@ internal static class InvariantCulture
 
     private static Kind Classify(IMistType type)
     {
-        var unwrapped = Unwrap(TypeNameEmitter.Closed(type));
+        return ClassifyClosed(Unwrap(TypeNameEmitter.Closed(type)));
+    }
 
+    private static Kind ClassifyClosed(IMistType unwrapped)
+    {
         if(Numerics.Contains(unwrapped.FullyQualifiedName))
         {
             return Kind.Numeric;
@@ -556,7 +559,7 @@ internal static class InvariantCulture
             ConcreteType { IsIntrinsic: true } => Kind.Fixed,
             ConcreteType { CloneSource.IsIntrinsic: true } => Kind.Fixed,
             ConcreteType declared => ClrCallbacks.Implements(declared, "System.IFormattable") ? Kind.Composite : Kind.Fixed,
-            ConstructedType { Definition: ConcreteType definition } => Classify(definition),
+            ConstructedType { Definition: ConcreteType definition } => ClassifyClosed(definition),
             _ => Kind.Composite,
         };
     }

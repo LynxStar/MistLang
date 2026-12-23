@@ -36,6 +36,7 @@ internal static partial class BodyEmitter
         // are packed here.
         var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
         var collected = Collected(arguments, parameters, parameterTypes);
+        packs = packs || (collected is not null && callee is not null && RestatedCalls.Rivalled(callee, arguments.Count));
         if(EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, flattened, collected, writer, diagnostics))
         {
             return;
@@ -180,6 +181,12 @@ internal static partial class BodyEmitter
             if(reference is not null)
             {
                 writer.Append(reference);
+            }
+            else if(keyword.Length == 0 && parameter is not null && OverloadPinning.CastForRestated(argument, parameter, closedTarget, callee, arguments.Count) is { } pinned)
+            {
+                writer.Append($"(({pinned})(");
+                EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+                writer.Append("))");
             }
             else
             {

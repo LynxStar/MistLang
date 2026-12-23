@@ -2,16 +2,36 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
+/// <summary>
+/// The type a receiver is written as where C# would stop at a nearer declaration of the name. C# keeps an overload of a base
+/// type only where no nearer type declares an applicable one, while Mist weighs every inherited overload together
+/// (method-overloading Requirements 3.6 and 5.3).
+/// </summary>
 internal static class HiddenBaseCall
 {
+    public static IMistType? ReceiverType(Expression receiver, Method? selected)
+    {
+        return receiver is ThisExpression && DefaultMemberDuplication.Written is { Type: var type }
+            ? RestatedOn(type, selected)
+            : ReceiverType(receiver.Type, selected);
+    }
+
     public static IMistType? ReceiverType(IMistType receiver, Method? selected)
     {
+        if(DefaultMemberDuplication.Written is { Type: var type } && ReferenceEquals(Definition(receiver), type)
+            && RestatedOn(type, selected) is { } declaring)
+        {
+            return declaring;
+        }
+
         var closingClass = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound =>
             (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType);
 
@@ -60,6 +80,18 @@ internal static class HiddenBaseCall
         }
 
         return null;
+    }
+
+    private static IMistType? RestatedOn(ConcreteType type, Method? selected)
+    {
+        return type is ClassType && selected is not null && QualifiedCall.Through(type, selected) is null
+            && RestatedCalls.Answer(selected) is { DeclaringType: ClassType declaring } answer && !ReferenceEquals(declaring, type)
+                ? ReceiverType((IMistType)type, answer) : null;
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     /// <summary>

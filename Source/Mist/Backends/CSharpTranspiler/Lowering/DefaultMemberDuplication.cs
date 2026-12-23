@@ -47,7 +47,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class DefaultMemberDuplication
 {
     [ThreadStatic]
-    private static RestatedDefault? writing;
+    private static (ConcreteType Type, RestatedDefault Entry)? writing;
+
+    public static (ConcreteType Type, RestatedDefault Entry)? Written => writing;
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
@@ -415,13 +417,13 @@ internal static class DefaultMemberDuplication
 
     public static IMistType? ReachedByWritten(AbstractType definition)
     {
-        return writing is { } current ? Reaching(current, definition) : null;
+        return writing is { } current ? Reaching(current.Entry, definition) : null;
     }
 
-    public static IDisposable Writing(RestatedDefault entry)
+    public static IDisposable Writing(ConcreteType type, RestatedDefault entry)
     {
         var outer = writing;
-        writing = entry;
+        writing = (type, entry);
         return new WritingScope(outer);
     }
 
@@ -520,7 +522,7 @@ internal static class DefaultMemberDuplication
             Select(link.Type, link.Type.MethodsList, includeExplicit: false).Where(entry => !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method)).Select(entry =>
                 (entry, link.Substitution.ThroughPath(entry.Path, interner: null)))).ToList();
     }
-    private sealed class WritingScope(RestatedDefault? outer) : IDisposable
+    private sealed class WritingScope((ConcreteType, RestatedDefault)? outer) : IDisposable
     {
         public void Dispose()
         {

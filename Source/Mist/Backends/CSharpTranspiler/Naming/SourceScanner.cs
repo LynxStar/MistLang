@@ -3,12 +3,11 @@ using System.Collections.Frozen;
 namespace Mist.Backends.CSharpTranspiler.Naming;
 
 /// <summary>
-/// Reads a generated C# file for what decides which names bind in it. A simple name the file writes
-/// anywhere outside a string, a comment, a member access and a type-name marker is kept as one the
-/// file may declare: every local, parameter, member and type parameter is among them, and so is every
-/// name the emitter generates, so nothing a file declares can be missed by reading its declarations
-/// instead. The name a namespace-level type is declared under and its constructors are left out,
-/// being the type itself rather than something in front of it.
+/// Reads a generated C# file for what decides which names bind in it. Every simple name written outside
+/// a string, a comment, a member access and a type-name marker is kept as one the file may declare, so
+/// no local, parameter, member or type parameter can be missed. The name a namespace-level type is
+/// declared under and its constructors are left out, being the type itself rather than something in
+/// front of it.
 /// </summary>
 internal sealed class SourceScanner
 {

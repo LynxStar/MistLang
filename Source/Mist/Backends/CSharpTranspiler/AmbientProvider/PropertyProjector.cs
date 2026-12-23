@@ -15,7 +15,6 @@ internal static class PropertyProjector
 
         foreach(var prop in properties)
         {
-            // Skip indexers — they're projected by IndexerProjector.
             var isIndexer = IndexerProjector.IsIndexer(prop);
             if(isIndexer is null)
             {

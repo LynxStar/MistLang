@@ -4,25 +4,17 @@ using System.Runtime.CompilerServices;
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 /// <summary>
-/// Whether a CLR member's result can actually be null, read from the nullable metadata the C#
-/// compiler writes.
+/// Whether a CLR member's result can be null, read from the nullable metadata the C# compiler writes.
+/// Most of the BCL says it never returns null, and closing those results over <c>| void</c> would make
+/// a caller narrow something that cannot be absent.
 /// <para>
-/// Mist has no null and a CLR reference can be one, so an inbound result is closed over
-/// <c>| void</c> -- but most of the BCL says outright that it never returns null, and wrapping those
-/// makes a caller narrow something that cannot be absent.
+/// THE ANNOTATION IS TRUSTED, AS A CHOICE RATHER THAN A PROOF. Nothing checks it at runtime, so a member
+/// that declares non-null and returns null puts a null in a Mist value whose type excludes it. The
+/// alternative makes narrowing a precondition for using any reference the CLR returns.
 /// </para>
 /// <para>
-/// THE ANNOTATION IS TRUSTED, AND THAT IS A CHOICE RATHER THAN A PROOF. C# erases it -- a string
-/// and a nullable string are one CLR type and nothing checks at runtime -- so a member that
-/// declares non-null and hands back null anyway puts a null in a Mist value whose type says it
-/// cannot hold one. Taken deliberately: the alternative wraps every reference the CLR returns and
-/// makes narrowing a precondition for using any of them.
-/// </para>
-/// <para>
-/// SILENCE IS NOT A PROMISE, which is the one place pessimism is kept. An assembly compiled
-/// without annotations is OBLIVIOUS, and a member with no attribute of its own inherits the
-/// enclosing context, which may itself say nullable -- so absence is read as "ask the scope",
-/// never as "non-null".
+/// SILENCE IS NOT A PROMISE. An assembly compiled without annotations is oblivious, and a member with no
+/// attribute of its own inherits the enclosing context, which may itself say nullable.
 /// </para>
 /// </summary>
 internal static class ClrNullability

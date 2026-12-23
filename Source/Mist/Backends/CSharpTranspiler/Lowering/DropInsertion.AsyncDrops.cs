@@ -138,14 +138,17 @@ internal static partial class DropInsertion
         return $"{DropChain(value, type, construction: construction, awaits: true)};";
     }
 
-    private static IMistType? TaskOfDrop(IMistType type)
+    public static IMistType? TaskOfDrop(IMistType type)
     {
-        if(ExitAction(type) is not "Drop" || SynthesizesDrop(type))
+        if(ExitAction(type) is not "Drop")
         {
             return null;
         }
 
-        var drop = StructDrop(type) ?? DeclaredDrop(type) ?? (InheritedDrop(type) is { } inherited ? DeclaredDrop(inherited) : null);
+        var drop = SynthesizesDrop(type)
+            ? AsyncPromotion.HierarchyDrop((ConcreteType)Definition(type))
+            : StructDrop(type) ?? DeclaredDrop(type)
+                ?? (InheritedDrop(type) is { } inherited ? DeclaredDrop(inherited) ?? AsyncPromotion.HierarchyDrop(inherited) : null);
         if(drop is null)
         {
             return null;
@@ -157,7 +160,7 @@ internal static partial class DropInsertion
             : null;
     }
 
-    private static Method? DeclaredDrop(IMistType type)
+    public static Method? DeclaredDrop(IMistType type)
     {
         return Declares(type) ? ((MemberType)Definition(type)).MethodsList.Find(method => method.Name == "Drop" && method.ParametersList.Count == 0) : null;
     }

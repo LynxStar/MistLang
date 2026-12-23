@@ -99,5 +99,5 @@ internal sealed partial class UnsafeReach
 
     internal sealed record Replay(string Receiver, string Again, string? Position);
 
-    internal sealed record Entries(string Open, string Target, string Lead, Func<string, string> Write, string Close);
+    internal sealed record Entries(string Open, string Target, string Lead, Func<string, string> Write, string Close, string? Value = null);
 }

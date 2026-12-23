@@ -314,7 +314,8 @@ internal sealed partial class TypeSubstitution
             var refinedBase = Apply(refined.BaseType, interner);
             var closing = Close(refined, interner);
 
-            return ReferenceEquals(refinedBase, refined.BaseType) && closing is null ? refined : new RefinedType(refined, refinedBase, closing);
+            return closing is not null ? refined.Close(refinedBase, closing)
+                : ReferenceEquals(refinedBase, refined.BaseType) ? refined : new RefinedType(refined, refinedBase);
         }
 
         if(type is FunctionType function)
@@ -379,7 +380,7 @@ internal sealed partial class TypeSubstitution
     {
         Dictionary<TypeParameter, IMistType>? closed = null;
 
-        foreach(var parameter in NamedDependents(refined.Predicate).Distinct())
+        foreach(var parameter in (refined.Predicate is { } bound ? NamedDependents(bound) : refined.ComparedParameters).Distinct())
         {
             var current = refined.Closing.TryGetValue(parameter, out var held) ? held : parameter;
             var applied = Apply(current, interner);

@@ -66,8 +66,8 @@ internal static partial class BodyEmitter
     {
         for(var branch = chain; branch is not null; branch = branch.ElseBranch as IfStatement)
         {
-            if(LifetimeLowering.Active.Bound(branch).Count == 0
-                && (!branch.ConditionBinds || (!ContainsAwait(branch.Condition) && Bindings(branch.Condition).All(binding => Outlives(binding, branch)))))
+            if((!branch.ConditionBinds && LifetimeLowering.Active.Bound(branch).Count == 0)
+                || (!ContainsAwait(branch.Condition) && Bindings(branch.Condition).All(binding => IsDeclaredAhead(binding, branch) || Outlives(binding, branch))))
             {
                 yield return branch.Condition;
             }
@@ -79,9 +79,20 @@ internal static partial class BodyEmitter
         return [.. BodyWalker.DescendantsAndSelf(tested).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>().Distinct()];
     }
 
+    private static bool IsDeclaredAhead(LocalVariable binding, object scope)
+    {
+        return !RefStructs.Is(binding.Type) && LifetimeLowering.Active.Bound(scope).Any(lifetime => ReferenceEquals(lifetime.Site.Binding, binding));
+    }
+
+    private static bool NamesTemporary(LocalVariable binding, Expression condition)
+    {
+        return BodyWalker.DescendantsAndSelf(condition).OfType<IsPatternExpression>()
+            .Any(test => ReferenceEquals(test.Pattern.Binding, binding) && Operands.Selected(test.Scrutinee).All(EndedValues.IsTemporary));
+    }
+
     private static bool Outlives(LocalVariable binding, IfStatement branch)
     {
-        return !RefStructs.Is(binding.Type) && !LendingConvention.Located(binding.Type) && TypeNameEmitter.EmitInferable(binding.Type) != "var"
+        return !RefStructs.Is(binding.Type) && (!LendingConvention.Located(binding.Type) || NamesTemporary(binding, branch.Condition)) && TypeNameEmitter.EmitInferable(binding.Type) != "var"
             && !LocalNames.HasCell(binding) && !HasSuspendedStorage(binding) && CapturedReceivers.Box(binding) is null && !CapturedReceivers.TracksAlias(binding)
             && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding));
     }
@@ -103,7 +114,7 @@ internal static partial class BodyEmitter
         GuardChain.EmitBreaks(apart is null ? GuardChain.Split(condition) : [[condition]], writer, diagnostics);
     }
 
-    private static UnitHoisting.Hoisting? EvaluateApart(Expression root, CSharpWriter writer, DiagnosticBag diagnostics, Block? guarded = null)
+    private static UnitHoisting.Hoisting? EvaluateApart(Expression root, CSharpWriter writer, DiagnosticBag diagnostics, Block? guarded = null, object? scope = null)
     {
         if(LifetimeLowering.OwedApart(root) is not { } owed)
         {
@@ -111,7 +122,7 @@ internal static partial class BodyEmitter
         }
 
         var result = TemporaryName();
-        var bindings = guarded is null ? [] : Bindings(root);
+        var bindings = guarded is null ? [] : Bindings(root).FindAll(binding => scope is null || !IsDeclaredAhead(binding, scope));
         var named = bindings.FindAll(binding => Reads(guarded!, binding));
         var assigned = named.Count == 0 ? null : HeldAssignments.Of(root);
         var carried = named.ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding), IsAssigned: assigned?.Contains(binding) != false));

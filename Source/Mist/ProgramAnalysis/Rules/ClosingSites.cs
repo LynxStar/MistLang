@@ -15,18 +15,14 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
-/// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
-/// literal's element typed by the tuple it initializes (<see cref="TupleLiteralSlots"/>), an
-/// expression-bodied lambda's result, a with block's value, and a field or property initializer, a default
-/// block's entry or a getter's expression body, each of which is a body root. Also which closing each capture fills, so a
-/// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
-/// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
-/// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
-/// except one written inside a type the call states, and which call each of a call's own belongs to (<see cref="CallOf"/>).
-/// A capture a method's call closes with also reads the slots of the call's owner -- the receiver's type, an enclosing type,
-/// an extension block -- from the substitution the binder recorded for the call. A receiver's slot the binder captured but
-/// no node declares is read through its initializer once the receiver is evaluated (<see cref="ReceivedBy"/>).
+/// Where a value meets a closing that no proof site of its own visits, judged at the step the flow evaluates the value.
+/// Each capture is kept with the closing it fills, so a contract naming a sibling slot reads the sibling from the
+/// closing's own argument for it. A capture a method's call closes with also reads the slots of the call's owner -- the
+/// receiver's type, an enclosing type, an extension block -- from the substitution the binder recorded for the call. An
+/// initializer entry meets the captures of the creation it belongs to by equality (<see cref="CreatorOf"/>).
+/// <see cref="Values"/> are the captures that stand for one value wherever they are nested: a call's, a method group's or
+/// a receiver's own, except one written inside a type the call states. A receiver's slot the binder captured but no node
+/// declares is read through its initializer once the receiver is evaluated (<see cref="ReceivedBy"/>).
 /// </summary>
 internal sealed class ClosingSites
 {

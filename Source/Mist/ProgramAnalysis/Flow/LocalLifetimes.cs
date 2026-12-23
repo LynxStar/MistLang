@@ -107,6 +107,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             && OwnedTypes.Declarations(held).Skip(1).Any(IsTracked);
     }
 
+    internal static bool EndsTracked(IMistType type)
+    {
+        return IsTracked(type) || InheritsTracked(type);
+    }
+
     internal static bool IsRelevant(IMistType type)
     {
         return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
@@ -605,7 +610,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             IndexExpression { Indexer: null } index => OwnedTypes.OwnedArrayElement(index.Receiver.Type, FlowGraphs.Shared.Clones) is not null,
             PropertyReferenceExpression { Property.IsProjectedStorage: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => IsTracked(target.Type) || InheritsTracked(target.Type),
+                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => EndsTracked(target.Type),
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
             _ => false,
@@ -614,7 +619,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type) || InheritsTracked(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || EndsTracked(field.Type));
     }
 
     private IEnumerable<Change> Passed(

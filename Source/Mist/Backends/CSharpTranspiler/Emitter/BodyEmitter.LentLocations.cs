@@ -119,8 +119,8 @@ internal static partial class BodyEmitter
     internal static bool LendsHeldSelection(Expression receiver)
     {
         var source = LocationOperand(receiver);
-        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source) && !ContainsAwait(source)
-            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf))
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source)
+            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf)).Concat(PatternBindings.LentTemporaries(source))
                 .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 

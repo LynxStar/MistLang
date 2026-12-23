@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -263,6 +264,28 @@ public sealed class SelfCallRouteTests
         using var routes = SlotRoutes.Enter([n, k]);
 
         Assert.Contains("return FooǀDispatchǀProbe_IBase(__N);", Body(both));
+    }
+
+    [Theory]
+    [InlineData(true, "s.SizeǀDispatchǀProbe_ISized_Const_1()", "internal")]
+    [InlineData(false, "((Probe.ISized<Const_1>)s).Size()", "private")]
+    public void ACopyOfAGenericCallsTheRouteOfADefaultWhoseNameTheStructDeclares(bool structure, string expected, string access)
+    {
+        var hiding = Conforming<ConcreteType>(structure ? HandBuiltModel.Struct("Hiding") : HandBuiltModel.Class("Hiding"), 1);
+        hiding.MethodsList.Add(new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = hiding,
+            Scope = hiding.Scope,
+            Body = Returning(HandBuiltModel.Literal(slots.Int, 3L)),
+        });
+        var bound = new TypeParameter("T", 0, new Scope(null), null);
+        bound.ConstraintsList.Add(new TypeConstraint(At(1)));
+        var call = new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(bound, "s"), "Size", slots.Int), [], slots.Int, size, []);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([bound], [hiding]));
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.Contains($"{access} int SizeǀDispatchǀProbe_ISized_Const_1()", Body(hiding));
     }
 
     [Fact]

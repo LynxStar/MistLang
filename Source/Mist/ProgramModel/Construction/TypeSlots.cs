@@ -55,9 +55,9 @@ internal static class TypeSlots
         {
             foreach(var (slot, closing) in Through(parameter, interner))
             {
-                if(ReferenceEquals(slot, type.Slot))
+                if(ReferenceEquals(slot, type.Slot.Declared))
                 {
-                    return Reference(parameter, slot, closing, arguments, interner);
+                    return Reference(parameter, type.Slot, closing, arguments, interner);
                 }
             }
 
@@ -69,6 +69,11 @@ internal static class TypeSlots
 
     public static IMistType? Close(TypeSlot slot, IMistType receiver, IReadOnlyList<IMistType> arguments, TypeInterner? interner)
     {
+        if(slot.Optional is { } optional)
+        {
+            return Close(slot.Declared, receiver, arguments, interner) is { } present ? Optional(slot, optional, present, interner) : null;
+        }
+
         foreach(var (concrete, constructed, substitution) in Chain(receiver, interner))
         {
             if(DeclaredFiller(slot, concrete) is { } filler)
@@ -88,6 +93,11 @@ internal static class TypeSlots
 
     public static IMistType? Filler(TypeSlot slot, MemberType conformer)
     {
+        if(slot.Optional is { } optional)
+        {
+            return Filler(slot.Declared, conformer) is { } present ? Optional(slot, optional, present, interner: null) : null;
+        }
+
         foreach(var (concrete, _, substitution) in Chain(conformer, interner: null))
         {
             if(DeclaredFiller(slot, concrete) is { } filler)
@@ -104,6 +114,11 @@ internal static class TypeSlots
         return null;
     }
 
+    private static IMistType Optional(TypeSlot slot, UnionType optional, IMistType present, TypeInterner? interner)
+    {
+        return TypeSubstitution.ForParameters([slot.Declared], [present]).Apply(optional, interner);
+    }
+
     private static IEnumerable<(ConcreteType Type, ConstructedType? Constructed, TypeSubstitution Substitution)> Chain(IMistType receiver, TypeInterner? interner)
     {
         var seen = new HashSet<ConcreteType>();
@@ -113,7 +128,35 @@ internal static class TypeSlots
             var constructed = current as ConstructedType;
             var substitution = TypeSubstitution.ForReceiver(constructed);
             yield return (concrete, constructed, substitution);
+
+            foreach(var source in CloneSources(concrete, substitution, interner))
+            {
+                yield return source;
+            }
+
             current = concrete.BaseType is { } inherited ? substitution.Apply(inherited, interner) : null;
+        }
+    }
+
+    /// <summary>
+    /// A newtype declares no nested type: it names those of its source (newtypes spec Requirement 3.5), closed as the newtype names it.
+    /// </summary>
+    private static IEnumerable<(ConcreteType Type, ConstructedType? Constructed, TypeSubstitution Substitution)> CloneSources(
+        ConcreteType clone, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        var seen = new HashSet<ConcreteType> { clone };
+        while(clone.CloneSourceType is { } named)
+        {
+            var source = substitution.Apply(named, interner);
+            var constructed = source as ConstructedType;
+            if((constructed?.Definition ?? source) is not ConcreteType declared || !seen.Add(declared))
+            {
+                yield break;
+            }
+
+            substitution = TypeSubstitution.ForReceiver(constructed);
+            yield return (declared, constructed, substitution);
+            clone = declared;
         }
     }
 
@@ -159,10 +202,10 @@ internal static class TypeSlots
             .FirstOrDefault(constraint => ((constraint.ConstraintType as ConstructedType)?.Definition ?? constraint.ConstraintType) is AbstractType);
     }
 
-    public static IMistType? Bound(IMistType type)
+    public static IMistType? Bound(IMistType type, TypeInterner? interner = null)
     {
         return type is ConstructedType { Definition: TypeSlot { TypeParametersList: { Count: > 0 } parameters } slot } applied && BoundConstraint(slot) is { } bound
-            ? TypeSubstitution.ForParameters(parameters, applied.TypeArguments).Apply(bound.ConstraintType, interner: null)
+            ? TypeSubstitution.ForParameters(parameters, applied.TypeArguments).Apply(bound.ConstraintType, interner)
             : null;
     }
 

@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,6 +56,23 @@ public sealed class HiddenIndexerDecisionTests
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", Bounded(child)));
 
         Assert.Same(hidden ? parent : null, HiddenSlot.Closing(new IndexExpression(HandBuiltModel.Node(), receiver, at, selected.Type) { Indexer = selected }, enclosing: null));
+    }
+
+    [Theory]
+    [InlineData(false, "Int64", true)]
+    [InlineData(false, "String", false)]
+    [InlineData(true, "Int64", true)]
+    public void ACopyReachesTheClosingWhereItsArgumentDeclaresAnotherIndexerThatCouldTakeTheIndex(bool structure, string rival, bool hidden)
+    {
+        var selected = Indexer(parent, "Int32");
+        ConcreteType argument = structure ? HandBuiltModel.Struct("Value") : HandBuiltModel.Class("Value");
+        argument.BaseAbstractTypes.Add(child);
+        _ = Indexer(argument, "Int32");
+        _ = Indexer(argument, rival);
+        var item = Bounded(child);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [argument]));
+
+        Assert.Same(hidden ? parent : null, HiddenSlot.Closing(Read(selected, item), enclosing: null));
     }
 
     [Fact]

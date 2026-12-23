@@ -61,7 +61,9 @@ internal static class ConstraintEmitter
                 ? [.. Parts(parameter, liftSlots).Where(part => part is "class" or "struct")]
                 : parameter is TypeSlot slot && inheriting is not null && !ReferenceEquals(slot.DeclaringType, inheriting)
                     ? InheritedParts(slot, inheriting, liftSlots)
-                    : Parts(parameter, liftSlots, released);
+                    : parameter is AssociatedType associated && SlotLift.AtEachClosing(associated) is { Count: > 1 } closings
+                        ? Joined(closings.SelectMany(closing => Parts(closing, liftSlots, released)))
+                        : Parts(parameter, liftSlots, released);
 
             // The witness is what makes a dependent parameter carry a value at all, so it is added
             // here rather than declared in Mist -- there is no Mist constraint that spells it.
@@ -100,6 +102,11 @@ internal static class ConstraintEmitter
             parts.AddRange(Parts(slot, liftSlots));
         }
 
+        return Joined(parts);
+    }
+
+    private static List<string> Joined(IEnumerable<string> parts)
+    {
         return [.. parts.Distinct(StringComparer.Ordinal).OrderBy(part => part == "new()")];
     }
 

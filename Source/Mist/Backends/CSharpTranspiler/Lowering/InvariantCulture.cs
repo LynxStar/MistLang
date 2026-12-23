@@ -156,7 +156,12 @@ internal static class InvariantCulture
     {
         return binary is { Operator: null, OperatorKind: BinaryOperatorKind.Add or BinaryOperatorKind.Concatenate }
             && Is(binary.Type, WellKnownTypes.String)
-            && !(Fixes(binary.Left.Type) && Fixes(binary.Right.Type));
+            && !(Joins(binary.Left.Type) && Joins(binary.Right.Type));
+    }
+
+    public static bool Joins(IMistType type)
+    {
+        return Fixes(type) && !(ClosedOperands.Is(type) && !Unformatted.Contains(Name(type)));
     }
 
     public static bool Appends(CompoundAssignmentExpression compound)
@@ -385,7 +390,7 @@ internal static class InvariantCulture
 
     private static IMistType? ImplicitNumeric(IMistType type)
     {
-        if(Classify(type) == Kind.Numeric || IsChar(type, 0))
+        if(Classify(type) == Kind.Numeric || IsChar(type, 0) || ClosedOperands.Is(type))
         {
             return null;
         }

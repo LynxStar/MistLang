@@ -118,6 +118,24 @@ public sealed class TypeSlotFillerTests
     }
 
     [Fact]
+    public void ANewtype_NamesTheTypesItsSourceNests_ClosedAsTheNewtypeNamesTheSource()
+    {
+        var box = Generic("Box<>");
+        Nest(box, Alias("Element", box.TypeParametersList[0]));
+        var open = Generic("Open<>");
+        open.CloneSourceType = new ConstructedType(box, [open.TypeParametersList[0]]);
+        var numbers = Conformer("Numbers");
+        numbers.CloneSourceType = new ConstructedType(open, [built.Type("Int32")]);
+        var derived = Conformer("Derived");
+        derived.BaseType = numbers;
+
+        Assert.Same(open.TypeParametersList[0], TypeSlots.Filler(element, open));
+        Assert.Same(built.Type("Int32"), TypeSlots.Filler(element, numbers));
+        Assert.Same(built.Type("Int32"), TypeSlots.Close(element, derived, [], interner: null));
+        Assert.Null(TypeSlots.Filler(pair, numbers));
+    }
+
+    [Fact]
     public void ANestedType_StillFillsTheSlotItself()
     {
         var conformer = Conformer("Boxes");

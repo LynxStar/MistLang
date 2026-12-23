@@ -82,6 +82,7 @@ internal static class DefaultMemberDuplication
         var decided = new List<RestatedDefault>();
         var tied = new List<RestatedDefault>();
         var mapped = new List<RestatedDefault>();
+        var unheld = new List<RestatedDefault>();
         var displaced = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
         var isRefStruct = type is StructType { IsRef: true };
@@ -160,6 +161,12 @@ internal static class DefaultMemberDuplication
                     }
 
                     continue;
+                }
+
+                var closes = SlotOptionals.Closes(method) && !AbstractDispatch.Dispatched(method);
+                if(closes && type is StructType && !isRefStruct)
+                {
+                    unheld.Add(new RestatedDefault(method, path, closing, Explicit: true, Forwarded: true));
                 }
 
                 var takenOver = ErasedAnswers.TakeOver(type, method, substitution)
@@ -256,7 +263,7 @@ internal static class DefaultMemberDuplication
                             && !ContextKeys.Same(each.Substitution.Apply(each.Default.Closing, interner: null), closing)
                             && each.Default.Method.Name == method.Name
                             && SlotSignatures.Answers(method, each.Default.Method, substitution, each.Substitution, interner: null));
-                        if(inheritedConflict || takenOver || (split && reimplements(method, closing)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
+                        if(inheritedConflict || takenOver || (type is ClassType && SlotOptionals.Closes(method)) || (split && reimplements(method, closing)) || (!(throughWith && type is StructType) && BodyEmitter.NeedsClosedConstruction(method, substitution)))
                         {
                             restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                         }
@@ -296,6 +303,10 @@ internal static class DefaultMemberDuplication
                             ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)
                             : new RestatedDefault(method, path, closing,
                                 GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: true));
+                    }
+                    else if(includeExplicit && closes && type is ClassType && !AnswersInterface(type, closing, method, substitution, restated))
+                    {
+                        restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                     }
                 }
                 else if(!inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
@@ -339,17 +350,21 @@ internal static class DefaultMemberDuplication
                 }
 
                 var self = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex}");
-                restated.Add(entry.Explicit ? entry with { SelfName = self } : entry with
+                restated.Add(entry with
                 {
                     SelfName = self,
                     GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex}"),
-                    AnswersClosing = !answered,
+                    AnswersClosing = !entry.Explicit && !answered,
                 });
                 splitDefaultIndex++;
             }
         }
 
         restated.AddRange(displaced.Where(entry => !AnswersInterface(type, entry.Closing, entry.Method, Closing(type, entry), restated)));
+        restated.AddRange(!includeExplicit ? [] : unheld.Where(entry => !restated.Exists(each => ReferenceEquals(each.Method, entry.Method) && ContextKeys.Same(each.Closing, entry.Closing)
+                && each is { Explicit: false, GeneratedName: null, NeedsAsyncStorage: false, RoutedClosing: false })
+            && !AnswersInterface(type, entry.Closing, entry.Method, Closing(type, entry), restated)).ToList());
+
         if(type is StructType { BaseType: not null } absorbing)
         {
             foreach(var entry in restated.FindAll(IsPublicCopy))

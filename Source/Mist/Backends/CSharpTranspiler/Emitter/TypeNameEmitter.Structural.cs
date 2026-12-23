@@ -64,6 +64,11 @@ internal static partial class TypeNameEmitter
     internal static string EmitOptional(IMistType type)
     {
         var closed = Closed(type);
+        if(SlotOptionals.Parameter(Unaliased(closed)) is { } parameter)
+        {
+            return DependentCarrierNames.Parameter(parameter);
+        }
+
         var storage = OptionalStorage(closed);
         var name = Emit(storage ?? type);
         type = storage ?? closed;

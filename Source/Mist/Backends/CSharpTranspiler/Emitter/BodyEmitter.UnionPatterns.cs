@@ -18,6 +18,7 @@ internal static partial class BodyEmitter
     private static void EmitUnionNarrowing(
         IsPatternExpression test, Pattern pattern, UnionType union, IReadOnlyList<SlotCapture> owned, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        pattern = ClosedCarriers.Restated(pattern, matchedSubject);
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
         var accessor = HasTupleSlotAlternatives(pattern) || ContainsPayloadUnion(pattern) ? null : PatternConstituent(pattern);
@@ -76,7 +77,9 @@ internal static partial class BodyEmitter
         Pattern pattern, UnionType union, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics,
         SyntaxNode? diagnosticSite = null)
     {
+        pattern = ClosedCarriers.Restated(pattern, matchedSubject);
         if(hoisted is not null && ((pattern is TypeTestPattern payload && ResultPatterns.IsPayloadUnion(payload))
+            || ClosedCarriers.Combines(pattern, matchedSubject)
             || (pattern is NegatedPattern or DisjunctionPattern
                 && (BooleanPatternConditions.Requires(pattern, union, union) || BooleanPatternConditions.ContainsUnselectedVoid(pattern)
                     || IsUnionCombination(pattern, union) || ContainsPayloadUnion(pattern)))))
@@ -122,6 +125,15 @@ internal static partial class BodyEmitter
                     EmitPattern(pattern, 0, hoisted, writer, diagnostics, matchCarrier: false);
                     writer.Append(" }");
                 }
+                else if(hoisted is not null && ClosedCarriers.Holds(matchedSubject))
+                {
+                    var held = TemporaryName();
+                    writer.Append($"var {held}");
+                    using var subject = Subject(UnknownType.Instance);
+                    hoisted.Add(new HoistedTest(pattern is ComparisonPattern constant
+                        ? $"({BooleanPatternConditions.OfItsOwnType(constant, $"{held}.Payload", bound => Render(bound, diagnostics))})"
+                        : RenderPatternCondition(pattern, $"{held}.Payload", diagnostics), ReadsSlot(pattern)));
+                }
                 else
                 {
                     diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedUnionPattern,
@@ -144,6 +156,9 @@ internal static partial class BodyEmitter
             case DisjunctionPattern disjunction:
                 var parts = disjunction.Operands.Select(operand => RenderUnionCondition(operand, union, value, diagnostics, diagnosticSite));
                 return $"({string.Join(" || ", parts)})";
+
+            case ConjunctionPattern conjunction when ClosedCarriers.Holds(matchedSubject):
+                return $"({string.Join(" && ", conjunction.Operands.Select(operand => RenderUnionCondition(operand, union, value, diagnostics, diagnosticSite)))})";
 
             case TypeTestPattern payload when ResultPatterns.IsPayloadUnion(payload):
                 return RenderPayloadUnion(payload, union, value);

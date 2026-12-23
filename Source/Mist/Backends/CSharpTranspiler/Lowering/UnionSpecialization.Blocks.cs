@@ -143,7 +143,7 @@ internal sealed partial class UnionSpecialization
                 Method = method;
                 Block = block;
                 var nodes = body is not null ? BodyWalker.DescendantsAndSelf(body).ToList() : [];
-                ProducesAbsence = ProducesAbsenceOf(nodes, block.TypeParametersList);
+                ProducesAbsence = ProducesAbsenceOf(nodes, block.TypeParametersList.Contains);
                 Calls = [.. nodes.Select(Use).OfType<MethodUse>()];
                 Written = [.. MethodEmitter.SignatureTypes(method).Concat(method.Modifiers.IsStatic || block.ResolvedReceiverType is null ? [] : [block.ResolvedReceiverType])
                     .Concat(nodes.SelectMany(NestedUnionDependencies.NamedTypes)).Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()

@@ -85,9 +85,10 @@ internal static class OperatorDecision
 
     /// <summary>
     /// optional-types Requirements 4.4 and 5.7 name every left operand whose type has no <c>void</c>. This judges only a
-    /// struct or a tuple, because banked programs coalesce a reference, and it admits the structs that programs do coalesce:
+    /// struct, a tuple or a union, because banked programs coalesce a reference, and it admits those that programs do coalesce:
     /// the CLR <c>Nullable</c>, which can be absent; a struct closed over <c>unknown</c>, which is a reference view, so one
-    /// with a value-dependent parameter is never judged; and <c>Void</c> under <c>??</c>, though not under <c>??=</c>.
+    /// with a value-dependent parameter is never judged; a union with a type parameter, which a closing can make optional;
+    /// and <c>Void</c> under <c>??</c>, though not under <c>??=</c>.
     /// </summary>
     public static MistDiagnostic? Coalescing(IMistType left, bool assigns)
     {
@@ -111,10 +112,22 @@ internal static class OperatorDecision
         return type switch
         {
             ITupleType => true,
+            UnionType union => !union.Constituents.Any(MayBeVoid),
             StructType definition => !definition.TypeParametersList.Exists(parameter => parameter.IsDependent),
             ConstructedType { Definition: StructType { ClrMetadataName: "System.Nullable`1" } } => false,
             ConstructedType { Enclosing: null, Definition: StructType definition } => IsJudgedValue(definition) && !TypeParameterOccurrences.BearsUnknown(type),
             _ => false,
+        };
+    }
+
+    private static bool MayBeVoid(IMistType constituent)
+    {
+        return Requirement.Unrefined(constituent) switch
+        {
+            IQualifiedType qualified => MayBeVoid(qualified.ReferentType),
+            UnionType union => union.Constituents.Any(MayBeVoid),
+            TypeParameter or ErrorType or NotProjectedType => true,
+            var type => OptionalUnion.IsVoid(type),
         };
     }
 }

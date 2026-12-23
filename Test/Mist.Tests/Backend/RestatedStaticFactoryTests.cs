@@ -84,6 +84,21 @@ public sealed class RestatedStaticFactoryTests
     }
 
     [Theory]
+    [InlineData(false, "return __construct_T_0();")]
+    [InlineData(true, "return new Probe.V<Probe.K<U>>(__construct_T_0);")]
+    public void AConstructionThatNeedsTheDerivedParametersDefault_CallsTheFactoryItsMethodDeclares(bool nested, string body)
+    {
+        var product = Generic("V", isStruct: false, defaulted: false);
+        var source = Generic("S", isStruct: true, defaulted: false);
+        Declare(source, nested ? Construct(product, source.TypeParametersList[0]) : source.TypeParametersList[0], defaulted: false);
+
+        var emitted = Emit(HoldingItsParameter(source, defaulted: true));
+
+        Assert.Contains("Mk(System.Func<Probe.K<U>> __construct_T_0)", emitted, StringComparison.Ordinal);
+        Assert.Contains(body, emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true, "() => Probe.K<U>.__CreateDefault(value.__default_U)")]
     [InlineData(false, "() => Probe.K<U>.__CreateDefault(value.__construct_U_0)")]
     public void TheConversionToTheAncestor_ReadsTheHiddenValuesOfTheConvertedStruct(bool defaulted, string expected)

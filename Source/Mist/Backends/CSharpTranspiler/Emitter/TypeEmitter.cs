@@ -344,9 +344,9 @@ internal static partial class TypeEmitter
                 }
             }
 
-            if(concrete is StructType { BaseType: not null } deriving)
+            if(concrete is not null)
             {
-                AbsorbedOperators.EmitAnswers(deriving, writer, diagnostics, ref anyEmitted);
+                AbsorbedOperators.EmitAnswers(concrete, writer, diagnostics, ref anyEmitted);
             }
 
             if(concrete is not null && DefaultSynthesis.IsDefaultable(type))

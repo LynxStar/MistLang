@@ -74,6 +74,7 @@ internal static class LentValues
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
             MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            IndexExpression element when !RefStructs.Is(element.Receiver.Type) => (element.Receiver, null),
             CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
             _ => (null, null),
         };
@@ -185,6 +186,7 @@ internal static class LentValues
         {
             InvocationExpression { Method.Modifiers.IsRef: false } call when !kept.Contains(call) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read when !kept.Contains(read) => HeldReceiver(read),
+            IndexExpression { Indexer.Modifiers.IsRef: not true } element when !kept.Contains(element) => HeldReceiver(element),
             CloneExpression copy => HeldReceiver(copy),
             _ => [],
         });

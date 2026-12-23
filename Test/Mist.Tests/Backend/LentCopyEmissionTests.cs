@@ -95,6 +95,31 @@ public sealed class LentCopyEmissionTests
     }
 
     [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AnIndexerTakingARefParameterIsRefusedOnceAtTheParameter(bool isReadonly, bool cloned, bool refused)
+    {
+        var reader = HandBuiltModel.Class("Reader");
+        reader.CloneSource = cloned ? HandBuiltModel.Class("Source") : null;
+        var integer = new HandBuiltModel().Type("Int32");
+        var parameter = new Parameter("i", integer, new ParameterModifier(isReadonly, true, OwnershipKind.Unrestricted, isReadonly ? ByRefDirection.In : ByRefDirection.Ref));
+        var indexer = new Indexer(integer, [parameter], CloneFragments.Public)
+        {
+            DeclaringType = reader,
+            DeclarationNode = HandBuiltModel.Node(),
+            Getter = new PropertyAccessor(),
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        IndexerEmitter.Emit(indexer, false, false, writer, diagnostics);
+
+        Assert.Equal(refused ? [BackendDiagnostics.AsyncLenderUnavailable.Number] : [], diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Number));
+        Assert.Equal(isReadonly, writer.ToString().Contains("this[", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(false, true)]

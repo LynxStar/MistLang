@@ -17,6 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// slot, read as <c>value.N</c> is, is tested beside the pattern. What is written after the slot is tested after it, against
 /// the bound value, so a slot guards the members it precedes. A property <see cref="ClosingProperties"/> declares as a C#
 /// indexer has no name a C# pattern could give either, and is tested the same way, as is a list pattern that counts by one.
+/// So is a member a copy reaches only through the closing its parameter's constraint names (<see cref="QualifiedCall"/>).
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -30,7 +31,8 @@ internal static partial class BodyEmitter
         return node switch
         {
             PropertyPattern property => property.Subpatterns.Any(subpattern => ReadsClosing(property, subpattern)),
-            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || HasNoListShape(list) || UnsafeReach.Refuses(list),
+            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || HasNoListShape(list) || UnsafeReach.Refuses(list)
+                || QualifiedCall.IsConstrainedInCopy(list.NarrowedType, list.CountMember?.Property),
             _ => false,
         };
     }
@@ -43,7 +45,13 @@ internal static partial class BodyEmitter
 
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
     {
-        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
+        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern)
+            || ReadThrough(property, subpattern) is not null;
+    }
+
+    private static IMistType? ReadThrough(PropertyPattern property, PropertySubpattern subpattern)
+    {
+        return QualifiedCall.ThroughConstraint(property.NarrowedType, (subpattern.Member as PropertyResult)?.Property);
     }
 
     private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
@@ -237,7 +245,8 @@ internal static partial class BodyEmitter
         for(; property is not null && next < property.Subpatterns.Count; next++)
         {
             var subpattern = property.Subpatterns[next];
-            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern);
+            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern)
+                || ReadThrough(property, subpattern) is not null;
             if(keyed && !PatternCalls.TestsOrBinds(subpattern.Pattern))
             {
                 continue;
@@ -363,7 +372,7 @@ internal static partial class BodyEmitter
 
     private static string? UnsharedRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
     {
-        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern))
+        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern) && ReadThrough(property, subpattern) is null)
         {
             return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }

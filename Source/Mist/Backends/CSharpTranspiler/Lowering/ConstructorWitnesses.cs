@@ -365,6 +365,7 @@ internal static partial class ConstructorWitnesses
         var supplied = new List<string>();
         var captured = new List<(string Value, string Name)>();
         var hidden = new List<string>();
+        var passed = ArgumentNames(signature, depth);
 
         if(Defaultability.DeclarationOf(product) is { } declaration)
         {
@@ -395,14 +396,17 @@ internal static partial class ConstructorWitnesses
             supplied.AddRange(DefaultWitnesses.ConstructionDefaults(declaration, product, witnessReceiver) ?? []);
             supplied.AddRange(Arguments(RequiredBy(product), substitution, visiting, depth + 1, witnessReceiver, captured));
 
-            if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor
-                && OverloadNames.Marker(constructor) is { } marker)
+            if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor)
             {
-                hidden.Insert(0, OverloadNames.MarkerArgument(marker));
+                passed = passed.Select((name, i) => GenericReadonlyLoan.Lent(name, constructor.ParametersList[i], constructor, signature[i]));
+                if(OverloadNames.Marker(constructor) is { } marker)
+                {
+                    hidden.Insert(0, OverloadNames.MarkerArgument(marker));
+                }
             }
         }
 
-        supplied.AddRange(ArgumentNames(signature, depth));
+        supplied.AddRange(passed);
         _ = visiting.Remove(key);
         var factory = $"({LambdaParameters(signature, depth)}) => new {TypeNameEmitter.Emit(product)}({string.Join(", ", hidden.Concat(supplied))})";
 

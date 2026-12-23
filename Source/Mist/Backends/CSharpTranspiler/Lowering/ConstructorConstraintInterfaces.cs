@@ -125,10 +125,16 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public static string Arguments(ConstructorWitness witness)
     {
-        return string.Join(", ", witness.Factory.Select((type, i) =>
-            !ReferenceEquals(type, witness.Declared[i]) && (IsOpen(witness.Declared[i]) || AppliedSlotLifts.Erased(witness.Signature[i]) is not null)
+        return string.Join(", ", witness.Factory.Select((type, i) => witness.Answer is { } answer
+            ? GenericReadonlyLoan.Lent(converted(type, i), answer.ParametersList[i], answer, witness.Declared[i])
+            : converted(type, i)));
+
+        string converted(IMistType type, int i)
+        {
+            return !ReferenceEquals(type, witness.Declared[i]) && (IsOpen(witness.Declared[i]) || AppliedSlotLifts.Erased(witness.Signature[i]) is not null)
                 ? $"({TypeNameEmitter.Emit(witness.Declared[i])})(object)arg{i}"
-                : $"arg{i}"));
+                : $"arg{i}";
+        }
     }
 
     private static string Suffix(IReadOnlyList<IMistType> signature)

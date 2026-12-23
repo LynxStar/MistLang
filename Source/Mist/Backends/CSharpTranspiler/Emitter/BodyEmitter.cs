@@ -3139,7 +3139,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        var emittedConstructor = splitConstructor is null ? newExpression.Constructor : selected;
+        var emittedConstructor = splitConstructor is null && !GenericReadonlyLoan.AppliesTo(selected) ? newExpression.Constructor : selected;
         EmitArguments(
             newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
             writer, diagnostics, emittedConstructor, construction);

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -56,7 +57,7 @@ internal sealed class ConstraintClosureMap
                 continue;
             }
 
-            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed));
+            map.Add(definition, new ConstructorWitness(closure.Signature, closure.Closed, selected?.ParametersList.ConvertAll(parameter => parameter.Type) ?? closure.Closed, selected));
         }
 
         return map;
@@ -108,7 +109,7 @@ internal sealed class ConstraintClosureMap
 
 /// <param name="Signature">The declaration's, which names the interface.</param>
 /// <param name="Closed">The same signature as a closing use fills it.</param>
-internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared)
+internal sealed record ConstructorWitness(IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Declared, Constructor? Answer = null)
 {
     public IReadOnlyList<IMistType> Factory { get; } = [.. Signature.Select((type, i) =>
         AppliedSlotLifts.Erased(type) is { } bound ? View(Declared[i], SlotLift.Definition(bound))

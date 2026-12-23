@@ -1,11 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -91,6 +94,57 @@ public sealed class ConstructorFactoryClosingTests
         Assert.Contains("public class Pair<X, Y> : Mist.Emission.CSharp.__IConstruct_int_1<Pair<X, Y>, Y>", lines);
         Assert.Contains("public static Pair<X, Y> __New(int arg0, Y arg1)", lines);
         Assert.Contains("return new Pair<X, Y>((X)(object)arg0, arg1);", lines);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "(X)(object)arg0")]
+    [InlineData(true, "arg0")]
+    public void AReadonlyRefOverTheTypesOwnParameterIsLentTheFactorysArgument(bool open, string argument)
+    {
+        var crate = Lending();
+        var integer = built.Type("Int32");
+        var sibling = open ? new TypeParameter("A", 1, new Scope(null), null) : null;
+        var constrained = Constrained("Factory", [open ? sibling! : integer], sibling);
+        var product = Construct(crate, integer);
+        Close(constrained, product, open ? integer : null);
+
+        var lines = Emit(crate);
+        var factory = Assert.Single(ConstructorWitnesses.Arguments(constrained.TypeParametersList, open ? [product, integer] : [product]));
+
+        Assert.Contains($"return new Crate<X>(new MistGenericReadonlyLoan<X>({argument}));", lines);
+        Assert.Equal("(__arg0_0) => new Probe.Crate<int>(new MistGenericReadonlyLoan<int>(__arg0_0))", factory);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARestatedDefaultLendsItsArgumentToAReadonlyRefOverTheBuiltTypesOwnParameter()
+    {
+        var integer = built.Type("Int32");
+        var owner = new AbstractType("IMake<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var item = new TypeParameter("A", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new ConstructorConstraint([integer]));
+        owner.TypeParametersList.Add(item);
+        var creation = new NewExpression(HandBuiltModel.Node(), item, [HandBuiltModel.Literal(integer, 7L)], null, [], [integer]);
+        owner.MethodsList.Add(new Method("Make", item, [], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, item)),
+        });
+        var conformer = new ClassType("Conformer", "Probe", new Scope(null), null, null) { Assembly = Source, Modifiers = DeclarationFragments.Public };
+        conformer.BaseAbstractTypes.Add(built.Interner.GetOrCreateConstructedType(owner, [Construct(Lending(), integer)]));
+
+        Assert.Contains(Emit(conformer), line => line.StartsWith("return new Probe.Crate<int>(new MistGenericReadonlyLoan<int>(", StringComparison.Ordinal));
+    }
+
+    private static ClassType Lending()
+    {
+        var crate = Generic("Crate", "X");
+        var lent = new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In);
+        crate.ConstructorsList.Clear();
+        crate.ConstructorsList.Add(new Constructor(crate.Name, crate, [new Parameter("x", crate.TypeParametersList[0], lent)], DeclarationFragments.Public) { DeclaringType = crate });
+        return crate;
     }
 
     private static ClassType Generic(string name, params string[] parameters)

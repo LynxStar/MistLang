@@ -19,6 +19,11 @@ internal static class GenericReadonlyLoan
             && BorrowedCarrier.IsReadonly(parameter) && IsGeneric(parameter.Type);
     }
 
+    public static bool AppliesTo(Constructor? constructor)
+    {
+        return constructor?.ParametersList.Exists(parameter => Applies(parameter, constructor)) == true;
+    }
+
     private static bool IsGeneric(IMistType type)
     {
         return Requirement.Unrefined(type) is TypeParameter { IsDependent: false };
@@ -58,6 +63,11 @@ internal static class GenericReadonlyLoan
         }
 
         return expectsLoan ? $"new {Type(slot.ReturnType)}(in {call})" : $"ref {call}.ReadonlyNative";
+    }
+
+    public static string Lent(string value, Parameter parameter, Method method, IMistType type)
+    {
+        return BorrowedCarrier.PassesLoan(parameter, method) && Applies(parameter, method) ? $"new {Type(type)}({value})" : value;
     }
 
     public static string Type(IMistType type)

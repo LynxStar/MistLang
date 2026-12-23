@@ -13,10 +13,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Which dependent parameters <see cref="SlotRoutes"/> moves off the C# type parameter list, one
-/// rule at a time over hand-built declarations (runtime-dependent-values design, <em>Two routes</em>).
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotRouteDecisionTests
 {

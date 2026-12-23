@@ -12,9 +12,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// MIST0025 refuses each member whose signature mentions a pack no specialization binds, once per member and
-/// at the declaring type. The pack belongs to an enclosing declaration, as a variadic type nested in a plain
-/// one leaves it, so MIST0023 has nothing of its own to report and every diagnostic here is the member walk's.
+/// The pack is none of the type's own parameters, so MIST0023 has nothing to report and every diagnostic here is the
+/// member walk's.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class UnspecializedPackRefusalTests

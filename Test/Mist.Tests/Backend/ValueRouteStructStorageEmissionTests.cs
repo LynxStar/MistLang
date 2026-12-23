@@ -11,12 +11,8 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// An array creation or a stack allocation whose element holds a value-routed struct by value (runtime-dependent-values
-/// design, <em>Identity by value: the first delivery</em>): every element is the closing's stamp, made once with the
-/// slot's value, a literal, a dependent parameter in scope or a capture, and copied into each element. A struct that
-/// holds the closing in a field starts from its own default with the inner stamp inside it; one with a constructor,
-/// and so no default, is built from its parts. A class element, and a struct whose slot is carried in the C# type, keep the
-/// CLR zero.
+/// An array or stack element that holds a value-routed struct by value starts as a copy of one stamp, made with the
+/// slot's value (runtime-dependent-values design, <em>Identity by value: the first delivery</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteStructStorageEmissionTests

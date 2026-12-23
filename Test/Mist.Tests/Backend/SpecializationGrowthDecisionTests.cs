@@ -8,11 +8,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The decisions <see cref="SpecializationGrowth.Reaches"/> makes on one hand-built use at a time: which
-/// shapes nest an argument inside a larger type, where a spread routes each pack element, and that a slot
-/// is a parameter at one set of pack widths. Each case passes the source widths the caller would compute.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SpecializationGrowthDecisionTests
 {

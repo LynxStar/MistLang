@@ -10,11 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Decisions <see cref="ValueRouteEmitter"/> takes over hand-built declarations (runtime-dependent-values design,
-/// <em>The value route</em>): the constructor a value-routed class gets when nothing else would take its slots, the
-/// re-encoding constraints a struct's view closes once, and the witness getter each implementing type answers per abstract.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class ValueRouteEmissionDecisionTests
 {

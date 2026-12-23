@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// MIST0010 refuses a direct constant pattern on a union, once per offending pattern. The two sites
-/// place it differently: an <c>is</c> test reports at the whole expression, a switch arm at its own
-/// pattern, so every scrutinee, expression and pattern here sits at a distinct offset.
+/// Every scrutinee, expression and pattern sits at a distinct offset, because an <c>is</c> test is refused at the whole
+/// expression and a switch arm at its own pattern.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class UnsupportedUnionPatternRefusalTests

@@ -15,13 +15,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Members of one name whose emitted C# parameters coincide because a slot left the C# type, or that leave a slot out
-/// beside a rival C# would choose among (runtime-dependent-values design, <em>Identity by value: overloads that differ
-/// only in a slot</em> and <em>a member C# would choose again</em>): each takes a name built from its own Mist
-/// signature, every reference spells that name, a constructor and an indexer take a marker instead, and a renamed slot
-/// of an abstract is implemented explicitly.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class OverloadNameEmissionTests
 {

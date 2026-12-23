@@ -1,6 +1,5 @@
-// Extracting or discarding a Result preserves its active payload's cleanup obligation
-// (specs/exceptions design, "Extracting or discarding a Result"); releasing that payload is the
-// compiler honouring the obligation, not silently ignoring a user's fallible cleanup.
+// Releasing a Result's payload is not silently ignoring a fallible cleanup: discarding a Result preserves the
+// cleanup its active payload owes (specs/exceptions Requirement 7.3).
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
@@ -15,9 +14,6 @@ public sealed class ResultDropEmitterTests
     private readonly LifetimeFragments f = new();
     private readonly ResultModel shapes = new();
 
-    /// <summary>
-    /// Linear and affine alike count only with a Drop, and the Result adds no obligation of its own.
-    /// </summary>
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("result-success")]

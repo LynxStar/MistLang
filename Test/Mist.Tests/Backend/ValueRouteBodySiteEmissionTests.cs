@@ -12,13 +12,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// The body sites runtime-dependent-values MIST-1373 binds each evaluate a capture whose initializer runs code exactly
-/// once, where the type is written: a typed foreach variable and a typed deconstruction before their operand, a with
-/// binding before its value, <c>default(T)</c> and the element type of an array creation or a stack allocation as the
-/// stamp's hidden value or else ahead of the node, and a method group with stated arguments ahead of the reference. A
-/// later node that reads a capture its own type does not hold reads the C# local the owner assigned. That local is
-/// read by a nested struct closing's factory too. An array with a length that runs code assigns it before the length.
-/// An expression lambda declares it inside its own body. A method group's delegate reads the value bound for that
-/// evaluation.
+/// once, where the type is written.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteBodySiteEmissionTests

@@ -15,8 +15,7 @@ namespace Mist.Tests.Backend;
 /// <summary>
 /// A location passed by reference whose path reaches a member through a value of a value-routed type keeps its place:
 /// the capture that member's access owns is evaluated outside it, once, after what C# evaluates before the location,
-/// never by wrapping the location (runtime-dependent-values <em>The value route</em>; MIST-2250). The owner here is a
-/// struct field reached through a class, as <c>c.P.X</c> is when <c>c</c> closes <c>Cl</c> with a capture.
+/// never by wrapping the location (runtime-dependent-values <em>The value route</em>; MIST-2250).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteLocationEmissionTests

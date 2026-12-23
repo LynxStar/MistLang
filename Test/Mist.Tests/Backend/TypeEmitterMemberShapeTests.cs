@@ -11,9 +11,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-// Member shapes a type body writes that C# spells differently from Mist: an interface method's
-// constraint clauses around its terminator or body, and a generic member C# cannot declare generically,
-// written once per instantiation under the name its call sites use.
+// C# declares neither a generic operator nor a union over type parameters, so such a member is written once per
+// instantiation under the name its call sites use.
 [Trait("Tier", "2")]
 public sealed class TypeEmitterMemberShapeTests
 {

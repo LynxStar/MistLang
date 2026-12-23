@@ -17,10 +17,7 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A conversion into a value-routed type, and an operator none of whose operands carries the slot, over hand-built
-/// declarations (runtime-dependent-values design, <em>Identity by value: conversions and nested types</em>): the static
-/// method that takes the slot values as hidden leading parameters, and the call a cast, an implicit conversion and an
-/// operator make with the values of the closing they convert to or found the operator through.
+/// The conversions and operators of a value-routed type that <see cref="OperatorMethods"/> emits as static methods.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ValueRouteConversionEmissionTests

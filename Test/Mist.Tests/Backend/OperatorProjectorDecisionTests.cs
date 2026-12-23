@@ -9,10 +9,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which public static members of a CLR type <see cref="OperatorProjector"/> turns into Mist operators
-/// and conversions. The oracle is the C# declaration each fixture member was written as: the
-/// compiler names <c>operator -(a)</c> <c>op_UnaryNegation</c> and <c>operator -(a, b)</c>
-/// <c>op_Subtraction</c>, so each expected kind and arity is read off the declaration, never off the map.
+/// The oracle is the C# declaration each fixture member was written as: the compiler names <c>operator -(a)</c>
+/// <c>op_UnaryNegation</c> and <c>operator -(a, b)</c> <c>op_Subtraction</c>, so each expected kind and arity is read
+/// off the declaration, never off the projector's map.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OperatorProjectorDecisionTests
@@ -69,7 +68,6 @@ public sealed class OperatorProjectorDecisionTests
     {
         var owner = Project<Guarded>(out _);
 
-        // + returns, and - takes, a type no shell or well-known entry names; * resolves throughout.
         var kept = Assert.Single(owner.OperatorsList);
         Assert.Equal(OperatorKind.Star, kept.Kind);
     }
@@ -79,8 +77,6 @@ public sealed class OperatorProjectorDecisionTests
     {
         var owner = Project<Guarded>(out var built);
 
-        // One conversion targets, and one takes, a type no shell or well-known entry names; the
-        // conversion to int resolves throughout.
         var kept = Assert.Single(owner.CastOperatorsList);
         Assert.Same(built.Type("Int32"), kept.TargetType);
     }

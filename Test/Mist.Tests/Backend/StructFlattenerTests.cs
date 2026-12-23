@@ -10,11 +10,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The decisions <see cref="StructFlattener"/> makes while folding a struct's ancestors into it:
-/// which inherited members survive, how they are re-spelled for the absorbing struct, and when the
-/// chain is refused. Every struct is hand-built, so nothing upstream of the backend runs.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class StructFlattenerTests
 {

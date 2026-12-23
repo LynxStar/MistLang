@@ -1,5 +1,3 @@
-// which Standard declarations the backend supplies rather than emits.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;

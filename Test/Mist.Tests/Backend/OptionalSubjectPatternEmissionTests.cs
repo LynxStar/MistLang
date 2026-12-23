@@ -5,10 +5,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// An optional naming its subject's own type holds every value the subject can, absence included. C# has no
-/// nullable type pattern, so the test is spelled as the binding it always is.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class OptionalSubjectPatternEmissionTests
 {

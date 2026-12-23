@@ -1,7 +1,3 @@
-// the shape of the task-combinator runtime, and of a call whose result is discarded.
-// The wrappers exist to supply the declared shape, so where nothing observes it -- a statement-position
-// await -- the CLR call is written directly and no wrapper is owed.
-
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;

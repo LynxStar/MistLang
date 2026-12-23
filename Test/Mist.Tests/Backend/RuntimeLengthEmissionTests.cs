@@ -10,9 +10,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A test against an array closing whose length is known only when the program runs, emitted through the
-/// body emitter's pattern chain: the length is compared beside the pattern through the binding, or a
-/// temporary where nothing is bound (runtime-dependent-values Requirement 9.2).
+/// A test against an array closing whose length is known only when the program runs (runtime-dependent-values
+/// Requirement 9.2).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RuntimeLengthEmissionTests

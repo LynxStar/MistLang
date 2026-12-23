@@ -11,14 +11,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Which type parameters <see cref="SlotSensitivity"/> marks, one reason at a time over hand-built bodies and
-/// closings (runtime-dependent-values design, <em>A closing as a type argument</em>): each reason, each form
-/// of the test exemption, a Mist generic a test compares by value whether written or filled, a CLR container and a
-/// CLR generic, forwarding through two declarations, through a base or an implemented abstract and from an
-/// abstract's method slot to the method answering it, the three reasons judged at a closing, and a declaration that
-/// only holds, passes and calls through its parameter.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotSensitivityDecisionTests
 {

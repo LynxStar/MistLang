@@ -41,7 +41,7 @@ internal static class UnprovenConversion
         }
 
         if(throughOperator && (Operators(from, to, interner).Any(function => Converts(from, function.Parameter, interner))
-            || (from is EnumType { UnderlyingType: { } underlying } && !EmittedType.IsForeign(from) && Converts(underlying, to, interner))))
+            || (EnumClosings.Underlying(from) is { } underlying && !EmittedType.IsForeign(from) && Converts(underlying, to, interner))))
         {
             return true;
         }
@@ -104,7 +104,7 @@ internal static class UnprovenConversion
             return MayReachBetweenForeign(from, to, interner);
         }
 
-        return (EmittedType.IsForeign(to) && (from is IFunctionType || (from is ITupleType or EnumType && EmittedType.Definition(to) is AbstractType)))
+        return (EmittedType.IsForeign(to) && (from is IFunctionType || ((from is ITupleType || EnumClosings.Declared(from) is not null) && EmittedType.Definition(to) is AbstractType)))
             || ConversionRelation.Bases(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
     }
 
@@ -184,8 +184,8 @@ internal static class UnprovenConversion
         }
 
         return ConstantConversion.IntegerConstant(value) is { } constant
-            ? constant == 0 && target is EnumType
-            : IntegralConstant.IsIntegral(value.Type) && (target is EnumType || IntegralConstant.IsIntegral(target)) && IsConstant(value);
+            ? constant == 0 && EnumClosings.Declared(target) is not null
+            : IntegralConstant.IsIntegral(value.Type) && (EnumClosings.Declared(target) is not null || IntegralConstant.IsIntegral(target)) && IsConstant(value);
     }
 
     private static bool IsConstant(Expression value)
@@ -199,7 +199,7 @@ internal static class UnprovenConversion
             ResultIdentityExpression identity => IsConstant(identity.Operand),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
             BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
-            CastExpression { IsConditional: false } cast => (cast.TargetType is EnumType ? EmittedType.IsForeign(cast.TargetType) : IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
+            CastExpression { IsConditional: false } cast => (EnumClosings.Declared(cast.TargetType) is not null ? EmittedType.IsForeign(cast.TargetType) : IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
             MemberAccessExpression { IsConditional: false, Member: EnumMemberResult } => EmittedType.IsForeign(value.Type),
             FieldReferenceExpression { Field: var field } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
             MemberAccessExpression { Member: FieldResult { Field: var field } } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,

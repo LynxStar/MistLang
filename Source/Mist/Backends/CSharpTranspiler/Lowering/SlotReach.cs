@@ -39,13 +39,13 @@ internal sealed class SlotReach : IDisposable
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
-    private readonly IReadOnlyList<(TypeParameter Parameter, string Source)> defaults;
+    private readonly IReadOnlyList<(IMistType Passed, string Source)> defaults;
     private readonly bool every;
     private readonly string site;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
-        IReadOnlyList<(TypeParameter Parameter, string Source)>? defaults = null)
+        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null)
     {
         enclosing = current;
         this.sources = sources;
@@ -122,6 +122,7 @@ internal sealed class SlotReach : IDisposable
             .OfType<IMistType>()
             .Concat(grouped.OfType<TypeReferenceExpression>().Select(reference => reference.ReferencedType))
             .Concat(grouped.OfType<FunctionReferenceExpression>().SelectMany(group => group.TypeArguments))
+            .Concat(grouped.Select(node => OwnClosing(node, owner)).OfType<IMistType>())
             .SelectMany(type => copied ? TypeParameterReach.Collect(type).Concat(TypeParameterReach.Collect(TypeNameEmitter.Closed(type))) : TypeParameterReach.Collect(type))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
@@ -153,6 +154,19 @@ internal sealed class SlotReach : IDisposable
         };
 
         return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && SlotRoutes.Carried(declaring).Count > 0;
+    }
+
+    private static IMistType? OwnClosing(object node, StructType owner)
+    {
+        var (method, receiver, selected) = node switch
+        {
+            InvocationExpression call => (call.Method, Operands.ReceiverOf(call), call.DefaultClosing),
+            FunctionReferenceExpression group => (group.Method, group.Receiver, group.DefaultClosing),
+            _ => (null, null, null),
+        };
+
+        return method is not null && QualifiedCall.OnSelf(receiver) && AbstractDispatch.Dispatched(method)
+            && AbstractDispatch.Answer(method, owner, receiver) is null ? AbstractDispatch.Closing(method, receiver: null, owner, selected) : null;
     }
 
     private static bool IsSupplied(TypeParameter slot)
@@ -260,7 +274,10 @@ internal sealed class SlotReach : IDisposable
     public static IDisposable? OfConverted(StructType derived, string operand)
     {
         var sources = ClosingWitnesses.Stored(derived).ToDictionary(slot => slot, string? (slot) => $"{operand}.{SlotRoutes.Hidden(slot)}", (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the conversion to an absorbed struct");
+        var defaults = DefaultWitnesses.Stored(derived).Select(parameter => ((IMistType)parameter, $"{operand}.{DefaultConstraintWitness.Name(parameter)}")).ToList();
+        var factories = ConstructorWitnesses.Stored(derived).Select(factory => (factory, $"{operand}.{ConstructorWitnesses.Name(factory)}")).ToList();
+        return sources.Count == 0 && defaults.Count == 0 && factories.Count == 0 ? null
+            : new SlotReach(sources, every: false, "the conversion to an absorbed struct", factories, defaults);
     }
 
     public static IDisposable OfAttributeArgument()
@@ -334,7 +351,7 @@ internal sealed class SlotReach : IDisposable
             factories, defaults);
     }
 
-    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(TypeParameter, string)> Defaults) Restated(
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults) Restated(
         MemberType declaring, StructType absorbing, ConstructedType? closing)
     {
         return declaring is StructType ancestor && closing is not null
@@ -374,13 +391,13 @@ internal sealed class SlotReach : IDisposable
         return null;
     }
 
-    public static string? Default(TypeParameter parameter)
+    public static string? Default(IMistType type)
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
             foreach(var (held, source) in reach.defaults)
             {
-                if(ReferenceEquals(held, parameter))
+                if(ReferenceEquals(held, type) || (held is not TypeParameter && ConversionRelation.IsIdentity(held, type)))
                 {
                     return source;
                 }
@@ -426,9 +443,9 @@ internal sealed class SlotReach : IDisposable
         var name = MistType.StripArity(method.Name);
 
         return OfSpecialized(
-            arguments, method.TypeParametersList,
-            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
-            TypeSubstitution.ForMethod(method, arguments),
+            arguments, UnionSpecialization.ParametersOf(method),
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(UnionSpecialization.ParametersOf(method))],
+            UnionSpecialization.Closing(method, arguments),
             $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
     }
 

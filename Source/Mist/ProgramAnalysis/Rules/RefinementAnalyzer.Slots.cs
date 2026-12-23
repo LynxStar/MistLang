@@ -137,6 +137,16 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
+        // C# converts a stored tuple's element by its type alone, so a proof of another constituent does not place it there.
+        private void NeedStored(FactState state, Expression element, UnionType slot, Expression at)
+        {
+            var selected = PlainConstituent.Converted(element, slot);
+            var target = selected is not null && Considered(slot, element.Type, element).Exists(constituent => Meets(state, element, constituent, Reading.None, measured: null))
+                ? selected : slot;
+
+            NeedRefinement(state, element, target, at, onConstraint: null, measured: null, Reading.None, PlainEntry.Conversion);
+        }
+
         private static bool OwesElement(ElementRead read)
         {
             return (read.Conversion is { } conversion ? EntersRefined(conversion) : SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);

@@ -34,7 +34,7 @@ internal static class Stampability
             RefinedType => "it is a refinement, whose zero need not satisfy its predicate",
             TypeAlias alias => AliasWhyNot(alias, null, visiting),
             Newtype => "it is a newtype, neither a primitive nor a struct",
-            EnumType => "it is an enum, whose zero need not be a variant",
+            _ when EnumClosings.Declared(type) is not null => "it is an enum, whose zero need not be a variant",
             ITupleType tuple => tuple.ElementTypes.Select(element => WhyNot(element, visiting)).FirstOrDefault(reason => reason is not null),
             ConstructedType constructed when RefinementClosings.Slot(constructed) is var (parameter, argument)
                 => $"its slot '{parameter.Name}' is the refinement '{argument.Name}', which names no single value",

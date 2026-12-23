@@ -62,12 +62,18 @@ internal static partial class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
-    public static IReadOnlyList<(TypeParameter Parameter, string Source)> RestatedSources(ConcreteType declaring, ConstructedType closing)
+    public static IReadOnlyList<(IMistType Passed, string Source)> RestatedSources(ConcreteType declaring, ConstructedType closing)
     {
         var substitution = TypeSubstitution.ForReceiver(closing);
         return [.. Stored(declaring)
-            .Select(parameter => (Passed: TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)) as TypeParameter, Source: DefaultConstraintWitness.Name(parameter)))
-            .Where(witness => witness.Passed is not null).Select(witness => (witness.Passed!, witness.Source))];
+            .Select(parameter => (TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null)), DefaultConstraintWitness.Name(parameter)))];
+    }
+
+    public static string? RestatedSource(IMistType type)
+    {
+        return type is not TypeParameter
+            && TypeParameterReach.Collect(type).Any(parameter => DefaultConstraintWitness.Constrains(parameter) && SlotReach.Default(parameter) is null)
+            ? SlotReach.Default(type) : null;
     }
 
     internal static IEnumerable<TypeParameter> CallInputParameters(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
@@ -96,7 +102,8 @@ internal static partial class DefaultWitnesses
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
             .Select(argument => (string?)argument).ToList();
-        var namesCopy = TypeNameEmitter.SpecializedCallName(typeArguments, method.TypeParametersList, out _) is not null;
+        var (called, calledParameters) = ExtensionBlockEmitter.CallTypeArguments(method, typeArguments);
+        var namesCopy = TypeNameEmitter.SpecializedCallName(called, calledParameters, out _) is not null;
         var declared = method.TypeParametersList.Zip(typeArguments)
             .Where(pair => !namesCopy || SlotRoutes.IsValueRouted(pair.First)).ToList();
         var parameters = declared.ConvertAll(pair => pair.First);
@@ -400,7 +407,7 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null;
+        return RestatedSource(type) ?? (DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null);
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

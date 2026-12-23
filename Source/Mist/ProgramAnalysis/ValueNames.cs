@@ -13,8 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// What one body calls the value it is asked about, and whose value each name is. A place is storage inside the value,
 /// so storing to one changes the value, where storing to a local that merely refers to it does not. A local that is also
-/// given something else names the value only where <see cref="ValueFlow"/> finds it may still hold it. What a call returns
-/// names the value only when the body that runs returns it, or returns a reference to a place in it.
+/// given something else names the value only where <see cref="ValueFlow"/> finds it may still hold it, unless the local's
+/// own storage is what is asked about. What a call returns names the value only when the body that runs returns it, or
+/// returns a reference to a place in it.
 /// </summary>
 internal sealed class ValueNames
 {
@@ -203,7 +204,7 @@ internal sealed class ValueNames
 
     public bool IsTracked(LocalVariable local)
     {
-        return owners.ContainsKey(KeyOf(local));
+        return owners.ContainsKey(KeyOf(local)) && !(body is { IsPlace: true, Value: LocalVariable { IsRef: false } } && ReferenceEquals(KeyOf(local), KeyOf(body.Value)));
     }
 
     public T Under<T>(Func<LocalReferenceExpression, bool> held, Func<T> read)

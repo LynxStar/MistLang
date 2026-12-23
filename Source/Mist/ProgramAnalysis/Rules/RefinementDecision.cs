@@ -76,7 +76,7 @@ internal static class RefinementDecision
     private static bool Satisfied(Expression value, IMistType target, Admitted known, LiteralValue? literal, RealSet? real, TimeSpan matchLimit)
     {
         // An unknown enum can hold a value outside the signed interval domain, even when the predicate covers that whole domain.
-        if(known.IsEverything && Requirement.Unrefined(value.Type) is EnumType && Requirement.Refined(value.Type) is null)
+        if(known.IsEverything && EnumClosings.Declared(Requirement.Unrefined(value.Type)) is not null && Requirement.Refined(value.Type) is null)
         {
             return false;
         }

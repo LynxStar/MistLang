@@ -77,7 +77,7 @@ internal static class RespelledGroups
         }
 
         if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
-            && QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null)
+            && (QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null || AbstractDispatch.NamesConformersMember(method, restated, self)))
         {
             receiverType = OpenOwner(restated);
         }
@@ -254,10 +254,13 @@ internal static class RespelledGroups
             return UnsafeReach.ClosedOwner(declaring, receiverType);
         }
 
-        return declaring is ClassType && (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) is { } enclosing
-            && UnsafeReach.ClosedOwner(declaring, enclosing) is ConstructedType inherited
-            ? inherited
-            : OpenOwner(declaring);
+        var enclosing = BodyEmitter.EnclosingType ?? FieldReceiver.Emitting;
+        return enclosing switch
+        {
+            StructType absorbing when UnsafeReach.DerivesFrom(absorbing, declaring) => OpenOwner(absorbing),
+            not null when declaring is ClassType && UnsafeReach.ClosedOwner(declaring, enclosing) is ConstructedType inherited => inherited,
+            _ => OpenOwner(declaring),
+        };
     }
 
     internal static IMistType OpenOwner(MemberType owner)

@@ -94,7 +94,7 @@ public sealed class ClosingRestatedDefaultTests
         rivalled.BaseAbstractTypes.Insert(0, told);
         var copies = DefaultMemberDuplication.For(both, both.MethodsList);
 
-        using(DefaultMemberDuplication.Writing(copies[1]))
+        using(DefaultMemberDuplication.Writing(both, copies[1]))
         {
             Assert.Equal($"Size{Mark}Restated{Mark}Probe_ISized_Const_4", DefaultMemberDuplication.ClosingCallName(size, both));
         }

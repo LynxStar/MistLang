@@ -91,6 +91,21 @@ public sealed class ConformerOverloadLookupTests
         Assert.All(group.Methods, method => Assert.Null(method.DefaultClosing));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADefaultAStructAnswersAtItsOtherClosingNamesTheOneItIsLeftAtWhereTheClosingsDependOnValues(bool dependent)
+    {
+        shape.Contract.TypeParametersList[0].IsDependent = dependent;
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        structure.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var own = DeclarationFragments.Method(structure, "Pick", shape.Integer, shape.Integer);
+
+        var group = Resolve(structure, ([own], 0, []), ([shape.Slot], 1, [shape.OfInt]), ([shape.Slot], 1, [shape.OfText]));
+
+        Assert.Equal(dependent ? shape.OfText.FullyQualifiedName : null, group.Methods[^1].DefaultClosing?.FullyQualifiedName);
+    }
+
     private void AssertNames(IMistType closing, Method selected)
     {
         Assert.Same(shape.Slot, selected.DefaultDeclaration);

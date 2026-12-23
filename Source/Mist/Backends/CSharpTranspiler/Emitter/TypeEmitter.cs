@@ -414,7 +414,7 @@ internal static partial class TypeEmitter
                         }
                         else
                         {
-                            var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? generated
+                            var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? UnionSpecialization.Copied(generated, arguments)
                                 : inherited is { Explicit: false, GeneratedName: null } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
                                     ? AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method) : null;
                             if(forwarded is not null)
@@ -423,7 +423,7 @@ internal static partial class TypeEmitter
                             }
 
                             EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName is { } own ? UnionSpecialization.Copied(own, arguments) : null);
                         }
                     }
                 }

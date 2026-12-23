@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -127,6 +128,26 @@ internal sealed class DispatchedUnionDeclarations
         type.BaseAbstractTypes.Add(Contract);
         Register(type);
         return type;
+    }
+
+    public StructType StructDerivingFrom(StructType parent, string name)
+    {
+        var type = Struct(name);
+        type.Assembly = assembly;
+        type.Modifiers = Public;
+        type.BaseType = parent;
+        Register(type);
+        return type;
+    }
+
+    public void DefaultCallingSlot(string name)
+    {
+        var callee = new MethodReferenceExpression(Node(), Slot, [integer]);
+        Contract.MethodsList.Add(new Method(name, integer, [], Public)
+        {
+            DeclaringType = Contract,
+            Body = Returning(new InvocationExpression(Node(), callee, [Literal(integer, 5L)], integer, Slot, [integer])),
+        });
     }
 
     public ClassType Qualifying(string name)

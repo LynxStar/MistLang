@@ -249,6 +249,25 @@ public sealed class UnionSpecializationTests
         Assert.DoesNotContain("public int Run", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADerivedStructNamesEachCopyOfTheDefaultItTakesAndCallsItByThatName()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var conformer = declarations.StructDerivingFrom(declarations.ImplementingStruct("Taking"), "Deriving");
+        declarations.DefaultCallingSlot("Go");
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+
+        var lines = Lines(declarations.Emit(conformer)).ToList();
+
+        var copies = new[] { "Standard_Int32(int value)", "Probe_Hidden(Probe.Hidden value)" }
+            .Select(copy => Assert.Single(lines, line => line.Contains("__mistDefault", StringComparison.Ordinal) && line.EndsWith($"__{copy}", StringComparison.Ordinal))).ToList();
+        var called = copies[0].Split(' ').Single(word => word.StartsWith("__mistDefault", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.StartsWith("return", StringComparison.Ordinal) && line.Contains(called.Replace("(int", "(5", StringComparison.Ordinal), StringComparison.Ordinal));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData(false, false)]

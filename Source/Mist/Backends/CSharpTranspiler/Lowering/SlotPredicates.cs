@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -55,11 +56,22 @@ internal sealed class SlotPredicates : IDisposable
 
     public static (string Opening, string Closing)? Entering(object position, IMistType from)
     {
-        if(current?.refinements?.EnteredAs(position) is not var (constituent, slot))
+        return current?.refinements?.EnteredAs(position) is var (constituent, slot) ? Spelled(constituent, slot, from) : null;
+    }
+
+    public static string? EnteringPresent(Expression optional, IMistType payload, string read)
+    {
+        if(current?.refinements?.PresentEnteredAs(optional) is not var (constituent, slot))
         {
             return null;
         }
 
+        var (opening, closing) = Spelled(constituent, slot, payload);
+        return $"(({TypeNameEmitter.Emit(slot)})({opening}{read}{closing}))";
+    }
+
+    private static (string Opening, string Closing) Spelled(IMistType constituent, IMistType slot, IMistType from)
+    {
         var factory = UnionEntry.Factory(constituent, slot);
         var spelled = TypeNameEmitter.EmitUnannotated(constituent);
         return (factory is not null && TypeNameEmitter.EmitUnannotated(from) == spelled ? $"{factory}(" : $"{factory}(({spelled})", ")");

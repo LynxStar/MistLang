@@ -83,6 +83,31 @@ public sealed class RecordedUnionEntryTests
         Assert.Equal((null, null), Judged(target, root));
     }
 
+    [Theory]
+    [InlineData("Int32", "Small, Int64, Void", null, "Int64")]
+    [InlineData("Small", "Small, Int64, Void", null, null)]
+    [InlineData("Int32", "String, Int64, Void", null, null)]
+    [InlineData("Int32", "Small, Single, Decimal, Void", "MIST0272", null)]
+    public void AnOptionalsPresentValueIsProvenAsTheValueItselfIs(string payload, string target, string? refused, string? expected)
+    {
+        var optional = HandBuiltRefinements.Local(Union(Named(payload), h.Built.Type("Void")), "q");
+        var union = Union([.. target.Split(", ").Select(Named)]);
+        var cast = new CastExpression(HandBuiltModel.Node(), optional, union, [], union);
+        var literal = new TupleLiteralExpression(
+            HandBuiltModel.Node(), [optional, h.Literal(1L)], [null, null], h.Built.Interner.GetOrCreateTupleType([optional.Type, h.Int]));
+
+        foreach(var statement in new Statement[]
+        {
+            HandBuiltRefinements.Need(optional, union),
+            HandBuiltRefinements.Evaluate(cast),
+            HandBuiltRefinements.Need(literal, h.Built.Interner.GetOrCreateTupleType([union, h.Int])),
+        })
+        {
+            var (number, refinements) = Analyzed(new SourceRoot(statement, null, MistAssembly.Synthetic, Member: null));
+            Assert.Equal((refused, expected), (number, refinements.PresentEnteredAs(optional)?.Constituent.Name));
+        }
+    }
+
     private BinaryExpression Added(Expression left, Expression right, IMistType taken, IMistType? takenLeft = null)
     {
         IMistType[] parameters = [takenLeft ?? left.Type, taken];
@@ -122,10 +147,16 @@ public sealed class RecordedUnionEntryTests
 
     private (string? Refused, string? Entered) Judged(object position, SourceRoot root)
     {
+        var (refused, refinements) = Analyzed(root);
+        return (refused, refinements.EnteredAs(position)?.Constituent.Name);
+    }
+
+    private (string? Refused, SlotRefinements Refinements) Analyzed(SourceRoot root)
+    {
         var diagnostics = new DiagnosticBag();
         var analyzer = new RefinementAnalyzer();
         var context = h.Built.Context(analyzer, diagnostics, [root]);
         analyzer.Analyze(context);
-        return (diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value, context.Refinements.EnteredAs(position)?.Constituent.Name);
+        return (diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value, context.Refinements);
     }
 }

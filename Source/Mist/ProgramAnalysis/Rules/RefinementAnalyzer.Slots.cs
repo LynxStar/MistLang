@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -233,6 +235,36 @@ internal sealed partial class RefinementAnalyzer
             Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable)
         {
             public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
+        }
+
+        // Where C# converts the value by itself it can select a refined constituent other than the one proven.
+        private void EnterProven(
+            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, object? position)
+        {
+            if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
+            {
+                return;
+            }
+
+            var converted = PlainConstituent.Converted(value, union);
+            if(converted is not null && (Requirement.Refined(converted) is null || meets(converted)))
+            {
+                return;
+            }
+
+            var proven = considered.Where(meets).ToList();
+            if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
+            {
+                context.Refinements.Enter(position ?? value, entered, target);
+            }
+
+            bool meets(IMistType constituent)
+            {
+                var known = Known(state, value);
+                var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
+                return ProveRefinement(state, value, constituent, reading, measured) is Proven
+                    || AnySatisfied(known, [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
+            }
         }
     }
 }

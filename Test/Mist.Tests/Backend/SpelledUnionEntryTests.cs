@@ -86,6 +86,19 @@ public sealed class SpelledUnionEntryTests
         Assert.Equal("x = ((byte)x) + (r)", Entering(compound, null));
     }
 
+    [Fact]
+    public void AnOptionalsPresentValueIsCastToTheConstituentAnalysisNamed()
+    {
+        var missing = h.Built.Type("Void");
+        var union = new UnionType([small, h.Built.Type("Byte"), missing]);
+        var optional = HandBuiltRefinements.Local(new UnionType([h.Int, missing]), "q");
+        var cast = new CastExpression(HandBuiltModel.Node(), optional, union, [], union);
+        refinements.EnterPresent(optional, h.Built.Type("Byte"), union);
+
+        Assert.Matches(@"^\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)$", Entering(optional, union));
+        Assert.Matches(@"^\(\(Union_Byte_Int32_Void\)\(\(q is \{ \} (\w+) \? \(\(Union_Byte_Int32_Void\)\(\(\(byte\)\1\)\)\) : \S+\.Instance\)\)\)$", Entering(cast, null));
+    }
+
     private string Entering(Expression value, IMistType? slot)
     {
         using var entries = SlotPredicates.Enter(refinements);

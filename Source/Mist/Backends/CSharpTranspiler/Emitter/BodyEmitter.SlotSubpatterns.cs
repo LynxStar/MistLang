@@ -30,9 +30,15 @@ internal static partial class BodyEmitter
         return node switch
         {
             PropertyPattern property => property.Subpatterns.Any(subpattern => ReadsClosing(property, subpattern)),
-            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || UnsafeReach.Refuses(list),
+            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || HasNoListShape(list) || UnsafeReach.Refuses(list),
             _ => false,
         };
+    }
+
+    // C# matches a list pattern against a type whose count and indexer it finds by name, which neither `dynamic` nor a nominal base offers.
+    private static bool HasNoListShape(ListPattern list)
+    {
+        return DynamicOperands.Spells(list.NarrowedType) || BaseMembers.PatternReads(list).Any();
     }
 
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
@@ -308,7 +314,7 @@ internal static partial class BodyEmitter
 
     private static void EmitListByClosing(ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(PatternCalls.CountOf(list) is null && sharedReads?.Shares(list) != true)
+        if(PatternCalls.CountOf(list) is null && sharedReads?.Shares(list) != true && (!DynamicOperands.Spells(list.NarrowedType) || AlwaysHolds(list, list.NarrowedType)))
         {
             writer.Append("{ }");
             return;

@@ -156,11 +156,13 @@ public sealed class ReceiverReleaseEmissionTests
     [InlineData("or", true)]
     [InlineData("var or", true)]
     [InlineData("not (not or)", true)]
+    [InlineData("var call", true)]
+    [InlineData("call", true)]
     public void ASuspendingConditionCopiesOutOnlyTheBindingsItsBranchNamesAndItsMatchAssigns(string shape, bool named)
     {
         var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
         var binding = f.Local("n", f.Int32);
-        Pattern pattern = shape == "var or"
+        Pattern pattern = shape is "var or" or "var call"
             ? new CatchAllPattern(HandBuiltModel.Node(), f.Int32, binding)
             : new TypeTestPattern(HandBuiltModel.Node(), f.Int32, binding);
         var test = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), pattern, f.Boolean);
@@ -169,6 +171,7 @@ public sealed class ReceiverReleaseEmissionTests
         {
             "not" => Not(test),
             "not (not or)" => Not(Or(Not(test), other)),
+            "call" or "var call" => f.Call(new Method("Yes", f.Boolean, [new Parameter("b", f.Boolean)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, test),
             _ => Or(test, other),
         };
         var pending = Run(Drop(f.Local("pending", f.Task)));
@@ -178,7 +181,7 @@ public sealed class ReceiverReleaseEmissionTests
 
         AssertInOrder(emitted, "Sink.MakeLease()", "__e1 = true;", ".Drop();", "if (__e1)", "await pending");
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
-        var assigned = named && shape != "or";
+        var assigned = named && shape is not ("or" or "call");
         Assert.Equal(named, emitted.Contains(assigned ? "int n = default!;" : "int n;", StringComparison.Ordinal));
         Assert.Equal(assigned, emitted.Contains("\nn = __e", StringComparison.Ordinal));
     }

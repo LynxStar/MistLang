@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -48,6 +49,37 @@ public sealed class RefLocalReceiverScopeTests
     public void AFieldOfAClassReceiverLeavesTheRefLocalUnscoped(string source)
     {
         AssertScoped(Source(source, HandBuiltModel.Class("Owner")), scoped: false);
+    }
+
+    [Theory]
+    [InlineData("method", false)]
+    [InlineData("method", true)]
+    [InlineData("property", false)]
+    [InlineData("property", true)]
+    [InlineData("indexer", false)]
+    [InlineData("indexer", true)]
+    public void OnlyAnImportedMemberMayLendTheStorageOfAStructLocal(string member, bool isImported)
+    {
+        var modifiers = new MemberModifiers { IsRef = true, IsClrProjected = isImported };
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var box = Local("box", inner);
+        Expression lent = member switch
+        {
+            "method" => Call(new Method("Slot", frames.Integer, [], modifiers) { DeclaringType = inner }, Ref(box), 0),
+            "property" => new MemberAccessExpression(HandBuiltModel.Node(), Ref(box), "First", frames.Integer,
+                member: new PropertyResult(new Property("First", frames.Integer, modifiers) { DeclaringType = inner }, inner, [])),
+            _ => new IndexExpression(HandBuiltModel.Node(), Ref(box), HandBuiltModel.Literal(frames.Integer, 0L), frames.Integer)
+            {
+                Indexer = new Indexer(frames.Integer, [new Parameter("i", frames.Integer)], modifiers) { DeclaringType = inner },
+            },
+        };
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), lent);
+
+        var scopes = RefLocalScopes.Of(HandBuiltModel.Block(
+            Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true))), HandBuiltModel.Block(Declare(box, null), rebind)));
+
+        Assert.Equal(isImported, scopes.OutlivesSource(rebind));
+        Assert.False(scopes.RequiresScoped(alias));
     }
 
     private void AssertScoped((Expression Source, Statement[] Before) rebound, bool scoped)

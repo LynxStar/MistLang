@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -134,10 +135,11 @@ internal sealed class RefLocalScopes
                 => ValueDepth(access.Receiver),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver, receiver),
-            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false } } access
-                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver),
+            MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) && !LendsOtherStorage(property, property.Modifiers) => Depth(access.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
-            IndexExpression { Indexer.Modifiers.IsRef: true } index when OwnedTypes.IsValueHolder(index.Receiver.Type) => Depth(index.Receiver),
+            IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
+                when OwnedTypes.IsValueHolder(index.Receiver.Type) && !LendsOtherStorage(indexer, indexer.Modifiers) => Depth(index.Receiver),
             InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
             ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand, receiver),
             _ => 0,
@@ -187,11 +189,21 @@ internal sealed class RefLocalScopes
             null => 0,
             _ when call.Signature is { Modifiers.IsRef: true, ClrReceiver: { IsRef: true } taken }
                 => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
-            { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
+            { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } lender
+                && !LendsOtherStorage(lender, lender.Modifiers) => Depth(receiver),
             _ => ValueDepth(receiver),
         };
 
         return Math.Max(depth, LentDepth(call.Arguments, call.Parameters, MethodScope));
+    }
+
+    /// <summary>
+    /// MIST0268 keeps a Mist struct's member from returning the receiver's own storage, so what it lends outlives the
+    /// receiver. A .NET member marked <c>UnscopedRef</c> may return it, and the projection does not record the mark.
+    /// </summary>
+    private static bool LendsOtherStorage(object member, MemberModifiers modifiers)
+    {
+        return modifiers.IsRef && !ForeignMembers.Is(member);
     }
 
     private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int receiver = 0)

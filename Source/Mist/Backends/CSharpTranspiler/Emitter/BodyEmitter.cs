@@ -429,8 +429,9 @@ internal static partial class BodyEmitter
     /// awaits a call where it stands, so it gets here only with a task it asked for, by the functor or a block, and
     /// <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
-    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression discarded, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var task = EndedValues.Owed(discarded);
         var name = TemporaryName();
         var (held, type) = (name, task.Type);
 
@@ -1341,6 +1342,11 @@ internal static partial class BodyEmitter
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
+            case CastExpression { Operator: null, IsConditional: false } cast when IsDecomposed(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => $"(({TypeNameEmitter.Emit(cast.Type)}){RenderDecomposed(cast.Operand, cast.Type, diagnostics)})", diagnostics));
+                break;
+
             case CastExpression { ParameterType: null, Operand: not TupleLiteralExpression { UnionEntry: not null } } cast
                 when UnionEntry.Factory(cast.Operand.Type, cast.Type) is { } entry && EnteringBase(cast.Operand.Type, cast.Type) is null:
                 writer.Append($"{entry}({Render(cast.Operand, diagnostics)})");
@@ -1411,6 +1417,10 @@ internal static partial class BodyEmitter
 
             case AssignmentExpression assignment when LifetimeLowering.Active.Replaces(assignment, out var oldOwner):
                 EmitReplacingAssignment(assignment, oldOwner, writer, diagnostics);
+                break;
+
+            case AssignmentExpression assignment when UnsafeReach.ConditionalAssignment(assignment, diagnostics) is { } selected:
+                writer.Append(selected);
                 break;
 
             case AssignmentExpression assignment:

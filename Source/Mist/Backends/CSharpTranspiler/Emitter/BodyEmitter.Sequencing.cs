@@ -119,7 +119,7 @@ internal static partial class BodyEmitter
                 EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
                 writer.Append(")");
             }
-            else if(lead is null && (ReturnedLoanCall(value) is not null || WritesNatively(value)))
+            else if(lead is null && (value is LambdaExpression || ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {
                 EmitDiscardedExpression(value, writer, diagnostics);
             }
@@ -218,7 +218,8 @@ internal static partial class BodyEmitter
 
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
+                hoisting.Bind(step.Expression, payload, isLocation);
                 continue;
             }
 
@@ -336,9 +337,8 @@ internal static partial class BodyEmitter
 
             if(step.Argument is { } argument)
             {
-                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(step.Expression, parameter.Type, function)
-                    ? UnitResultSlots.Function(function)
-                    : TypeNameEmitter.EmitInferable(argument.Type);
+                var type = argument.Parameter is { } parameter && UnitResultSlots.Slot(parameter.Type, argument.Type) is { } unit
+                    ? unit : TypeNameEmitter.EmitInferable(argument.Type);
                 writer.Write($"{type} {temporary} = ");
                 EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
                 writer.Append(";");
@@ -461,6 +461,13 @@ internal static partial class BodyEmitter
         {
             EmitSequenced(owner, "_ = ", writer, diagnostics);
             using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [owner] = holder.Temp });
+            return RenderDirectLocation(source, diagnostics, replayStable: true);
+        }
+
+        if(HeldSelection(source) is { } selected && NeedsResumableSelection(selected))
+        {
+            var location = PrepareSelectedLocation(selected, writer, diagnostics);
+            using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [selected] = location });
             return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 

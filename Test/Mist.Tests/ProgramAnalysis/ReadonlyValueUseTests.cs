@@ -342,6 +342,60 @@ public sealed class ReadonlyValueUseTests
     }
 
     [Theory]
+    [InlineData("method group", true)]
+    [InlineData("method group", false)]
+    [InlineData("method group with no receiver written", true)]
+    [InlineData("method group taken by another method", true)]
+    [InlineData("method group taken by another method", false)]
+    [InlineData("property pattern", true)]
+    [InlineData("property pattern", false)]
+    [InlineData("property pattern in a switch", true)]
+    [InlineData("list pattern", true)]
+    [InlineData("list pattern", false)]
+    [InlineData("index from the end", true)]
+    [InlineData("index from the end", false)]
+    [InlineData("foreach", true)]
+    [InlineData("foreach", false)]
+    public void ConstructorMayNotChangeWhatItStoredWhereNoCallIsWritten(string shape, bool refused)
+    {
+        var truth = OwnedSlotFragments.Class("Truth", default);
+        var steps = OwnedSlotFragments.Class("Steps", default);
+        var other = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
+        var me = new ThisExpression(Node(), f.Holder);
+        var changes = Block(Do(f.Clearing(Static(refused ? f.Kept : other))), Give(f.Number(1)));
+        var visit = f.Define(f.Holder, "Visit", f.Int32, isStatic: false, [], _ => [.. changes.Statements]);
+        var size = new Property("Size", f.Int32, DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = changes } };
+        var indexer = new Indexer(f.Int32, [new Parameter("index", f.Int32, default)], DeclarationFragments.Public) { DeclaringType = f.Holder, Getter = new PropertyAccessor { Body = Block(Give(f.Number(1))) } };
+        var one = new ComparisonPattern(Node(), f.Int32, ComparisonKind.Equal, f.Number(1));
+        var reading = new PropertyPattern(Node(), f.Holder, [new PropertySubpattern(Node(), size.Name, one, f.Int32, new PropertyResult(size, f.Holder, []))]);
+
+        Statement taken(Expression? receiver)
+        {
+            return Do(new FunctionReferenceExpression(Node(), receiver, visit, new FunctionType([], f.Int32)));
+        }
+
+        var runs = shape switch
+        {
+            "method group" => taken(me),
+            "method group with no receiver written" => taken(null),
+            "method group taken by another method" => Do(OnThis(f.Define(f.Holder, "Outer", f.Void, isStatic: false, [], _ => [taken(me)]))),
+            "property pattern" => Do(new IsPatternExpression(Node(), me, reading, truth)),
+            "property pattern in a switch" => Do(new SwitchExpression(Node(), me, [new SwitchArm(Node(), reading, null, f.Number(1))], f.Int32)),
+            "list pattern" => Do(new IsPatternExpression(Node(), me, new ListPattern(Node(), [new ListPatternElement(one, IsSlice: false, f.Int32)], f.Holder) { Reads = new CountedIndexer(indexer, f.Int32, size) }, truth)),
+            "index from the end" => Do(new IndexExpression(Node(), me, f.Number(1), f.Int32) { FromEnd = new CountedIndexer(indexer, f.Int32, size) }),
+            _ => new ForEachStatement(Named("item", f.Int32), me, Block())
+            {
+                GetEnumerator = f.Define(f.Holder, "GetEnumerator", steps, isStatic: false, [], _ => [changes.Statements[0], Give(New(steps))]),
+                MoveNext = f.Define(steps, "MoveNext", truth, isStatic: false, [], _ => [Give(New(truth))]),
+            },
+        };
+
+        _ = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), runs], isReadonly: true);
+
+        Assert.Equal(refused ? ["MIST0710"] : [], f.Analyze(steps, truth).Select(refusal => refusal.Number.Value));
+    }
+
+    [Theory]
     [InlineData("context a method stores", true)]
     [InlineData("context a method stores, set by another method", true)]
     [InlineData("context a method returns", true)]

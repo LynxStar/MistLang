@@ -39,7 +39,14 @@ internal sealed partial class HandlingCheck(object member, IReadOnlyList<object>
 
     private IEnumerable<HandlingUse> At(object node)
     {
-        return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(values.CallsAt(node).SelectMany(called => Passes(called, node as Expression)).Select(use => node is Expression call ? use with { Site = call.Node } : use));
+        return Changes(node).Concat(Stores(node)).Concat(References(node)).Concat(ImpliedChanges(node))
+            .Concat(values.CallsAt(node).SelectMany(called => Passes(called, node as Expression)).Select(use => node is Expression call ? use with { Site = call.Node } : use));
+    }
+
+    private IEnumerable<HandlingUse> ImpliedChanges(object node)
+    {
+        return values.ImpliedCalls(node).Where(HeldValues.IsOnOwnInstance).SelectMany(called => ChangesInstance(called, node as Expression))
+            .Select(use => use with { At = SiteOf(node, use.Value), Site = SiteOf(node, use.Value) });
     }
 
     /// <summary>

@@ -26,12 +26,8 @@ internal sealed class InvocationExpression(
 
     /// <summary>
     /// Which overload the arguments selected. Null when the callee was not a method group at all --
-    /// invoking a delegate or func value resolves no member.
-    /// <para>
-    /// Nothing under Source/ reads this. It is recorded because emission re-writes the call as source
-    /// spelled it and lets Roslyn resolve it again, so without it no test could tell a correct
-    /// selection from no selection followed by a lucky one.
-    /// </para>
+    /// invoking a delegate or func value resolves no member. Recorded so that analysis and emission read
+    /// the binder's selection instead of resolving the call again.
     /// </summary>
     public Method? Method { get; } = method;
 

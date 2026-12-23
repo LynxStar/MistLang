@@ -17,7 +17,7 @@ namespace Mist.ProgramModel;
 /// operator or conversion is the emitter's own arithmetic on the values it reads, so nothing reaches .NET there. Foreign is
 /// read from the member and its declaring type, never from a parameter's missing declaration node: a specialized or
 /// expanded Mist parameter has none either. An element indexer names a Storage_Location, not a call, so it is never
-/// foreign. The binder, Stage 5 and the backend all ask here.
+/// foreign.
 /// </summary>
 internal static class ForeignMembers
 {

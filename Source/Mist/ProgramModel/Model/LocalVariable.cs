@@ -7,9 +7,6 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model;
 
-/// <summary>
-/// A local or parameter introduced within a body.
-/// </summary>
 internal class LocalVariable(string name, IMistType type)
 {
     public string Name { get; } = name;
@@ -29,9 +26,9 @@ internal class LocalVariable(string name, IMistType type)
     public bool IsIterationVariable { get; init; }
 
     /// <summary>
-    /// The tier the binding was declared at. Every tier erases at emission, but <c>owned</c> is read
-    /// before that: it is what obliges an incoming value to be independent, and so decides whether a
-    /// clone is inserted. See <see cref="Construction.Binding.OwnedProvenance"/>.
+    /// Every tier erases at emission, but <c>owned</c> is read before that: it is what obliges an
+    /// incoming value to be independent, and so decides whether a clone is inserted. See
+    /// <see cref="Construction.Binding.OwnedProvenance"/>.
     /// </summary>
     public OwnershipKind Ownership { get; init; }
 
@@ -44,10 +41,8 @@ internal class LocalVariable(string name, IMistType type)
     public SyntaxNode? DeclarationNode { get; init; }
 
     /// <summary>
-    /// The <c>readonly</c> modifier as written. The backend reads it only PAIRED with
-    /// <see cref="IsRef"/>, which is Mist's <c>readonly ref</c> -- an alias the referent cannot be
-    /// written through. On a non-ref local it is recorded and unread, since what a readonly binding
-    /// then forbids is readonly-locals-and-blocks' question rather than this one's.
+    /// The <c>readonly</c> modifier as written. PAIRED with <see cref="IsRef"/> it is Mist's
+    /// <c>readonly ref</c> -- an alias the referent cannot be written through.
     /// </summary>
     public bool IsReadonly { get; init; }
 
@@ -71,9 +66,8 @@ internal class LocalVariable(string name, IMistType type)
 
     /// <summary>
     /// The name stands for an ambient value, a <c>with</c> clause's or a named <c>with</c> declaration's.
-    /// Recorded because nothing else tells a clause's local from an ordinary one, and structured-context
-    /// Requirements 4.1 and 7.5 make such a name unassignable: a second value under it would no longer
-    /// be the one a callee reads.
+    /// Structured-context Requirements 4.1 and 7.5 make such a name unassignable: a second value under it
+    /// would no longer be the one a callee reads.
     /// </summary>
     public bool IsContextBound { get; init; }
 

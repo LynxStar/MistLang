@@ -28,34 +28,17 @@ internal static class ParameterEmitter
         foreach(var parameter in parameters)
         {
             var type = erased?.GetValueOrDefault(parameter) ?? SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
-            var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(AsyncLentLocations.TakesCell(method, parameter))
             {
                 AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
-                type = BodyEmitter.AsyncLoanProjection.Of(method, parameter)?.Type() ?? AsyncLentLocations.CellType(type);
-                passing = "";
             }
-            else if(!isIndexer)
+            else if(!isIndexer && BorrowMarker.Name(parameter, method) is { } marker)
             {
-                if(BorrowMarker.Name(parameter, method) is { } marker)
-                {
-                    BorrowMarker.Used = true;
-                    parts.Add($"{BorrowMarker.Type} {marker}");
-                }
-
-                if(BorrowedCarrier.PassesLoan(parameter, method))
-                {
-                    type = GenericReadonlyLoan.Applies(parameter, method)
-                        ? GenericReadonlyLoan.Type(parameter.Type)
-                        : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
-                    passing = GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ";
-                }
-                else if(ArgumentKeywords.BorrowsByRef(parameter, method))
-                {
-                    passing = "scoped ref ";
-                }
+                BorrowMarker.Used = true;
+                parts.Add($"{BorrowMarker.Type} {marker}");
             }
 
+            (var passing, type) = Passed(parameter, method, type, isIndexer);
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + (erased?.ContainsKey(parameter) == true ? "" : Collects(parameter, collects))
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
@@ -66,6 +49,43 @@ internal static class ParameterEmitter
         }
 
         return string.Join(", ", parts);
+    }
+
+    public static IReadOnlyList<string> Signature(Method method)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        using var signing = TypeNameEmitter.Signing();
+        var parts = new List<string>(method.ParametersList.Count);
+        foreach(var parameter in method.ParametersList)
+        {
+            if(BorrowMarker.Name(parameter, method) is not null)
+            {
+                parts.Add(BorrowMarker.Type);
+            }
+
+            var (passing, type) = Passed(parameter, method, SpelledType(parameter, slotDeclaresNullable: false), isIndexer: false);
+            parts.Add(passing.Contains("ref ", StringComparison.Ordinal) ? $"ref {type}" : type);
+        }
+
+        return parts;
+    }
+
+    private static (string Passing, string Type) Passed(Parameter parameter, Method? method, string type, bool isIndexer)
+    {
+        if(AsyncLentLocations.TakesCell(method, parameter))
+        {
+            return ("", BodyEmitter.AsyncLoanProjection.Of(method, parameter)?.Type() ?? AsyncLentLocations.CellType(type));
+        }
+
+        if(!isIndexer && BorrowedCarrier.PassesLoan(parameter, method))
+        {
+            return (GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ", GenericReadonlyLoan.Applies(parameter, method)
+                ? GenericReadonlyLoan.Type(parameter.Type)
+                : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter)));
+        }
+
+        return (!isIndexer && ArgumentKeywords.BorrowsByRef(parameter, method)
+            ? "scoped ref " : RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly), type);
     }
 
     private static bool ReachesRefStruct(Method method)

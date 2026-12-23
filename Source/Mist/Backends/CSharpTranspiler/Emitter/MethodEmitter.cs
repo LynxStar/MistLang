@@ -399,7 +399,17 @@ internal static class MethodEmitter
 
     internal static bool HidesParameters(Method method)
     {
-        return HiddenParameters(method, Kept(method)).Count > 0;
+        return HiddenParameters(method).Count > 0;
+    }
+
+    internal static bool TakesOnlyDeclared(Method method)
+    {
+        return !HidesParameters(method);
+    }
+
+    internal static List<string> HiddenParameters(Method method)
+    {
+        return HiddenParameters(method, Kept(method));
     }
 
     private static List<string> HiddenParameters(Method method, IReadOnlyList<TypeParameter> declared, StructType? absorbing = null)

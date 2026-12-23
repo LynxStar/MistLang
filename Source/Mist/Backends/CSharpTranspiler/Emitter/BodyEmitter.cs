@@ -1018,6 +1018,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedReceiver(expression, diagnostics);
         RefuseSuspendedArgument(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
@@ -1157,7 +1158,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(needsAwait
                     ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{TaskProjection.RunArgument(lift.Type)}(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1264,6 +1265,11 @@ internal static partial class BodyEmitter
                 if(UnsafeReach.Call(invocation, receiver => RenderAt(receiver, PostfixPrecedence, diagnostics)) is { } reached)
                 {
                     writer.Append(reached.Open);
+                    if(UnsafeReach.PassesWitnesses(invocation))
+                    {
+                        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: true);
+                    }
+
                     EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
                     writer.Append(reached.Close);
                     break;
@@ -1503,6 +1509,10 @@ internal static partial class BodyEmitter
                 writer.Append(storedLater);
                 break;
 
+            case AssignmentExpression or CompoundAssignmentExpression or IndexExpression when SuspendedHiddenAccess(expression, diagnostics) is { } suspended:
+                writer.Append(suspended);
+                break;
+
             case CompoundAssignmentExpression compound:
                 writer.Append(CompoundAssignment(compound, diagnostics));
                 break;
@@ -1577,7 +1587,7 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                if(!EmitLentElementReceiver(elementAccess, writer, diagnostics))
+                if(!EmitHiddenIndexReceiver(elementAccess, writer, diagnostics) && !EmitLentElementReceiver(elementAccess, writer, diagnostics))
                 {
                     using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
@@ -1590,15 +1600,7 @@ internal static partial class BodyEmitter
                     writer.Append($"{OverloadNames.MarkerArgument(indexMarker)}, ");
                 }
 
-                if(OverloadPinning.CastForIndex(elementAccess) is { } pinnedIndex)
-                {
-                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? elementAccess.Indexer!.ParametersList[0].Type, pinnedIndex, writer, diagnostics);
-                }
-                else
-                {
-                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
-                }
-
+                EmitIndexPosition(elementAccess, writer, diagnostics);
                 writer.Append(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $"].{SlotBases.Copy}" : "]");
                 break;
 
@@ -1745,6 +1747,7 @@ internal static partial class BodyEmitter
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
+                        ?? HiddenSlot.Closing(functionRef)
                         ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method, spellsQualified: true)) is { } baseTarget)
                 {
@@ -2012,8 +2015,12 @@ internal static partial class BodyEmitter
                 writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
+        else if(EmitHiddenCallee(invocation, writer, diagnostics))
+        {
+            constrained = true;
+        }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
-            && (HiddenBaseCall.ReceiverType(hiddenCallee.Receiver, invocation.Method)
+            && (HiddenSlot.Closing(invocation) ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver, invocation.Method)
                 ?? NativeDefaultCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)) is { } baseType)
         {
             EmitMemberAccess(hiddenCallee,
@@ -2074,7 +2081,7 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
+        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null || constrained);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
             exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");
@@ -3154,7 +3161,7 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression, bool throughClosing = false)
     {
-        var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
+        var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
         if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
         {
@@ -3171,7 +3178,7 @@ internal static partial class BodyEmitter
             return answered;
         }
 
-        var copying = receiverExpression is ThisExpression && !throughClosing ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null);
+        var copying = receiverExpression is ThisExpression && !throughClosing ? ImplicitReceiver ?? receiverType : receiverType ?? (receiverExpression is null ? ImplicitReceiver : null);
         if(AbstractDispatch.RestatedCallName(method, copying) is { } restated)
         {
             return restated;

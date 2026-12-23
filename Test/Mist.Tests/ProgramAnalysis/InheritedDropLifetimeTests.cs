@@ -154,6 +154,22 @@ public sealed class InheritedDropLifetimeTests
         Assert.Equal([new LifetimeMark(binding, Owned: false)], plan.MarksAfter(taken));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("whole")]
+    [InlineData("arm")]
+    public void ALentTemporaryIsHeldForItsCallWhereItsDropIsInherited(string shape)
+    {
+        var type = f.Inheriting(isStruct: false);
+        var look = new Method("Look", f.Void, [Owned("g", type, OwnershipKind.Borrowed)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var binding = f.Local("o", type, OwnershipKind.Owned);
+        Expression held = shape == "whole" ? Made(type) : Ref(binding);
+        var lent = shape == "whole" ? held : new SwitchExpression(HandBuiltModel.Node(), Made(type),
+            [new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), type, binding) { MovesScrutinee = true }, null, held)], type);
+
+        Assert.Equal([held], LentValues.Of(f.Call(look, lent)).Select(found => found.Value));
+    }
+
     private Method Taking(MemberType type)
     {
         return new Method("Take", f.Void, [Owned("t", type)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };

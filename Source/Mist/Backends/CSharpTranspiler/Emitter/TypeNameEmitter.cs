@@ -362,7 +362,7 @@ internal static partial class TypeNameEmitter
             && SlotBases.Eligible(definition);
     }
 
-    private static bool ReachesUnknownValue(IMistType type)
+    internal static bool ReachesUnknownValue(IMistType type)
     {
         return Closed(type) switch
         {

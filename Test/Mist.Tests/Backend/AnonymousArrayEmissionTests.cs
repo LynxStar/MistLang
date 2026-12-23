@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -44,10 +45,40 @@ public sealed class AnonymousArrayEmissionTests
         Assert.Equal(expected, emitted);
     }
 
-    private ArrayLiteralExpression Array(Expression element)
+    [Theory]
+    [InlineData("widened", "new[] { (held is var __ ? (__.Item1, (long)(__.Item2)) : default) }")]
+    [InlineData("nested", "new[] { (held is var __ ? ((__.Item1.Item1, (long)(__.Item1.Item2)), __.Item2) : default) }")]
+    [InlineData("part of a literal", "new[] { ((held is var __ ? (__.Item1, (long)(__.Item2)) : default), count) }")]
+    [InlineData("same", "new[] { held }")]
+    [InlineData("named", "new[] { held }")]
+    [InlineData("nameable", "new (int, long)[] { held }")]
+    public void AHeldTupleIsRebuiltAtItsSlotsOnlyWhereAnUnnamedElementTypeWouldDiffer(string shape, string expected)
     {
-        var type = new ConstructedType(built.Type("Array<,>"), [element.Type, new UnknownValueType(built.Type("Int32"))]);
-        return new ArrayLiteralExpression(HandBuiltModel.Node(), element.Type, [element], type);
+        var (integer, wide) = (built.Type("Int32"), built.Type("Int64"));
+        var anonymous = new AnonymousType(["Value"], [integer]);
+        var (narrow, widened) = (new TupleType([anonymous, integer]), new TupleType([anonymous, wide]));
+        var (element, slot) = shape switch
+        {
+            "widened" => (Local("held", narrow), widened),
+            "nested" => (Local("held", new TupleType([narrow, integer])), new TupleType([widened, integer])),
+            "part of a literal" => (Tuple([widened, integer], Local("held", narrow), Local("count", integer)), new TupleType([widened, integer])),
+            "same" => (Local("held", narrow), narrow),
+            "named" => (Local("held", new NamedTupleType(narrow, ["item", "count"])), narrow),
+            _ => (Local("held", new TupleType([integer, integer])), (IMistType)new TupleType([integer, wide])),
+        };
+
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(Array(element, slot), diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, Regex.Replace(emitted, "__[a-z]+[0-9]+", "__"));
+    }
+
+    private ArrayLiteralExpression Array(Expression element, IMistType? slot = null)
+    {
+        slot ??= element.Type;
+        var type = new ConstructedType(built.Type("Array<,>"), [slot, new UnknownValueType(built.Type("Int32"))]);
+        return new ArrayLiteralExpression(HandBuiltModel.Node(), slot, [element], type);
     }
 
     private static Expression Tuple(IReadOnlyList<IMistType> slots, params Expression[] parts)

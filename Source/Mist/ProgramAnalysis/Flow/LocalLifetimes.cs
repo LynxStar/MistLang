@@ -693,7 +693,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     private static Expression Peeled(Expression taken)
     {
-        return Operands.Unwrapped(taken) switch
+        return Operands.Unwrapped(CloneCalls.Taken(taken)) switch
         {
             ResultConstructionExpression construction => Peeled(construction.Payload),
             ResultIdentityExpression identity => Peeled(identity.Operand),
@@ -772,6 +772,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         return expression switch
         {
+            CloneExpression copy when CloneCalls.Taken(copy) is var moved && !ReferenceEquals(moved, copy) => MayThrow(moved),
             // Binding a delegate can fail even when reading its receiver cannot.
             FunctionReferenceExpression reference => reference.Receiver is not (null or ThisExpression or TypeReferenceExpression)
                 || reference.Captures.Count > 0,

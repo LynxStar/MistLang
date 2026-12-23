@@ -579,6 +579,33 @@ public sealed class AbsorbedAbstractsTests
         using var restating = QualifiedCall.Restating(leaf, both, []);
         Assert.StartsWith("__conformance", QualifiedCall.Name(leaf, hold.MethodsList[0]), StringComparison.Ordinal);
         Assert.Contains("int IHold.Held() => this.Own();", Emit(leaf), StringComparison.Ordinal);
+        Assert.Equal("Wide", QualifiedCall.Name(leaf, hold.PropertiesList[0]));
+    }
+
+    [Theory]
+    [InlineData(false, false, "Wide")]
+    [InlineData(true, false, "Wide")]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    public void ADefaultReadsTheMappedPropertyOfTheBaseUntilANearerTypeFillsTheSlot(bool isClass, bool fills, string? read)
+    {
+        var hold = Contract("IHold");
+        var both = Default(hold, "Both");
+        ConcreteType root = isClass ? HandBuiltModel.Class("Root") : Struct("Root");
+        ConcreteType leaf = isClass ? HandBuiltModel.Class("Leaf") : Struct("Leaf");
+        leaf.BaseType = root;
+        leaf.BaseAbstractTypes.Add(hold);
+        _ = Size(root);
+        var wide = Size(root, name: "Wide");
+        root.ConformancesList.Add(new ConformanceDeclaration(root, hold, "Probe", [new PropertyMapping(wide, hold.PropertiesList[0], hold)], [], HandBuiltModel.Node()));
+        if(fills)
+        {
+            _ = Size(leaf);
+        }
+
+        using var restating = QualifiedCall.Restating(leaf, both, []);
+
+        Assert.Equal(read, QualifiedCall.Name(leaf, hold.PropertiesList[0]));
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)
@@ -625,7 +652,7 @@ public sealed class AbsorbedAbstractsTests
         return method;
     }
 
-    private Property Size(StructType owner, IMistType? closing = null, string name = "Size")
+    private Property Size(ConcreteType owner, IMistType? closing = null, string name = "Size")
     {
         var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
         {

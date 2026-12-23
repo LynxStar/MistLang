@@ -350,14 +350,16 @@ internal static class QualifiedCall
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution, bool onSelf)
     {
-        if(answer is not { Qualified: false, Member: Method { DeclaringType: not AbstractType } mapped } || selected is not Method slot || (!onSelf && type is not StructType))
+        if(answer is not { Qualified: false, Member: Method { DeclaringType: not AbstractType } or Property { DeclaringType: not AbstractType } }
+            || (!onSelf && type is not StructType))
         {
             return false;
         }
 
-        var plain = Plain(type, slot, substitution);
+        object? plain = selected is Method slot ? Plain(type, slot, substitution)
+            : ConformanceAnswers.Property((Property)selected!, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
 
-        return plain is null || (onSelf && !ReferenceEquals(plain, mapped) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
+        return plain is null || (onSelf && !ReferenceEquals(plain, answer.Member) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
             && (!MapsWhatItLists(type, answer)
                 || ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any()));
     }

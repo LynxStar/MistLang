@@ -225,7 +225,8 @@ internal static partial class BodyEmitter
 
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
+                hoisting.Bind(step.Expression, payload, isLocation);
                 continue;
             }
 
@@ -467,6 +468,13 @@ internal static partial class BodyEmitter
         {
             EmitSequenced(owner, "_ = ", writer, diagnostics);
             using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [owner] = holder.Temp });
+            return RenderDirectLocation(source, diagnostics, replayStable: true);
+        }
+
+        if(HeldSelection(source) is { } selected && NeedsResumableSelection(selected))
+        {
+            var location = PrepareSelectedLocation(selected, writer, diagnostics);
+            using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [selected] = location });
             return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 

@@ -171,6 +171,14 @@ internal static partial class BodyEmitter
                 .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 
+    internal static Expression? HeldSelection(Expression source)
+    {
+        return Operands.Unwrapped(source) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type))
+                ? LendsHeldSelection(receiver) ? receiver : HeldSelection(receiver)
+                : null;
+    }
+
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
     {
         using var throughBase = LocatingThroughBase(argument);
@@ -225,7 +233,8 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
+        return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null
+                || HeldSelection(source) is not null || NeedsResumableSelection(source)))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 
@@ -368,7 +377,8 @@ internal static partial class BodyEmitter
                 => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
             _ when LenderStorage.Of(source) is not null => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || IsDirectLocation(receiver),
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || HeldSelection(source) is not null || IsDirectLocation(receiver),
+            ResultPropagationExpression propagation => ResultPayloads.HasLocation(propagation),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
         };
     }

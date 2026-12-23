@@ -115,10 +115,13 @@ internal static class EndedValues
             return [discarded];
         }
 
-        return Operands.Unwrapped(discarded) is CoalesceExpression coalesce && AwaitsSelection(coalesce)
-            && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
-            ? SelectedEnds(coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(coalesce.Right))
-            : [];
+        return Operands.Unwrapped(discarded) switch
+        {
+            SwitchExpression choice when TaskResult.Awaits(choice.Type) => choice.Arms.SelectMany(arm => AwaitedAtExit(arm.Result)),
+            CoalesceExpression coalesce when AwaitsSelection(coalesce) && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
+                => SelectedEnds(coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(coalesce.Right)),
+            _ => [],
+        };
     }
 
     /// <summary>

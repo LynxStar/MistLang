@@ -180,6 +180,19 @@ public sealed class DiscardedLifetimePlanTests
         Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, Started(f.Task, inAsyncContext: false))));
     }
 
+    [Fact]
+    public void ADiscardedSwitchWithAHeldTaskAwaitsOnlyTheTasksItStarted()
+    {
+        var kept = Ref(f.Local("kept", f.Task));
+        var maybe = Ref(f.Local("maybe", f.Optional(f.Task)));
+        var started = Started(f.Task, inAsyncContext: true);
+
+        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", kept, started)));
+        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", started, kept)));
+        Assert.Equal([started], EndedValues.AwaitedAtExit(f.Selected("switch", kept, Coalesce(maybe, started))));
+        Assert.Empty(EndedValues.AwaitedAtExit(f.Selected("switch", kept, kept)));
+    }
+
     [Theory]
     [InlineData("call", true)]
     [InlineData("replace", false)]

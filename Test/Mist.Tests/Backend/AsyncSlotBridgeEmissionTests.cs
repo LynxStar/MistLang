@@ -216,6 +216,44 @@ public sealed class AsyncSlotBridgeEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APromotedQualifiedMember_IsCompletedForItsSlotAndForCallsByName(bool isStruct)
+    {
+        var integer = built.Type("Int32");
+        _ = built.Model.RegisterType(new ClassType("Task<>", "Standard", new Scope(null), null, null));
+        var contract = Contract();
+        var slot = Member(contract, "Read", integer);
+        slot.ParametersList.Add(new Parameter("at", integer));
+        ConcreteType reader = isStruct ? HandBuiltModel.Struct("Reader") : HandBuiltModel.Class("Reader");
+        reader.BaseAbstractTypes.Add(contract);
+        var source = new Method("Read", integer, [new Parameter("index", integer)], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = reader,
+            ImplementedClosing = contract,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(integer, 1L), integer)),
+        };
+        reader.MethodsList.Add(source);
+        built.Model.TaskDrops.RecordDrop(source);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using(AsyncPromotion.Enter(built.Model))
+        {
+            MethodEmitter.Emit(source, emitReadonly: false, writer, diagnostics, owner: reader);
+
+            Assert.Equal(QualifiedCall.CompletedName(source), QualifiedCall.Name(reader, slot));
+        }
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Contains("async System.Threading.Tasks.Task<int> __Read_Reader0(int index)", emitted, StringComparison.Ordinal);
+        Assert.Contains(
+            "public int __Read_Reader0ǀCompleted(int index) => this.__Read_Reader0(index).GetAwaiter().GetResult();", emitted, StringComparison.Ordinal);
+        Assert.Contains("int Probe.IReader.Read(int at) => this.__Read_Reader0(at).GetAwaiter().GetResult();", emitted, StringComparison.Ordinal);
+    }
+
     private string EmitBridge(ClassType reader)
     {
         var writer = new CSharpWriter();

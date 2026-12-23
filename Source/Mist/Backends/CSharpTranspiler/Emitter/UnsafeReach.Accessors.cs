@@ -8,30 +8,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal sealed partial class UnsafeReach
 {
-    public static bool RefusesNative(Expression target)
-    {
-        return current is { } reach && reach.IsUnreached(target);
-    }
-
-    public static string? Promoted(Expression target, PropertyAccessor accessor, string name, bool isSetter, AsyncAccessorReceiver? carried)
-    {
-        if(current is not { } reach || AsyncAccessors.Member(target) is not { } member)
-        {
-            return null;
-        }
-
-        var (declaring, modifiers) = member is Property property ? (property.DeclaringType!, property.Modifiers) : (((Indexer)member).DeclaringType!, ((Indexer)member).Modifiers);
-        var receiverType = AsyncAccessorReceiver.ExplicitReceiver(target) is { } written and not ThisExpression ? written.Type : reach.receiver;
-        var level = AccessorAccess.Level(accessor, modifiers.Accessibility, carried?.Owner ?? declaring, member);
-        if(reach.Reaches(level, modifiers.IsStatic, declaring, receiverType))
-        {
-            return null;
-        }
-
-        var called = reach.accessors.Promoted(member, accessor, Owner(declaring, modifiers.IsStatic, receiverType, reach.result), name, isSetter, carried);
-        return $"{called}({(modifiers.IsStatic || carried is not null ? Leading(declaring, isStatic: true, null) : "")}";
-    }
-
     public static string? StoredLater(AssignmentExpression assignment, DiagnosticBag diagnostics)
     {
         if(current is not { } reach || !reach.StoresLater(assignment))
@@ -104,6 +80,6 @@ internal sealed partial class UnsafeReach
 
         var stored = new LocalReferenceExpression(target.Node, new LocalVariable("__v", target.Type));
         var store = BodyEmitter.Render(new AssignmentExpression(target.Node, slot, stored, target.Type), diagnostics);
-        return $"{Assigned()}<{holderType}, {TypeNameEmitter.Emit(target.Type)}>({holder}, {value}, (__t, __v) => {store})";
+        return $"{Assigned(inPlace: false)}<{holderType}, object?, {TypeNameEmitter.Emit(target.Type)}>({holder}, null, {value}, (__t, __k, __v) => {store})";
     }
 }

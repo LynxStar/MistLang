@@ -69,9 +69,9 @@ public sealed class UnsafeReachPromotedAccessorTests
     }
 
     [Theory]
-    [InlineData(false, false, "<object?, int>((object?)null, await __Out_Probe_Source_Get_Slow_7(@this), (__t, __v) => __Out_Probe_Source_count(@this) = __v)")]
-    [InlineData(true, false, "<Source, int>(other, await __Out_Probe_Source_Get_Slow_7(@this), (__t, __v) => __Out_Probe_Source_count(__t) = __v)")]
-    [InlineData(false, true, "<object?, int>((object?)null, (int)(__Out_Probe_Source_count(@this) + (await __Out_Probe_Source_Get_Slow_7(@this))), (__t, __v) => __Out_Probe_Source_count(@this) = __v)")]
+    [InlineData(false, false, "<object?, object?, int>((object?)null, null, await __Out_Probe_Source_Get_Slow_7(@this), (__t, __k, __v) => __Out_Probe_Source_count(@this) = __v)")]
+    [InlineData(true, false, "<Source, object?, int>(other, null, await __Out_Probe_Source_Get_Slow_7(@this), (__t, __k, __v) => __Out_Probe_Source_count(__t) = __v)")]
+    [InlineData(false, true, "<object?, object?, int>((object?)null, null, (int)(__Out_Probe_Source_count(@this) + (await __Out_Probe_Source_Get_Slow_7(@this))), (__t, __k, __v) => __Out_Probe_Source_count(@this) = __v)")]
     public void AValueReadThroughAnAccessorThatAwaitsIsStoredAfterItArrives(bool throughOther, bool compound, string stored)
     {
         var count = new Field("count", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = source };

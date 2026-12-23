@@ -136,17 +136,17 @@ internal static partial class ConstructionLowering
 
     public static string PropertyKey(Property property)
     {
-        return $"\"{property.DeclaringType?.FullyQualifiedName}.property.{property.Name}\"";
+        return $"\"{property.DeclaringType?.FullyQualifiedName}.property.{BackingStorage.MemberName(property)}\"";
     }
 
     public static string PropertyState(Property property)
     {
-        return $"ǀconstructedProperty_{property.Name}";
+        return $"ǀconstructedProperty_{BackingStorage.MemberName(property)}";
     }
 
     public static string PropertyStore(Property property)
     {
-        return $"ǀstoreProperty_{property.Name}";
+        return $"ǀstoreProperty_{BackingStorage.MemberName(property)}";
     }
 
     public static string GetterKey(object member)

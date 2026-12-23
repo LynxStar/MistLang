@@ -96,6 +96,15 @@ public sealed class FieldReceiverTests
         }
     }
 
+    [Fact]
+    public void UnderAConversion_AStaticFieldNoConstructionClosesIsNamedByItsOpenDeclaringType()
+    {
+        using(ReceiverSpelling.Enter(HandBuiltModel.Class("Own"), qualifiesEveryMember: true))
+        {
+            Assert.Equal("Probe.Outer<T>.", FieldReceiver.Of(Field(Generic("Outer"), "count", Static)));
+        }
+    }
+
     private static ClassType Generic(string name)
     {
         var type = new ClassType(name + "<>", "Probe", new Scope(null), null, null);

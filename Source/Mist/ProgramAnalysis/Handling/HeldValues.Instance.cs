@@ -85,7 +85,7 @@ internal sealed partial class HeldValues
 
     private ImmutableHashSet<Held> InstanceAt(Expression read)
     {
-        if(movesOf is not null)
+        if(bodyOf is not null)
         {
             return found.GetValueOrDefault(read, Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing));
         }
@@ -127,7 +127,9 @@ internal sealed partial class HeldValues
             Link(called);
         }
 
-        return StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
+        state = StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
+
+        return RunOthers(state, called);
     }
 
     private void Link(CalledMember called)

@@ -51,6 +51,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
     private void Solve(FlowGraph graph, Holdings entry)
     {
         running = graph;
+        isLive = ReferenceEquals(graph, outermost);
         var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
 
         if(ReferenceEquals(graph, outermost))
@@ -138,17 +139,18 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
-        if(movesOf is not null && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not FunctionReferenceExpression)
+        if(IsOrdered && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not FunctionReferenceExpression)
         {
-            state = ImpliedCalls(step.Node).Aggregate(state, Move);
+            state = ImpliedCalls(step.Node).Aggregate(state, RunImplied);
         }
 
-        if(movesOf is not null && step.Kind is FlowStepKind.Evaluate)
+        if(IsOrdered && step.Kind is FlowStepKind.Evaluate)
         {
             state = step.Node switch
             {
-                AsyncBlockExpression block => MayRun(state, [new Held(block)]),
+                AsyncBlockExpression block => RunAsync(state, block),
                 AssignmentExpression assignment => Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => NameTarget(current, assignment, pair.Target, pair.Value)),
+                LambdaExpression or FunctionReferenceExpression or LocalReferenceExpression when !followed.Contains((Expression)step.Node) => HandOn(state, FunctionsOf(state, (Expression)step.Node)),
                 _ => state,
             };
         }
@@ -305,7 +307,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
             : clauses.TryGetValue(local, out var clause) ? [new Held(clause)]
             : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
-            : local is FunctionSlot ? [new Held(Held.Anything)]
+            : local is FunctionSlot { Named: var named } ? [new Held(named is Parameter ? named : Held.Anything)]
             : Held.Nothing;
 
         return IsSource(local) ? assigned.Add(new Held(local)) : assigned;

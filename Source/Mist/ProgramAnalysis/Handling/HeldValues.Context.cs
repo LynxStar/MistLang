@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -17,24 +18,29 @@ internal sealed partial class HeldValues
     private readonly Dictionary<LocalVariable, Expression> initial = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> reassigned = new(ReferenceEqualityComparer.Instance);
 
-    private readonly Dictionary<LambdaExpression, LocalVariable> namedBy = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, List<InvocationExpression>> runs = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, int> uses = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> sharedPlaces = new(StringComparer.Ordinal);
 
     public bool HasContext { get; private set; }
 
-    public bool IsOrdered => movesOf is not null;
+    public bool IsOrdered => bodyOf is not null;
 
     /// <summary>
     /// <paramref name="called"/> with what it takes from context, for its own clauses and for what it calls in turn: from the
     /// <c>with</c> blocks written around <paramref name="node"/>, else from this member's own clause or whatever is ambient
-    /// where this member runs, which its caller fills in.
+    /// where this member runs, which its caller fills in. A function takes what is ambient where it runs, and nothing where no
+    /// run of it is known.
     /// </summary>
     public CalledMember InContext(CalledMember called, object node)
     {
+        return InContext(called, key => node is FunctionReferenceExpression
+            ? ranAt.GetValueOrDefault(node, []).SelectMany(run => Offering(run, key))
+            : Offering(ambientAt.GetValueOrDefault(node), here, key));
+    }
+
+    private CalledMember InContext(CalledMember called, Func<IMistType, IEnumerable<Ambient?>> offering)
+    {
         return IsOrdered && signatureOf(called) is { Ambient: { Count: > 0 } taken }
-            ? called with { Context = [.. Taken(called, taken.Where(source => TakesFromCaller(called, source)), ambientAt.GetValueOrDefault(node))] }
+            ? called with { Context = [.. Taken(called, taken.Where(source => TakesFromCaller(called, source)), offering)] }
             : called;
     }
 
@@ -117,13 +123,13 @@ internal sealed partial class HeldValues
         };
     }
 
-    private IEnumerable<HandedContext> Taken(CalledMember called, IEnumerable<object> taken, Ambient? innermost)
+    private static IEnumerable<HandedContext> Taken(CalledMember called, IEnumerable<object> taken, Func<IMistType, IEnumerable<Ambient?>> offering)
     {
         foreach(var source in taken)
         {
             var key = called.Closing.Apply(source is ContextBinding clause ? clause.ContextType : ((AmbientValue)source).Key, interner: null);
 
-            foreach(var ambient in Offering(innermost, key, []))
+            foreach(var ambient in offering(key))
             {
                 if(ambient is { Key: not null })
                 {
@@ -137,13 +143,20 @@ internal sealed partial class HeldValues
         }
     }
 
-    private IEnumerable<Ambient?> Offering(Ambient? ambient, IMistType key, HashSet<LambdaExpression> visited)
+    private IEnumerable<Ambient?> Offering(RunAt run, IMistType key)
     {
-        while(ambient is not null && (ambient.Key is { } offered ? !ContextKeys.Same(offered, key) : ambient.Lambda is not null))
+        return run.Under.Any(hidden => ContextKeys.Same(hidden, key)) ? [] : Offering(run.At, run.Within, key);
+    }
+
+    private IEnumerable<Ambient?> Offering(Ambient? ambient, RunAt? within, IMistType key)
+    {
+        while(ambient is not null && !(ambient.Key is { } offered && ContextKeys.Same(offered, key) && (within is null || ambient.Clause is null)))
         {
-            if(ambient.Lambda is { } lambda && namedBy.TryGetValue(lambda, out var name) && runs.GetValueOrDefault(name, []) is var sites && uses.GetValueOrDefault(name) == sites.Count)
+            if(ambient.IsBoundary)
             {
-                return visited.Add(lambda) ? sites.SelectMany(site => Offering(ambientAt.GetValueOrDefault(site), key, visited)) : [];
+                return within is not null ? Offering(within, key)
+                    : ambient.Lambda is { } lambda ? ranAt.GetValueOrDefault(lambda, []).SelectMany(run => Offering(run, key))
+                    : [ambient];
             }
 
             ambient = ambient.Outer;
@@ -178,12 +191,8 @@ internal sealed partial class HeldValues
 
         switch(node)
         {
-            case InvocationExpression { Method: null } call when Operands.Unwrapped(call.Receiver) is LocalReferenceExpression { Local: var run }:
-                runs[run] = [.. runs.GetValueOrDefault(run, []), call];
-                break;
-
-            case LocalReferenceExpression { Local: { IsClauseBound: false } used }:
-                uses[used] = uses.GetValueOrDefault(used) + 1;
+            case InvocationExpression call:
+                followed.UnionWith(Operands.Selected(call.Receiver));
                 break;
 
             case LocalReferenceExpression { Local: { IsClauseBound: true } local }:
@@ -209,12 +218,7 @@ internal sealed partial class HeldValues
 
             case LocalDeclarationStatement { Local: { IsRef: false } declared, Initializer: { } initializer }:
                 initial[declared] = initializer;
-
-                if(Operands.Unwrapped(initializer) is LambdaExpression lambda)
-                {
-                    namedBy[lambda] = declared;
-                }
-
+                followed.UnionWith(Operands.Selected(initializer));
                 break;
 
             case WithBlockStatement { Binding: { } bound } block:
@@ -222,7 +226,15 @@ internal sealed partial class HeldValues
                 break;
 
             case AssignmentExpression assignment:
-                reassigned.UnionWith(Deconstructions.Pairs(assignment).Select(pair => pair.Target).OfType<LocalReferenceExpression>().Select(target => target.Local));
+                foreach(var (target, value) in Deconstructions.Pairs(assignment))
+                {
+                    if(target is LocalReferenceExpression { Local: var written })
+                    {
+                        _ = reassigned.Add(written);
+                        followed.UnionWith(written.IsRef ? [] : Operands.Selected(value));
+                    }
+                }
+
                 break;
 
             case SwapExpression or ReplaceExpression:
@@ -249,5 +261,44 @@ internal sealed partial class HeldValues
     private sealed record Ambient(IMistType? Key, Expression? Value, ContextBinding? Clause, Ambient? Outer, Method? Function = null)
     {
         public LambdaExpression? Lambda { get; init; }
+
+        public bool IsBoundary => Lambda is not null || Function is not null;
+    }
+
+    /// <summary>
+    /// One run of a function: in the blocks around <see cref="At"/>, itself in the run <see cref="Within"/> of the function
+    /// around that place, and in what the member it was handed to offers around the run, <see cref="Under"/>.
+    /// </summary>
+    private sealed record RunAt(Ambient? At, IReadOnlyList<IMistType> Under, RunAt? Within)
+    {
+        public bool Equals(RunAt? other)
+        {
+            return other is not null && ReferenceEquals(At, other.At) && Equals(Within, other.Within) && Under.Count == other.Under.Count
+                && Under.Zip(other.Under).All(pair => ContextKeys.Same(pair.First, pair.Second));
+        }
+
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(At is null ? 0 : RuntimeHelpers.GetHashCode(At), Under.Count, Within);
+        }
+
+        public IEnumerable<IMistType> Offered()
+        {
+            for(var run = this; run is not null; run = run.Within)
+            {
+                foreach(var hidden in run.Under)
+                {
+                    yield return hidden;
+                }
+
+                for(var ambient = run.At; ambient is { IsBoundary: false }; ambient = ambient.Outer)
+                {
+                    if(ambient is { Clause: null, Key: { } key })
+                    {
+                        yield return key;
+                    }
+                }
+            }
+        }
     }
 }

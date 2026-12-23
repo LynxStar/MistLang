@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -61,10 +62,19 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("handed back through a method with no clause and changed", "MIST0710")]
     [InlineData("kept by a chained constructor and changed", "MIST0710")]
     [InlineData("changed by a lambda called in the block", "MIST0711")]
-    [InlineData("changed by a lambda handed on", "MIST0711")]
+    [InlineData("changed by a lambda handed to a method that runs it", "MIST0711")]
+    [InlineData("changed by a method group taken outside the block", "MIST0711")]
+    [InlineData("changed by a lambda called by its second name", "MIST0711")]
+    [InlineData("changed by a function a local function runs", "MIST0711")]
+    [InlineData("changed by a function one method hands to another", "MIST0711")]
+    [InlineData("changed by a function a lambda is given", "MIST0711")]
+    [InlineData("changed by a drop", "MIST0711")]
+    [InlineData("changed by an inherited drop", "MIST0711")]
+    [InlineData("changed by a drop in a method with no clause", "MIST0711")]
+    [InlineData("changed by the drop of a local", "MIST0711")]
     public void CalleeMayNotMisuseAReadonlyValueAWithBlockOffers(string shape, string expected)
     {
-        var refusal = Assert.Single(f.Refusals(f.Box, box => Offered(shape, box)));
+        var refusal = Assert.Single(f.Refusals(f.Box, box => Offered(shape, box), also: guard));
 
         Assert.Equal(expected, refusal.Number.Value);
         Assert.Contains("readonly parameter 'p0'", refusal.Message, StringComparison.Ordinal);
@@ -96,9 +106,18 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("changed outside the block, beside a local function")]
     [InlineData("hidden by a block around the lambda's call")]
     [InlineData("kept by a chained constructor beside what is changed")]
+    [InlineData("method group called in a nearer block")]
+    [InlineData("method group that never runs")]
+    [InlineData("function handed to a method that runs it in its own block")]
+    [InlineData("function handed to a method that never runs it")]
+    [InlineData("function kept in a field")]
+    [InlineData("function given to the name after the block")]
+    [InlineData("function given to the name between two runs of a lambda")]
+    [InlineData("only read by a drop")]
+    [InlineData("changed by a drop outside the block")]
     public void ReadonlyValueAWithBlockOffersMayBeRead(string shape)
     {
-        Assert.Empty(f.Refusals(f.Box, box => Offered(shape, box)));
+        Assert.Empty(f.Refusals(f.Box, box => Offered(shape, box), also: guard));
     }
 
     [Theory]
@@ -209,9 +228,19 @@ public sealed class ReadonlyAmbientValueTests
         var built = Named("built", f.Shelf);
         var runs = new FunctionType([], f.Void);
         var go = Named("go", runs);
-        var lambda = Let(go, new LambdaExpression(Node(), [], null, Block(Do(Calling(change))), isStatic: false, runs));
-        var called = Do(new InvocationExpression(Node(), Use(go), [], f.Void, null, []));
+        var again = Named("again", runs);
+        var lambda = Let(go, Lambda(Do(Calling(change))));
+        var called = Run(Use(go));
         var take = f.Define(f.Host, "Take", f.Void, isStatic: true, [runs], _ => []);
+        var run = f.Define(f.Host, "Run", f.Void, isStatic: true, [runs], p => [Run(p[0])]);
+        var under = f.Define(f.Host, "Under", f.Void, isStatic: true, [runs], p => [With(New(f.Box), Run(p[0]))]);
+        var field = new Field("Go", runs, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = f.Host };
+        var runner = new Method("Runner", f.Void, [], default) { Body = Block(called) };
+        var takes = new LocalVariable("takes", runs);
+        var dropping = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(Calling(shape == "only read by a drop" ? show : change))]);
+        var derived = OwnedSlotFragments.Class("Derived", default);
+        derived.BaseType = guard;
+        guard.Modifiers = guard.Modifiers with { Discipline = shape == "changed by the drop of a local" ? SubstructuralDiscipline.Linear : guard.Modifiers.Discipline };
         var keptByBase = OwnedSlotFragments.Hold(f.Holder, "Other", f.Box);
         var keeping = Taking(f.Building(f.Holder, [], _ => [Set(Static(f.Kept), Use(given)), Set(Static(keptByBase), New(f.Box))]));
 
@@ -224,12 +253,29 @@ public sealed class ReadonlyAmbientValueTests
             "changed through a chained constructor" => [With(box, Do(New(Chained(f.Shelf, changing))))],
             "changed through a getter" => [With(box, Do(new PropertyReferenceExpression(Node(), size)))],
             "changed through a setter" => [With(box, Set(new PropertyReferenceExpression(Node(), size), f.Number(1)))],
-            "changed through a method group with no clause" => [With(box, Do(new FunctionReferenceExpression(Node(), null, between, new FunctionType([], f.Void))))],
+            "changed through a method group with no clause" => [With(box, Let(go, Group(between)), called)],
             "changed through a local function declared outside" => [new LocalFunctionStatement(function, []), With(box, Do(Calling(function)))],
             "handed back through a method with no clause and changed" => [With(box, Do(f.Clearing(Calling(f.Define(f.Host, "Hand", f.Box, isStatic: true, [], _ => [Give(Calling(fetch))])))))],
             "kept by a chained constructor and changed" => [With(box, Let(built, New(Chained(f.Shelf, keeping))), Do(f.Clearing(Field(Use(built), f.Kept))))],
             "changed by a lambda called in the block" => [lambda, With(box, called)],
-            "changed by a lambda handed on" => [With(box, lambda, Do(Calling(take, Use(go))), With(New(f.Box), called))],
+            "changed by a lambda handed to a method that runs it" => [With(box, lambda, Do(Calling(run, Use(go))), With(New(f.Box), called))],
+            "changed by a method group taken outside the block" => [With(New(f.Box), Let(go, Group(change)), With(box, called))],
+            "changed by a lambda called by its second name" => [With(New(f.Box), lambda, Let(again, Use(go)), With(box, Run(Use(again))))],
+            "changed by a function a local function runs" => [Let(go, Group(change)), new LocalFunctionStatement(runner, []), With(box, Do(Calling(runner)))],
+            "changed by a function one method hands to another" => [With(box, Do(Calling(f.Define(f.Host, "Hands", f.Void, isStatic: true, [runs], p => [Do(Calling(under, p[0])), Do(Calling(run, p[0]))]), Group(change))))],
+            "changed by a function a lambda is given" => [Let(again, new LambdaExpression(Node(), [takes], null, Block(Run(Use(takes))), isStatic: false, runs)), With(box, Run(Use(again), Group(change)))],
+            "changed by a drop" or "only read by a drop" => [With(box, With(New(guard)))],
+            "changed by an inherited drop" => [With(box, With(New(derived)))],
+            "changed by a drop in a method with no clause" => [With(box, Do(Calling(f.Define(f.Host, "Ends", f.Void, isStatic: true, [], _ => [With(New(guard))]))))],
+            "changed by the drop of a local" => [With(box, Let(Named("held", guard), New(guard)))],
+            "changed by a drop outside the block" => [With(New(f.Box), With(box, Do(Calling(show))), With(New(guard)))],
+            "method group called in a nearer block" => [With(box, Let(go, Group(change)), With(New(f.Box), called))],
+            "method group that never runs" => [With(box, Let(go, Group(change)))],
+            "function handed to a method that runs it in its own block" => [With(box, Do(Calling(under, Group(change))), Do(Calling(under, Lambda(Do(Calling(change))))))],
+            "function handed to a method that never runs it" => [With(box, Do(Calling(take, Group(change))))],
+            "function kept in a field" => [With(box, Set(Static(field), Lambda(Do(Calling(change))))), With(New(f.Box), Run(Static(field)))],
+            "function given to the name after the block" => [Let(go, Group(show)), With(box, called), Set(Use(go), Group(change)), With(New(f.Box), called)],
+            "function given to the name between two runs of a lambda" => [Let(go, Group(show)), Let(again, Lambda(called)), With(box, Run(Use(again))), Set(Use(go), Group(change)), With(New(f.Box), Run(Use(again)))],
             "hidden by a block around the lambda's call" => [With(box, lambda, With(New(f.Box), called))],
             "only read through a method with no clause" => [With(box, Do(Calling(f.Define(f.Host, "Reads", f.Void, isStatic: true, [], _ => [Do(Calling(show))]))))],
             "hidden by a block in the method between" => [With(box, Do(Calling(f.Define(f.Host, "Hides", f.Void, isStatic: true, [], _ => [With(New(f.Box), Do(Calling(change)))]))))],
@@ -249,6 +295,21 @@ public sealed class ReadonlyAmbientValueTests
             "called after the block" => [With(New(f.Box), With(box, Do(Calling(show))), Do(Calling(change)))],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+    }
+
+    private Expression Lambda(params Statement[] body)
+    {
+        return new LambdaExpression(Node(), [], null, Block(body), isStatic: false, new FunctionType([], f.Void));
+    }
+
+    private Expression Group(Method method)
+    {
+        return new FunctionReferenceExpression(Node(), null, method, new FunctionType([], f.Void));
+    }
+
+    private Statement Run(Expression function, params Expression[] arguments)
+    {
+        return Do(new InvocationExpression(Node(), function, arguments, f.Void, null, []));
     }
 
     private Constructor Chained(ClassType type, Constructor chained, bool takes = false, params Statement[] body)

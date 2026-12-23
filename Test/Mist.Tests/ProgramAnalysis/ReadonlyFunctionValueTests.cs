@@ -37,6 +37,8 @@ public sealed class ReadonlyFunctionValueTests
     [InlineData("linked by one of two functions")]
     [InlineData("linked by a function that calls itself")]
     [InlineData("linked by a method, then handed on")]
+    [InlineData("linked, then a function kept in an array that resets nothing runs")]
+    [InlineData("linked, then changed before a function kept in an array runs")]
     public void ConstructorMayNotChangeAFieldAFunctionItRanLinkedToTheParameter(string shape)
     {
         Assert.Equal("MIST0710", Assert.Single(Judged(shape)).Number.Value);
@@ -50,6 +52,13 @@ public sealed class ReadonlyFunctionValueTests
     [InlineData("reset by a lambda")]
     [InlineData("reset by a method group")]
     [InlineData("reset by a lambda handed to a method")]
+    [InlineData("reset by a function kept in an array")]
+    [InlineData("reset by a function kept in a tuple")]
+    [InlineData("reset by a function kept in a new object")]
+    [InlineData("reset by a function kept in a field")]
+    [InlineData("reset by a function a method returns")]
+    [InlineData("reset by a function its own method runs")]
+    [InlineData("reset by a function a lambda gave to the name")]
     [InlineData("reset through a reference argument")]
     [InlineData("reset through a reference local")]
     public void ConstructorMayChangeAFieldThatDoesNotHoldTheParameter(string shape)
@@ -90,6 +99,11 @@ public sealed class ReadonlyFunctionValueTests
             Body = Block(Set(Use(new LocalVariable("slot", f.Box) { Parameter = replaced, IsRef = true }), New(f.Box))),
         };
         var clear = Do(f.Clearing(Static(other)));
+        var kept = OwnedSlotFragments.Hold(f.Holder, "Go", runs);
+        var get = f.Define(f.Holder, "Get", runs, isStatic: false, [], _ => [Give(Group(reset))]);
+        var fire = f.Define(f.Holder, "Fire", f.Void, isStatic: false, [], _ => [Run(Static(kept))]);
+        var all = Named("all", runs);
+        var first = new IndexExpression(Node(), Use(all), f.Number(0), runs);
 
         Statement[] body = shape switch
         {
@@ -107,6 +121,15 @@ public sealed class ReadonlyFunctionValueTests
             "reset by a lambda" => [Do(OnThis(link)), Let(go, Lambda(Set(Static(other), New(f.Box)))), Run(go), clear],
             "reset by a method group" => [Do(OnThis(link)), Let(go, Group(reset)), Run(go), clear],
             "reset by a lambda handed to a method" => [Do(OnThis(link)), Do(Calling(take, Lambda(Set(Static(other), New(f.Box))))), clear],
+            "linked, then a function kept in an array that resets nothing runs" => [Do(OnThis(link)), Let(all, Array(Lambda())), Run(first), clear],
+            "linked, then changed before a function kept in an array runs" => [Let(all, Array(Group(reset))), Do(OnThis(link)), clear, Run(first)],
+            "reset by a function kept in an array" => [Do(OnThis(link)), Let(all, Array(Lambda(Set(Static(other), New(f.Box))))), Run(first), clear],
+            "reset by a function kept in a tuple" => [Do(OnThis(link)), Run(new TupleLiteralExpression(Node(), [Group(reset)], [null], runs)), clear],
+            "reset by a function kept in a new object" => [Do(OnThis(link)), Do(new NewExpression(Node(), f.Shelf, [], null, [new ObjectInitializerAssignment(Node(), "Go", Group(reset), runs)], null)), Do(Calling(take, Use(second))), clear],
+            "reset by a function kept in a field" => [Set(Static(kept), Group(reset)), Do(OnThis(link)), Run(Static(kept)), clear],
+            "reset by a function a method returns" => [Do(OnThis(link)), Run(OnThis(get)), clear],
+            "reset by a function its own method runs" => [Set(Static(kept), Group(reset)), Do(OnThis(link)), Do(OnThis(fire)), clear],
+            "reset by a function a lambda gave to the name" => [Do(OnThis(link)), Let(go, Lambda()), Let(second, Lambda(Set(Use(go), Group(reset)))), Run(second), Run(go), clear],
             "reset through a reference argument" => [Do(OnThis(link)), Do(Calling(replace, Static(other))), clear],
             "reset through a reference local" => [Do(OnThis(link)), Let(alias, Static(other)), Set(Use(alias), New(f.Box)), clear],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
@@ -127,9 +150,19 @@ public sealed class ReadonlyFunctionValueTests
         return new FunctionReferenceExpression(Node(), new ThisExpression(Node(), f.Holder), method, runs);
     }
 
+    private Expression Array(Expression element)
+    {
+        return new ArrayLiteralExpression(Node(), runs, [element], runs);
+    }
+
     private Statement Run(LocalVariable function)
     {
-        return Do(new InvocationExpression(Node(), Use(function), [], f.Void, null, []));
+        return Run(Use(function));
+    }
+
+    private Statement Run(Expression function)
+    {
+        return Do(new InvocationExpression(Node(), function, [], f.Void, null, []));
     }
 
     private static Expression OnThis(Method method)

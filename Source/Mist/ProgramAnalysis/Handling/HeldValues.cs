@@ -31,9 +31,9 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
     public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
-        Func<CalledMember, IReadOnlyDictionary<string, ImmutableHashSet<Held>>?>? movesOf = null)
+        Func<CalledMember, HeldValues?>? bodyOf = null)
     {
-        this.movesOf = movesOf;
+        this.bodyOf = bodyOf;
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
@@ -57,9 +57,10 @@ internal sealed partial class HeldValues
             Link(chained);
             Link(WholeInstance, Misused(chained) ?? []);
 
-            if(InContext(chained, constructor) is { Context.Count: > 0 } taking && movesOf!(taking) is { } moves)
+            if(bodyOf?.Invoke(chained) is { } building)
             {
-                entered = Moved(Holdings.Empty, moves, taking);
+                var taking = InContext(chained, constructor);
+                entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building);
             }
         }
 

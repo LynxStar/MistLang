@@ -10,19 +10,21 @@ using Moves = System.Collections.Generic.IReadOnlyDictionary<string, System.Coll
 namespace Mist.ProgramAnalysis.Handling;
 
 /// <summary>
-/// What each field of the member's own instance holds at each point, where <c>movesOf</c> says what the instance's own methods
+/// What each field of the member's own instance holds at each point, where <c>bodyOf</c> says what the instance's own methods
 /// leave in it. A method that links two fields matters only to what runs after it and until the field is given something else,
 /// so the record that has no order cannot answer a read of a field. A value whose field is not known is left out.
 /// </summary>
 internal sealed partial class HeldValues
 {
-    private readonly Func<CalledMember, Moves?>? movesOf;
+    private readonly Func<CalledMember, HeldValues?>? bodyOf;
     private readonly Dictionary<string, FieldSlot> slots = new(StringComparer.Ordinal);
     private readonly Dictionary<Expression, ImmutableHashSet<Held>> found = new(ReferenceEqualityComparer.Instance);
 
     public bool HasMoves { get; private set; }
 
     public Moves? Left { get; private set; }
+
+    public ImmutableHashSet<Held> LetGo { get; private set; } = Held.Nothing;
 
     public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).SelectMany(entry => entry.Value
         .Where(held => held.Source is not InstancePart && (IsInstanceFollowed || !HandlingPromises.IsPromised(held.Source))).Select(held => new Placed(entry.Key, held)))];
@@ -40,7 +42,8 @@ internal sealed partial class HeldValues
 
     private void Leave(FlowSolution<Holdings> solution)
     {
-        Left = movesOf is null || !solution.ReachesExit ? null : LeftBy(solution.AtExit);
+        Left = bodyOf is null || !solution.ReachesExit ? null : LeftBy(solution.AtExit);
+        LetGo = Left is null ? Held.Nothing : HeldBy(solution.AtExit, HandedOver);
     }
 
     private Dictionary<string, ImmutableHashSet<Held>> LeftBy(Holdings state)
@@ -51,7 +54,7 @@ internal sealed partial class HeldValues
 
     private void Find(Expression place, Holdings state)
     {
-        if(movesOf is not null)
+        if(bodyOf is not null)
         {
             Grow(found, place, HeldBy(state, SlotOf(PlaceOf(place))));
         }
@@ -59,14 +62,18 @@ internal sealed partial class HeldValues
 
     private Holdings Fill(Holdings state, Expression target, ImmutableHashSet<Held> held, bool mayKeep)
     {
-        return movesOf is null || !IsOwnPlace(target) ? state
+        return bodyOf is null || !IsOwnPlace(target) ? state
             : state.SetItem(SlotOf(PlaceOf(target)), mayKeep ? held.Union(HeldBy(state, SlotOf(PlaceOf(target)))) : held);
     }
 
     private Holdings Move(Holdings state, CalledMember called)
     {
-        return movesOf is null || !IsOnOwnInstance(called) || called is not { RunsOnInstance: true, DeclaringType: ConcreteType } || movesOf(called) is not { } moves ? state
-            : Moved(state, moves, called);
+        return BodyOnInstance(called) is { Left: { } moves } ? Moved(state, moves, called) : state;
+    }
+
+    private HeldValues? BodyOnInstance(CalledMember called)
+    {
+        return bodyOf is not null && IsOnOwnInstance(called) && called is { RunsOnInstance: true, DeclaringType: ConcreteType } ? bodyOf(called) : null;
     }
 
     private Holdings Moved(Holdings state, Moves moves, CalledMember called)

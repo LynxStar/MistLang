@@ -90,17 +90,17 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
             return known[called.Member];
         }
 
-        var moves = new Dictionary<object, IReadOnlyDictionary<string, ImmutableHashSet<Held>>?>(ReferenceEqualityComparer.Instance);
+        var followed = new Dictionary<object, HeldValues?>(ReferenceEqualityComparer.Instance);
 
-        IReadOnlyDictionary<string, ImmutableHashSet<Held>>? movesOf(CalledMember called)
+        HeldValues? bodyOf(CalledMember called)
         {
-            if(signatureOf(called) is null || moves.TryGetValue(called.Member!, out var left))
+            if(signatureOf(called) is null || followed.ContainsKey(called.Member!))
             {
-                return called.Member is null ? null : moves.GetValueOrDefault(called.Member);
+                return called.Member is null ? null : followed.GetValueOrDefault(called.Member);
             }
 
-            moves[called.Member!] = null;
-            return moves[called.Member!] = new HeldValues([.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, movesOf).Left;
+            followed[called.Member!] = null;
+            return followed[called.Member!] = new HeldValues([.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, bodyOf);
         }
 
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
@@ -109,7 +109,7 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
         var unseen = check.Unseen;
         var isContextual = values.HasContext || takesContext;
         var inOrder = isContextual || (body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty)
-            ? new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, movesOf) : null;
+            ? new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, bodyOf) : null;
         var ordered = inOrder is null ? null : new HandlingCheck(body.Member, body.Roots, inOrder, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. uses[root].Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. ordered?.MisusedByChain() ?? [], .. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];

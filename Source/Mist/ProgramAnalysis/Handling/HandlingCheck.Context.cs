@@ -63,6 +63,37 @@ internal sealed partial class HandlingCheck
         yield return new HandlingUse(HandlingKind.Changed, [.. changed], value.Node, value.Node, value, $"call '{drop.Name}'");
     }
 
+    /// <summary>
+    /// What a <c>Drop</c> that runs where a scope ends takes from context, which is what is ambient around that scope: a
+    /// <c>with</c> block no longer offers its own value when it drops it.
+    /// </summary>
+    private IEnumerable<HandlingUse> DropsInContext(object node)
+    {
+        var scope = PurityJudge.NestedExitScope(node) ?? (roots.Contains(node, ReferenceEqualityComparer.Instance) ? node : null);
+        var exits = (scope is null ? [] : PurityJudge.ExitDropEffects(scope, member))
+            .Where(exit => exit.Declaration?.Initializer is not null).Select(exit => (exit.Drop, At: (object)exit.Declaration!, Value: exit.Declaration!.Initializer!));
+
+        foreach(var (drop, at, value) in node is WithBlockStatement block ? DropsOf(block).Select(drop => (drop, At: node, block.Value)) : exits)
+        {
+            if(CalledMember.Implied(at, drop, value.Type) is not { } called || signatureOf(called) is null)
+            {
+                continue;
+            }
+
+            foreach(var (given, misuse, held) in MisusedContext(values.InContext(called with { Receiver = value }, at)))
+            {
+                yield return Passed(called, new HandedArgument(given.Value ?? value, given.Source, "", IsByWritableReference: false), held, misuse.Kind) with { At = value.Node, Site = value.Node };
+            }
+        }
+    }
+
+    private static IEnumerable<Method> DropsOf(WithBlockStatement scope)
+    {
+        return LocalTiers.Current.IsView(scope) ? []
+            : PurityJudge.Drops(scope.Value.Type, awaitable: false).Select(ending => ending.Drop)
+                .Union(PurityJudge.DefinitionOf(scope.Value.Type) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } type && DropOf(type) is { } drop ? [drop] : []);
+    }
+
     private static Method? DropOf(ConcreteType type)
     {
         return OwnedTypes.DeclaredDrop(type) ?? (type.BaseType is { } parent && PurityJudge.DefinitionOf(parent) is ConcreteType { IsIntrinsic: false, IsDisposableDrop: false } inherited ? DropOf(inherited) : null);

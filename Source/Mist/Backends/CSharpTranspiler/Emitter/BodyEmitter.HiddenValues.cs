@@ -109,6 +109,7 @@ internal static partial class BodyEmitter
             FunctionReferenceExpression reference when CallTypeArguments(reference.Method, reference.TypeArguments) is var (arguments, parameters, method)
                 => CallFactoryInputs(method, reference.Receiver?.Type, parameters, arguments),
             ExtensionPropertyAccessExpression property when ExtensionPropertyCalls.Getter(property) is { } getter => CallFactoryInputs(getter),
+            Expression expression when OperatorMethods.FactoryCall(expression) is var (called, owner) => CallFactoryInputs(called, owner, [], []),
             _ => [],
         };
     }
@@ -151,7 +152,7 @@ internal static partial class BodyEmitter
     internal static string ReadFactory(ConstructorFactoryWitness factory)
     {
         var name = ConstructorWitnesses.Name(factory);
-        return SlotReach.AbsorbingFactory(factory)
+        return SlotReach.Factory(factory)
             ?? (capturedFactories?.Contains((factory.Parameter, factory.Index)) == true ? FactoryLocal(name) : name);
     }
 

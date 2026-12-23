@@ -179,7 +179,8 @@ internal static partial class BodyEmitter
     {
         public static ReplayedReceiver? Of(string member, Expression receiver, Expression access, DiagnosticBag diagnostics, bool lendsSelection)
         {
-            var (bound, location) = ("true", "");
+            var bound = "true";
+            string location;
             var name = TemporaryName();
             var isLocal = receiver is LocalReferenceExpression or ThisExpression;
             if(lendsSelection && IsHiddenLocation(receiver) && IsSelection(receiver))

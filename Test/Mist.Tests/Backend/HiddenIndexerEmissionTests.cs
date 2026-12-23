@@ -122,7 +122,7 @@ public sealed class HiddenIndexerEmissionTests
             ? new AssignmentExpression(HandBuiltModel.Node(), element, awaited, element.Type, isCoalescing: true)
             : new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add, awaited, element.Type, null, IncrementForm.None));
 
-        Assert.Single(Regex.Matches(written, @"\bGet\(\)"));
+        _ = Assert.Single(Regex.Matches(written, @"\bGet\(\)"));
         Assert.Matches(@"Set\d\(true, ref (__e\d+)\.Value, __e\d+, __e\d+, ", written);
         Assert.DoesNotContain("=>", written, StringComparison.Ordinal);
     }

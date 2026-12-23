@@ -132,7 +132,7 @@ public sealed class HiddenProtectedCallTests
             : new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add, awaited, selected.Type, null, IncrementForm.None), new DiagnosticBag());
 
         Assert.Matches(@"\(in __t, __k, __v\) => __Hidden_Probe_Native_set_Item\(__t, __k, __v\), .*await Later\(\)", written);
-        Assert.Single(Regex.Matches(written, "=>"));
+        _ = Assert.Single(Regex.Matches(written, "=>"));
     }
 
     [Fact]

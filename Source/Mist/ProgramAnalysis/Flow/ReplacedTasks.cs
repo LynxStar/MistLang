@@ -7,13 +7,20 @@ using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
 
+internal enum HeldTask
+{
+    Unread,
+    Read,
+    HandedOn,
+}
+
 /// <summary>
-/// The assignments that put another task in a task local. Its scope owes the replaced one its completion too
-/// (structured-concurrency 7.2), except that a task something may have read already had its fault seen by that reader, so
-/// <see cref="Unread"/> keeps apart the assignments whose old task nothing can have read. The state is whether the task now
-/// held may have been read.
+/// The assignments that put another task in a task local, each with what may have become of the task it replaces. The
+/// local's scope owes a replaced task its completion too (structured-concurrency 7.2), with two limits. A task something may
+/// have read is owed only while it runs, because its reader saw its fault. A task that may have been handed on is not owed,
+/// as a local whose task is handed on is not released at its scope's end.
 /// </summary>
-internal sealed class ReplacedTasks : IFlowLattice<bool>
+internal sealed class ReplacedTasks : IFlowLattice<HeldTask>
 {
     private readonly LocalVariable local;
 
@@ -22,51 +29,72 @@ internal sealed class ReplacedTasks : IFlowLattice<bool>
         this.local = local;
     }
 
-    public static bool Any(LocalDeclarationStatement declaration, IEnumerable<Statement> later, LifetimeRelease release)
+    public static IReadOnlyDictionary<AssignmentExpression, HeldTask> Owed(
+        LocalDeclarationStatement declaration, IEnumerable<Statement> later, LifetimeRelease release)
     {
-        return declaration is { Local: { IsRef: false } local, Initializer: not null } && TaskResult.Awaits(local.Type)
-            && (release is not LifetimeRelease.None || !HoldsValueTask(local.Type))
-            && later.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => Replaces(node, local));
-    }
-
-    public static IReadOnlySet<AssignmentExpression> Unread(LocalDeclarationStatement declaration, IEnumerable<Statement> later)
-    {
-        var scope = new Block(new BlockNode()) { Statements = [declaration, .. later] };
-        var unread = new HashSet<AssignmentExpression>(ReferenceEqualityComparer.Instance);
-        if(BodyWalker.DescendantsAndSelf(scope).Any(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression
-            && BodyWalker.DescendantsAndSelf(node).Any(inner => Names(inner, declaration.Local))))
+        var owed = new Dictionary<AssignmentExpression, HeldTask>(ReferenceEqualityComparer.Instance);
+        if(declaration is not { Local: { IsRef: false } local, Initializer: not null } || !TaskResult.Awaits(local.Type)
+            || (release is LifetimeRelease.None && HoldsValueTask(local.Type)))
         {
-            return unread;
+            return owed;
         }
 
-        var read = new HashSet<AssignmentExpression>(ReferenceEqualityComparer.Instance);
-        FlowSolution<bool>.Solve(FlowGraphBuilder.Build(scope), new ReplacedTasks(declaration.Local), false).Replay((state, step) =>
+        var scope = new Block(new BlockNode()) { Statements = [declaration, .. later] };
+        var nodes = BodyWalker.DescendantsAndSelf(scope).ToList();
+        if(!nodes.Exists(node => Replaces(node, local)))
         {
-            if(step.Kind is FlowStepKind.Evaluate && Replaces(step.Node, declaration.Local))
+            return owed;
+        }
+
+        var captured = nodes.Exists(node => node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression
+            && BodyWalker.DescendantsAndSelf(node).Any(inner => Names(inner, local)));
+        var nested = nodes.Exists(node => HandsOn(node, local)) ? HeldTask.HandedOn : HeldTask.Read;
+        var lattice = new ReplacedTasks(local);
+        solve(FlowGraphBuilder.Build(scope), captured ? HeldTask.Read : HeldTask.Unread);
+
+        return owed.Where(entry => entry.Value is not HeldTask.HandedOn).ToDictionary(ReferenceEqualityComparer.Instance);
+
+        void solve(FlowGraph graph, HeldTask entry)
+        {
+            FlowSolution<HeldTask>.Solve(graph, lattice, entry).Replay((state, step) =>
             {
-                _ = (state ? read : unread).Add((AssignmentExpression)step.Node);
+                if(step.Kind is FlowStepKind.Evaluate && Replaces(step.Node, local))
+                {
+                    var assignment = (AssignmentExpression)step.Node;
+                    var held = captured ? lattice.Join(state, HeldTask.Read) : state;
+                    owed[assignment] = owed.TryGetValue(assignment, out var other) ? lattice.Join(other, held) : held;
+                }
+            });
+
+            foreach(var inner in graph.Nested.Values)
+            {
+                solve(inner, nested);
             }
-        });
-
-        unread.ExceptWith(read);
-        return unread;
+        }
     }
 
-    public bool Join(bool left, bool right)
+    public HeldTask Join(HeldTask left, HeldTask right)
     {
-        return left || right;
+        return left > right ? left : right;
     }
 
-    public bool Same(bool left, bool right)
+    public bool Same(HeldTask left, HeldTask right)
     {
         return left == right;
     }
 
-    public bool Transfer(bool state, FlowStep step)
+    public HeldTask Transfer(HeldTask state, FlowStep step)
     {
-        return step.Kind is FlowStepKind.Evaluate
-            ? !Replaces(step.Node, local) && (state || Names(step.Node, local) || Exchanges.Written(step.Node).Any(written => Names(written, local)))
+        return step.Kind is not FlowStepKind.Evaluate ? state
+            : Replaces(step.Node, local) ? HeldTask.Unread
+            : HandsOn(step.Node, local) ? HeldTask.HandedOn
+            : Names(step.Node, local) || Exchanges.Written(step.Node).Any(written => Names(written, local)) ? Join(state, HeldTask.Read)
             : state;
+    }
+
+    private static bool HandsOn(object node, LocalVariable local)
+    {
+        return node is not ReturnStatement && PurityJudge.Moves(node, moved => Names(moved, local));
     }
 
     private static bool HoldsValueTask(IMistType type)

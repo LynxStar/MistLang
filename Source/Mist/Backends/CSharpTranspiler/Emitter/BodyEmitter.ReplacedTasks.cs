@@ -15,12 +15,13 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<LocalVariable, ReplacedTaskList>? replacedTasks;
 
-    private sealed record ReplacedTaskList(string Name, IReadOnlySet<AssignmentExpression> Unread, IReadOnlySet<ReturnStatement> Returns);
+    private sealed record ReplacedTaskList(string Name, IReadOnlyDictionary<AssignmentExpression, HeldTask> Owed, IReadOnlySet<ReturnStatement> Returns);
 
     private static string? DeclareReplacedTasks(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> later, LifetimeRelease release, CSharpWriter writer)
     {
-        if(!ReplacedTasks.Any(declaration, later, release))
+        var owed = ReplacedTasks.Owed(declaration, later, release);
+        if(owed.Count == 0)
         {
             return null;
         }
@@ -28,7 +29,7 @@ internal static partial class BodyEmitter
         var name = TemporaryName();
         var returns = later.SelectMany(AsyncCallGraph.OwnNodes).OfType<ReturnStatement>().ToHashSet<ReturnStatement>(ReferenceEqualityComparer.Instance);
         replacedTasks ??= new Dictionary<LocalVariable, ReplacedTaskList>(ReferenceEqualityComparer.Instance);
-        replacedTasks[declaration.Local] = new ReplacedTaskList(name, ReplacedTasks.Unread(declaration, later), returns);
+        replacedTasks[declaration.Local] = new ReplacedTaskList(name, owed, returns);
         writer.WriteLine($"var {name} = new {TypeNames.Of("System.Collections.Generic.List")}<{TypeNames.Of("System.Threading.Tasks.Task")}>();");
         var blocking = release is LifetimeRelease.None ? !AwaitsReleases : blockingAwaits;
         return blocking
@@ -39,7 +40,7 @@ internal static partial class BodyEmitter
     private static bool EmitTaskReplacement(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(assignment is not { IsCoalescing: false, Target: LocalReferenceExpression { Local: var local } }
-            || replacedTasks?.GetValueOrDefault(local) is not { } replaced)
+            || replacedTasks?.GetValueOrDefault(local) is not { } replaced || !replaced.Owed.TryGetValue(assignment, out var held))
         {
             return false;
         }
@@ -49,7 +50,7 @@ internal static partial class BodyEmitter
         writer.Append($"{slot} = {TaskCombinators.Replacing()}{type}(");
         EmitEntering(assignment.Value, local.Type, writer, diagnostics);
         var old = TemporaryName();
-        writer.Append($", {slot}, {replaced.Name}, static {old} => {TaskReleases.Pending(old, local.Type)}, {(replaced.Unread.Contains(assignment) ? "false" : "true")})");
+        writer.Append($", {slot}, {replaced.Name}, static {old} => {TaskReleases.Pending(old, local.Type)}, {(held is HeldTask.Unread ? "false" : "true")})");
         return true;
     }
 
@@ -66,8 +67,10 @@ internal static partial class BodyEmitter
 
         foreach(var replaced in replacedTasks?.Values.Where(list => list.Returns.Contains(returned)) ?? [])
         {
+            var kept = TemporaryName();
             var held = TemporaryName();
-            writer.WriteLine($"_ = {replaced.Name}.RemoveAll({held} => (object){held} == {LocalSlot(local)});");
+            writer.WriteLine($"var {kept} = {LocalSlot(local)};");
+            writer.WriteLine($"_ = {replaced.Name}.RemoveAll({held} => (object){held} == {kept});");
         }
     }
 }

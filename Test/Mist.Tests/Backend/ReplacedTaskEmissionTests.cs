@@ -51,24 +51,72 @@ public sealed class ReplacedTaskEmissionTests
         AssertInOrder(emitted, "MistTasks.Replacing", "__e1.RemoveAll(", "return t;");
     }
 
+    [Fact]
+    public void AReplacedTaskReturnedThroughARefLocalIsReadBeforeTheListIsSearched()
+    {
+        var alias = new LocalVariable("r", f.Task) { IsRef = true };
+        var emitted = EmitSuspending(Declare(held, Started("First")), Run(Assign(held, Started("Second"))), Declare(alias, Ref(held)), Return(Ref(alias)));
+
+        AssertInOrder(emitted, "var __e3 = r;", "__e1.RemoveAll(__e4 => (object)__e4 == __e3);", "return r;");
+    }
+
+    [Fact]
+    public void ATaskHandedToTheCallThatReplacesItIsLeftToThatCall()
+    {
+        var emitted = EmitSuspending(Declare(held, Started("First")), Run(Assign(held, Started("Recover", Ref(held)))));
+
+        Assert.Contains("t = Recover(t);", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("List<", emitted, StringComparison.Ordinal);
+    }
+
     [Theory]
-    [InlineData("nothing", true)]
-    [InlineData("read", false)]
-    [InlineData("read in a branch", false)]
-    [InlineData("captured", false)]
-    public void OnlyATaskNothingCanHaveReadIsKeptOnceItHasFinished(string between, bool unread)
+    [InlineData("nothing", HeldTask.Unread)]
+    [InlineData("read", HeldTask.Read)]
+    [InlineData("read in a branch", HeldTask.Read)]
+    [InlineData("captured", HeldTask.Read)]
+    [InlineData("handed on in a lambda", HeldTask.Read)]
+    [InlineData("handed on", null)]
+    [InlineData("handed on in a branch", null)]
+    [InlineData("handed on, then replaced", HeldTask.Unread)]
+    public void AReplacedTaskIsOwedByWhatMayHaveBecomeOfIt(string between, object? expected)
     {
         var declaration = Declare(held, Started("First"));
         var replacement = Assign(held, Started("Second"));
+        var handing = Run(Started("Recover", Ref(held)));
         Statement middle = between switch
         {
             "read" => Run(Ref(held)),
             "read in a branch" => f.If(HandBuiltModel.Block(Run(Ref(held)))),
             "captured" => Run(f.Lambda(HandBuiltModel.Block(Run(Ref(held))))),
+            "handed on in a lambda" => Run(f.Lambda(HandBuiltModel.Block(handing))),
+            "handed on" => handing,
+            "handed on in a branch" => f.If(HandBuiltModel.Block(handing)),
+            "handed on, then replaced" => HandBuiltModel.Block(handing, Run(Assign(held, Started("Third")))),
             _ => Run(f.Call(f.Risky)),
         };
 
-        Assert.Equal(unread, ReplacedTasks.Unread(declaration, [middle, Run(replacement)]).Contains(replacement));
+        var owed = ReplacedTasks.Owed(declaration, [middle, Run(replacement)], LifetimeRelease.AtExit);
+
+        Assert.Equal(expected, owed.TryGetValue(replacement, out var state) ? state : null);
+    }
+
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("handed on", false)]
+    [InlineData("returned", true)]
+    public void AReplacementInALambdaFollowsWhatTheWholeScopeDoesWithTheTask(string after, bool owes)
+    {
+        var replacement = Assign(held, Started("Second"));
+        Statement last = after switch
+        {
+            "handed on" => Run(Started("Recover", Ref(held))),
+            "returned" => Return(Ref(held)),
+            _ => Run(f.Call(f.Risky)),
+        };
+
+        var owed = ReplacedTasks.Owed(Declare(held, Started("First")), [Run(f.Lambda(HandBuiltModel.Block(Run(replacement)))), last], LifetimeRelease.AtExit);
+
+        Assert.Equal(owes, owed.ContainsKey(replacement));
     }
 
     private static void AssertInOrder(string emitted, params string[] parts)
@@ -91,10 +139,12 @@ public sealed class ReplacedTaskEmissionTests
         return emitted;
     }
 
-    private InvocationExpression Started(string name)
+    private InvocationExpression Started(string name, params Expression[] arguments)
     {
-        var method = new Method(name, f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], f.Task, method, [])
+        var parameters = arguments.Select((argument, index) => new Parameter($"p{index}", argument.Type)).ToArray();
+        var method = new Method(name, f.Task, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), arguments, f.Task, method,
+            [.. arguments.Select(argument => argument.Type)])
         {
             InAsyncContext = true,
         };

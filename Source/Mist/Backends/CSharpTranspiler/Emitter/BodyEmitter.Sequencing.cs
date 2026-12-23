@@ -119,7 +119,7 @@ internal static partial class BodyEmitter
                 EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
                 writer.Append(")");
             }
-            else if(lead is null && (ReturnedLoanCall(value) is not null || WritesNatively(value)))
+            else if(lead is null && (value is LambdaExpression || ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {
                 EmitDiscardedExpression(value, writer, diagnostics);
             }
@@ -336,9 +336,8 @@ internal static partial class BodyEmitter
 
             if(step.Argument is { } argument)
             {
-                var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(step.Expression, parameter.Type, function)
-                    ? UnitResultSlots.Function(function)
-                    : TypeNameEmitter.EmitInferable(argument.Type);
+                var type = argument.Parameter is { } parameter && UnitResultSlots.Slot(parameter.Type, argument.Type) is { } unit
+                    ? unit : TypeNameEmitter.EmitInferable(argument.Type);
                 writer.Write($"{type} {temporary} = ");
                 EmitArgument(step.Expression, argument.Parameter, argument.Type, writer, diagnostics, argument.Method);
                 writer.Append(";");

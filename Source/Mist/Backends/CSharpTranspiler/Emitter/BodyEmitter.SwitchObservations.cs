@@ -249,6 +249,7 @@ internal static partial class BodyEmitter
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,
             IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access, bool located = false)
         {
+            located &= !OpensCopy(receiver);
             var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
                 Equals(read.Member, member) && read.Type == type &&
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
@@ -261,6 +262,16 @@ internal static partial class BodyEmitter
             var read = new Observation(receiver, member, declaringType, baseConstructions, type, access) { Inline = located };
             reads.Add(read);
             return read;
+        }
+
+        /// <summary>
+        /// The value an optional or a union holds is reached through a copy C# makes at each read. A member written in place
+        /// there would lose the write before the next member is read, so the arms share one copy of that member instead.
+        /// </summary>
+        private static bool OpensCopy(Observation? input)
+        {
+            var opened = OptionalPayload(input) ?? (input is { Member: IMistType, Type: { } constituent } ? constituent : null);
+            return opened is not null && TypeNameEmitter.IsValueKind(opened);
         }
 
         private static string? Origin(Observation? input)

@@ -153,6 +153,32 @@ public sealed partial class StructLeaseEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("optional", ".Held.GetValueOrDefault().Inner")]
+    [InlineData("union", ".Held.AsBoxOrNull.GetValueOrDefault().Inner")]
+    public void AStructWrittenInsideAnOptionalOrAUnionIsReadFromOneCopyByEveryArm(string carrier, string opened)
+    {
+        var (structure, next) = WritesAndDrops();
+        var box = HandBuiltModel.OwnedStruct("Box");
+        var inner = new Field("Inner", structure, default, Public) { DeclaringType = box };
+        var held = Carried(box, carrier);
+        var whole = Whole(box);
+
+        var code = EmitHeld([structure, box], held, Arm(tested(Tests(structure, next, Equal(2)), null), Number(3)),
+            Arm(tested(new ConjunctionPattern(HandBuiltModel.Node(), structure, [Tests(structure, next, Equal(1)), Holding(structure, IntegerField(structure), Equal(1), null)]), whole), Peek(whole)));
+
+        var copies = Regex.Matches(code, @"\(\((?<copy>__e\d+) = \w+(?<read>[\w.()]*\.Inner)\)").Select(found => (Copy: found.Groups["copy"].Value, Read: found.Groups["read"].Value)).Distinct();
+        var (copy, read) = Assert.Single(copies);
+        Assert.Equal(opened, read);
+        var members = Regex.Matches(code, @"\(\(__e\d+ = (?<read>\w+\.(Next|N))\)");
+        Assert.Equal([$"{copy}.Next", $"{copy}.Next", $"{copy}.N"], members.Select(found => found.Groups["read"].Value));
+
+        PropertyPattern tested(Pattern test, LocalVariable? binding)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), box, Holding(box, inner, test, null).Subpatterns, binding, Tested(held, box, carrier));
+        }
+    }
+
     [Fact]
     public void AFieldNoGuardCanChangeKeepsOneNativeTestForEachArm()
     {
@@ -168,21 +194,30 @@ public sealed partial class StructLeaseEmissionTests
 
     private SwitchExpression FieldChoice(StructType structure, string carrier, LocalVariable whole, Property next, Expression matched, Expression other)
     {
-        IMistType held = carrier switch
-        {
-            "optional" => new UnionType([structure, model.Type("Void")]),
-            "union" => new UnionType([structure, model.Type("String")]),
-            _ => structure,
-        };
+        var held = Carried(structure, carrier);
         var holder = HandBuiltModel.Class("Holder");
         var field = new Field("Held", held, default, Public) { DeclaringType = holder };
         return Choose(Access(Ref(new LocalVariable("holder", holder)), field), Arm(tested(2, null), other), Arm(tested(1, whole), matched), Fallback(held, other));
 
         PropertyPattern tested(int value, LocalVariable? binding)
         {
-            return new PropertyPattern(HandBuiltModel.Node(), structure, Tests(structure, next, Equal(value)).Subpatterns, binding,
-                carrier == "union" ? new TypeTestPattern(HandBuiltModel.Node(), structure, null, structure) { UnionInput = (UnionType)held } : null);
+            return new PropertyPattern(HandBuiltModel.Node(), structure, Tests(structure, next, Equal(value)).Subpatterns, binding, Tested(held, structure, carrier));
         }
+    }
+
+    private IMistType Carried(StructType structure, string carrier)
+    {
+        return carrier switch
+        {
+            "optional" => new UnionType([structure, model.Type("Void")]),
+            "union" => new UnionType([structure, model.Type("String")]),
+            _ => structure,
+        };
+    }
+
+    private static TypeTestPattern? Tested(IMistType held, StructType structure, string carrier)
+    {
+        return carrier == "union" ? new TypeTestPattern(HandBuiltModel.Node(), structure, null, structure) { UnionInput = (UnionType)held } : null;
     }
 
     private (StructType Structure, Property Next) WritesAndDrops()
@@ -194,12 +229,12 @@ public sealed partial class StructLeaseEmissionTests
         return (structure, next);
     }
 
-    private string EmitHeld(StructType[] structures, StructType box, params SwitchArm[] arms)
+    private string EmitHeld(StructType[] structures, IMistType held, params SwitchArm[] arms)
     {
         var holder = HandBuiltModel.OwnedClass("Holder");
-        var field = new Field("Held", box, default, Public) { DeclaringType = holder };
+        var field = new Field("Held", held, default, Public) { DeclaringType = holder };
         var lender = new LocalVariable("holder", holder) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("holder", holder, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
-        var choice = Choose(Access(Ref(lender), field), [.. arms, Fallback(box, Number(3))]);
+        var choice = Choose(Access(Ref(lender), field), [.. arms, Fallback(held, Number(3))]);
         var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("result", choice.Type), choice));
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
         model.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);

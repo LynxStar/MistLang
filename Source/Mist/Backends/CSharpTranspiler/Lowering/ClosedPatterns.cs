@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -87,7 +86,7 @@ internal static class ClosedPatterns
 
     private static bool IsNeverNull(IMistType input)
     {
-        return input is not EnumType { Assembly.HasMistSource: true } && TypeNameEmitter.IsValueKind(input);
+        return EnumClosings.Declared(input) is not { Assembly.HasMistSource: true } && TypeNameEmitter.IsValueKind(input);
     }
 
     private static bool AsksPresent(Pattern pattern)

@@ -77,7 +77,8 @@ internal static class RespelledGroups
         }
 
         if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
-            && (QualifiedCall.RunsPromoted(method, self) || QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null))
+            && (QualifiedCall.RunsPromoted(method, self) || QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null
+                || AbstractDispatch.NamesConformersMember(method, restated, self)))
         {
             receiverType = OpenOwner(restated);
         }

@@ -62,6 +62,6 @@ public sealed class InternedMentionsTests
 
     private InternedMentions<ConstructedType> Index(Func<ConstructedType, bool>? alwaysIncluded = null)
     {
-        return new InternedMentions<ConstructedType>(interner.ConstructedTypes, new CarriedParameters(), alwaysIncluded ?? (_ => false));
+        return new InternedMentions<ConstructedType>(interner.ConstructedTypes, new CarriedParameters().Of, alwaysIncluded ?? (_ => false));
     }
 }

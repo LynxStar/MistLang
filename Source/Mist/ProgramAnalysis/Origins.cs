@@ -49,7 +49,6 @@ internal sealed class Origins
     private readonly IMistType? thisType;
     private readonly OriginSurvey survey;
     private readonly HashSet<LocalVariable> fresh = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<LocalVariable> unboxed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> tracingRefOrigins = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Origin> captures = new(ReferenceEqualityComparer.Instance);
 
@@ -67,7 +66,6 @@ internal sealed class Origins
         thisType = enclosing is not null ? enclosing.thisType : ThisTypeOf(member);
 
         survey = FlowGraphs.Shared.SurveyOf(root, IsClosure);
-        unboxed.UnionWith(survey.Bindings.Where(binding => IsOwnCopy(binding.Key) && !binding.Value.OfValue).Select(binding => binding.Key));
         fresh.UnionWith(survey.Values.Keys.Where(local => !survey.Aliased.Contains(local) && !local.IsRef));
         KeepFresh();
     }
@@ -567,10 +565,10 @@ internal sealed class Origins
             { IsRef: true } => Origin.External,
             { Parameter.IsFlattened: true } when local.Type is not ITupleType && survey.Assigned.Contains(local) => Origin.External,
             { Parameter.IsFlattened: true } => local.Type is ITupleType ? Origin.Own : Origin.Frozen,
+            _ when IsOwnCopy(local) => Origin.Own,
             _ when survey.Bindings.TryGetValue(local, out var source) && !survey.Assigned.Contains(local) && !survey.Aliased.Contains(local) =>
-                source.Narrowed ? Origin.External : unboxed.Contains(local) ? Origin.Own : ThroughHops(Of(source.Scrutinee), source.Hops),
-            _ when survey.Bindings.ContainsKey(local) => IsOwnCopy(local) ? Origin.Own : Origin.External,
-            _ when fresh.Contains(local) || IsOwnCopy(local) => Origin.Own,
+                source.Narrowed ? Origin.External : ThroughHops(Of(source.Scrutinee), source.Hops),
+            _ when fresh.Contains(local) => Origin.Own,
             _ => Origin.External,
         };
     }

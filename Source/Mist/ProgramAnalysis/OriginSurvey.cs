@@ -324,7 +324,7 @@ internal sealed class OriginSurvey
         if(pattern?.Binding is { } binding)
         {
             var level = hops.Count == 0 ? scrutinee.Type : hops[^1].Field.Type;
-            bound[binding] = new Bound(scrutinee, hops, OwnedTypes.IsValue(level), Origins.Narrows(level, binding.Type));
+            bound[binding] = new Bound(scrutinee, hops, Origins.Narrows(level, binding.Type));
         }
 
         switch(pattern)
@@ -485,6 +485,6 @@ internal sealed class OriginSurvey
     }
 }
 
-internal sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool OfValue, bool Narrowed);
+internal sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool Narrowed);
 
 internal readonly record struct Hop(Field Field, IMistType HolderType);

@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -33,6 +34,28 @@ internal sealed partial class PurityFragments
             _ => throw new ArgumentOutOfRangeException(nameof(heldIn)),
         };
         return Judge(new PurityAnalyzer(), method, holder);
+    }
+
+    public IReadOnlyList<Diagnostic> BoundRead(string shape, bool isReadonly, bool switched = false)
+    {
+        var point = HandBuiltModel.Struct("Point");
+        var x = Field(point, "X", integer);
+        var (bound, element) = shape switch
+        {
+            "struct" or "struct-in-struct" => (new LocalVariable("v", point), x),
+            "object" => (new LocalVariable("v", box), n),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var binding = new TypeTestPattern(Node(), bound.Type, bound);
+        var (type, pattern) = shape is "struct-in-struct" ? InStruct(point, binding) : (bound.Type, binding);
+        var holder = HandBuiltModel.Class("Holder");
+        var scrutinee = new FieldReferenceExpression(Node(), Field(holder, "K", type, isStatic: true, isReadonly: isReadonly));
+        var read = Access(Ref(bound), element);
+        Expression result = switched
+            ? new SwitchExpression(Node(), scrutinee, [new SwitchArm(Node(), pattern, null, read), new SwitchArm(Node(), new CatchAllPattern(Node(), type, null), null, Literal(integer, 0L))], integer)
+            : new BinaryExpression(Node(), new IsPatternExpression(Node(), scrutinee, pattern, boolean), BinaryOperatorKind.LogicalAnd,
+                new BinaryExpression(Node(), read, BinaryOperatorKind.Equal, Literal(integer, 1L), boolean), boolean);
+        return Judge(new PurityAnalyzer(), Method(holder, "F", result.Type, PureStatic, Returning(result)), holder);
     }
 
     private (IMistType Type, Pattern Pattern) StoredPattern(string shape)

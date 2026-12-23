@@ -90,6 +90,30 @@ public sealed class PurityPatternReadTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    [InlineData("struct-in-struct", false)]
+    [InlineData("struct-in-struct", true)]
+    public void AStructAPatternBindsFromAReadonlyFieldIsTheScopesOwnCopy(string shape, bool switched)
+    {
+        Assert.Empty(new PurityFragments().BoundRead(shape, isReadonly: true, switched));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", false, "field 'K'")]
+    [InlineData("struct-in-struct", false, "field 'K'")]
+    [InlineData("object", true, "field 'N'")]
+    public void ABindingIsRefusedOnceWhereItsMatchOrItsObjectReadsAnUnstableField(string shape, bool isReadonly, string named)
+    {
+        var finding = Assert.Single(new PurityFragments().BoundRead(shape, isReadonly));
+
+        Assert.Equal(ReadsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot read {named}", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("pure-getter-reads-the-backing-field-of-a-get-only-property", null)]
     [InlineData("pure-getter-reads-the-backing-field-of-an-init-only-property", null)]
     [InlineData("pure-getter-reads-the-backing-field-of-a-settable-property", ReadsMutable)]

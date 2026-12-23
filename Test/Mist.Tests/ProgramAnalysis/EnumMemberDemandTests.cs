@@ -52,6 +52,50 @@ public sealed class EnumMemberDemandTests
         Assert.Empty(EnumMemberDemand.Group(y));
     }
 
+    [Fact]
+    public void AnEnumTheGroupReadsButThatReadsNoneOfItIsLeftOut()
+    {
+        var w = Enum("W");
+        var r = Member(x, "R", Five());
+        var q = Member(y, "Q", Read(x, r));
+        _ = Member(x, "P", Read(y, q));
+        _ = Member(x, "U", Read(w, Member(w, "A", Call(Five()))));
+        _ = Member(y, "T", Read(w, Member(w, "B", Five())));
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(y));
+        Assert.Empty(EnumMemberDemand.Group(w));
+    }
+
+    [Fact]
+    public void AnEnumAValueReadsBeforeAnyEffectIsInitializedAheadOfIt()
+    {
+        var q = Member(y, "Q", Call(Read(x, Member(x, "R", Five()))));
+
+        Assert.Equal([x], EnumMemberDemand.Ahead(q, y, Pair()));
+    }
+
+    [Fact]
+    public void AnEnumAValueReadsAfterACallIsNotInitializedAheadOfTheCall()
+    {
+        var q = Member(y, "Q", Call(Call(Five()), Read(x, Member(x, "R", Five()))));
+
+        Assert.Empty(EnumMemberDemand.Ahead(q, y, Pair()));
+    }
+
+    [Fact]
+    public void AnEnumThatCannotFinishWithoutTheMemberIsInitializedAheadOfEvenACall()
+    {
+        var q = Member(y, "Q", Call(Call(Five()), Read(x, Member(x, "R", Call(Five())))));
+        _ = Member(x, "P", Read(y, q));
+
+        Assert.Equal([x], EnumMemberDemand.Ahead(q, y, Pair()));
+    }
+
+    private HashSet<EnumType> Pair()
+    {
+        return [x, y];
+    }
+
     private static MemberAccessExpression Read(EnumType type, EnumMember member)
     {
         return new MemberAccessExpression(

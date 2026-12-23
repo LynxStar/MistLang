@@ -33,10 +33,10 @@ internal static class TaskCombinators
         used = true;
     }
 
-    public static string Replacing()
+    public static string Member(string name)
     {
         used = true;
-        return $"{TypeNames.Of("MistTasks")}.Replacing";
+        return $"{TypeNames.Of("MistTasks")}.{name}";
     }
 
     public static bool Combines(Method callee)
@@ -110,10 +110,10 @@ internal static class TaskCombinators
 
             var pending = TypeNames.Of("System.Threading.Tasks.Task");
             writer.WriteBlankLine();
-            writer.WriteLine($"public static T Replacing<T>(T value, T old, {TypeNames.Of("System.Collections.Generic.List")}<{pending}> replaced, {TypeNames.Of("System.Func")}<T, {pending}> task, bool read)");
+            writer.WriteLine($"public static T Replacing<T>(T value, T old, {TypeNames.Of("System.Collections.Generic.List")}<{pending}> replaced, {TypeNames.Of("System.Func")}<T, {pending}> task, bool read, object? incoming = null)");
             using(writer.Block())
             {
-                writer.WriteLine("if (task(old) is { } pending && !(read && pending.IsCompleted))");
+                writer.WriteLine("if (!ReferenceEquals(old, incoming) && task(old) is { } pending && !(read && pending.IsCompleted))");
                 using(writer.Block())
                 {
                     writer.WriteLine("lock (replaced)");
@@ -134,6 +134,37 @@ internal static class TaskCombinators
                 writer.WriteLine("return value;");
             }
 
+            var lending = $"{TypeNames.Of("System.Collections.Generic.List")}<{pending}> lent, {TypeNames.Of("System.Func")}<T, {pending}> task, object? incoming = null";
+            var cell = $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<T>";
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static void Lend<T>(T held, {lending})");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (!ReferenceEquals(held, incoming) && task(held) is { IsCompleted: false } pending)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("lock (lent)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("_ = lent.RemoveAll(static task => task.IsCompleted);");
+                        writer.WriteLine("lent.Add(pending);");
+                    }
+                }
+            }
+
+            foreach(var (returned, taken, read, result) in new[] { ("ref T", "ref T slot", "slot", "ref slot"), (cell, $"{cell} slot", "slot.Value!", "slot"), ("TValue", "TValue value, T held", "held", "value") })
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"public static {returned} {(returned == "TValue" ? "Lending<TValue, T>" : "Lent<T>")}({taken}, {lending})");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"Lend({read}, lent, task, incoming);");
+                    writer.WriteLine($"return {result};");
+                }
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {pending} Running({TypeNames.Of("System.Collections.Generic.List")}<{pending}> lent) => {pending}.WhenAll(lent.FindAll(static task => !task.IsCompleted));");
             writer.WriteBlankLine();
             writer.WriteLine($"public static void Complete({TypeNames.Of("System.Threading.Tasks.Task")} task) => task.GetAwaiter().GetResult();");
             writer.WriteBlankLine();

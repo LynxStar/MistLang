@@ -20,7 +20,7 @@ internal sealed class AssociatedType(
         get
         {
             var substitution = TypeSubstitution.ForReceiver(Closing as ConstructedType)
-                .Extend(TypeSubstitution.ForParameters(Slot.TypeParametersList, Arguments));
+                .Extend(TypeSubstitution.ForParameters(Slot.TypeParametersList, Arguments)).Extend(Siblings());
 
             return [.. Slot.ConstraintsList.Select(constraint => constraint switch
             {
@@ -30,6 +30,17 @@ internal sealed class AssociatedType(
                 _ => constraint,
             })];
         }
+    }
+
+    private TypeSubstitution Siblings()
+    {
+        if(!Slot.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ConstructedType or TypeSlot } or ConstructorConstraint { ParameterTypes.Count: > 0 }))
+        {
+            return TypeSubstitution.Empty;
+        }
+
+        var siblings = (Slot.DeclaringType as AbstractType)?.TypeSlotsList.Where(slot => !ReferenceEquals(slot, Slot)).ToList<TypeParameter>() ?? [];
+        return TypeSubstitution.ForParameters(siblings, siblings.ConvertAll(slot => new AssociatedType(Receiver, (TypeSlot)slot, Closing, [])));
     }
 
     private static string Spelling(TypeParameter receiver, TypeSlot slot, IReadOnlyList<IMistType> arguments)

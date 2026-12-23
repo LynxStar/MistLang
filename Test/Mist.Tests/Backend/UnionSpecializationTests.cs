@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -164,6 +165,30 @@ public sealed class UnionSpecializationTests
         Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("new()")]
+    [InlineData("default")]
+    public void ACallNamingAnInstancePassesNoneOfTheHiddenArgumentsItsDeclarationDrops(string constraint)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        var generic = declarations.Helper();
+        foreach(var method in new[] { declarations.Splitting, declarations.Slot, generic })
+        {
+            method.TypeParametersList[0].ConstraintsList.Add(constraint == "default" ? new KeywordConstraint(TypeParameterConstraintKind.Default) : new ConstructorConstraint([]));
+        }
+
+        declarations.Call(declarations.Splitting, declarations.Integer);
+
+        using(declarations.Enter())
+        {
+            _ = Assert.Single(DefaultWitnesses.MethodArguments(generic, [declarations.Integer], generic.DeclaringType));
+            Assert.Empty(DefaultWitnesses.MethodArguments(declarations.Splitting, [declarations.Integer], declarations.Splitting.DeclaringType));
+            using var instance = UnionSpecialization.For(declarations.Splitting, [declarations.Integer]);
+            Assert.Equal("value", MethodEmitter.ForwardingArguments(declarations.Splitting));
+        }
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnInstanceCalledThroughAClassStaysOffTheAbstractAndItsOtherConformers()
@@ -182,7 +207,7 @@ public sealed class UnionSpecializationTests
 
     [Fact]
     [Trait("Tier", "2")]
-    public void AnAbstractDeclaresNoCopyItsSignatureCannotExpose()
+    public void AnAbstractDeclaresACopyLessVisibleThanItselfAsInternal()
     {
         var declarations = new DispatchedUnionDeclarations(defaulted: false);
         declarations.Call(declarations.Slot, declarations.Hidden);
@@ -190,8 +215,64 @@ public sealed class UnionSpecializationTests
 
         var emitted = declarations.Emit(declarations.Contract);
 
-        Assert.Contains("Run__Standard_Int32(", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    int Run__Standard_Int32(", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("\n    internal int Run__Probe_Hidden(", emitted.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AConformerAnswersACopyItCannotDeclarePublicThroughAForwarder(bool isInternal, bool forwarded)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        var answer = isInternal ? declarations.Splitting : declarations.Sibling;
+
+        var emitted = declarations.Emit(answer.DeclaringType!);
+
+        Assert.Contains($"{(forwarded ? "internal" : "public")} int Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+        Assert.Equal(forwarded, emitted.Contains("IRun.Run__Probe_Hidden(", StringComparison.Ordinal));
+        Assert.DoesNotContain("IRun.Run__Standard_Int32(", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AQualifiedMembersCopyIsNoMoreVisibleThanTheTypeThatClosesIt(bool isStruct)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        MemberType owner = isStruct ? declarations.DeclareStruct("Answering") : declarations.Declare("Answering", Accessibility.Public);
+        _ = declarations.Qualified(owner);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var emitted = declarations.Emit(owner);
+
+        var modifier = isStruct ? "readonly " : "";
+        Assert.Contains($"internal {modifier}int __Run_Answering0__Probe_Hidden(", emitted, StringComparison.Ordinal);
+        Assert.Contains($"public {modifier}int __Run_Answering0__Standard_Int32(", emitted, StringComparison.Ordinal);
+        Assert.Contains("IRun.Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCompletedFormOfAQualifiedMembersCopyIsNoMoreVisibleThanTheCopy(bool isStruct)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        MemberType owner = isStruct ? declarations.DeclareStruct("Answering") : declarations.Declare("Answering", Accessibility.Public);
+        declarations.DropTaskIn(declarations.Qualified(owner));
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var emitted = declarations.Emit(owner);
+
+        Assert.Matches(@"internal (readonly )?int __Run_Answering0\u01C0Completed__Probe_Hidden\(", emitted);
+        Assert.Matches(@"public (readonly )?int __Run_Answering0\u01C0Completed__Standard_Int32\(", emitted);
     }
 
     [Theory]

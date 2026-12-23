@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -80,16 +79,9 @@ internal static class OperatorMethods
     /// </summary>
     private static bool IsConfined(Method op)
     {
-        for(MistType? holder = op.DeclaringType; holder is not null; holder = holder.DeclaringType)
-        {
-            if(Declarations.ModifiersOf(holder)?.Accessibility == Accessibility.Protected)
-            {
-                return op.ParametersList.Select(parameter => parameter.Type).Append((op as CastOperator)?.TargetType ?? op.ReturnType)
-                    .Any(type => !UnionSpecialization.Admits(type, op.Modifiers.Accessibility, op.DeclaringType!));
-            }
-        }
-
-        return false;
+        return MemberAccessibility.IsWithinProtected(op.DeclaringType)
+            && op.ParametersList.Select(parameter => parameter.Type).Append((op as CastOperator)?.TargetType ?? op.ReturnType)
+                .Any(type => !UnionSpecialization.Admits(type, op.Modifiers.Accessibility, op.DeclaringType!));
     }
 
     public static MemberModifiers Modifiers(Method op)
@@ -262,7 +254,7 @@ internal static class OperatorMethods
             : $"_{Escaped(conversion.TargetType.FullyQualifiedName)}";
     }
 
-    private static CastOperator Declared(CastOperator conversion)
+    internal static CastOperator Declared(CastOperator conversion)
     {
         return conversion is { DeclarationNode: { } node, DeclaringType: ConcreteType declaring }
             ? declaring.CastOperatorsList.Find(declared => ReferenceEquals(declared.DeclarationNode, node)) ?? conversion

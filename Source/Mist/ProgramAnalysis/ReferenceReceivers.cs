@@ -30,9 +30,9 @@ internal static class ReferenceReceivers
             return "the value read by '?.'";
         }
 
-        if(Widened(call, receiver) is { } widened)
+        if(Converted(call, receiver) is { } converted)
         {
-            return widened;
+            return converted;
         }
 
         var value = StorageLocations.NotALocation(receiver);
@@ -52,7 +52,7 @@ internal static class ReferenceReceivers
     {
         return call.Signature is { ClrReceiver: { IsRef: true } taken } && Operands.ReceiverOf(call) is { } receiver
             && (taken.Direction == ByRefDirection.In || LendsSelection(receiver))
-                ? StorageLocations.NotALocation(receiver)
+                ? Converted(call, receiver) ?? StorageLocations.NotALocation(receiver)
                 : null;
     }
 
@@ -85,10 +85,10 @@ internal static class ReferenceReceivers
         return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name } && name == WellKnownTypes.Array.FullyQualifiedName;
     }
 
-    private static string? Widened(InvocationExpression call, Expression receiver)
+    private static string? Converted(InvocationExpression call, Expression receiver)
     {
-        return call.Signature?.ReceiverBlock?.ResolvedReceiverType is { } declared && Widens(receiver.Type, declared)
-            ? $"a '{TypeDisplay.Mist(receiver.Type)}' converted to '{TypeDisplay.Mist(declared)}'"
+        return ConvertedReceivers.Of(call.Signature, receiver.Type) is { } taken
+            ? $"a '{TypeDisplay.Mist(receiver.Type)}' converted to '{TypeDisplay.Mist(taken)}'"
             : null;
     }
 
@@ -212,20 +212,78 @@ internal static class ReferenceReceivers
 
     private static bool Suspends(object node, TaskDropRegistry drops)
     {
+        return Suspends(node, drops, new HashSet<object>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Suspends(object node, TaskDropRegistry drops, HashSet<object> visited)
+    {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when TaskResult.Dropped(expression) is not null => true,
-            InvocationExpression { Method: { } method } when Awaits(method, drops, new HashSet<Method>(ReferenceEqualityComparer.Instance)) => true,
-            _ => BodyWalker.ChildrenOf(node).Any(child => Suspends(child, drops)),
+            _ => Called(node).Any(member => Awaits(member, drops, visited)) || Evaluated(node).Any(child => Suspends(child, drops, visited)),
         };
     }
 
-    private static bool Awaits(Method method, TaskDropRegistry drops, HashSet<Method> visited)
+    // The binder records the drops of a method and never those of an accessor, whose body is read here.
+    private static bool Awaits(object member, TaskDropRegistry drops, HashSet<object> visited)
     {
-        var declared = method.SourceDeclaration ?? method;
-        return declared is { Modifiers.IsAsync: false, DeclaringType: not AbstractType } && visited.Add(declared)
-            && (drops.Dropping.Contains(declared) || drops.CalleesOf(declared).Any(callee => Awaits(callee, drops, visited)));
+        if(member is Method method)
+        {
+            var declared = method.SourceDeclaration ?? method;
+            return declared is { Modifiers.IsAsync: false, DeclaringType: not AbstractType } && visited.Add(declared)
+                && (drops.Dropping.Contains(declared) || drops.CalleesOf(declared).Any(callee => Awaits(callee, drops, visited))
+                    || (declared.Body is { } body && Suspends(body, drops, visited)));
+        }
+
+        return member is PropertyAccessor accessor && visited.Add(accessor)
+            && ((object?)accessor.Body ?? accessor.ExpressionBody) is { } read && Suspends(read, drops, visited);
+    }
+
+    private static IEnumerable<object> Called(object node)
+    {
+        var written = node switch
+        {
+            AssignmentExpression assignment => assignment.Target,
+            CompoundAssignmentExpression compound => compound.Target,
+            _ => null,
+        };
+        object?[] called =
+        [
+            node switch
+            {
+                InvocationExpression call => call.Method,
+                NewExpression creation => creation.Constructor,
+                BinaryExpression binary => binary.Operator,
+                UnaryExpression unary => unary.Operator,
+                CompoundAssignmentExpression compound => compound.Operator,
+                CastExpression cast => cast.Operator,
+                ImplicitConversionExpression conversion => conversion.Operator,
+                Expression read => Accessor(read, writes: false),
+                _ => null,
+            },
+            written is null ? null : Accessor(written, writes: true),
+        ];
+        return called.OfType<object>();
+    }
+
+    private static PropertyAccessor? Accessor(Expression target, bool writes)
+    {
+        var (getter, setter, declaring) = target switch
+        {
+            PropertyReferenceExpression { Property: var property } => (property.Getter, property.Setter, property.DeclaringType),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => (property.Getter, property.Setter, property.DeclaringType),
+            IndexExpression { Indexer: { } indexer } => (indexer.Getter, indexer.Setter, indexer.DeclaringType),
+            _ => default((PropertyAccessor?, PropertyAccessor?, MemberType?)),
+        };
+        return declaring is AbstractType ? null : writes ? setter : getter;
+    }
+
+    private static IEnumerable<object> Evaluated(object node)
+    {
+        return node is AssignmentExpression { IsCoalescing: false } assignment
+            ? BodyWalker.ChildrenOf(assignment.Target).Append(assignment.Value)
+            : BodyWalker.ChildrenOf(node);
     }
 
     private static bool Blocks(object? root, object? member, InvocationExpression call)

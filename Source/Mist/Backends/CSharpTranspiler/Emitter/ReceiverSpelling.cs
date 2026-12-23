@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -56,12 +57,24 @@ internal static class ReceiverSpelling
             return This + ".";
         }
 
+        if(isStatic && declaringType is not null && NestedUnionPlacement.SkippedOwner(declaringType) is { } skipped)
+        {
+            return TypeNameEmitter.Emit(skipped) + ".";
+        }
+
         if(CarriedType is null || declaringType is null || (isStatic && HasCell) || (!qualifiesEveryMember && !ReferenceEquals(declaringType, CarriedType)))
         {
             return "";
         }
 
-        return (isStatic ? TypeNameEmitter.Emit(UnsafeReach.Closed(declaringType)) : This) + ".";
+        if(!isStatic)
+        {
+            return This + ".";
+        }
+
+        var owner = UnsafeReach.Closed(declaringType);
+
+        return TypeNameEmitter.Emit(owner is MemberType open ? RespelledGroups.OpenOwner(open) : owner) + ".";
     }
 
     public static ReadonlyScope WithReadonly(bool isReadonly)

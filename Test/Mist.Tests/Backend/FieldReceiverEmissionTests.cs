@@ -96,6 +96,30 @@ public sealed class FieldReceiverEmissionTests
         Assert.DoesNotContain("this.this.", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ABareStaticBoundAwayFromItsType_IsNamedThroughTheTypeItIsWrittenOn()
+    {
+        var outer = new ClassType("Outer<>", "Probe", new Scope(null), null, null);
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        var count = Field(outer, "count", Static);
+        var size = new Property("Size", Integer, Static) { DeclaringType = outer };
+        var closing = new TypeReferenceExpression(HandBuiltModel.Node(), model.Interner.GetOrCreateConstructedType(outer, [Integer]));
+        var diagnostics = new DiagnosticBag();
+
+        var field = BodyEmitter.Render(new FieldReferenceExpression(HandBuiltModel.Node(), count)
+        {
+            Through = new MemberAccessExpression(HandBuiltModel.Node(), closing, "count", Integer, member: new FieldResult(count, outer, [])),
+        }, diagnostics);
+        var property = BodyEmitter.Render(new PropertyReferenceExpression(HandBuiltModel.Node(), size)
+        {
+            Through = new MemberAccessExpression(HandBuiltModel.Node(), closing, "Size", Integer, member: new PropertyResult(size, outer, [])),
+        }, diagnostics);
+
+        Assert.Equal("Probe.Outer<int>.count", field);
+        Assert.Equal("Probe.Outer<int>.Size", property);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private Field Field(ConcreteType owner, string name, MemberModifiers modifiers)
     {
         var field = new Field(name, Integer, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner };

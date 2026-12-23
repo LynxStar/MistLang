@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -371,6 +372,100 @@ public sealed class ClosedOperatorSelectionTests
         Assert.Null(choice.Type);
         Assert.Null(choice.Selected);
         Assert.Empty(choice.Tied);
+    }
+
+    [Fact]
+    public void AnOperandTypedByATypeParameter_ReachesTheOwnersClosedParameter()
+    {
+        var (box, held) = Generic("Box", "A");
+        var plus = Declare(box, OperatorKind.Plus, Text, Of(box, held), held);
+        var item = Open("U");
+
+        var choice = Binary(Of(box, item), item);
+
+        Assert.Same(plus, choice.Selected?.Declaration);
+        Assert.Same(Text, choice.Type);
+        Assert.Null(Binary(Of(box, item), Open("V")).Selected);
+    }
+
+    [Fact]
+    public void TwoOperatorsATypeParameterReachesAlike_Tie()
+    {
+        var pair = HandBuiltModel.Class("Pair");
+        var first = new TypeParameter("A", 0, pair.Scope, pair);
+        var second = new TypeParameter("B", 1, pair.Scope, pair);
+        pair.TypeParametersList.AddRange([first, second]);
+        var byFirst = Declare(pair, OperatorKind.Plus, Text, Of(pair, first, second), first);
+        var bySecond = Declare(pair, OperatorKind.Plus, Integer, Of(pair, first, second), second);
+        var (left, right) = (Open("U"), Open("V"));
+
+        Assert.Same(byFirst, Binary(Of(pair, left, right), left).Selected?.Declaration);
+        Assert.Same(bySecond, Binary(Of(pair, left, right), right).Selected?.Declaration);
+        Assert.Equal(new[] { byFirst, bySecond }, Binary(Of(pair, left, left), left).Tied.Select(candidate => candidate.Declaration));
+    }
+
+    [Fact]
+    public void AnOperatorOfATypeParametersClassConstraint_IsSelected()
+    {
+        var money = HandBuiltModel.Class("Money");
+        var plus = Declare(money, OperatorKind.Plus, Text, money, money);
+        var item = Open("U", money);
+
+        Assert.Same(plus, Binary(item, item).Selected?.Declaration);
+        Assert.Same(plus, Binary(item, money).Selected?.Declaration);
+        Assert.Same(Text, Binary(item, item).Type);
+    }
+
+    [Fact]
+    public void ATypeParameterNoDeclaredOperatorTakes_IsAStringBesideAStringAndOtherwiseDeferred()
+    {
+        _ = Declare(Integer, OperatorKind.Plus, Integer, intrinsic: true, Integer, Integer);
+        var item = Open("U");
+
+        Assert.Same(Text, Binary(item, Text).Type);
+        Assert.Same(Text, Binary(Text, item).Type);
+        Assert.Same(item, Binary(item, item).Type);
+        Assert.Same(item, Binary(item, Integer).Type);
+        Assert.Same(item, Binary(item, Text, BinaryOperatorKind.Subtract).Type);
+    }
+
+    [Fact]
+    public void AParameterClosedAtATypeParameter_TakesOnlyWhatConvertsToIt()
+    {
+        var (box, held) = Generic("Box");
+        var plus = Declare(box, OperatorKind.Plus, Text, Of(box, held), held);
+        var item = Open("U");
+        var (wrap, wrapped) = Generic("Wrap");
+        _ = HandBuiltModel.Conversion(wrap, Of(wrap, wrapped), wrapped);
+        var left = Of(box, item);
+
+        Assert.Null(Binary(left, Integer).Type);
+        Assert.Null(Binary(left, Integer, constants: [null, 5]).Selected);
+        Assert.Null(Binary(left, left).Type);
+        Assert.Same(plus, Binary(left, item).Selected?.Declaration);
+        Assert.Same(plus, Binary(left, HandBuiltModel.Refined(item)).Selected?.Declaration);
+        Assert.Same(plus, Binary(left, Of(wrap, item)).Selected?.Declaration);
+    }
+
+    [Fact]
+    public void AnOperatorTakingATypeParameter_DoesNotTieWithTheOneTheOperandReaches()
+    {
+        var (box, held) = Generic("Box");
+        _ = Declare(box, OperatorKind.Plus, Text, Of(box, held), held);
+        var wide = Declare(box, OperatorKind.Plus, Text, Of(box, held), built.Type("Int64"));
+
+        Assert.Same(wide, Binary(Of(box, Open("U")), Integer).Selected?.Declaration);
+    }
+
+    private static TypeParameter Open(string name, IMistType? constraint = null)
+    {
+        var parameter = new TypeParameter(name, 0, new Scope(null), null);
+        if(constraint is not null)
+        {
+            parameter.ConstraintsList.Add(new TypeConstraint(constraint));
+        }
+
+        return parameter;
     }
 
     private OperatorChoice Binary(

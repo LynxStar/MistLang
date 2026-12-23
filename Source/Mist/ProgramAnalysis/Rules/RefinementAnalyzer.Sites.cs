@@ -16,13 +16,14 @@ internal sealed partial class RefinementAnalyzer
     private sealed partial class Proving
     {
         // Every site judged by Judge must participate here; nested bodies own independent entry facts.
-        private bool NeedsFacts(FlowGraph graph, ILookup<Expression, IMistType> tupleSites)
+        private bool NeedsFacts(FlowGraph graph, TupleRefinementSites tupleSites)
         {
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step switch
             {
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
-                    when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) && !EntersPlain(met, owed) => true,
-                { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
+                    when sites.TargetOf(met) is { OwesRefinement: true } owed && (Refined(owed.Type) || (owed.Plain == PlainEntry.Conversion && TupleEntry.HoldsRefinedSlot(owed.Type)))
+                        && !EntersPlain(met, owed) => true,
+                { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Judges(element) => true,
                 { Node: ForEachStatement loop } => Iterated(loop) is { } read && OwesElement(read),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(OwesElement),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
@@ -43,6 +44,8 @@ internal sealed partial class RefinementAnalyzer
                 { Node: ObjectInitializerAssignment entry } => Refined(entry.TargetType) || Targets(entry.AddParameterTypes) || Flattened([entry.Value], entry.AddParameterTypes, entry.Add?.ParametersList)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 { Node: CastExpression cast } => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
+                { Node: AsExpression { Kind: AsConversionKind.Widening } converted } => Refined(converted.TargetType),
+                { Node: ImplicitConversionExpression conversion } => EntersRefined(conversion),
                 { Node: FunctionReferenceExpression { Type: IFunctionType function } reference } => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
                     || SlotIdentity.Owes(reference.ClosedReturnType, function.ReturnType) || reference.ClosedParameterTypes.Where((type, i) => SlotIdentity.OwesThrough(reference.Receiver, type, SlotIdentity.Declared(reference.Method, i), reference.ReceiverPath)).Any(),
                 _ => false,
@@ -192,7 +195,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        public bool NeedOperands(FactState state, BinaryExpression operation)
+        public bool NeedOperands(FactState state, BinaryExpression operation, Expression? stored = null)
         {
             if(operation.ParameterTypes is not [var left, var right])
             {
@@ -210,6 +213,13 @@ internal sealed partial class RefinementAnalyzer
                     ReportClosing(unproven, operand.Node, [operand]);
                     return false;
                 }
+
+                if(operand.Type is not ErrorType)
+                {
+                    NeedRefinement(
+                        state, operand, target, operand, RefinementFindings.Display(operand), measured: null, Reading.None, PlainEntry.Conversion,
+                        position: ReferenceEquals(operand, stored) ? operation : null);
+                }
             }
 
             return true;
@@ -217,7 +227,7 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool Operates(BinaryExpression operation)
         {
-            return SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
+            return Targets(operation.ParameterTypes) || operation.ParameterTypes?.Any(TupleEntry.HoldsRefinedSlot) == true || SlotIdentity.Closer(operation) is not null || Owed([operation.Left, operation.Right], operation.ParameterTypes);
         }
 
         private static bool Lent(IReadOnlyList<Parameter>? parameters)
@@ -249,6 +259,11 @@ internal sealed partial class RefinementAnalyzer
         private static bool Targets(IReadOnlyList<IMistType>? types)
         {
             return types?.Any(Refined) == true;
+        }
+
+        private static bool EntersRefined(ImplicitConversionExpression conversion)
+        {
+            return conversion.Operator is { Modifiers.IsIntrinsic: false } && Refined(conversion.ParameterType);
         }
 
         private static bool Refined(IMistType? type)

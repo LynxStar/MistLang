@@ -31,7 +31,8 @@ internal static class PlainConstituent
 {
     public static bool Takes(IMistType target, Expression value, PlainEntry entry)
     {
-        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType)
+        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType
+            || (entry == PlainEntry.Conversion && Bare(value.Type) is ITupleType && TupleEntry.HoldsRefinedSlot(union)))
         {
             return false;
         }
@@ -49,11 +50,31 @@ internal static class PlainConstituent
             return true;
         }
 
-        var convertible = reached.Where(constituent => !NeedsFactory(union, constituent)).ToList();
-        var entered = convertible.Find(constituent => Same(from, constituent))
-            ?? MostSpecific(convertible);
+        var entered = Preferred(from, [.. reached.Where(constituent => !NeedsFactory(union, constituent))]);
 
         return entered is not null && (IsPlain(entered) || (!Requirement.IsIntegral(Bare(from)) && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+    }
+
+    public static IMistType? Converted(Expression value, UnionType union)
+    {
+        return Entering(value.Type, union, callsFactory: false) is { } from
+            ? Preferred(from, [.. union.Constituents.Where(constituent => !NeedsFactory(union, constituent)
+                && (Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)))])
+            : null;
+    }
+
+    public static (Expression Optional, IMistType Payload)? Present(Expression value, IMistType target)
+    {
+        var optional = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;
+        return target is UnionType union && OptionalUnion.ContainsVoid(union) && !OptionalUnion.IsOptional(union)
+            && OptionalUnion.InnerType(ConversionClassifier.Normalized(optional.Type, interner: null)) is { } payload
+                ? (optional, payload)
+                : null;
+    }
+
+    public static IMistType? Preferred(IMistType from, List<IMistType> constituents)
+    {
+        return constituents.Find(constituent => Same(from, constituent)) ?? MostSpecific(constituents);
     }
 
     public static bool Admits(IMistType target, Expression value, PlainEntry entry, out IMistType? spelled)
@@ -111,7 +132,7 @@ internal static class PlainConstituent
         return Same(left, right) || ConversionClassifier.AgreesUpToUnknownValues(Bare(left), Bare(right));
     }
 
-    private static bool Reaches(IMistType from, IMistType to)
+    internal static bool Reaches(IMistType from, IMistType to)
     {
         var (source, target) = (Bare(from), Bare(to));
 

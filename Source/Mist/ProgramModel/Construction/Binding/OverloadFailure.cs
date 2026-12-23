@@ -158,14 +158,24 @@ internal static class OverloadFailure
         }
 
         var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => spell(parameter.Type)))})";
-        if(candidate is not Method method || (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0))
+        if(candidate is not Method method || !SpellsConditions(method))
         {
             return signature;
         }
 
         var clauses = method.TypeParametersList.Concat(method.EnclosingConditions).Where(parameter => parameter.ConstraintsList.Count > 0)
-            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint is TypeConstraint bound ? spell(bound.ConstraintType) : constraint.Kind.ToString().ToLowerInvariant()))}");
+            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint switch
+            {
+                TypeConstraint bound => spell(bound.ConstraintType),
+                ConstructorConstraint constructor => $"new({string.Join(", ", constructor.ParameterTypes.Select(spell))})",
+                _ => constraint.Kind.ToString().ToLowerInvariant(),
+            }))}");
         return signature + string.Concat(clauses);
+    }
+
+    internal static bool SpellsConditions(IOverload candidate)
+    {
+        return candidate is Method method && (method.ConstraintOverloadName is not null || method.EnclosingConditions.Count > 0);
     }
 
     private static SymbolValue SnapshotCallee<T>(IReadOnlyList<T> candidates, string description)

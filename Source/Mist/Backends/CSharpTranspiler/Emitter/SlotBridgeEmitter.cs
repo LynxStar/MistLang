@@ -39,6 +39,7 @@ internal static class SlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 EmitMethod(closing, slot, writer, diagnostics, ref anyEmitted);
+                EmitRestrictedCopies(closing, slot, writer, diagnostics, ref anyEmitted);
             }
 
             foreach(var slot in definition.PropertiesList)
@@ -119,7 +120,7 @@ internal static class SlotBridgeEmitter
         return type is ClassType && !ReferenceEquals(qualified.DeclaringType, type)
             && (slot.Body is not null || SlotLift.Erased(Result(slot)) is null || !ListsQualifiedClosing(qualified))
             && SlotLift.Lifted(reached).Count == 0
-            && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))
+            && Declared(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))
                 == Spelled(qualified.ReturnType, ConformanceAnswers.SourceClosing(qualified, [], type));
     }
 
@@ -154,7 +155,7 @@ internal static class SlotBridgeEmitter
     {
         return Contract(qualified.ImplementedClosing) is var (definition, substitution)
             && definition.PropertiesList.Find(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(slot.Type)) is { } slot
-            && Spelled(slot.Type, substitution) != TypeNameEmitter.Emit(qualified.Type);
+            && Declared(slot.Type, substitution) != TypeNameEmitter.Emit(qualified.Type);
     }
 
     private static (AbstractType Definition, TypeSubstitution Substitution)? Contract(IMistType? closing)
@@ -180,7 +181,7 @@ internal static class SlotBridgeEmitter
 
         if(answer is not { Member: { } source } || !SlotLift.ErasesResult(Result(slot)) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
             || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
-            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
+            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(type, slot, source, substitution, inherited)))
         {
             return;
         }
@@ -189,6 +190,27 @@ internal static class SlotBridgeEmitter
         {
             using var copy = TypeEmitter.Copying(slot, source, arguments);
             SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+        }
+    }
+
+    private static void EmitRestrictedCopies(Closing closing, Method slot, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var (type, _, _, substitution, fillers, bridged) = closing;
+        if(!UnionSpecialization.Specializes(slot) || Answer(closing, slot) is not { Member: { ImplementedClosing: null } source }
+            || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+            || !ImplementsImplicitly(type, slot, source, substitution, ConformanceAnswers.SourceClosing(source, fillers, type)))
+        {
+            return;
+        }
+
+        foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+        {
+            using var copy = TypeEmitter.Copying(slot, source, arguments);
+            var owner = type is StructType ? type : source.DeclaringType;
+            if(UnionSpecialization.CopyAccessibility(source, owner, Accessibility.Public) != Accessibility.Public)
+            {
+                SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+            }
         }
     }
 
@@ -214,10 +236,10 @@ internal static class SlotBridgeEmitter
             && SlotLift.Reached(closing.Conformer).Any(listed => ContextKeys.Same(listed, closing.Type));
     }
 
-    private static bool ImplementsImplicitly(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
+    private static bool ImplementsImplicitly(ConcreteType conformer, Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
     {
-        return answer.Modifiers.Accessibility == Accessibility.Public
-            && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, answer, substitution)) == Spelled(answer.ReturnType, inherited)
+        return answer.Modifiers.Accessibility == Accessibility.Public && !MemberAccessibility.Confines(answer, conformer)
+            && Declared(slot.ReturnType, SlotSignatures.Closing(slot, answer, substitution)) == Spelled(answer.ReturnType, inherited)
             && OverloadNames.Spelled(slot) == OverloadNames.Spelled(answer)
             && !AsyncPromotion.IsPromoted(answer)
             && !ConstraintSlotBridgeEmitter.Diverges(slot, answer, substitution, inherited);
@@ -250,7 +272,7 @@ internal static class SlotBridgeEmitter
 
         foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
         {
-            if(SlotLift.ErasesResult(declared.Type) && Spelled(declared.Type, closing.Substitution) != Spelled(supplied.Type, filler.Substitution))
+            if(SlotLift.ErasesResult(declared.Type) && Declared(declared.Type, closing.Substitution) != Spelled(supplied.Type, filler.Substitution))
             {
                 ReportParameter(declared.Name, declared.Type, name, closing.Definition, diagnostics);
             }
@@ -285,14 +307,14 @@ internal static class SlotBridgeEmitter
         if(closing.Bridged.Add(name))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine($"{Spelled(type, closing.Substitution)} {name} => {read};");
+            writer.WriteLine($"{Declared(type, closing.Substitution)} {name} => {read};");
         }
     }
 
     private static bool Widens(Closing closing, IMistType slot, IMistType answer, TypeSubstitution source, PropertyAccessor? setter,
         string member, DiagnosticBag diagnostics)
     {
-        if(Spelled(slot, closing.Substitution) == Spelled(answer, source))
+        if(Declared(slot, closing.Substitution) == Spelled(answer, source))
         {
             return false;
         }
@@ -303,6 +325,17 @@ internal static class SlotBridgeEmitter
         }
 
         return setter is null;
+    }
+
+    private static string Declared(IMistType slot, TypeSubstitution substitution)
+    {
+        using var closed = TypeNameEmitter.Substituting(substitution, abstractSignature: IsApplied(slot));
+        return TypeNameEmitter.Emit(slot);
+    }
+
+    private static bool IsApplied(IMistType slot)
+    {
+        return (OptionalUnion.InnerType(slot) ?? slot) is AssociatedType { Arguments.Count: > 0 };
     }
 
     private static string Spelled(IMistType type, TypeSubstitution substitution)
@@ -323,8 +356,11 @@ internal static class SlotBridgeEmitter
         var renaming = source is null ? substitution : SlotSignatures.Closing(slot, source, substitution);
         var narrowed = ValuePack.Expand(slot.ParametersList, renaming, interner: null)
             .Zip(source?.ParametersList ?? [])
-            .Where(pair => SlotLift.ErasesResult(pair.First.Type) && Spelled(pair.First.Type, renaming) != Spelled(pair.Second.Type, inherited))
-            .Select(pair => pair.First.Name).ToList();
+            .Where(pair => SlotLift.ErasesResult(pair.First.Type) && Declared(pair.First.Type, renaming) != Spelled(pair.Second.Type, inherited))
+            .Select(pair => pair.First.Name)
+            .Concat(slot.ParametersList.Where(parameter => source is not null && IsApplied(parameter.Type)
+                && Declared(parameter.Type, renaming) != Spelled(parameter.Type, renaming)).Select(parameter => parameter.Name))
+            .ToList();
 
         foreach(var parameter in slot.ParametersList)
         {

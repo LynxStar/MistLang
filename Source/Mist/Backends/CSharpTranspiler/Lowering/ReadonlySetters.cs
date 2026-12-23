@@ -14,7 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Which readonly properties take a C# <c>init</c> accessor (readonly-contexts Requirement 17.2): those whose
 /// setter only a C# constructor of the declaring type calls. The others keep <c>set</c>, because C# has no static
-/// <c>init</c>, because an async constructor and the constructor of an absorbed struct run as methods, or because
+/// <c>init</c>, because an async constructor and the constructor of an absorbed struct run as methods (one a readonly
+/// struct absorbs writes the storage of a wholly automatic property instead, <see cref="AbsorbedStorage"/>), or because
 /// the property answers an abstract's or a CLR base's <c>set</c> accessor, which C# lets no <c>init</c> answer.
 /// </summary>
 internal static class ReadonlySetters
@@ -47,7 +48,20 @@ internal static class ReadonlySetters
     public static bool EmitsInit(Property property, IMistType? emittedIn = null)
     {
         return property.Setter is { } setter
-            && (setter.IsInit ? !SettableByAncestors(property, emittedIn) : (inScope?.Contains(property) == true && (emittedIn is not StructType || ReferenceEquals(emittedIn, property.DeclaringType))));
+            && (AbsorbedReadonly(property, emittedIn) || (setter.IsInit ? !SettableByAncestors(property, emittedIn) : (inScope?.Contains(property) == true && (emittedIn is not StructType absorbing || ReferenceEquals(absorbing, property.DeclaringType)
+                || (absorbing.IsReadonly && BackingStorage.DeclaredField(property) is null)))));
+    }
+
+    /// <summary>
+    /// Whether a plain <c>get; set;</c> property is absorbed by a readonly struct, whose members are all readonly
+    /// (readonly-contexts Requirement 8.1): C# lets that struct have no automatic <c>set</c>, and
+    /// <see cref="AbsorbedStorage"/> writes the storage for the ancestor's constructor.
+    /// </summary>
+    public static bool AbsorbedReadonly(Property property, IMistType? emittedIn)
+    {
+        return property is { Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false }, Modifiers.IsStatic: false }
+            && emittedIn is StructType { IsReadonly: true } absorbing && !ReferenceEquals(absorbing, property.DeclaringType)
+            && BackingStorage.DeclaredField(property) is null;
     }
 
     /// <summary>

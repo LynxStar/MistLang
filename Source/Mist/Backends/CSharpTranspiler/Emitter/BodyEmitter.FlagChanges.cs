@@ -64,8 +64,8 @@ internal static partial class BodyEmitter
         return WithBoundParts(target, parts, diagnostics, () =>
         {
             var on = Render(change.On, diagnostics);
-            if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics),
-                old => FlagChanges.With(old, Render(change.Flags, diagnostics), on)) is { } reached)
+            if(UnsafeReach.Compound(compound, RenderReached(compound.Target, diagnostics),
+                old => FlagChanges.With(old, Render(change.Flags, diagnostics), on), () => ReplayTarget(compound.Target, diagnostics)) is { } reached)
             {
                 return $"({reached}, {on}).Item2";
             }

@@ -12,14 +12,16 @@ internal static class FieldEmitter
 {
     public static void Emit(Field field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        Emit(field, field.Type, field.Modifiers, inReadonlyType, writer, diagnostics);
+        var modifiers = field.Modifiers with { Accessibility = MemberAccessibility.Of(field.Modifiers.Accessibility, field.DeclaringType, field) };
+        Emit(field, field.Type, modifiers, inReadonlyType, writer, diagnostics);
     }
 
     public static void Emit(
-        FlattenedField field, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer = false)
+        FlattenedField field, StructType self, bool inReadonlyType, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer = false)
     {
-        var modifiers = field.Field.Modifiers with { Accessibility = field.Accessibility };
         using var inherited = TypeEmitter.Substituting(field.Path);
+        var modifiers = field.Field.Modifiers with { Accessibility = MemberAccessibility.Of(field.Accessibility, self, field.Field) };
+        using var reached = UnsafeReach.Within(field.Field.DeclaringType, field.Field.Initializer);
         Emit(field.Field, field.Type, modifiers, inReadonlyType, writer, diagnostics, deferInitializer);
     }
 

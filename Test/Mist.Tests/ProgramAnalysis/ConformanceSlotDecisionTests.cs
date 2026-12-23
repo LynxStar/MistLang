@@ -231,9 +231,13 @@ public sealed class ConformanceSlotDecisionTests
     [InlineData(false, Accessibility.Public, Accessibility.Internal, "")]
     [InlineData(false, Accessibility.Public, Accessibility.Private, "MIST0188")]
     [InlineData(false, Accessibility.Private, Accessibility.Public, "MIST0188")]
-    [InlineData(true, Accessibility.Public, Accessibility.Private, "")]
-    public void AMappedInheritedAccessorIsMissingOnlyWhenABaseClassKeepsItPrivate(
-        bool structs, Accessibility getter, Accessibility setter, string expected)
+    [InlineData(true, Accessibility.Public, Accessibility.Protected, "")]
+    [InlineData(true, Accessibility.Public, Accessibility.Private, "MIST0188")]
+    [InlineData(false, Accessibility.Public, Accessibility.Internal, "MIST0188", true)]
+    [InlineData(true, Accessibility.Public, Accessibility.Internal, "MIST0188", true)]
+    [InlineData(false, Accessibility.Public, Accessibility.Protected, "", true)]
+    public void AMappedInheritedAccessorIsMissingOnlyWhereTheConformerCannotNameIt(
+        bool structs, Accessibility getter, Accessibility setter, string expected, bool library = false)
     {
         var contract = Contract();
         var slot = new Property("Label", Text, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
@@ -241,6 +245,7 @@ public sealed class ConformanceSlotDecisionTests
         ConcreteType parent = structs ? fragment.Struct("Base") : fragment.Class("Base");
         ConcreteType concrete = structs ? fragment.Struct("Thing") : Conformer();
         concrete.BaseType = parent;
+        parent.Assembly = library ? new MistAssembly("Library", MistAssemblyKind.Reference) : concrete.Assembly;
         var source = new Property("Title", Text, DeclarationFragments.Public)
         {
             DeclaringType = parent,

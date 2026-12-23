@@ -33,11 +33,16 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).ToList())
+        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).Concat(AbsorbedNames(model, bodies)).ToList())
         {
             Grant(type, widened);
         }
 
+        Widen(widened);
+    }
+
+    private void Widen(Queue<IMistType> widened)
+    {
         while(widened.TryDequeue(out var type))
         {
             foreach(var exposed in Exposed(type).SelectMany(Named).Where(exposed => !IsWithin(exposed, Definition(type))))

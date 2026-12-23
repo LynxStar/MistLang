@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -33,9 +32,15 @@ internal static partial class BodyEmitter
                 return null;
             }
 
+            var payload = Payload(carrier, constituent, union);
+            if(WritesUnlocated(property, payload.Stored))
+            {
+                return null;
+            }
+
             var held = new Present(Within(carrier, constituent, Entry(constituent, union)));
             var members = new PropertyPattern(property.Node, constituent, property.Subpatterns, property.Binding);
-            return PlanProperty(members, constituent, bindings, Payload(carrier, constituent, union)) is { } test ? new Group([held, test], All: true) : null;
+            return PlanProperty(members, constituent, bindings, payload) is { } test ? new Group([held, test], All: true) : null;
         }
 
         private static UnionType? CarrierOf(Observation? input)
@@ -46,12 +51,28 @@ internal static partial class BodyEmitter
         private static Observation Payload(Observation carrier, IMistType constituent, UnionType union)
         {
             var access = Entry(constituent, union);
-            return Within(carrier, constituent, TypeNameEmitter.IsValueKind(constituent) ? $"{access}.GetValueOrDefault()" : $"{access}!");
+            var payload = Within(carrier, constituent, TypeNameEmitter.IsValueKind(constituent) ? $"{access}.GetValueOrDefault()" : $"{access}!");
+            return payload with { Stored = StoredPayload(carrier, constituent, "") is not null };
+        }
+
+        private static string? StoredPayload(Observation input, IMistType payload, string location)
+        {
+            return IsLocation(input) && input.Type is { } type && TypeNameEmitter.IsValueKind(payload) ? NarrowedLocation(location, input.Loan, type, payload) : null;
+        }
+
+        private static bool IsLocation(Observation input)
+        {
+            return input.Stored || (input.Inline && input.Member is not IMistType);
+        }
+
+        private bool WritesUnlocated(Pattern clause, bool located)
+        {
+            return keepsWrites && WritesTestedCopy(clause) && !(located && WritesPatternReceiver(clause));
         }
 
         private static string Entry(IMistType constituent, UnionType union)
         {
-            return $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}";
+            return $".{TestedEntry(constituent, union)}";
         }
 
         private static Observation Within(Observation? receiver, IMistType type, string access)

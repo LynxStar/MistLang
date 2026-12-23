@@ -85,4 +85,14 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("abstractType", SlotKind.Type), new Slot("member", SlotKind.Name),
             new Slot("required", SlotKind.Enum), new Slot("available", SlotKind.Enum)],
         Related: [DiagnosticNumber.Mint("MIST0544")]);
+
+    public static readonly MistDiagnostic DuplicateMemberName = new(
+        DiagnosticNumber.Mint("MIST0722"),
+        Title: "Duplicate member name",
+        Template: "Type '{type}' already declares a member named '{member}'. Only methods share a name, and only with other methods.",
+        Description: "A field, a property or a method has the name of another member of the same type. One name can stand for several methods, which their parameters tell apart, but a field or a property shares its name with no other member. Rename one of the two.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("member", SlotKind.Name)]);
 }

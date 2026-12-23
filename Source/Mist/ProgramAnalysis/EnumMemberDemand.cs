@@ -280,9 +280,17 @@ internal sealed class EnumMemberDemand
 
     private static IEnumerable<object?> Unordered(EnumMember member)
     {
-        return member.Value is { } value
-            ? BodyWalker.DescendantsAndSelf(value).OfType<CastExpression>().Where(cast => cast.LookupParameterType is not null).Select(cast => cast.TargetType)
-            : [];
+        return member.Value is { } value ? BodyWalker.DescendantsAndSelf(value).SelectMany(Unordered) : [];
+    }
+
+    private static IEnumerable<object?> Unordered(object node)
+    {
+        return node switch
+        {
+            CastExpression { LookupParameterType: not null } cast => [cast.TargetType],
+            LambdaExpression lambda => BodyWalker.DescendantsAndSelf(lambda).OfType<MemberAccessExpression>().Where(read => read.Member is EnumMemberResult).Select(Declaring),
+            _ => [],
+        };
     }
 
     private static object? Declaring(MemberAccessExpression read)

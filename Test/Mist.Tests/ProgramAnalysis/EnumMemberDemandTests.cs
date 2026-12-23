@@ -79,6 +79,20 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AnEnumThatOneReadsInsideALambdaAndThatReadsItIsAGroup()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Read(x, r));
+        p.Value = Call(Lambda(Read(y, q)));
+        var s = Member(y, "S", Call(Read(x, p)));
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(y)?.Enums);
+        Assert.Equal([p], Demand(y)!.Blockers(s));
+        Assert.Empty(Demand(x)!.Ahead(p));
+    }
+
+    [Fact]
     public void AnEnumAnArgumentReadsBeforeAnyEffectIsInitializedAheadOfTheCall()
     {
         var q = Member(y, "Q", Call(Read(x, Member(x, "R", Call(Five())))));
@@ -238,6 +252,11 @@ public sealed class EnumMemberDemandTests
     private CastExpression Lookup(EnumType type)
     {
         return new CastExpression(HandBuiltModel.Node(), Five(), type, [], integer);
+    }
+
+    private static LambdaExpression Lambda(Expression result)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, result.Type);
     }
 
     private static CoalesceExpression Fallback(Expression left, Expression right)

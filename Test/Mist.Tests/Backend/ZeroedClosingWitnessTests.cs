@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -26,8 +27,11 @@ public sealed class ZeroedClosingWitnessTests
     private readonly TypeParameter capacity;
     private readonly StructType tester = HandBuiltModel.Struct("Tester<>");
 
+    private IMistType Text => slots.Refinements.Built.Type("String");
+
     public ZeroedClosingWitnessTests()
     {
+        ClosingWitnesses.Reset();
         ring = Ring(slots, out capacity);
         Testing(tester);
     }
@@ -49,17 +53,57 @@ public sealed class ZeroedClosingWitnessTests
     }
 
     [Fact]
-    public void AProgramThatRoutesNoSlotByValueKeepsItsCSharp()
+    public void AStructClosedWithAUnionReadsTheSharedWitnessInAProgramThatRoutesNoSlotByValue()
     {
         using var routes = SlotRoutes.Enter([]);
-        var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);
-        using var witnesses = Decided(slots.Closed(tester, union), slots.Closed(tester, slots.Int));
+        using var witnesses = Decided(slots.Closed(tester, new UnionType([slots.Int, Text])), slots.Closed(tester, slots.Int));
 
         var lines = TypeBody(tester);
 
-        Assert.Contains(Kept, lines);
-        Assert.Contains("this.__closing_T = __closing_T;", lines);
-        Assert.DoesNotContain(TypeBody(ring).Concat(Carrier(union)).Concat(Runtime()), line => line.Contains("MistDescribed", StringComparison.Ordinal));
+        Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Zeroed;", lines);
+        Assert.DoesNotContain(Kept, lines);
+        Assert.Contains(Shared, Runtime());
+    }
+
+    [Fact]
+    public void AProgramWhoseWitnessedTypesAreAllClassesKeepsItsCSharp()
+    {
+        var kept = HandBuiltModel.Class("Kept<>");
+        Testing(kept);
+        using var routes = SlotRoutes.Enter([]);
+        var union = new UnionType([slots.Int, Text]);
+        using var witnesses = Decided(slots.Closed(kept, union));
+
+        Assert.Contains(Kept, TypeBody(kept));
+        Assert.DoesNotContain(Carrier(union).Concat(Runtime()), line => line.Contains("MistDescribe", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheCarrierOfAUnionThatHoldsNoSlotAnswersWithItsWitness()
+    {
+        using var routes = SlotRoutes.Enter([]);
+        var union = new UnionType([slots.Int, Text]);
+        using var witnesses = Decided(slots.Closed(tester, union));
+
+        var carrier = Carrier(union);
+
+        Assert.Contains(carrier, line => line.EndsWith("struct Union_Int32_String : MistDescribes", StringComparison.Ordinal));
+        Assert.Contains(carrier, line => line.StartsWith("object MistDescribes.Describe() => new MistClosing<Union_Int32_String>([], static (__v, __s) => ", StringComparison.Ordinal));
+        Assert.Contains("public static readonly MistClosing<T> Zeroed = default(T) is MistDescribes described ? (MistClosing<T>)described.Describe() : "
+            + "MistDescribedAttribute.On(typeof(T), false) ? null : Plain;", Runtime());
+    }
+
+    [Fact]
+    public void ACarrierGivesNoAnswerWhereTheUnionHoldsASlotOrSharesItWithAUnionThatAsksAnotherQuestion()
+    {
+        var plain = new UnionType([slots.Int, Text]);
+        var refined = new UnionType([slots.ZeroOrPositive, Text]);
+        var routed = new UnionType([slots.Closed(ring, slots.Literal(3)), Text]);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = Decided(slots.Closed(tester, plain), slots.Closed(tester, refined), slots.Closed(tester, routed));
+
+        Assert.Equal(UnionCarrierNames.CarrierName(plain), UnionCarrierNames.CarrierName(refined));
+        Assert.DoesNotContain(Carrier(plain).Concat(Carrier(refined)).Concat(Carrier(routed)), line => line.Contains("MistDescribes", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -132,7 +176,7 @@ public sealed class ZeroedClosingWitnessTests
 
     private static List<string> Carrier(UnionType union)
     {
-        return Written(writer => UnionCarrierEmitter.Emit("Carrier", union, new Dictionary<string, UnionType>(), writer));
+        return Written(writer => UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, new Dictionary<string, UnionType>(), writer));
     }
 
     private static List<string> Runtime()

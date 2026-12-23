@@ -1807,9 +1807,14 @@ A struct closed with a plain type is safe there too, even where another closing
 gives its parameter a witness: `Tester<int>` has no slot to tell apart, so a
 zeroed one, whose hidden field is null, reads the shared witness of the plain
 type. The types that need a witness of their own, a value-routed declaration
-and a carried union, are marked in the C#, and a zeroed struct closed with one
-is given no answer. A program that routes no slot by value has no marks and
-keeps its C#.
+and a carried union, are marked in the C#, and a zeroed struct closed with a
+value-routed declaration is given no answer. A union that holds no slot has
+lost nothing: its carrier answers with the union's own witness, so a zeroed
+`Tester<int | string>` tests as a constructed one does. A carrier two unions
+share answers only where both ask the same question, which `int | string` and
+`ZeroOrPositiveInt | string` do not. None of this waits for a slot to be routed
+by value, since a union alone gives a parameter its witness. A program whose
+witnessed types are all classes has no marks and keeps its C#.
 
 `new T[k]` in a generic body also zeroes an ordinary struct whose declared
 default is not zero: `Blank<Pt>()` with `X = 5` prints 0 at ad262e7e, against

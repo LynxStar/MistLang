@@ -31,7 +31,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// only on account of lengths keeps the constructors C# would have without them, <see cref="UnwitnessedConstructor"/>.
 /// A struct CLR code zeroed has no witness, and reads the shared one where its argument is an ordinary type. A type
 /// whose closing needs a witness of its own carries the <see cref="Mark"/> attribute, by which the runtime tells it
-/// apart: a zeroed struct closed with it has lost the values, and no answer would be right.
+/// apart: a zeroed struct closed with it has lost the values, and no answer would be right. A carried union that holds
+/// no value has lost nothing, so its carrier answers with the witness (<see cref="Describe"/>), unless two unions that
+/// ask different questions share the carrier.
 /// </summary>
 internal sealed class ClosingWitnesses : IDisposable
 {
@@ -39,11 +41,16 @@ internal sealed class ClosingWitnesses : IDisposable
 
     private const string Marker = "MistDescribed";
 
+    private const string Describer = "MistDescribes";
+
     [ThreadStatic]
     private static ClosingWitnesses? current;
 
     [ThreadStatic]
     private static bool used;
+
+    [ThreadStatic]
+    private static bool describes;
 
     private readonly HashSet<TypeParameter> witnessed;
 
@@ -55,15 +62,28 @@ internal sealed class ClosingWitnesses : IDisposable
 
     private readonly HashSet<TypeParameter> plainlyFactored;
 
+    private readonly bool readsZeroed;
+
+    private readonly Lazy<ILookup<string, UnionType>> filling;
+
     private ClosingWitnesses(
         HashSet<TypeParameter> witnessed, HashSet<TypeParameter> factored, HashSet<TypeParameter> sized, HashSet<TypeParameter> plain,
-        HashSet<TypeParameter> plainlyFactored)
+        HashSet<TypeParameter> plainlyFactored, Func<IEnumerable<IMistType>> arguments)
     {
         this.witnessed = witnessed;
         this.factored = factored;
         this.sized = sized;
         this.plain = plain;
         this.plainlyFactored = plainlyFactored;
+        readsZeroed = witnessed.Any(parameter => !plain.Contains(parameter) && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && HoldsStruct(owner));
+        filling = new Lazy<ILookup<string, UnionType>>(() => arguments().Select(UnknownUnions.Carrier).OfType<UnionType>()
+            .Distinct<UnionType>(ReferenceEqualityComparer.Instance).Where(union => TypeParameterReach.Collect(union).Count == 0)
+            .ToLookup(UnionCarrierNames.CarrierName, StringComparer.Ordinal));
+    }
+
+    private static bool HoldsStruct(MemberType type)
+    {
+        return type is StructType || type.NestedTypes.OfType<MemberType>().Any(HoldsStruct);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -82,25 +102,31 @@ internal sealed class ClosingWitnesses : IDisposable
 
         if(sized.Count == 0)
         {
-            return Enter(valued, built);
+            return Enter(valued, built, arguments: arguments);
+        }
+
+        IEnumerable<IMistType> arguments()
+        {
+            return SlotSensitivity.Closings(model, roots).SelectMany(fill => fill.Definition.TypeParametersList.Zip(fill.Arguments))
+                .Where(fill => IsWitnessed(fill.First)).Select(fill => fill.Second);
         }
 
         var witnessed = Decide(sensitivity, closings, answers, sized);
         var factored = Factored(closings, answers, witnessed);
-        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)));
+        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments);
     }
 
     public static IDisposable Enter(
         IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? factoredParameters = null,
         IEnumerable<TypeParameter>? sizedParameters = null, IEnumerable<TypeParameter>? plainParameters = null,
-        IEnumerable<TypeParameter>? plainlyFactoredParameters = null)
+        IEnumerable<TypeParameter>? plainlyFactoredParameters = null, Func<IEnumerable<IMistType>>? arguments = null)
     {
         current = new ClosingWitnesses(
             new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(factoredParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(sizedParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(plainParameters ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance));
+            new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []));
         return current;
     }
 
@@ -112,6 +138,7 @@ internal sealed class ClosingWitnesses : IDisposable
     public static void Reset()
     {
         used = false;
+        describes = false;
     }
 
     public static bool Used()
@@ -360,7 +387,7 @@ internal sealed class ClosingWitnesses : IDisposable
         return current?.plain.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
     }
 
-    private static bool ReadsZeroed => SlotRoutes.RoutesAny && current?.witnessed.Any(parameter => !current.plain.Contains(parameter)) == true;
+    private static bool ReadsZeroed => current?.readsZeroed == true;
 
     public static string? Unwitnessed(TypeParameter parameter, MemberType type)
     {
@@ -387,6 +414,17 @@ internal sealed class ClosingWitnesses : IDisposable
 
         used = true;
         return $"[{TypeNames.Attribute(Marker)}({(nested ? "true" : "false")})]";
+    }
+
+    public static (string Contract, string Member)? Describe(string carrier)
+    {
+        if(!ReadsZeroed || current!.filling.Value[carrier].Select(BodyEmitter.ValuelessWitness).Distinct(StringComparer.Ordinal).ToList() is not [{ } witness])
+        {
+            return null;
+        }
+
+        describes = true;
+        return (TypeNames.Of(Describer), $"object {TypeNames.Of(Describer)}.Describe() => {witness};");
     }
 
     public static string Field(TypeParameter parameter)
@@ -422,7 +460,8 @@ internal sealed class ClosingWitnesses : IDisposable
 
             if(ReadsZeroed)
             {
-                writer.WriteLine($"public static readonly {Runtime}<T> Zeroed = {Marker}Attribute.On(typeof(T), false) ? null : Plain;");
+                var described = describes ? $"default(T) is {Describer} described ? ({Runtime}<T>)described.Describe() : " : "";
+                writer.WriteLine($"public static readonly {Runtime}<T> Zeroed = {described}{Marker}Attribute.On(typeof(T), false) ? null : Plain;");
                 writer.WriteBlankLine();
             }
 
@@ -567,6 +606,17 @@ internal sealed class ClosingWitnesses : IDisposable
         if(ReadsZeroed)
         {
             EmitMarker(writer);
+        }
+
+        if(describes)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+            writer.WriteLine($"internal interface {Describer}");
+            using(writer.Block())
+            {
+                writer.WriteLine("object Describe();");
+            }
         }
     }
 

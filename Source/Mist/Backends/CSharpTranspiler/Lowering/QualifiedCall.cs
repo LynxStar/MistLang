@@ -50,6 +50,12 @@ internal static class QualifiedCall
     public static string? Name(
         IMistType? receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null, Expression? target = null)
     {
+        if(target is ThisExpression && restating is null && BodyEmitter.ImplicitWriter is { } author
+            && BodyEmitter.ImplicitReceiver is StructType { BaseType: not null } absorbing && !ReferenceEquals(absorbing, author))
+        {
+            return Name(absorbing, selected, selectedClosing, author);
+        }
+
         if(ConfinedDefaultRelays.Name(receiver, selected, selectedClosing) is { } relay)
         {
             return relay;
@@ -90,7 +96,7 @@ internal static class QualifiedCall
             return PlainName(receiver, selected);
         }
 
-        if(OnSelf(target) && KeptDefaultName(selected, target is null ? writer : BodyEmitter.ImplicitWriter) is { } kept)
+        if(OnSelf(target) && KeptDefaultName(selected, writer) is { } kept)
         {
             return kept;
         }

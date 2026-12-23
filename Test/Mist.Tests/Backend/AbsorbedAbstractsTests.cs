@@ -566,13 +566,7 @@ public sealed class AbsorbedAbstractsTests
         var root = Struct("Root", null, hold);
         _ = Size(root);
         Calls(root, hold);
-        var node = HandBuiltModel.Node();
-        var through = new MemberAccessExpression(node, new ThisExpression(node, root), held.Name, held.ReturnType, []);
-        root.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
-        {
-            DeclaringType = root,
-            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
-        });
+        CallsThroughThis(root, held);
         var middle = Struct("Middle", root);
         _ = Map(middle, hold);
         var type = below ? Struct("Leaf", middle) : middle;
@@ -586,6 +580,24 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains($"return this.{kept.GeneratedName}();", text, StringComparison.Ordinal);
         Assert.Contains($"return {kept.GeneratedName};", text, StringComparison.Ordinal);
         Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABodyOfTheBaseThatCallsADefaultOnThis_NamesTheDerivedStructsCopyAsABareCallDoes()
+    {
+        var hold = Contract("IHold", answered: true);
+        var root = Struct("Root", null, hold);
+        _ = Size(root);
+        Calls(root, hold);
+        CallsThroughThis(root, hold.MethodsList[0]);
+        var leaf = Struct("Leaf", root);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName;
+        var text = Emit(leaf);
+
+        Assert.Contains($"return {copy}();", text, StringComparison.Ordinal);
+        Assert.Contains($"return this.{copy}();", text, StringComparison.Ordinal);
+        Assert.Contains("return this.Held();", Emit(root), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -679,6 +691,17 @@ public sealed class AbsorbedAbstractsTests
                 Body = HandBuiltModel.Block(new ReturnStatement(value, value.Type)),
             });
         }
+    }
+
+    private static void CallsThroughThis(StructType owner, Method held)
+    {
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, owner), held.Name, held.ReturnType, []);
+        owner.MethodsList.Add(new Method("Through", held.ReturnType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(new InvocationExpression(node, through, [], held.ReturnType, held, []), held.ReturnType)),
+        });
     }
 
     private Method Map(StructType owner, AbstractType contract, string heldName = "Own", string sizeName = "Wide")

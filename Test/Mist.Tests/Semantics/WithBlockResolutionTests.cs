@@ -323,6 +323,27 @@ public sealed class WithBlockResolutionTests
         Assert.Equal(["Compare"], conformance.UnresolvedTargets);
     }
 
+    [Fact]
+    public void AMappingOntoAClosedSlotKeepsTheSlotTheAbstractDeclares()
+    {
+        var integer = fragment.Built.Type("Int32");
+        var conformer = HandBuiltModel.Class("Ints");
+        _ = DeclarationFragments.Method(conformer, "Compare", integer, integer);
+        fragment.Register(conformer);
+        var contract = new AbstractType("IOrder<>", "Probe", fragment.Types, null, null);
+        var slot = BindingFragments.Member(contract, "Compare", integer, DeclarationFragments.Parameter(contract, contract.Scope, "T"));
+        fragment.Register(contract);
+        var declaration = Block("Ints", "IOrder", "Compare", "Compare");
+        declaration.AbstractTypeArgs = BindingFragments.TypeArguments("Int32");
+
+        Build(declaration);
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
+        Assert.Same(integer, Assert.Single(mapping.Target.ParametersList).Type);
+        Assert.Same(slot, mapping.DeclaredSlot);
+    }
+
     [Theory]
     [InlineData("String", null)]
     [InlineData("Int32", "MIST0402")]

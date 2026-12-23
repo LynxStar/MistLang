@@ -70,6 +70,15 @@ internal static class ConformanceAnswers
         return null;
     }
 
+    public static bool IsAmbiguous(
+        Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        var nearest = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => Answers(slot, filler, substitution, interner));
+        var first = nearest is null ? null : Kept(slot, nearest, substitution, fillers, interner);
+
+        return first?.Method is { ConstraintOverloadName: not null } overload && Admitted(slot, overload, substitution, fillers, interner).Skip(1).Any();
+    }
+
     public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
         var nearest = fillers.FirstOrDefault(filler => Answers(slot, filler, substitution, interner: null));

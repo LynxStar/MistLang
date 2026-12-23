@@ -40,7 +40,8 @@ internal static class ConstraintSlotBridgeEmitter
 
                 var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
-                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source))
+                if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source)
+                    || AbsorbedAbstracts.AnswersByMapping(type, reached, slot, substitution, source))
                 {
                     continue;
                 }
@@ -48,7 +49,6 @@ internal static class ConstraintSlotBridgeEmitter
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
                 var renamed = (TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
                         || HiddenBelow(slot, source, substitution, fillers))
-                    && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
                     && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
                 if(same && !renamed && (SamePassing(slot, source)

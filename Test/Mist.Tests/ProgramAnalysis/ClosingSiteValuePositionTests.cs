@@ -14,7 +14,7 @@ namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
 /// The value positions no proof site of their own visits (runtime-dependent-values Requirement 2.1 to 2.3 and 2.8),
-/// listed on <see cref="ClosingSites"/>. Each value here is placed where nothing else judges it, so the closing it
+/// which <see cref="ClosingSites.Of"/> finds. Each value here is placed where nothing else judges it, so the closing it
 /// meets is recorded only by the position itself. A call's result refused there is offered no fix, since it is not a
 /// local's initializer, an assignment, a return or an argument (<see cref="NestedHolding"/>).
 /// </summary>

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -27,7 +28,7 @@ internal static class ForLowering
             || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
             || initializer
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
-            || (loop.Condition is { } test && LifetimeLowering.OwedApart(test) is not null)
+            || new[] { loop.Condition, loop.Iterator }.OfType<Expression>().Any(clause => LifetimeLowering.OwedApart(clause) is not null)
             || (loop.Iterator is { } iterator && BodyEmitter.NeedsStatements(iterator, discarded: true))
             || (!initialized && loop.Initializer is ExpressionStatement && BodyEmitter.OwnsCaptures(loop.Initializer))
             ;
@@ -54,7 +55,7 @@ internal static class ForLowering
 
                 if(loop.Condition is { } condition)
                 {
-                    BodyEmitter.EmitLoopTest(condition, writer, diagnostics);
+                    BodyEmitter.EmitLoopTest(condition, loop.Body, writer, diagnostics);
                 }
 
                 emitBody();

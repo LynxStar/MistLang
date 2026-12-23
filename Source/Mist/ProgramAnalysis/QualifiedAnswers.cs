@@ -65,7 +65,7 @@ internal static class QualifiedAnswers
     /// Where a type lists the closing again, the nearest type from it up that fills the slot answers ahead of a farther
     /// ancestor's qualified or mapped member, as in C#. Where none before that ancestor fills it, its answer is kept
     /// (explicit-closing-implementations 5.4 and 8.3). A body an ancestor wrote (<paramref name="writer"/>) keeps the
-    /// answer it has there, so a struct nearer than its writer does not answer ahead for it: struct inheritance overrides
+    /// answer it has there, so no member of a struct nearer than its writer answers it: struct inheritance overrides
     /// nothing.
     /// </summary>
     public static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
@@ -74,12 +74,17 @@ internal static class QualifiedAnswers
         var links = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
         var written = !links.Exists(link => ReferenceEquals(link.Type, writer));
         var listed = false;
-        foreach(var (type, _, chain) in links)
+        foreach(var (index, (type, _, chain)) in links.Index())
         {
-            yield return (type, chain);
             written = written || ReferenceEquals(type, writer);
+            if(written)
+            {
+                yield return (type, chain);
+            }
+
             listed = listed || (written && type.BaseType is not null && Lists(type, chain, closing));
-            if(listed && Fills(type, chain, closing, slot, substitution, interner))
+            var inherited = links.Skip(index + 1).Select(link => (link.Type, link.Substitution));
+            if(listed && Fills(type, chain, closing, slot, substitution, interner, inherited))
             {
                 yield break;
             }
@@ -93,12 +98,14 @@ internal static class QualifiedAnswers
     }
 
     private static bool Fills(
-        ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
+        ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner,
+        IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> inherited)
     {
         var name = slot is Method named ? named.Name : ((Property)slot).Name;
         return Mapped(type.ConformancesList.SelectMany(conformance => conformance.Mappings), closing, name, slot, substitution) is not null || (slot is Method method
             ? type.MethodsList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
-                && own.Name == name && SlotSignatures.Answers(method, own, substitution, chain, interner))
+                && own.Name == name && SlotSignatures.Answers(method, own, substitution, chain, interner)
+                && !ConformanceAnswers.LeavesToInherited(method, own, substitution, chain, inherited, interner))
             : type.PropertiesList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
                 && own.Name == name && SlotSignatures.Agree(substitution.Apply(((Property)slot).Type, interner), chain.Apply(own.Type, interner))));
     }

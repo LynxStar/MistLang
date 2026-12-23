@@ -37,7 +37,15 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitSubExpression(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+        if(accessor is null || owned.Count > 0 || OptionalUnion.IsVoid(TypeNameEmitter.Closed(accessor)))
+        {
+            EmitLiftedCarrier(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+        }
+        else
+        {
+            EmitSubExpression(test.Scrutinee, PrefixPrecedence, writer, diagnostics);
+        }
+
         var bound = owned.Count > 0 ? TemporaryName() : null;
         if(bound is not null)
         {

@@ -205,7 +205,7 @@ internal static class Defaultability
 
         return OptionalUnion.ContainsVoid(type)
             || type is ConcreteType { IsIntrinsic: true }
-            || (type is EnumType { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault))
+            || (EnumClosings.Declared(type) is { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault))
             || Synthesizes(type, assumed)
             ;
     }

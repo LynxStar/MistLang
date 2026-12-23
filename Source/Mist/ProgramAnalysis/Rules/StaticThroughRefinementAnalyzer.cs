@@ -3,7 +3,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -17,16 +16,22 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
     {
         foreach(var node in context.Nodes)
         {
-            var (member, receiver, name) = node switch
+            var (member, owner, receiver, name) = node switch
             {
-                InvocationExpression { Method: { Modifiers.IsStatic: true } method } invocation => (method, Receiver(invocation.Receiver), method.Name),
-                FunctionReferenceExpression { Method: { Modifiers.IsStatic: true } method } reference => (method, reference.Receiver, method.Name),
+                InvocationExpression { Method: { Modifiers.IsStatic: true } method } invocation => (method, method.DeclaringType, Receiver(invocation.Receiver), method.Name),
+                FunctionReferenceExpression { Method: { Modifiers.IsStatic: true } method } reference => (method, method.DeclaringType, reference.Receiver, method.Name),
                 MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: true, HasBackingStorage: false } property } } access
-                    => ((object)property, access.Receiver, property.Name),
-                _ => (null, null, null),
+                    => ((object)property, property.DeclaringType, access.Receiver, property.Name),
+                _ => (null, null, null, null),
             };
 
-            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || Unnamed(closing, member) is not [var first, ..] unnamed)
+            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing })
+            {
+                continue;
+            }
+
+            var refined = RefinementClosings.Slot(closing)?.Parameter;
+            if((refined ?? RefinementClosings.UnspecifiedSlot(closing)) is null || Unnamed(closing, owner) is not [var first, ..] unnamed)
             {
                 continue;
             }
@@ -35,7 +40,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.StaticThroughRefinement, ((Expression)node).Node, [(Expression)node],
-                    new NameValue(name!), DiagnosticSnapshot.Type(closing), new NameValue(first.Name), new EnumValue(use.Uses), new NameValue(use.What),
+                    new NameValue(name!), DiagnosticSnapshot.Type(closing), new NameValue((refined ?? first).Name), new EnumValue(use.Uses), new NameValue(use.What),
                     new OptionalValue(SlotKind.Name, use.Through is { } through ? new NameValue($" in '{through}'") : null));
             }
         }
@@ -51,28 +56,45 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static List<TypeParameter> Unnamed(IMistType closing, object member)
+    private static List<TypeParameter> Unnamed(IMistType closing, MemberType? owner)
     {
-        var unnamed = Unknown(closing, (member as Method)?.DeclaringType ?? (member as Property)?.DeclaringType);
+        var written = Ancestry.Unwrap(closing) as ConstructedType;
+        var reached = new HashSet<(MistType Declaration, TypeParameter Slot)>();
 
-        for(var current = Ancestry.Unwrap(closing) as ConstructedType; current is not null; current = current.Enclosing)
+        if(owner is not null && Ancestry.SubstitutionTo(closing, owner, interner: null) is { } substitution)
         {
-            if(current.Definition is IHasTypeParameters definition)
+            Reach(owner, substitution, reached);
+        }
+        else if(written?.Definition is MistType definition)
+        {
+            Reach(definition, TypeSubstitution.ForReceiver(written), reached);
+        }
+
+        return [.. reached.Select(slot => slot.Slot).Distinct()];
+    }
+
+    private static void Reach(MistType declaration, TypeSubstitution substitution, HashSet<(MistType Declaration, TypeParameter Slot)> reached)
+    {
+        var added = StaticThroughRefinement.SlotsInScope(declaration)
+            .Where(slot => substitution.Apply(slot, interner: null) is UnknownType or UnknownValueType && reached.Add((declaration, slot))).ToList();
+        if(added.Count == 0)
+        {
+            return;
+        }
+
+        foreach(var inherited in Ancestry.BasesOf(declaration))
+        {
+            var closed = substitution.Apply(inherited, interner: null);
+            var construction = closed as ConstructedType;
+            if((construction?.Definition ?? closed) is MistType definition)
             {
-                unnamed.AddRange(definition.TypeParametersList.Where(parameter => parameter is { IsDependent: true, IsPack: false }
-                    && parameter.Ordinal < current.TypeArguments.Count && current.TypeArguments[parameter.Ordinal] is RefinementArgument));
+                Reach(definition, substitution.Extend(TypeSubstitution.ForReceiver(construction)), reached);
             }
         }
 
-        return unnamed;
-    }
-
-    private static List<TypeParameter> Unknown(IMistType closing, MemberType? declaring)
-    {
-        return declaring is not null
-            && Ancestry.Unwrap(closing) is ConstructedType { Definition: MistType held } constructed
-            && Ancestry.PathTo(held, declaring) is { } path
-            ? [.. RefinementClosings.UnknownSlots(declaring, TypeSubstitution.ForPath(constructed, path, interner: null))]
-            : [];
+        if(declaration.DeclaringType is { } enclosing)
+        {
+            Reach(enclosing, substitution, reached);
+        }
     }
 }

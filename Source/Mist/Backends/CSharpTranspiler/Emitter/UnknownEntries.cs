@@ -35,6 +35,11 @@ internal static class UnknownEntries
         return TypeParameterOccurrences.BearsUnknown(viewed) && !IsObject(viewed) && Parts("value", viewed, written, depth: 0) is not null;
     }
 
+    public static bool IsArrayOfValues(IMistType type)
+    {
+        return Indexability.ArrayElement(Present(type)) is { } element && !TypeNameEmitter.IsReferenceKind(element);
+    }
+
     public static string Enter(string value, IMistType viewed, IMistType written)
     {
         if(IsObject(viewed) || Parts(value, viewed, written, depth: 0) is not { } entered)
@@ -44,6 +49,13 @@ internal static class UnknownEntries
 
         Used = true;
         return entered;
+    }
+
+    public static string EnterWhole(string value, IMistType viewed, IMistType written)
+    {
+        var entered = Enter(value, viewed, written);
+        return Indexability.ArrayElement(Present(written)) is { } element
+            ? $"{value} is not {TypeNameEmitter.EmitUnannotated(written)} and {TypeNameEmitter.EmitUnannotated(element)} __whole ? [__whole] : {entered}" : entered;
     }
 
     public static string Collect(string value, IMistType viewed, IMistType written)

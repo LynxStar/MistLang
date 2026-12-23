@@ -200,7 +200,8 @@ internal static class UnknownClosingRelays
         if(!parameter.Modifier.IsRef)
         {
             var value = IdentifierSpelling.Of(parameter.Name);
-            return lent.IsCollected ? UnknownEntries.Collect(value, lent.Viewed, parameter.Type) : UnknownEntries.Enter(value, lent.Viewed, parameter.Type);
+            return lent.IsCollected ? UnknownEntries.Collect(value, lent.Viewed, parameter.Type)
+                : parameter.IsFlattened ? UnknownEntries.EnterWhole(value, lent.Viewed, parameter.Type) : UnknownEntries.Enter(value, lent.Viewed, parameter.Type);
         }
 
         return AsyncPromotion.EmitsAsync(method) ? Held(parameter)

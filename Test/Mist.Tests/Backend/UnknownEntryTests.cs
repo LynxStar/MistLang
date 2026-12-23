@@ -68,6 +68,19 @@ public sealed class UnknownEntryTests
         Assert.Contains($"this.Take([.. (System.Array.ConvertAll((object[])item, __part0 => ({element.Name})__part0))]);", Emit(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnArrayHandedWholeIsEnteredOnlyWhereCSharpReadsItsElementsAsObjects(bool isEntered)
+    {
+        var whole = Local("whole", SizedSequenceTypes.ArrayOf(isEntered ? shape.Fragment.Class("Item") : HandBuiltModel.Struct("Point"), null));
+        var call = Call(Collect(SizedSequenceTypes.ArrayOf(element, null)), whole);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Equal(isEntered, UnknownLocationRelays.Of(call) is not null);
+        Assert.Equal(isEntered, Emit().Contains($"this.Take(item is not {element.Name}[] and {element.Name} __whole ? [__whole] : MistUnknown.Enter<object[], {element.Name}[]>(item, ", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ValuesOfOneStaticTypeThatAParamsArrayCollectsAreLeftToTheRuntimeBinder()
     {
@@ -105,7 +118,12 @@ public sealed class UnknownEntryTests
 
     private static LocalReferenceExpression Held()
     {
-        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", UnknownType.Instance));
+        return Local("held", UnknownType.Instance);
+    }
+
+    private static LocalReferenceExpression Local(string name, IMistType type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type));
     }
 
     private LiteralExpression Number()

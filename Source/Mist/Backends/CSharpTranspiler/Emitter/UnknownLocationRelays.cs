@@ -136,7 +136,7 @@ internal static class UnknownLocationRelays
         }
 
         return !parameter.Modifier.IsRef && UnknownEntries.HasParts(lent.Viewed, written)
-            && arguments.Any(IsTypedByCSharp);
+            && arguments.Any(IsTypedByCSharp) && !(parameter.IsFlattened && arguments.Any(IsArrayOfValues));
     }
 
     private static IEnumerable<Expression> Arguments(InvocationExpression call, Parameter parameter)
@@ -148,6 +148,11 @@ internal static class UnknownLocationRelays
     private static bool IsCollected(InvocationExpression call, Parameter parameter)
     {
         return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, call.Method!.ParametersList, call.ParameterTypes) is not null;
+    }
+
+    private static bool IsArrayOfValues(Expression argument)
+    {
+        return argument is ImplicitConversionExpression { Operator: null } conversion ? IsArrayOfValues(conversion.Operand) : UnknownEntries.IsArrayOfValues(argument.Type);
     }
 
     private static bool IsTypedByCSharp(Expression argument)

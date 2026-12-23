@@ -491,7 +491,7 @@ internal static partial class BodyEmitter
 
     private static string? EnteringRead(object position, IMistType from, IMistType slot, string read)
     {
-        return (SlotPredicates.Entering(position, from) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
+        return (SlotPredicates.Entering(position, from) ?? EnteringChain(from, slot) ?? EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing)
             ? $"{opening}{read}{closing}"
             : UnionEntry.Decomposed(from, slot, read);
     }

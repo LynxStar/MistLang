@@ -129,9 +129,47 @@ public sealed class OperatorChainTests
             new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, Value(from), text) { Operator = joins, ParameterTypes = [text, text] }));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Words", "string", "foreach (Probe.Words __e1 in values)", "string each = ((Probe.Word)__e1);")]
+    [InlineData("Nested", "long", "foreach (Probe.Nested __e1 in values)", "long each = ((Probe.Plain)__e1);")]
+    [InlineData("Plain", "int", "foreach (int each in values)", "")]
+    public void ALoopVariableTakesAnElementThroughEachStep(string element, string variable, string header, string binding)
+    {
+        var values = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("values", SizedSequenceTypes.ArrayOf(types[element], null)));
+
+        var emitted = Emit(new ForEachStatement(new LocalVariable("each", types[variable]), values, HandBuiltModel.Block()));
+
+        Assert.Contains(header, emitted, StringComparison.Ordinal);
+        Assert.Contains(binding, emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADeconstructedElementReachesItsTargetThroughEachStep()
+    {
+        var pair = new LocalReferenceExpression(
+            HandBuiltModel.Node(), new LocalVariable("pair", built.Interner.GetOrCreateTupleType([types["Words"], types["Plain"]])));
+
+        var emitted = Emit(new TupleDeconstructionStatement([new LocalVariable("text", types["string"]), new LocalVariable("number", types["int"])], pair));
+
+        Assert.Contains("string text = ((Probe.Word)__tuple0.Item1);", emitted, StringComparison.Ordinal);
+        Assert.Contains("int number = __tuple0.Item2;", emitted, StringComparison.Ordinal);
+    }
+
     private LocalReferenceExpression Value(string type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", types[type]));
+    }
+
+    private static string Emit(Statement statement)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(statement), [], writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static string Render(Expression expression)

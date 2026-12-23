@@ -71,6 +71,18 @@ public sealed class SpecializationGrowthDecisionTests
     }
 
     [Fact]
+    public void ATypeNestedInTheGrowingGenericCarriesItsParameters()
+    {
+        var grow = Declaration("Grow<>", Plain("T"));
+        var nested = new ClassType("Node", "Probe", grow.Scope, grow, null);
+        var closed = new ConstructedType(nested, [], new ConstructedType(grow, [built.Type("Int32")]));
+
+        Assert.True(Reach(grow, Unit(grow, built.Type("Int32")), grow, [nested], [closed]));
+
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, Assert.Single(diagnostics.Admitted).Number);
+    }
+
+    [Fact]
     public void ASpreadRoutesEachElementPastTheElementsBeforeIt()
     {
         var first = Declaration("First<>", OpenPack("Ts"));

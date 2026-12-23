@@ -77,8 +77,19 @@ internal static partial class TypeEmitter
                 EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
-            var accessibility = CarrierVisibility.Spell(member.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(member), member.DeclaringType, member);
-            SlotBaseEmitter.EmitDeclaration(member, accessibility, writer, diagnostics);
+            foreach(var closing in SlotBases.Separate(member))
+            {
+                using var substituting = TypeNameEmitter.Substituting(SlotBases.OverOrdinary(closing));
+                var access = CarrierVisibility.Restrict(member.Modifiers.Accessibility, closing);
+                SlotBaseEmitter.EmitDeclaration(member, CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess(closing), member.DeclaringType, closing), writer, diagnostics);
+            }
+
+            if(SlotBases.Separate(member).Count == 0)
+            {
+                var accessibility = CarrierVisibility.Spell(member.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(member), member.DeclaringType, member);
+                SlotBaseEmitter.EmitDeclaration(member, accessibility, writer, diagnostics);
+            }
+
             return;
         }
 

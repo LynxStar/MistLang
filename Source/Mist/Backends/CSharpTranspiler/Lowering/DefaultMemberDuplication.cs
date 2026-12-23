@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -72,7 +73,7 @@ internal static class DefaultMemberDuplication
                 .Select(entry => (entry, ThroughWith: true)));
         }
 
-        foreach(var ((closing, abstractType, substitution, path), throughWith) in reached)
+        foreach(var ((closing, abstractType, written, path), throughWith) in reached)
         {
             if(seen.Exists(other => ContextKeys.Same(other, closing)))
             {
@@ -80,6 +81,7 @@ internal static class DefaultMemberDuplication
             }
 
             seen.Add(closing);
+            var substitution = written.Extend(TypeSlots.Closing(type, [abstractType]));
             var split = QualifiedAnswers.Splits(type, abstractType);
             var first = seenDefinitions.Add(abstractType);
 
@@ -183,7 +185,7 @@ internal static class DefaultMemberDuplication
             foreach(var entry in restated.FindAll(entry => entry.GeneratedName is not null && OverloadedAhead((StructType)type, entry)))
             {
                 restated[restated.IndexOf(entry)] = entry with { Overloaded = true };
-                if(!ClaimsRestatement(type, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null), declared, restated))
+                if(!ClaimsRestatement(type, entry.Method, Closing(type, entry), declared, restated))
                 {
                     restated.Add(new RestatedDefault(entry.Method, entry.Path, entry.Closing, Yields: true));
                 }
@@ -191,6 +193,12 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    public static TypeSubstitution Closing(ConcreteType type, RestatedDefault entry)
+    {
+        var reached = AbstractInheritance.Reached([entry.Closing], interner: null).Select(each => each.Definition);
+        return TypeSubstitution.ForPath(receiver: null, entry.Path, interner: null).Extend(TypeSlots.Closing(type, reached));
     }
 
     private static bool OverloadedAhead(StructType derived, RestatedDefault entry)
@@ -256,7 +264,7 @@ internal static class DefaultMemberDuplication
             return declared.Any(candidate => candidate.ImplementedClosing is null
                     && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
                 || publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(
-                    method, substitution, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null)));
+                    method, substitution, entry.Method, Closing(type, entry)));
         }
 
         var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);

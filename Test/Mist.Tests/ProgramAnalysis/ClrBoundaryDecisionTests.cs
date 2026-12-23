@@ -9,8 +9,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// ownership-v3 Requirement 11's decisions over types and declarations: what never crosses into .NET, what .NET may
-/// give back as owned, and what a Mist member .NET calls back may not take.
+/// ownership-v3 Requirement 11.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ClrBoundaryDecisionTests

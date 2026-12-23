@@ -12,12 +12,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// The lookups <see cref="ClosingSites"/> answers over a hand-built body, read straight from the table it builds: which
-/// captures stand for one value (a call's, a method group's or a receiver's own, except one written inside a type the call
-/// or group states), which call each of a call's own belongs to, and which closings a receiver yields once it is evaluated
-/// for a slot the binder captured from it that no node declares -- one per call, at the call.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ClosingSiteLookupTests
 {

@@ -1,5 +1,3 @@
-// Tier 1 (Unit): operator types and bound position flags determine refusals without creating a program.
-
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;

@@ -441,11 +441,11 @@ internal static partial class DropInsertion
     /// The bindings a body owes something to at its end. Read by the promotion pass as well as by
     /// emission, because an awaited one makes the enclosing method async and the binder never saw it.
     /// </summary>
-    public static List<LocalDeclarationStatement> ReleasedBindings(Block body)
+    public static List<LocalDeclarationStatement> ReleasedBindings(Block body, LifetimePlan? lifetimes = null)
     {
         var released = new List<LocalDeclarationStatement>();
 
-        Collect(body.Statements, LocalLifetimes.Plan(body), released);
+        Collect(body.Statements, lifetimes ?? LocalLifetimes.Plan(body), released);
 
         return released;
     }
@@ -512,7 +512,7 @@ internal static partial class DropInsertion
 
         foreach(var parameter in method.ParametersList)
         {
-            var release = LocalLifetimes.IsTracked(parameter.Type)
+            var release = LocalLifetimes.IsTracked(parameter.Type) || lifetimes.TaskOf(parameter) is not null
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null

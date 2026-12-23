@@ -69,6 +69,7 @@ public sealed class ValueWritesTests
     [InlineData("handed to an operator that writes it")]
     [InlineData("field lent to a method that writes it")]
     [InlineData("field lent to a method not seen")]
+    [InlineData("field lent to a .NET extension's ref receiver")]
     [InlineData("ref local")]
     [InlineData("local function")]
     [InlineData("ref member that lends its field")]
@@ -100,6 +101,11 @@ public sealed class ValueWritesTests
     [InlineData("ref member of what a member returns")]
     [InlineData("local function that returns a captured local after it is given it")]
     [InlineData("local function that returns what another returns while a local holds it")]
+    [InlineData("local a function gives another local after it is given it")]
+    [InlineData("local a function gives it when it runs again")]
+    [InlineData("local a function gives it when it calls itself")]
+    [InlineData("local a function gives it before it returns it")]
+    [InlineData("local given it in a loop that makes a function")]
     public void AMemberThatChangesTheValueItRunsOnWritesIt(string form)
     {
         Assert.True(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -115,6 +121,7 @@ public sealed class ValueWritesTests
     [InlineData("handed to a method that only reads it")]
     [InlineData("stored struct handed by value")]
     [InlineData("field lent to a method that only reads it")]
+    [InlineData("field lent to a .NET extension's in receiver")]
     [InlineData("ref local only read")]
     [InlineData("member of object")]
     [InlineData("ref member that lends a static")]
@@ -138,6 +145,11 @@ public sealed class ValueWritesTests
     [InlineData("member that returns a copy of a stored struct")]
     [InlineData("static method that returns the other argument")]
     [InlineData("local function that returns another object")]
+    [InlineData("local written before it is given it, which a lambda reads")]
+    [InlineData("local written before it is given it, which a local function reads")]
+    [InlineData("local function that returns its own local given another object")]
+    [InlineData("local function that returns a captured local before it is given it")]
+    [InlineData("local written before a lambda that gives it")]
     [InlineData("members that return each other")]
     [InlineData("local functions that return each other")]
     public void AMemberThatChangesSomethingElseDoesNotWriteItsValue(string form)
@@ -195,6 +207,30 @@ public sealed class ValueWritesTests
     }
 
     [Theory]
+    [InlineData("field", ByRefDirection.Ref, true)]
+    [InlineData("field a selection picks", ByRefDirection.Ref, true)]
+    [InlineData("ref local", ByRefDirection.Ref, true)]
+    [InlineData("field", ByRefDirection.In, false)]
+    [InlineData("ref local", ByRefDirection.In, false)]
+    [InlineData("the value itself", ByRefDirection.Ref, false)]
+    [InlineData("field of another object", ByRefDirection.Ref, false)]
+    public void AFieldOfAReadonlyConstrainedValueIsNotLentToAClrReceiverThatMayWriteIt(string receiver, ByRefDirection direction, bool refused)
+    {
+        var value = Name(new LocalVariable("t", Constrained()));
+        var alias = new LocalVariable("r", point) { IsRef = true };
+        Statement[] body = receiver switch
+        {
+            "field" => [new ExpressionStatement(Extending(Read(value, spot), direction))],
+            "field a selection picks" => [new ExpressionStatement(Extending(FrameFragments.Select(Read(value, spot)), direction))],
+            "ref local" => [new LocalDeclarationStatement(alias, Read(value, spot)), new ExpressionStatement(Extending(Name(alias), direction))],
+            "the value itself" => [new ExpressionStatement(Extending(value, direction))],
+            _ => [new ExpressionStatement(Extending(Read(Name(new LocalVariable("made", counter)), spot), direction))],
+        };
+
+        Assert.Equal(refused ? ["MIST0252"] : [], model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(body)).Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
     [InlineData("field")]
     [InlineData("ref member")]
     [InlineData("ref local")]
@@ -243,6 +279,14 @@ public sealed class ValueWritesTests
         Assert.Null(ReadonlyParameterReceivers.WriteThrough(Call(returned, Lending("Slot", Own(count))), new CloneDerivation([])));
     }
 
+    private InvocationExpression Extending(Expression receiver, ByRefDirection direction)
+    {
+        return Call(receiver, new Method("Increment", integer, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = new ParameterModifier(direction == ByRefDirection.In, IsRef: true, OwnershipKind.Unrestricted, direction),
+        });
+    }
+
     private TypeParameter Constrained()
     {
         var type = new TypeParameter("T", 0, new Scope(null), null);
@@ -261,6 +305,7 @@ public sealed class ValueWritesTests
         var reference = new LocalVariable("r", integer) { IsRef = true };
         var given = new Parameter("given", counter);
         var passed = new LocalVariable("given", counter) { Parameter = given };
+        var show = new Method("show", integer, [], default) { Body = HandBuiltModel.Block(new ExpressionStatement(Read(Name(alias), count))) };
 
         return form switch
         {
@@ -317,12 +362,38 @@ public sealed class ValueWritesTests
             "local function that returns a captured local given another object since the last call" => Captured(alias, nested: false, self, Name(made)),
             "local function that returns what another returns while a local holds it" => Captured(alias, nested: true, self, self),
             "local function that returns what another returns once a local holds another object" => Captured(alias, nested: true, self, Name(made)),
+            "local a function gives another local after it is given it" =>
+            [
+                new LocalDeclarationStatement(alias, Name(made)), new LocalDeclarationStatement(copied, Name(made)), Make(Give(copied, Name(alias))),
+                Give(alias, self), Set(Read(Name(copied), count)),
+            ],
+            "local a function gives it when it runs again" => [new LocalDeclarationStatement(alias, Name(made)), Make(Set(Read(Name(alias), count)), Give(alias, self))],
+            "local a function gives it when it calls itself" => Recursive(copied, new LocalDeclarationStatement(alias, Name(made)), Give(alias, self), GiveBack(Name(alias))),
+            "local a function gives it before it returns it" => [new LocalDeclarationStatement(alias, Name(made)), .. Nested(Give(alias, self), GiveBack(Name(alias)))],
+            "local given it in a loop that makes a function" =>
+            [
+                new LocalDeclarationStatement(alias, Name(made)),
+                new WhileStatement(Name(new LocalVariable("b", model.Type("Boolean"))), HandBuiltModel.Block(Set(Read(Name(alias), count)), Make(new ExpressionStatement(Read(Name(alias), count))), Give(alias, self))),
+            ],
+            "local written before it is given it, which a lambda reads" =>
+                [new LocalDeclarationStatement(alias, Name(made)), Make(new ExpressionStatement(Read(Name(alias), count))), Set(Read(Name(alias), count)), Give(alias, self)],
+            "local written before it is given it, which a local function reads" =>
+            [
+                new LocalDeclarationStatement(alias, Name(made)), new LocalFunctionStatement(show, []), Set(Read(Name(alias), count)),
+                new ExpressionStatement(CallNested(show)), Give(alias, self), new ExpressionStatement(CallNested(show)),
+            ],
+            "local function that returns its own local given another object" =>
+                [new LocalDeclarationStatement(copied, self), .. Nested(copied, new LocalDeclarationStatement(alias, self), Give(alias, Name(made)), Set(Read(Name(alias), count)), GiveBack(Name(alias)))],
+            "local function that returns a captured local before it is given it" => [new LocalDeclarationStatement(alias, Name(made)), .. Nested(GiveBack(Name(alias))), Give(alias, self)],
+            "local written before a lambda that gives it" => [new LocalDeclarationStatement(alias, Name(made)), Set(Read(Name(alias), count)), Make(Give(alias, self))],
             "ref member of what a member returns" => [Set(Call(Call(self, Giving(self)), Lending("Slot", Own(count))))],
             "member that returns another object" => [Set(Read(Call(self, Giving(Name(made))), count))],
             "member that returns it only read" => [new LocalDeclarationStatement(alias, Call(self, Giving(self))), new ExpressionStatement(Read(Name(alias), count)), new ExpressionStatement(Call(Name(alias), log))],
             "member that returns the object a field refers to" => [Set(Read(Call(self, Giving(Own(other))), count))],
             "member that returns a copy of a stored struct" => [new ExpressionStatement(Call(Call(self, Giving(Own(spot))), move))],
             "members that return each other" => [Set(Read(Call(self, MutualMembers()), count))],
+            "field lent to a .NET extension's ref receiver" => [new ExpressionStatement(Extending(Own(spot), ByRefDirection.Ref))],
+            "field lent to a .NET extension's in receiver" => [new ExpressionStatement(Extending(Own(spot), ByRefDirection.In))],
             "own field" => [Set(Own(count))],
             "compound assignment" => [new ExpressionStatement(new CompoundAssignmentExpression(node, Own(count), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer, null, IncrementForm.None))],
             "exchange" => [new ExpressionStatement(new SwapExpression(node, Own(count), Name(new LocalVariable("n", integer)), model.Type("Void")))],
@@ -437,6 +508,14 @@ public sealed class ValueWritesTests
         return [new LocalFunctionStatement(function, []), Give(result, CallNested(function)), Set(Read(Name(result), count))];
     }
 
+    private Statement[] Recursive(LocalVariable inner, Statement first, params Statement[] rest)
+    {
+        var body = HandBuiltModel.Block();
+        var function = new Method("me", counter, [], default) { Body = body };
+        body.Statements = [first, new LocalDeclarationStatement(inner, CallNested(function)), Set(Read(Name(inner), count)), .. rest];
+        return [new LocalFunctionStatement(function, []), new ExpressionStatement(CallNested(function))];
+    }
+
     private Statement[] Captured(LocalVariable local, bool nested, Expression first, Expression second)
     {
         var inner = new Method("held", counter, [], default) { Body = HandBuiltModel.Block(GiveBack(Name(local))) };
@@ -479,7 +558,7 @@ public sealed class ValueWritesTests
         return new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Name(local), value, local.Type));
     }
 
-    private ExpressionStatement Make(Statement inside)
+    private ExpressionStatement Make(params Statement[] inside)
     {
         return new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(inside), false, new FunctionType([], integer)));
     }

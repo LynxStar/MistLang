@@ -211,6 +211,7 @@ internal static class OverloadPinning
             ? OptionalUnion.IsOptional(TypeNameEmitter.Closed(absence.Type)) && OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } inner && !Mentions(inner)
                 ? TypeNameEmitter.Emit(target)
                 : null
+            : access.Receiver is ThisExpression && AbsorbedOverloads.Rechooses(indexer, BodyEmitter.BodyWriter, BodyEmitter.EnclosingType) ? TypeNameEmitter.Emit(target)
             : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer))
                 ?? (access.Receiver is ThisExpression && RestatedCalls.Rivalled(indexer) ? Unspelled(access.Index, target) : null)
                 ?? (LacksType(access.Index) && RuntimeBinding.MayReach([access.Receiver]) ? CastForBinder(access.Index, target) : null);

@@ -9,56 +9,96 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Where a local that names the value may still hold it, once the body also gives that local something else. A nested
-/// function starts from what its locals held where it was made or named, since it can run from there on. A local it
-/// captures that is given the value inside a nested function, or while one may already run, has no order to follow and
-/// always holds it. What a local function returns is judged by what its locals held at that call.
+/// function starts from what its locals held where it was made or named, since it can run from there on. A local that one
+/// function gives the value has no order to follow in any other, nor in a function that can run again and find it there.
+/// In the body that declares it, its own assignments keep theirs. What a local function returns is judged by what its
+/// locals held at that call.
 /// </summary>
 internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
 {
     private static readonly object Running = new();
 
     private readonly ValueNames names;
-    private readonly HashSet<object> captured = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> unordered = new(ReferenceEqualityComparer.Instance);
+    private readonly ValueBody body;
+    private readonly Dictionary<object, HashSet<object>> givers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HashSet<object>> declaredIn = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalReferenceExpression, object> within = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalReferenceExpression> reached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalReferenceExpression> held = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<object, ImmutableHashSet<object>> calls = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, (object Function, ImmutableHashSet<object> State)> calls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, FlowGraph> functions = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<FlowGraph, object> introducers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FlowGraph, ImmutableHashSet<object>> entries = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<FlowGraph> pending = new();
+    private object running;
+    private bool grew;
+    private bool isSettled;
 
     public ValueFlow(ValueNames names, ValueBody body)
     {
         this.names = names;
-        captured.UnionWith(names.Nodes.Where(node => node is LambdaExpression or AsyncBlockExpression or LocalFunctionStatement)
-            .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>().Select(reference => ValueNames.KeyOf(reference.Local)));
+        this.body = body;
+        running = body.Root;
 
+        foreach(var node in names.Nodes)
+        {
+            var (parameters, inside) = node switch
+            {
+                LambdaExpression lambda => (lambda.Parameters, Captures.Inside(lambda)),
+                LocalFunctionStatement function => (function.Parameters, Captures.Inside(function)),
+                AsyncBlockExpression block => ([], Captures.Inside(block)),
+                _ => default((IReadOnlyList<LocalVariable>, IReadOnlyList<object>)),
+            };
+
+            if(inside is null)
+            {
+                continue;
+            }
+
+            declaredIn[node] = new HashSet<object>(Captures.OwnNames(parameters, inside).Select(ValueNames.KeyOf), ReferenceEqualityComparer.Instance);
+
+            foreach(var reference in inside.OfType<LocalReferenceExpression>())
+            {
+                within[reference] = node;
+            }
+        }
+    }
+
+    public void Solve()
+    {
         var entry = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
         entry = body.Value is Parameter or LocalVariable ? entry.Add(ValueNames.KeyOf(body.Value)) : entry;
         var graph = FlowGraphs.Shared.GraphOf(body.Root);
+        introducers[graph] = body.Root;
 
-        int known;
-        do
+        while(true)
         {
-            known = unordered.Count;
+            grew = false;
             entries.Clear();
             Enter(graph, entry);
             while(pending.TryPop(out var next))
             {
                 Follow(next);
             }
+
+            if(!grew && isSettled)
+            {
+                return;
+            }
+
+            isSettled |= !grew;
         }
-        while(unordered.Count != known);
     }
 
     public bool Holds(LocalReferenceExpression reference)
     {
-        return held.Contains(reference) || !reached.Contains(reference);
+        return held.Contains(reference) || (isSettled && !reached.Contains(reference));
     }
 
     public bool HoldsAt(object call, LocalReferenceExpression reference)
     {
-        return !calls.TryGetValue(call, out var state) || IsHeld(state, reference);
+        return Holds(reference) && (IsOwn(within.GetValueOrDefault(reference, body.Root), reference)
+            || (calls.TryGetValue(call, out var at) ? IsHeld(at.State.Add(Running), at.Function, reference) : isSettled));
     }
 
     public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
@@ -94,8 +134,11 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
 
     private void Follow(FlowGraph graph)
     {
+        running = introducers[graph];
+
         foreach(var (introducer, nested) in graph.Nested)
         {
+            introducers[nested] = introducer;
             functions[introducer is LocalFunctionStatement { Function: var function } ? function : introducer] = nested;
         }
 
@@ -114,24 +157,29 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         foreach(var reference in named)
         {
             _ = reached.Add(reference);
-            _ = IsHeld(state, reference) && held.Add(reference);
+            grew |= IsHeld(state, running, reference) && held.Add(reference);
         }
 
         if(FunctionIn(step) is { } function)
         {
             Enter(function, state.Add(Running));
-            calls[step.Node] = calls.TryGetValue(step.Node, out var earlier) ? earlier.Union(state) : state;
+            var known = calls.TryGetValue(step.Node, out var earlier) ? earlier.State : state;
+            calls[step.Node] = (running, known.Union(state));
+            grew |= earlier.State is null || !Same(known, calls[step.Node].State);
         }
 
         if(state.Contains(Running))
         {
-            unordered.UnionWith(Given(state, step).Where(given => given.IsValue && captured.Contains(given.Local)).Select(given => given.Local));
+            foreach(var (local, _) in Given(state, step).Where(given => given.IsValue))
+            {
+                grew |= (givers.TryGetValue(local, out var known) ? known : givers[local] = new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(running);
+            }
         }
     }
 
     private List<(object Local, bool IsValue)> Given(ImmutableHashSet<object> state, FlowStep step)
     {
-        return names.Under(reference => IsHeld(state, reference), () => (step switch
+        return names.Under(reference => IsHeld(state, running, reference), () => (step switch
         {
             { Kind: FlowStepKind.Bind, Variable: { } bound } => [(bound, step.BindingElements is null && step.BindingSource is { } source ? names.SharedOf(source) : null)],
             { Kind: FlowStepKind.Evaluate or FlowStepKind.Declare, Node: not IsPatternExpression } => names.Given(step.Node),
@@ -139,10 +187,17 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         }).Where(given => names.IsTracked(given.Local)).Select(given => (ValueNames.KeyOf(given.Local), given.Owner is not null)).ToList());
     }
 
-    private bool IsHeld(ImmutableHashSet<object> state, LocalReferenceExpression reference)
+    private bool IsHeld(ImmutableHashSet<object> state, object function, LocalReferenceExpression reference)
     {
         var local = ValueNames.KeyOf(reference.Local);
-        return state.Contains(local) || unordered.Contains(local);
+
+        return state.Contains(local) || (state.Contains(Running) && givers.TryGetValue(local, out var giving)
+            && giving.Any(giver => !ReferenceEquals(giver, function) || !IsOwn(function, reference)));
+    }
+
+    private bool IsOwn(object function, LocalReferenceExpression reference)
+    {
+        return ReferenceEquals(function, body.Root) || declaredIn[function].Contains(ValueNames.KeyOf(reference.Local));
     }
 
     private FlowGraph? FunctionIn(FlowStep step)

@@ -156,12 +156,14 @@ internal sealed partial class PurityInference
         memberOfRoot[root] = member;
         dirty = true;
         _ = inferred.TryAdd(member, Promise.All);
+        Changed(member);
+        Changed(root);
         Collect(root, root);
     }
 
     private object? OriginsMember(object? member)
     {
-        return member is PropertyAccessor accessor && accessors.TryGetValue(accessor, out var owner)
+        return member is PropertyAccessor accessor && OwnerOf(accessor) is { } owner
             ? (object?)owner.Property ?? owner.Indexer
             : member;
     }
@@ -175,16 +177,12 @@ internal sealed partial class PurityInference
             switch(child)
             {
                 case LambdaExpression lambda:
-                    enclosingOf[lambda] = scope;
-                    closureOf[lambda] = lambda;
-                    _ = inferred.TryAdd(lambda, Promise.All);
+                    Enclose(lambda, lambda, scope);
                     Collect(lambda, lambda);
                     break;
 
                 case LocalFunctionStatement function:
-                    enclosingOf[function] = scope;
-                    closureOf[function.Function] = function;
-                    _ = inferred.TryAdd(function.Function, Promise.All);
+                    Enclose(function.Function, function, scope);
                     Collect(function, function);
                     break;
 
@@ -193,6 +191,20 @@ internal sealed partial class PurityInference
                     break;
             }
         }
+    }
+
+    private void Enclose(object member, object closure, object scope)
+    {
+        if(enclosingOf.TryGetValue(closure, out var known) && ReferenceEquals(known, scope))
+        {
+            return;
+        }
+
+        enclosingOf[closure] = scope;
+        closureOf[member] = closure;
+        _ = inferred.TryAdd(member, Promise.All);
+        Changed(member);
+        Changed(closure);
     }
 
     private void NoteAccessed(object node)
@@ -280,12 +292,12 @@ internal sealed partial class PurityInference
     {
         if(property.Getter is { } getter)
         {
-            accessors[getter] = new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: false, property, null);
+            Note(getter, new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: false, property, null));
         }
 
         if(property.Setter is { } setter)
         {
-            accessors[setter] = new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: true, property, null);
+            Note(setter, new AccessorOwner(property.Modifiers, property.DeclaringType, IsSetter: true, property, null));
         }
     }
 
@@ -293,12 +305,21 @@ internal sealed partial class PurityInference
     {
         if(indexer.Getter is { } getter)
         {
-            accessors[getter] = new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: false, null, indexer);
+            Note(getter, new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: false, null, indexer));
         }
 
         if(indexer.Setter is { } setter)
         {
-            accessors[setter] = new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: true, null, indexer);
+            Note(setter, new AccessorOwner(indexer.Modifiers, indexer.DeclaringType, IsSetter: true, null, indexer));
+        }
+    }
+
+    private void Note(PropertyAccessor accessor, AccessorOwner owner)
+    {
+        if(!accessors.TryGetValue(accessor, out var known) || known != owner)
+        {
+            accessors[accessor] = owner;
+            Changed(accessor);
         }
     }
 }

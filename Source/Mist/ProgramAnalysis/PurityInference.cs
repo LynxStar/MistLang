@@ -5,7 +5,6 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -115,7 +114,7 @@ internal sealed partial class PurityInference(
         }
 
         var declaration = ConstructorSignatures.DeclarationOf(member);
-        return constructorRetention(declaration) || DeclaredOf(declaration).Pure || inferred.GetValueOrDefault(declaration).Pure;
+        return constructorRetention(declaration) || DeclaredOf(declaration).Pure || Inferred(declaration).Pure;
     }
 
     public ConstructorSignatures PublishConstructors()
@@ -168,71 +167,10 @@ internal sealed partial class PurityInference(
         return answer;
     }
 
-    private void Settle()
-    {
-        running = true;
-        settled.Clear();
-        var changed = true;
-
-        while(changed || dirty)
-        {
-            changed = false;
-            dirty = false;
-            while(pendingBodies.TryDequeue(out var register))
-            {
-                register();
-            }
-
-            origins.Clear();
-            readonlyInference = new ReadonlyInference(Answer, Formatting, Clones, KeepsAllocation, ConstructorIsReadonly);
-
-            foreach(var member in inferred.Keys.ToList())
-            {
-                if(member is Constructor or ConcreteType && publishedConstructors.Of(member) is not null)
-                {
-                    continue;
-                }
-
-                var current = inferred[member];
-
-                if(current.Readonly && !ReadonlyBy(member))
-                {
-                    current = current with { Readonly = false, Pure = false };
-                    changed = true;
-                }
-
-                if(current.Pure && Refused(member, ScopeKind.Pure))
-                {
-                    current = current with { Pure = false };
-                    changed = true;
-                }
-
-                if(current.Local && Refused(member, current.Readonly ? ScopeKind.LocalReadonly : ScopeKind.Local))
-                {
-                    current = current with { Local = false };
-                    changed = true;
-                }
-
-                // A frozen level also describes loans used only to read stable storage.
-                if(!current.RequiresFrozenReceiver && (current.Pure || DeclaredOf(member).Pure)
-                    && member is Method { Modifiers.IsStatic: false, DeclaredThisTier: null, DeclaringType: not null } method
-                    && Origins.ReceiverLevel(method, signatures) == ThisTier.Frozen && Refused(member, ScopeKind.Pure, externalThis: true))
-                {
-                    current = current with { RequiresFrozenReceiver = true };
-                    changed = true;
-                }
-
-                inferred[member] = current;
-            }
-        }
-
-        running = false;
-    }
-
     private bool ConstructorIsReadonly(object constructor)
     {
         return publishedConstructors.Of(constructor)?.Promise.Readonly
-            ?? (ConstructorSignatures.Declared(constructor).Readonly || inferred.GetValueOrDefault(ConstructorSignatures.DeclarationOf(constructor)).Readonly);
+            ?? (ConstructorSignatures.Declared(constructor).Readonly || Inferred(ConstructorSignatures.DeclarationOf(constructor)).Readonly);
     }
 
     private bool Refused(object member, ScopeKind kind, bool externalThis = false)
@@ -259,6 +197,7 @@ internal sealed partial class PurityInference(
             return known;
         }
 
+        Reads(scope);
         var made = scope switch
         {
             LambdaExpression lambda when enclosingOf.TryGetValue(lambda, out var outer) =>
@@ -291,6 +230,7 @@ internal sealed partial class PurityInference(
 
         if(inferred.TryGetValue(member, out var current))
         {
+            Reads(member);
             var declared = DeclaredOf(member);
             var kept = declared.Join(current);
 
@@ -316,6 +256,8 @@ internal sealed partial class PurityInference(
             LambdaExpression lambda => Promise.Declared(new MemberModifiers { IsPure = lambda.IsPure, IsReadonly = lambda.IsPure, IsLocal = lambda.IsLocal }),
             _ => Promise.None,
         };
+
+        Reads(member);
 
         // Recursive bodiless answers are provisional until the outermost promise finishes.
         if(!running && !dirty && answeringBodiless.Count == 0)
@@ -397,6 +339,7 @@ internal sealed partial class PurityInference(
         }
 
         dirty = true;
+        Changed(member);
         if(running)
         {
             // Discover signatures during a proof and enter their bodies between rounds.
@@ -479,7 +422,7 @@ internal sealed partial class PurityInference(
 
     private Promise Bodiless(PropertyAccessor accessor)
     {
-        if(!accessors.TryGetValue(accessor, out var owner))
+        if(OwnerOf(accessor) is not { } owner)
         {
             return Promise.None;
         }
@@ -525,7 +468,7 @@ internal sealed partial class PurityInference(
         return member switch
         {
             Method method => Promise.Declared(method.Modifiers),
-            PropertyAccessor accessor => accessors.TryGetValue(accessor, out var owner) ? Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers) : Promise.None,
+            PropertyAccessor accessor => OwnerOf(accessor) is { } owner ? Promise.Declared(accessor.OwnModifiers ?? owner.Modifiers) : Promise.None,
             LambdaExpression lambda => Promise.Declared(new MemberModifiers { IsPure = lambda.IsPure, IsReadonly = lambda.IsPure, IsLocal = lambda.IsLocal }),
             ConcreteType type => ConstructorSignatures.Declared(type),
             _ => Promise.None,
@@ -537,7 +480,7 @@ internal sealed partial class PurityInference(
         return member switch
         {
             Method method => readonlyInference.IsReadonly(method),
-            PropertyAccessor accessor => accessors.TryGetValue(accessor, out var owner) && ReadonlyAccessor(accessor, owner),
+            PropertyAccessor accessor => OwnerOf(accessor) is { } owner && ReadonlyAccessor(accessor, owner),
             LambdaExpression lambda => lambda.IsPure || readonlyInference.IsReadonly(lambda),
             ConcreteType type => readonlyInference.IsReadonly(type),
             TypeInitializer initializer => readonlyInference.IsReadonly(initializer),

@@ -10,9 +10,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: GenericTypeMemberBinder's chain through the postfix binder and the resolver, over hand-built
-// syntax fragments for `Holder<n>.Member` and hand-built types `class Holder<N:int>` and
-// `type Alias<M:int> = Holder<M>`, with `n` an int local; nothing upstream of binding runs.
+// `Holder<n>.Member` over hand-built `class Holder<N:int>` and `type Alias<M:int> = Holder<M>`, with `n` an
+// int local.
 [Trait("Tier", "2")]
 public sealed class GenericTypeMemberBinderDecisionTests
 {
@@ -52,10 +51,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
 
     /// <summary>
     /// A member access and a call own the captures of the closing they are reached through; a nested
-    /// type cannot, so a static reached through a nested type of a runtime closing, `Holder&lt;n&gt;.Inner.Twice()`,
-    /// is MIST0487 naming the value (runtime-dependent-values design, "The frontend refuses or cannot
-    /// write these forms"). The nested type's position is the error, and the refusal is the only report:
-    /// the static written after it adds none.
+    /// type cannot, so its position is the error and the static written after it reports nothing more
+    /// (runtime-dependent-values design, "The frontend refuses or cannot write these forms").
     /// </summary>
     [Fact]
     public void AStaticThroughANestedTypeOfARuntimeClosingIsRefusedForTheValueItNames()
@@ -72,8 +69,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     }
 
     /// <summary>
-    /// The refusal is about the capture, not the nested type: through a literal closing the same
-    /// static binds (the design's "The static member works through a literal").
+    /// The refusal is about the capture, not the nested type (the design's "The static member works
+    /// through a literal").
     /// </summary>
     [Fact]
     public void AStaticThroughANestedTypeOfALiteralClosingBinds()
@@ -87,11 +84,6 @@ public sealed class GenericTypeMemberBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    /// <summary>
-    /// A call through a closed type with stated method arguments, `Holder&lt;n&gt;.Get&lt;int&gt;()`, owns the
-    /// capture of the closing as the call without stated arguments does: the invocation carries it, and its
-    /// value is the slot argument of the receiver it is called on.
-    /// </summary>
     [Fact]
     public void AStatedCallThroughARuntimeClosingOwnsTheClosingsCapture()
     {
@@ -111,9 +103,8 @@ public sealed class GenericTypeMemberBinderDecisionTests
     }
 
     /// <summary>
-    /// Only a method group hands its captures to the call it is the callee of. A function-valued static
-    /// called through a runtime closing, `Holder&lt;n&gt;.Callback()`, is a member access read and then
-    /// invoked: the read owns the capture and the invocation does not own it a second time.
+    /// Only a method group hands its captures to the call it is the callee of; a function-valued static is
+    /// read and then invoked.
     /// </summary>
     [Fact]
     public void AFunctionValuedStaticCalledThroughARuntimeClosingKeepsTheCaptureOnItsRead()
@@ -129,10 +120,6 @@ public sealed class GenericTypeMemberBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    /// <summary>
-    /// An alias's own projection read through a runtime closing, `Alias&lt;n&gt;.M`, is the value the use
-    /// supplies; the read owns the capture of that closing, whose value is what the alias's closing holds.
-    /// </summary>
     [Fact]
     public void AnAliasProjectionReadThroughARuntimeClosingOwnsTheCapture()
     {
@@ -160,10 +147,7 @@ public sealed class GenericTypeMemberBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
-    /// <summary>
-    /// A static method group named as a value owns the capture of the closing it is reached through, as a call
-    /// through it does (runtime-dependent-values Requirement 1.2).
-    /// </summary>
+    /// <summary>Runtime-dependent-values Requirement 1.2.</summary>
     [Fact]
     public void AMethodGroupThroughARuntimeClosingOwnsTheClosingsCapture()
     {

@@ -10,8 +10,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-// Tier 2: a written type resolved through hand-built body scopes, inside and outside the branch of a
-// `TArgs is Type[2] narrowed` guard, and the guard's binding bound through PatternBinder.
+// `narrowed` is the binding of a `TArgs is Type[2] narrowed` guard, in scope only in the guard's branch.
 [Trait("Tier", "2")]
 public sealed class NarrowedPackTypePositionTests
 {

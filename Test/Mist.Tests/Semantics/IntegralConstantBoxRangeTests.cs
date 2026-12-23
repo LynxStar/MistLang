@@ -5,9 +5,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Semantics;
 
 /// <summary>
-/// An integral constant is boxed as the CLR primitive of its own type, across exactly that type's range.
-/// Enum members of a narrow underlying type and the step an increment adds are built from this box, so
-/// a row that boxes another primitive or carries another type's bounds mistypes those literals.
+/// Enum members and the step an increment adds are built from <see cref="IntegralConstant.Box"/>, so a row
+/// that boxes another primitive or carries another type's bounds mistypes those literals.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class IntegralConstantBoxRangeTests

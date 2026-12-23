@@ -14,10 +14,7 @@ namespace Mist.Tests.Semantics;
 /// A target-dependent argument is trial-bound under each candidate's parameter, and the candidate is kept
 /// only when the trial is a construction the parameter accepts (target-typed-new Requirement 3.4). A
 /// construction with one constructor binds without consulting applicability, so its arguments are judged
-/// here against the constructor's slots: element by element through a params list (variadics Requirement
-/// 13.2), against the type arguments the target closes, by the scalar conversions a call admits, and
-/// through a nested construction. A trial that reports an error does not fit, even when every type in
-/// it lines up.
+/// here against the constructor's slots, a params list element by element (variadics Requirement 13.2).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ContextualExpressionTrialsDecisionTests

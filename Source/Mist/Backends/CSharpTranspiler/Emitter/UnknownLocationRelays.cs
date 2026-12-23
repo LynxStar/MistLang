@@ -69,13 +69,13 @@ internal static class UnknownLocationRelays
         }
     }
 
-    private static IMistType? Closing(ClassType owner, Method method)
+    internal static IMistType? Closing(ClassType owner, MemberType? declaring)
     {
-        return method.DeclaringType is AbstractType contract
+        return declaring is AbstractType contract
             ? QualifiedAnswers.Reached(owner).First(each => ReferenceEquals(each.Abstract, contract)).Closing : null;
     }
 
-    private static IMistType Written(IMistType? closing, IMistType type)
+    internal static IMistType Written(IMistType? closing, IMistType type)
     {
         return closing is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
     }
@@ -93,18 +93,18 @@ internal static class UnknownLocationRelays
             return null;
         }
 
-        var written = call.DefaultClosing is { } selected ? UnknownClosingRelays.Selected(view, method, selected)?.Closing : Closing(owner, method);
+        var written = call.DefaultClosing is { } selected ? UnknownClosingRelays.Selected(view, method, selected)?.Closing : Closing(owner, declaring);
         var viewing = call.DefaultClosing is null ? Ancestry.SubstitutionTo(view, declaring, interner: null)
             : written is null ? null : TypeSubstitution.ForReceiver(call.DefaultClosing as ConstructedType);
         var viewedBy = viewing is null ? null : Viewed(owner, view);
         var lent = viewedBy is null ? []
             : reached.Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
                 .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(written, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
-                .Where(each => IsEntered(call, each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
+                .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
         return lent.Count == 0 ? null : (owner, written, lent);
     }
 
-    private static TypeSubstitution? Viewed(ClassType owner, ConstructedType view)
+    internal static TypeSubstitution? Viewed(ClassType owner, ConstructedType view)
     {
         if(Ancestry.SubstitutionTo(view, owner, interner: null) is not { } closing)
         {
@@ -116,7 +116,7 @@ internal static class UnknownLocationRelays
         return TypeSubstitution.ForParameters(unknown.ConvertAll(each => each.Parameter), unknown.ConvertAll(each => each.Closed));
     }
 
-    private static bool IsEntered(InvocationExpression call, LentParameter lent, IMistType viewed, IMistType? closing)
+    internal static bool IsEntered(IEnumerable<Expression> arguments, LentParameter lent, IMistType viewed, IMistType? closing)
     {
         var parameter = lent.Parameter;
         var written = Written(closing, parameter.Type);
@@ -125,16 +125,16 @@ internal static class UnknownLocationRelays
             var element = Written(closing, ValuePack.ElementOf(parameter)!);
             var structured = UnknownEntries.HasParts(lent.Viewed, element);
             return (structured || (UnknownEntries.IsObject(lent.Viewed) && !UnknownEntries.IsObject(element)))
-                && (!UnknownEntries.IsArray(written) || Arguments(call, parameter).Any(structured ? IsTypedByCSharp : IsHeldAsObject));
+                && (!UnknownEntries.IsArray(written) || arguments.Any(structured ? IsTypedByCSharp : IsHeldAsObject));
         }
 
         if(!parameter.IsFlattened && UnknownEntries.IsObject(viewed))
         {
-            return !UnknownEntries.IsObject(written) && (parameter.Modifier.IsRef || Arguments(call, parameter).Any(IsHeldAsObject));
+            return !UnknownEntries.IsObject(written) && (parameter.Modifier.IsRef || arguments.Any(IsHeldAsObject));
         }
 
         return !parameter.Modifier.IsRef && UnknownEntries.HasParts(lent.Viewed, written)
-            && Arguments(call, parameter).Any(IsTypedByCSharp);
+            && arguments.Any(IsTypedByCSharp);
     }
 
     private static IEnumerable<Expression> Arguments(InvocationExpression call, Parameter parameter)

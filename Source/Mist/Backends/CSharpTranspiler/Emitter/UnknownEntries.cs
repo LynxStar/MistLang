@@ -16,6 +16,8 @@ internal static class UnknownEntries
 {
     private const string Runtime = "MistUnknown";
 
+    private const string ElementRuntime = "MistElement";
+
     [field: ThreadStatic]
     public static bool Used { get; set; }
 
@@ -102,6 +104,15 @@ internal static class UnknownEntries
     {
         writer.WriteLine("#nullable enable");
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        var (read, write) = (TypeNames.Of("System.Func"), TypeNames.Of("System.Action"));
+        writer.WriteLine($"internal sealed class {ElementRuntime}<TValue>({read}<TValue> read, {write}<TValue> write)");
+        using(writer.Block())
+        {
+            writer.WriteLine("public TValue Value { get => read(); set => write(value); }");
+        }
+
+        writer.WriteLine("");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine($"internal static class {Runtime}");
         using var body = writer.Block();
         writer.WriteLine($"public static TWritten Enter<TViewed, TWritten>(object? value, {TypeNames.Of("System.Func")}<TViewed, TWritten> enter)");
@@ -109,5 +120,11 @@ internal static class UnknownEntries
         {
             writer.WriteLine("return value is TWritten written ? written : value is null ? default! : enter((TViewed)value);");
         }
+    }
+
+    public static string Element(string type, string? read, string? write)
+    {
+        Used = true;
+        return $"new {TypeNames.Of(ElementRuntime)}<{type}>({read ?? "null!"}, {write ?? "null!"})";
     }
 }

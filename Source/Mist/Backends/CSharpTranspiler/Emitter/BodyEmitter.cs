@@ -1462,6 +1462,14 @@ internal static partial class BodyEmitter
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 }
 
+                if(UnknownElementRelays.Of(elementAccess) is { } elementRelay)
+                {
+                    writer.Append($".{elementRelay.Name}({(elementRelay.IsExact ? $"({TypeNameEmitter.Emit(elementAccess.ParameterType!)})(" : "")}");
+                    EmitCoerced(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
+                    writer.Append($"{(elementRelay.IsExact ? ")" : "")}).Value{(CopiesElement(elementAccess) && !IsLocated(elementAccess) ? $".{SlotBases.Copy}" : "")}");
+                    break;
+                }
+
                 writer.Append("[");
 
                 if(OverloadNames.Marker(elementAccess.Indexer) is { } indexMarker)

@@ -36,9 +36,9 @@ internal static class UnknownClosingRelays
     {
         var enclosing = called;
         var nodes = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
-            .Where(node => node is InvocationExpression or FunctionReferenceExpression).ToList();
+            .Where(node => node is InvocationExpression or FunctionReferenceExpression or IndexExpression).ToList();
         called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing, UnknownLocationRelays.Enter(nodes));
+        return new CalledScope(enclosing, [UnknownLocationRelays.Enter(nodes), UnknownElementRelays.Enter(nodes)]);
     }
 
     private static string? Called(object node)
@@ -233,16 +233,20 @@ internal static class UnknownClosingRelays
         return IdentifierSpelling.Generated("__entered", parameter.Name);
     }
 
-    private static bool Restricted(IMistType exposed)
+    internal static bool Restricted(IMistType exposed)
     {
         return Declarations.Effective(TypeNameEmitter.Closed(exposed)) is not (Accessibility.Public or Accessibility.Internal);
     }
 
-    private sealed class CalledScope(HashSet<string>? enclosing, IDisposable locations) : IDisposable
+    private sealed class CalledScope(HashSet<string>? enclosing, IReadOnlyList<IDisposable> relays) : IDisposable
     {
         public void Dispose()
         {
-            locations.Dispose();
+            foreach(var each in relays)
+            {
+                each.Dispose();
+            }
+
             called = enclosing;
         }
     }

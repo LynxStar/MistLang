@@ -125,6 +125,18 @@ public sealed class AsyncSlotBridgeEmissionTests
     }
 
     [Fact]
+    public void ASlotAnsweredByAQualifiedMemberIsNotCompletedFromThePromotedPublicOne()
+    {
+        var contract = Contract();
+        _ = Member(contract, "Read", built.Type("Int32"));
+        var reader = Reader(contract);
+        built.Model.TaskDrops.RecordDrop(Member(reader, "Read", built.Type("Int32")));
+        reader.MethodsList.Add(new Method("Read", built.Type("Int32"), [], Public) { DeclaringType = reader, ImplementedClosing = contract });
+
+        Assert.Empty(EmitBridge(reader));
+    }
+
+    [Fact]
     public void AnOverloadWithADifferentSignatureCannotFillTheSlot()
     {
         var contract = Contract();

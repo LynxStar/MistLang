@@ -228,7 +228,7 @@ internal sealed class UnsafeReach : IDisposable
 
         if(entry.MemberName is not { } name)
         {
-            return $"{target}.Add({value});";
+            return $"{HiddenBaseCall.AddTarget(creation, entry, target)}.Add({value});";
         }
 
         var assignment = $"{target}.{IdentifierSpelling.Of(name)} = {value};";

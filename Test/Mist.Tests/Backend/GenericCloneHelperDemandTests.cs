@@ -9,7 +9,7 @@ namespace Mist.Tests.Backend;
 
 // A slot whose value can hold a type parameter's value needs the generic clone helper, whatever
 // spells that slot: an alias and a refinement are the type they name or narrow, and a tuple or a
-// union carries each of its elements. A slot that cannot hold one is copied without the helper.
+// union carries each of its elements.
 [Trait("Tier", "1")]
 public sealed class GenericCloneHelperDemandTests
 {

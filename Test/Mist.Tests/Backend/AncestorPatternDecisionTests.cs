@@ -8,8 +8,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which type tests <see cref="AncestorPatterns"/> answers as a test of a struct the value's own struct inherits, and the
-/// ancestor's closing the rest of the pattern tests, over hand-built declarations (struct-inheritance Requirement 4).
+/// Which type tests <see cref="AncestorPatterns"/> answers as a test of a struct the value's own struct inherits.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class AncestorPatternDecisionTests

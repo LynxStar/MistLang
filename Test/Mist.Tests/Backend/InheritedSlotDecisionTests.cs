@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The members <see cref="InheritedSlots"/> gives a flattened struct for its ancestors' value-routed slots, and
-/// where <see cref="SlotReach.OfInherited"/> sends an absorbed member's read of one, or, in a static, where
-/// <see cref="SlotReach.OfAbsorbedStatic"/> and <see cref="SlotReach.OfInheritedStatics"/> send it.
+/// The members <see cref="InheritedSlots"/> gives a flattened struct for its ancestors' value-routed slots, and where an
+/// absorbed member reads them.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class InheritedSlotDecisionTests

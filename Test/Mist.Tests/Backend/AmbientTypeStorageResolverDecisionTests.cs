@@ -9,10 +9,8 @@ using Mist.Tests.InteropFixtures;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The decisions <see cref="AmbientTypeResolver.ResolveStorage"/> makes on its own: one private storage
-/// resolver per ambient resolver, the withheld names it inherits, and the guards that keep the nested-generic
-/// construction from building a type over something withheld. Each withheld case first resolves the same CLR
-/// type with nothing withheld, so the failure is the withholding and not the fixture.
+/// Each withheld case first resolves the same CLR type with nothing withheld, so the failure is the withholding
+/// and not the fixture.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AmbientTypeStorageResolverDecisionTests

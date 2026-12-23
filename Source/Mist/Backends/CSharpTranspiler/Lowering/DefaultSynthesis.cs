@@ -184,9 +184,9 @@ internal static class DefaultSynthesis
         for(var i = 0; i < chain.Count; i++)
         {
             var (declaring, path) = chain[i];
-            var nearer = chain.Skip(i + 1).SelectMany(link => link.Ancestor.PropertiesList).Select(property => property.Name).ToHashSet();
+            var nearer = chain.Skip(i + 1).ToList();
             assignments.AddRange(Assignments(declaring)
-                .Where(assignment => assignment.Storage.Property is not { } property || !nearer.Contains(property.Name))
+                .Where(assignment => assignment.Storage.Property is not { } property || !nearer.Exists(link => StructFlattener.DeclaresProperty(link.Ancestor, link.Path, property, path)))
                 .Select(assignment => assignment with { Path = path }));
         }
 

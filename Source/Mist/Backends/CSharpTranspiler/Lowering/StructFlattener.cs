@@ -144,10 +144,10 @@ internal sealed class StructFlattener
         }
     }
 
-    private static bool DeclaresProperty(
-        StructType structType, IReadOnlyList<ConstructedType> path, Property candidate, IReadOnlyList<ConstructedType>? reached)
+    internal static bool DeclaresProperty(
+        ConcreteType declaring, IReadOnlyList<ConstructedType> path, Property candidate, IReadOnlyList<ConstructedType>? reached)
     {
-        foreach(var declared in structType.PropertiesList)
+        foreach(var declared in declaring.PropertiesList)
         {
             if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal)
                 && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))

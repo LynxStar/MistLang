@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -90,8 +91,30 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var enclosing = EnclosingType ?? (body is Expression ? FieldReceiver.Emitting : null);
+        var enclosing = RegistrationPlace(body);
         return [.. StorageStamping.Registrations(body, enclosing), .. ZeroedFactories.Registrations(body, enclosing)];
+    }
+
+    private static IEnumerable<TypeParameter> StampDefaultReads(object body)
+    {
+        return registeringStamps ? [] : StorageStamping.Registered(body, RegistrationPlace(body)).SelectMany(StoredDefaultReads);
+    }
+
+    private static IEnumerable<TypeParameter> StoredDefaultReads(IMistType type)
+    {
+        return Unaliased(TypeNameEmitter.Closed(type)) switch
+        {
+            ITupleType tuple => tuple.ElementTypes.SelectMany(StoredDefaultReads),
+            TypeParameter parameter => [parameter],
+            var stored when DefaultSynthesis.DeclarationWithDefault(stored) is { } declaration
+                => DefaultWitnesses.InputParameters(stored, DefaultWitnesses.Of(declaration)),
+            _ => [],
+        };
+    }
+
+    private static IMistType? RegistrationPlace(object body)
+    {
+        return EnclosingType ?? (body is Expression ? FieldReceiver.Emitting : null);
     }
 
     private sealed class StampRegistration : IDisposable

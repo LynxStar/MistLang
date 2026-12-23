@@ -69,10 +69,10 @@ internal static class FlagsConstruction
         BuilderContext context)
     {
         var bound = ArgumentBinder.Bind(argumentList, overloads, ctx, context);
-        var (arguments, choice) = FlagsBinder.Choose(bound.Arguments, argumentList, ctx, context, tried => OverloadResolution.Select(
+        var (arguments, choice) = ArrayArguments.Choose(bound.Arguments, argumentList, ctx, context, (tried, retypesArrays) => OverloadResolution.Select(
             overloads, tried, receiver: null, typeArguments: null, context.ProgramModel.TypeInterner,
             bound.WrittenRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask));
+            constructTask: context.Resolver.ConstructTask, retypesArrays: retypesArrays));
 
         if(choice.Selected is null)
         {

@@ -130,10 +130,11 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             RefinedType refined => [refined.BaseType],
             LiftedType { Value: TypePackValue lifted } => lifted.Elements,
             SpreadType spread => [spread.Operand],
+            MemberType or EnumType => TypeParameterReach.Around(((MistType)argument).DeclaringType),
             _ => [],
         };
 
-        var nested = strict || argument is ConstructedType or TupleType or NamedTupleType or FunctionType;
+        var nested = strict || argument is ConstructedType or TupleType or NamedTupleType or FunctionType or MemberType or EnumType;
 
         foreach(var child in children)
         {

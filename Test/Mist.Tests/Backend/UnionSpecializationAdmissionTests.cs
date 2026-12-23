@@ -207,6 +207,61 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Equal(specializes ? [argument] : [], UnionSpecialization.InstancesOf(method).SelectMany(arguments => arguments));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyAtATypeNestedInAnOpenGenericIsMadeOnlyWithTheEnclosingArguments(bool isMethod)
+    {
+        var outer = Generic("Outer<>", "T");
+        var node = new ClassType("Node", "Probe", outer.Scope, outer, null);
+        outer.NestedTypes.Add(node);
+        Register(outer, node);
+        var closedOuter = built.Interner.GetOrCreateConstructedType(outer, [built.Type("Boolean")]);
+        var closedNode = built.Interner.GetOrCreateConstructedType(node, [], closedOuter);
+        IEnumerable<IMistType> arguments;
+
+        if(isMethod)
+        {
+            var tool = HandBuiltModel.Class("Tool");
+            var show = new Method("Show", built.Type("Void"), [], Public) { DeclaringType = tool };
+            show.TypeParametersList.Add(new TypeParameter("K", 0, tool.Scope, null) { DeclaringMethod = show });
+            Writes(show.TypeParametersList[0]);
+            tool.MethodsList.Add(show);
+            Register(tool);
+            built.Model.GenericCalls.Record(show, [node]);
+            using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+            arguments = UnionSpecialization.InstancesOf(show).SelectMany(each => each);
+        }
+        else
+        {
+            var holder = Assert.IsType<ClassType>(HoldingAUnion(node).Definition);
+            _ = built.Interner.GetOrCreateConstructedType(holder, [closedNode]);
+            using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+            arguments = UnionSpecialization.InstancesOf(holder).SelectMany(each => each.TypeArguments);
+        }
+
+        Assert.Same(closedNode, Assert.Single(arguments));
+    }
+
+    [Fact]
+    public void ACopyNestedInTheSameGenericAsItsArgumentKeepsTheBareArgument()
+    {
+        var outer = Generic("Outer<>", "T");
+        var node = new ClassType("Node", "Probe", outer.Scope, outer, null);
+        var inner = new ClassType("Inner<>", "Probe", outer.Scope, outer, null);
+        inner.TypeParametersList.Add(new TypeParameter("U", 0, inner.Scope, inner));
+        outer.NestedTypes.Add(node);
+        outer.NestedTypes.Add(inner);
+        Writes(inner.TypeParametersList[0]);
+        Register(outer, node, inner);
+        _ = built.Interner.GetOrCreateConstructedType(inner, [node]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.False(UnionSpecialization.Specializes(outer));
+        Assert.Same(node, Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(inner)).TypeArguments));
+    }
+
     private ConstructedType HoldingAUnion(IMistType argument)
     {
         var holder = Generic("Holder<>", "K");

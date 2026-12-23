@@ -287,6 +287,54 @@ public sealed class RefLocalReceiverScopeTests
         }
     }
 
+    [Theory]
+    [InlineData("box.At(owner[Count])", true)]
+    [InlineData("box.At(owner[owner[Count]])", true)]
+    [InlineData("caller.At(box.At(owner[Count]))", true)]
+    [InlineData("caller.At(box[Count])", true)]
+    [InlineData("box.Lent().At(owner[Count])", true)]
+    [InlineData("alias of box.Lent(), At(owner[Count])", true)]
+    [InlineData("Pick(ref box.Own(), ref owner[Count])", true)]
+    [InlineData("caller.At(owner[Count])", false)]
+    [InlineData("box.At(owner[caller storage])", false)]
+    public void AGetterReadLastsNoLongerThanAnyStructReceiverInTheSource(string source, bool isBound)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var box = Local("box", inner);
+        var held = Local("held", inner, isRef: true);
+        var caller = Ref(Parameter("caller", inner, byRef: true));
+        var owner = Ref(Local("owner", HandBuiltModel.Class("Owner")));
+        var count = new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true }));
+        var read = Index(owner, count, frames.Integer);
+        var lent = Call(new Method("Lent", inner, [], new MemberModifiers { IsRef = true }) { DeclaringType = inner }, Ref(box), 0);
+        var byRef = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref);
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), source switch
+        {
+            "box.At(owner[Count])" => at(Ref(box), read),
+            "box.At(owner[owner[Count]])" => at(Ref(box), Index(owner, read, frames.Integer)),
+            "caller.At(box.At(owner[Count]))" => at(caller, at(Ref(box), read)),
+            "caller.At(box[Count])" => at(caller, Index(Ref(box), count, frames.Integer)),
+            "box.Lent().At(owner[Count])" => at(lent, read),
+            "alias of box.Lent(), At(owner[Count])" => at(Ref(held), read),
+            "Pick(ref box.Own(), ref owner[Count])" => Call(
+                frames.RefReturning("Pick", new Parameter("first", frames.Integer, byRef), new Parameter("second", frames.Integer, byRef)), null, 0,
+                Call(Own(inner), Ref(box), 0), read),
+            "caller.At(owner[Count])" => at(caller, read),
+            _ => at(Ref(box), Index(owner, Ref(Parameter("p", frames.Integer, byRef: true)), frames.Integer)),
+        });
+
+        var oneBlock = Scopes(alias, isInner: false, Declare(box, null), Declare(held, lent), rebind);
+        var innerBlock = Scopes(alias, isInner: true, Declare(box, null), Declare(held, lent), rebind);
+
+        Assert.Equal((isBound, false), (oneBlock.RequiresScoped(alias), oneBlock.OutlivesSource(rebind)));
+        Assert.Equal((false, isBound), (innerBlock.RequiresScoped(alias), innerBlock.OutlivesSource(rebind)));
+
+        InvocationExpression at(Expression receiver, Expression argument)
+        {
+            return Call(new Method("At", frames.Integer, [Borrowed(frames.Integer)], new MemberModifiers { IsRef = true }) { DeclaringType = inner }, receiver, 0, argument);
+        }
+    }
+
     private RefLocalScopes Scopes(LocalVariable alias, bool isInner, params Statement[] statements)
     {
         var aliased = Declare(alias, Ref(Parameter("p", frames.Integer, byRef: true)));

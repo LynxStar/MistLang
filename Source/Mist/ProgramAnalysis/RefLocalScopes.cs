@@ -23,18 +23,30 @@ internal sealed class RefLocalScopes
     private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, int> temporaries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
-    private readonly int? getterRead;
+    private readonly RefLocalScopes? receiverBound;
+    private readonly int getterRead;
 
     private RefLocalScopes()
     {
     }
 
-    private RefLocalScopes(RefLocalScopes outer, int getterRead)
+    private RefLocalScopes(RefLocalScopes receiverBound)
     {
+        this.receiverBound = receiverBound;
+        declarations = receiverBound.declarations;
+        initializers = receiverBound.initializers;
+        allocations = receiverBound.allocations;
+        temporaries = receiverBound.temporaries;
+    }
+
+    private RefLocalScopes(RefLocalScopes outer, int getterRead, Dictionary<StackallocExpression, int> allocations)
+    {
+        receiverBound = outer.receiverBound;
         declarations = outer.declarations;
         initializers = outer.initializers;
         temporaries = outer.temporaries;
         scoped = outer.scoped;
+        this.allocations = allocations;
         this.getterRead = getterRead;
     }
 
@@ -95,23 +107,10 @@ internal sealed class RefLocalScopes
             }
         }
 
-        // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
-        var previous = -1;
-        while(previous != scopes.scoped.Count)
-        {
-            previous = scopes.scoped.Count;
-            foreach(var rebind in rebinds)
-            {
-                var local = rebind.Local!;
-                if(scopes.initializers.TryGetValue(local, out var initializer) && !scopes.OutlivesSource(rebind)
-                    && scopes.Depth(rebind.Source, MethodScope) > scopes.Depth(initializer, MethodScope))
-                {
-                    _ = scopes.scoped.Add(local);
-                }
-            }
-        }
-
-        return scopes;
+        scopes.Settle(rebinds);
+        var settled = new RefLocalScopes(scopes);
+        settled.Settle(rebinds);
+        return settled;
     }
 
     public bool RequiresScoped(LocalVariable local)
@@ -121,7 +120,32 @@ internal sealed class RefLocalScopes
 
     public bool OutlivesSource(RefRebindStatement rebind)
     {
-        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && Depth(rebind.Source, MethodScope) > depth;
+        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && SourceDepth(rebind.Source) > depth;
+    }
+
+    private void Settle(List<RefRebindStatement> rebinds)
+    {
+        // An unscoped C# ref takes its escape scope from its initializer. A scoped ref uses its declaration scope.
+        var previous = -1;
+        while(previous != scoped.Count)
+        {
+            previous = scoped.Count;
+            foreach(var rebind in rebinds)
+            {
+                var local = rebind.Local!;
+                if(initializers.TryGetValue(local, out var initializer) && !OutlivesSource(rebind)
+                    && SourceDepth(rebind.Source) > SourceDepth(initializer))
+                {
+                    _ = scoped.Add(local);
+                }
+            }
+        }
+    }
+
+    private int SourceDepth(Expression source)
+    {
+        var scopes = receiverBound is null ? this : new RefLocalScopes(this, receiverBound.Depth(source, MethodScope), allocations);
+        return scopes.Depth(source, MethodScope);
     }
 
     private void Declare(LocalVariable local, int depth, Expression? source)
@@ -205,18 +229,22 @@ internal sealed class RefLocalScopes
     /// </summary>
     private int ByRefIndexDepth(IndexExpression index)
     {
-        var read = getterRead ?? (OwnedTypes.IsValueHolder(index.Receiver.Type) ? Depth(index.Receiver) : 0);
-        return new RefLocalScopes(this, read).IndexDepth(index);
+        return receiverBound is null ? 0 : new RefLocalScopes(this, getterRead, []).IndexDepth(index);
     }
 
     /// <summary>
     /// C# lets what a getter returns outlive the block and ends every other value with it. The emitter writes some getter
     /// reads as such a value, such as a dependent parameter read through an abstract, and nothing here tells them apart.
-    /// So every getter read takes <see cref="getterRead"/>: the depth of the outermost by-ref indexer's receiver when that
-    /// is a struct, and 0 when it is a class. A ref struct's indexer leaves the choice to the indexers inside its index.
+    /// So every getter read takes <see cref="getterRead"/>: the depth <see cref="receiverBound"/> gives the whole source,
+    /// where a struct's ref-returning member lends for as long as its receiver lives and a class's indexer lends forever.
     /// </summary>
     private int IndexDepth(IndexExpression index)
     {
+        if(receiverBound is null)
+        {
+            return LentDepth([index.Index], index.Indexer?.ParametersList);
+        }
+
         if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])
         {
             return ValueDepth(index.Index);
@@ -236,7 +264,7 @@ internal sealed class RefLocalScopes
         return Math.Max(held, index.ParameterType switch
         {
             { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
-            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => getterRead ?? 0,
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => getterRead,
             _ => temporaries.GetValueOrDefault(index),
         });
     }
@@ -261,9 +289,9 @@ internal sealed class RefLocalScopes
     /// MIST0268 keeps a Mist struct's member from returning the receiver's own storage, so what it lends outlives the
     /// receiver. A .NET member marked <c>UnscopedRef</c> may return it, and the projection does not record the mark.
     /// </summary>
-    private static bool LendsOtherStorage(object member, MemberModifiers modifiers)
+    private bool LendsOtherStorage(object member, MemberModifiers modifiers)
     {
-        return modifiers.IsRef && !ForeignMembers.Is(member);
+        return receiverBound is not null && modifiers.IsRef && !ForeignMembers.Is(member);
     }
 
     private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int receiver = 0)

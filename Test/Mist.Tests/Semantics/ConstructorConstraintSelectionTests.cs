@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -65,6 +66,38 @@ public sealed class ConstructorConstraintSelectionTests
             box, closing, [sameParameter ? forwarded : new TypeParameter("Q", 0, new Scope(null), null)], built.Interner);
 
         Assert.Same(sameParameter ? constructor : null, found);
+    }
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    public void AConstructorTakingAWritableRefDoesNotAnswerAConstraint(bool isReadonly, bool isRef, bool answers)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var held = DeclarationFragments.Parameter(box, box.Scope, "X");
+        var constructor = new Constructor(
+            "Box", box, [new Parameter("held", held, new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted))], DeclarationFragments.Public);
+        box.ConstructorsList.Add(constructor);
+        var forwarded = new TypeParameter("Q", 0, new Scope(null), null);
+
+        var found = ConstructorConstraintSelection.Find(
+            box, TypeSubstitution.ForReceiver(new ConstructedType(box, [forwarded])), [forwarded], built.Interner);
+
+        Assert.Same(answers ? constructor : null, found);
+    }
+
+    [Fact]
+    public void AValueConstructorAnswersAConstraintBesideOneTakingAWritableRef()
+    {
+        var made = HandBuiltModel.Class("Made");
+        var integer = built.Type("Int32");
+        var byValue = new Constructor("Made", made, [new Parameter("held", integer)], DeclarationFragments.Public);
+        made.ConstructorsList.AddRange([
+            new Constructor("Made", made, [new Parameter("held", integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted))], DeclarationFragments.Public),
+            byValue]);
+
+        Assert.Same(byValue, ConstructorConstraintSelection.Find(made, TypeSubstitution.Empty, [integer], built.Interner));
     }
 
     private OverloadChoice<Constructor> Select(Expression argument, params IMistType[] signatures)

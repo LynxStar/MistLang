@@ -76,11 +76,20 @@ internal static class ConstructorConstraintSelection
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
         return type.ConstructorsList.Find(constructor =>
-            !constructor.Modifiers.IsStatic
-            && constructor.Modifiers.Accessibility == Accessibility.Public
-            && constructor.ParametersList.Count == signature.Count
+            IsOffered(constructor, signature.Count)
             && constructor.ParametersList.Select((parameter, i) =>
                 IsSameInput(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+    }
+
+    /// <summary>
+    /// A constraint names types alone and its factory passes values, which a <c>readonly ref</c> parameter takes and a
+    /// writable <c>ref</c> does not.
+    /// </summary>
+    public static bool IsOffered(Constructor constructor, int inputs)
+    {
+        return constructor.Modifiers is { IsStatic: false, Accessibility: Accessibility.Public }
+            && constructor.ParametersList.Count == inputs
+            && !constructor.ParametersList.Exists(parameter => parameter.Modifier is { IsRef: true, IsReadonly: false });
     }
 
     public static bool IsSameInput(IMistType left, IMistType right)

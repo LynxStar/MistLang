@@ -103,6 +103,8 @@ public sealed class ConformanceSlotConstraintTests
     [InlineData("private input beside the slot", false)]
     [InlineData("class with a second constructor under the bound", false)]
     [InlineData("class with a constructor taking the bound", false)]
+    [InlineData("class taking a writable ref", false)]
+    [InlineData("class with a second constructor taking a writable ref", true)]
     public void AConstructorConstraintOverASlotWithTypeParametersIsClosedOnlyWhereTheBoundNamesTheSameConstructor(string filler, bool admitted)
     {
         var bound = fragment.Abstract("IHeld");
@@ -129,14 +131,16 @@ public sealed class ConformanceSlotConstraintTests
         var second = filler switch
         {
             "class with a constructor outside the bound" => Integer,
+            "class with a second constructor taking a writable ref" => held,
             "class with a second constructor under the bound" => new ConstructedType(box, [fragment.Built.Type("String")]),
             "class with a constructor taking the bound" => bound,
             _ => null,
         };
-        var made = Constructed(Accessibility.Public, [new Parameter("held", held), .. beside.Select(type => new Parameter("beside", type))]);
+        var writable = new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted);
+        var made = Constructed(Accessibility.Public, [new Parameter("held", held, filler == "class taking a writable ref" ? writable : default), .. beside.Select(type => new Parameter("beside", type))]);
         if(second is not null)
         {
-            made.ConstructorsList.Add(new Constructor(made.Name, made, [new Parameter("other", second)], DeclarationFragments.Public) { DeclaringType = made });
+            made.ConstructorsList.Add(new Constructor(made.Name, made, [new Parameter("other", second, ReferenceEquals(second, held) ? writable : default)], DeclarationFragments.Public) { DeclaringType = made });
         }
 
         _ = fragment.Alias("Item", filler.StartsWith("parameter", StringComparison.Ordinal) ? Parameter(new ConstructorConstraint([held])) : made, conformer);

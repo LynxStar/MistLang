@@ -57,8 +57,7 @@ internal static class AppliedSlotConstraints
 
         bool isReached(Constructor constructor)
         {
-            return constructor.Modifiers is { IsStatic: false, Accessibility: Accessibility.Public }
-                && constructor.ParametersList.Count == spelled.Count
+            return ConstructorConstraintSelection.IsOffered(constructor, spelled.Count)
                 && constructor.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner)).Select((input, i) => applied[i]
                     ? ConversionRelation.IsImplicit(input, spelled[i]) : ConstructorConstraintSelection.IsSameInput(input, filled[i])).All(same => same);
         }

@@ -46,6 +46,7 @@ internal sealed partial class SlotBases : IDisposable
     private readonly HashSet<LocalVariable> held;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded;
     private readonly IReadOnlyDictionary<Pattern, IMistType> matched;
+    private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<ConstructedType>> separate;
 
     private SlotBases(
         HashSet<MemberType> based,
@@ -55,7 +56,8 @@ internal sealed partial class SlotBases : IDisposable
         HashSet<LocalVariable> bound,
         HashSet<LocalVariable> held,
         IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>> forwarded,
-        IReadOnlyDictionary<Pattern, IMistType> matched)
+        IReadOnlyDictionary<Pattern, IMistType> matched,
+        IReadOnlyDictionary<MemberType, IReadOnlyList<ConstructedType>> separate)
     {
         this.based = based;
         this.answering = answering;
@@ -65,12 +67,14 @@ internal sealed partial class SlotBases : IDisposable
         this.held = held;
         this.forwarded = forwarded;
         this.matched = matched;
+        this.separate = separate;
     }
 
     public static IDisposable Enter(ProgramModelClass model)
     {
         var discovered = Discover(model);
-        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded, discovered.Matched);
+        var entered = Enter(discovered.Based, discovered.Answering, discovered.Aggregates, discovered.Copied, discovered.Bound, discovered.Held, discovered.Forwarded, discovered.Matched,
+            Separate(model.TypeInterner, discovered.Forwarded));
 
         foreach(var (definition, forwards) in discovered.Forwarded)
         {
@@ -104,7 +108,8 @@ internal sealed partial class SlotBases : IDisposable
         IEnumerable<LocalVariable>? bound = null,
         IEnumerable<LocalVariable>? held = null,
         IReadOnlyDictionary<MemberType, IReadOnlyList<Forwarded>>? forwarded = null,
-        IReadOnlyDictionary<Pattern, IMistType>? matched = null)
+        IReadOnlyDictionary<Pattern, IMistType>? matched = null,
+        IReadOnlyDictionary<MemberType, IReadOnlyList<ConstructedType>>? separate = null)
     {
         current = new SlotBases(
             new HashSet<MemberType>(based, ReferenceEqualityComparer.Instance),
@@ -114,7 +119,8 @@ internal sealed partial class SlotBases : IDisposable
             new HashSet<LocalVariable>([.. bound ?? [], .. copied ?? [], .. held ?? []], ReferenceEqualityComparer.Instance),
             new HashSet<LocalVariable>(held ?? [], ReferenceEqualityComparer.Instance),
             forwarded ?? new Dictionary<MemberType, IReadOnlyList<Forwarded>>(ReferenceEqualityComparer.Instance),
-            matched ?? new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance));
+            matched ?? new Dictionary<Pattern, IMistType>(ReferenceEqualityComparer.Instance),
+            separate ?? new Dictionary<MemberType, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance));
         return current;
     }
 
@@ -379,6 +385,11 @@ internal sealed partial class SlotBases : IDisposable
 
     public static string Declared(MemberType definition)
     {
+        if(Separate(definition).Count > 0)
+        {
+            return SeparateName(new ConstructedType(definition, definition.TypeParametersList));
+        }
+
         var ordinary = definition.TypeParametersList.Where(parameter => !parameter.IsDependent).Select(DependentCarrierNames.Parameter).ToList();
         return ordinary.Count == 0 ? Name(definition) : $"{Name(definition)}<{string.Join(", ", ordinary)}>";
     }
@@ -386,6 +397,11 @@ internal sealed partial class SlotBases : IDisposable
     public static string Spelled(ConstructedType closing)
     {
         var definition = (MemberType)closing.Definition;
+        if(Separate(definition).Count > 0)
+        {
+            return TypeNames.Of(definition.NamespaceName, SeparateName(closing));
+        }
+
         var ordinary = closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Select(TypeNameEmitter.Emit).ToList();
         var name = TypeNames.Of(definition.NamespaceName, Name(definition));
         return ordinary.Count == 0 ? name : $"{name}<{string.Join(", ", ordinary)}>";

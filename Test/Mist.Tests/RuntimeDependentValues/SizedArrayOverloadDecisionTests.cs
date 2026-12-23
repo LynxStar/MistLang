@@ -70,6 +70,11 @@ public sealed class SizedArrayOverloadDecisionTests
     [InlineData("int[2]", "int[]", "int[]?")]
     [InlineData("int[2], int[2]", "int[], int[2]", "int[], string")]
     [InlineData("int[2], int[2]", "int[], int[2]", "int[], int[]")]
+    [InlineData("int[2]", "int[]", "object")]
+    [InlineData("int[2]", "int[]?", "object")]
+    [InlineData("int[2]", "int[2]", "object")]
+    [InlineData("int[2], int[2]", "int[2], int[]", "int[2], object")]
+    [InlineData("int[2], string", "int[], string", "object, string")]
     public void ASizedArraySelectsTheCandidateThatTakesItsElements(string arguments, string chosen, string other)
     {
         var (expected, rival) = (Take(chosen), Take(other));
@@ -79,7 +84,6 @@ public sealed class SizedArrayOverloadDecisionTests
     }
 
     [Theory]
-    [InlineData("int[2]", "object", "int[]")]
     [InlineData("int[2]", "int[2]?", "int[]")]
     [InlineData("int[3], string", "int[3], object", "int[], string")]
     public void ACandidateThatTakesTheArrayWithItsLengthIsChosenBeforeOneThatDropsIt(string arguments, string chosen, string other)
@@ -94,6 +98,15 @@ public sealed class SizedArrayOverloadDecisionTests
     public void CandidatesThatEachDropADifferentLengthAreAmbiguous()
     {
         var choice = Choose([Take("int[], int[2]"), Take("int[2], int[]")], "int[2], int[2]");
+
+        Assert.Null(choice.Selected);
+        Assert.Equal(2, choice.Ambiguous.Count);
+    }
+
+    [Fact]
+    public void AnUnsizedArrayAndAWiderTypeThatEachWinOneArgumentAreAmbiguous()
+    {
+        var choice = Choose([Take("int[], object"), Take("object, string")], "int[2], string");
 
         Assert.Null(choice.Selected);
         Assert.Equal(2, choice.Ambiguous.Count);

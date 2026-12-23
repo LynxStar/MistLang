@@ -17,6 +17,14 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal static class Assignability
 {
+    public static MistDiagnostic? Judge(ValueTarget target, TypeInterner interner)
+    {
+        return target.RequiresIdentity ? JudgeByReference(target.From, target.To)
+            : target.Value is { } value
+            ? Judge(value, target.To, interner) ?? Boxing(value.Type, target.To, interner)
+            : Judge(target.From, target.To, interner) ?? Boxing(target.From, target.To, interner);
+    }
+
     public static MistDiagnostic? Judge(Expression value, IMistType target, TypeInterner interner)
     {
         var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));

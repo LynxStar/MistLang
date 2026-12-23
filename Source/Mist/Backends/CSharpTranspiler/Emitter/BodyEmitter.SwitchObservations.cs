@@ -232,7 +232,7 @@ internal static partial class BodyEmitter
             }
 
             var access = ClosingProperties.Through(member.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient)
-                ?? $".{BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName)}";
+                ?? $".{BaseMembers.PatternName(property, member)}";
             return ObserveMember(receiver, member.Member, member.MemberType, access, located);
         }
 

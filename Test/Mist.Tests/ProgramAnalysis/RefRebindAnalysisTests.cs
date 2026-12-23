@@ -271,6 +271,30 @@ public sealed class RefRebindAnalysisTests
         Assert.Equal(refused ? ["MIST0657"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AnElementOfAClrExtensionsSpanEndsWithTheReceiverTheSpanRefersTo(bool isScoped, bool refused)
+    {
+        var frames = new FrameFragments();
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var original = new LocalVariable("original", frames.Integer);
+        var inner = new LocalVariable("inner", frames.Point);
+        var view = new Method("View", frames.Span, [], new MemberModifiers { IsClrProjected = true })
+        {
+            ClrReceiver = frames.ClrExtension(ByRefDirection.Ref).ClrReceiver!.Value with { IsScoped = isScoped },
+        };
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(alias, Ref(original, 12)),
+            HandBuiltModel.Block(
+                new LocalDeclarationStatement(inner, FrameFragments.Call(new Method("Make", frames.Point, [], new MemberModifiers { IsStatic = true }), null, 15)),
+                Rebind(alias, frames.Element(FrameFragments.Call(view, Ref(inner, 27), 25)))));
+
+        var diagnostics = frames.Model.Analyze(new EscapeAnalyzer(), body);
+
+        Assert.Equal(refused ? ["MIST0657"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
+    }
+
     private static RefRebindStatement Rebind(LocalVariable alias, Expression source)
     {
         return new RefRebindStatement(HandBuiltModel.Node(16), Ref(alias, 20), source);

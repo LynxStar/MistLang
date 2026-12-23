@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -73,7 +72,7 @@ internal static partial class BodyEmitter
 
         private static string Entry(IMistType constituent, UnionType union)
         {
-            return $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}";
+            return $".{TestedEntry(constituent, union)}";
         }
 
         private static Observation Within(Observation? receiver, IMistType type, string access)

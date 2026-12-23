@@ -61,7 +61,7 @@ internal static partial class BodyEmitter
 
     private static bool CopiesScrutinee(SwitchExpression choice, bool native)
     {
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        var arms = PackTuplePatterns.Reached(choice).ToList();
         return (!native || arms.Exists(arm => arm.Guard is not null)) && !arms.Exists(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, choice.Scrutinee.Type)));
     }
 
@@ -244,7 +244,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
+            var name = BaseMembers.PatternName(property, part);
             tests.Add(RenderLocatedMember(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
         }
 

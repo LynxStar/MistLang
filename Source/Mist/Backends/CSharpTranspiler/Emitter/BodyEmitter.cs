@@ -1647,9 +1647,10 @@ internal static partial class BodyEmitter
                 var colliding = closingBase is null
                     ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
                     : OverloadNames.Of(methodRef.Method);
+                var qualifiedCallee = QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
                 writer.Append(
-                    CalleeName(QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
-                    + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
+                    CalleeName(qualifiedCallee ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+                    + AbstractDispatch.RouteTypeArguments(ConfinedDefaultRelays.IsOpen(qualifiedCallee) ? qualifiedCallee : colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
                 break;
 
             case FunctionReferenceExpression group when RememberConstructionGroup(group, writer, diagnostics):
@@ -1930,6 +1931,11 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(invocation.Receiver is MemberAccessExpression extended
+            && ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) is { } taken)
+        {
+            EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
+        }
         else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
@@ -2203,7 +2209,7 @@ internal static partial class BodyEmitter
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         writer.Append(" switch { ");
-        EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
+        EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
             EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");
@@ -3077,6 +3083,11 @@ internal static partial class BodyEmitter
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression, bool throughClosing = false)
     {
         var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
+
+        if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
+        {
+            return relay;
+        }
 
         if(AbstractDispatch.RouteName(method, receiverExpression) is { } route)
         {

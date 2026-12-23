@@ -33,7 +33,7 @@ internal static partial class BodyEmitter
         var operand = AsyncLoanOperand(source);
         return IsOptionalInjection(operand, optional) || (operand switch
         {
-            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => LendsPayload(arm.Result, optional)),
+            SwitchExpression choice => PackTuplePatterns.Reached(choice).Any(arm => LendsPayload(arm.Result, optional)),
             CoalesceExpression choice => LendsPayload(choice.Left, optional) || LendsPayload(choice.Right, optional),
             _ => ForwardedBorrow(operand) is not null,
         });

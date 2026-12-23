@@ -502,7 +502,7 @@ internal static partial class BodyEmitter
             HoldSelectedLeaves(choice, held, writer);
         }
 
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        var arms = PackTuplePatterns.Reached(choice).ToList();
         var pending = PendingPatternReleases.Declare(arms, plan, writer);
         var done = TemporaryName();
         EmitWrapped([.. held, .. pending?.Cleanup ?? []], 0, () =>

@@ -93,7 +93,7 @@ internal static partial class BodyEmitter
         private string CaptureChoice(Expression source, CSharpWriter writer, IMistType? borrowed = null)
         {
             // The tag survives suspension while the managed reference is formed only at the call.
-            var tag = source is SwitchExpression single && !PackTuplePatterns.Reached(single.Arms).Skip(1).Any()
+            var tag = source is SwitchExpression single && !PackTuplePatterns.Reached(single).Skip(1).Any()
                 ? null
                 : Declare("int", " = 0");
             var locations = new List<string>();

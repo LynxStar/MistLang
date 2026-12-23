@@ -13,7 +13,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// The arms of a switch whose scrutinee an arm lends are tested one by one on the live location, which C# reads again for
 /// each. Where that repeats a read a program can tell from one, the arms share <see cref="SwitchObservations"/>. C# tests
 /// any struct but a by-value local on a copy, so a getter that writes its own struct there keeps the separate tests: read
-/// in place, its write would reach the original.
+/// in place, its write would reach the original. A struct that cannot be copied is tested in place already.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -25,8 +25,8 @@ internal static partial class BodyEmitter
         var arms = PackTuplePatterns.Reached(choice.Arms).ToArray();
         var held = HeldType(choice, storage);
         var whole = SameLocationType(held, choice.Scrutinee.Type);
-        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type) || WritesOpenedCopy(arm.Pattern))
-            || (!(whole && TestedInPlace(choice.Scrutinee)) && arms.Any(arm => WritesTestedCopy(arm.Pattern)))
+        if(storage.Copy is not null || !(ordered || RepeatsRead(arms)) || arms.Any(arm => Evaluated(arm.Pattern).Count > 0 || BorrowsBesideSlot(arm.Pattern, choice.Scrutinee.Type) || WritesOpenedCopy(arm.Pattern))
+            || (!(whole && TestedInPlace(choice.Scrutinee)) && arms.Any(arm => WritesTestedCopy(arm.Pattern) && !(whole && WritesPatternReceiver(arm.Pattern))))
             || ObserveArmTests(choice, arms, storage, held) is not var (reads, tests))
         {
             return null;

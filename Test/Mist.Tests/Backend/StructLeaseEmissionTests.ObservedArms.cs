@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -105,6 +107,42 @@ public sealed partial class StructLeaseEmissionTests
         Assert.Equal(optional, EmitValue(choice).Contains(".Held is { Part: { Next: 1 } }", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, ".Held.Next")]
+    [InlineData(true, ".Held.Inner.Next")]
+    public void AStructThatOwesADropRunsItsGetterOnceInItsOwnStorage(bool nested, string read)
+    {
+        var (structure, next) = Computed(Number(1));
+        structure.PropertiesList.Add(next);
+        structure.MethodsList.Add(new Method("Drop", model.Type("Void"), [], Public) { DeclaringType = structure, Body = HandBuiltModel.Block() });
+        next.Getter!.Body!.Statements = [Write(new ThisExpression(HandBuiltModel.Node(), structure), IntegerField(structure)), .. next.Getter.Body.Statements];
+        var box = nested ? HandBuiltModel.OwnedStruct("Box") : structure;
+        var inner = new Field("Inner", structure, default, Public) { DeclaringType = box };
+        var holder = HandBuiltModel.OwnedClass("Holder");
+        var field = new Field("Held", box, default, Public) { DeclaringType = holder };
+        var lender = new LocalVariable("holder", holder) { Ownership = OwnershipKind.Borrowed, Parameter = new Parameter("holder", holder, new ParameterModifier(false, false, OwnershipKind.Borrowed)) };
+        var whole = Whole(box);
+        var choice = Choose(Access(Ref(lender), field), Arm(tested(2, null), Number(3)), Arm(tested(1, whole), Peek(whole)), Fallback(box, Number(3)));
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("result", choice.Type), choice));
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        model.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        unit.Types.AddRange(nested ? [structure, box, holder] : [structure, holder]);
+        holder.MethodsList.Add(new Method("Run", model.Type("Void"), [lender.Parameter], Public with { IsStatic = true }) { DeclaringType = holder, Body = body });
+
+        using var graphs = FlowGraphs.Enter(model.Model);
+        var (code, diagnostics) = Emit(body, LocalTiers.Declared);
+
+        Assert.Empty(diagnostics);
+        var reads = Regex.Matches(code, @"__e\d+ \|\| \(\(__e\d+ = \w+(?<read>[\w.()]*\.Next)\)");
+        Assert.Equal([read, read], reads.Select(found => found.Groups["read"].Value));
+        _ = Assert.Single(reads.Select(found => found.Value).Distinct());
+
+        Pattern tested(int value, LocalVariable? binding)
+        {
+            return nested ? Holding(box, inner, Tests(structure, next, Equal(value)), binding) : Tests(structure, next, Equal(value), binding);
+        }
+    }
+
     [Fact]
     public void AFieldNoGuardCanChangeKeepsOneNativeTestForEachArm()
     {
@@ -135,6 +173,12 @@ public sealed partial class StructLeaseEmissionTests
             return new PropertyPattern(HandBuiltModel.Node(), structure, Tests(structure, next, Equal(value)).Subpatterns, binding,
                 carrier == "union" ? new TypeTestPattern(HandBuiltModel.Node(), structure, null, structure) { UnionInput = (UnionType)held } : null);
         }
+    }
+
+    private static PropertyPattern Holding(StructType owner, Field field, Pattern pattern, LocalVariable? binding)
+    {
+        var part = new PropertySubpattern(HandBuiltModel.Node(), field.Name, pattern, field.Type, new FieldResult(field, owner, []));
+        return new PropertyPattern(HandBuiltModel.Node(), owner, [part], binding);
     }
 
     private (StructType Structure, Property Next) Computed(Expression value)

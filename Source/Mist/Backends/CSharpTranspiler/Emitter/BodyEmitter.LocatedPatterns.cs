@@ -16,7 +16,12 @@ internal static partial class BodyEmitter
 {
     private static bool BorrowsPatternReceiver(Pattern pattern, IMistType scrutinee)
     {
-        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern) || sharedReads?.ReadsInPlace(scrutinee) == true;
+        return BorrowsBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern);
+    }
+
+    private static bool BorrowsBesideSlot(Pattern pattern, IMistType scrutinee)
+    {
+        return RunsStructGetterBesideSlot(pattern, scrutinee) || sharedReads?.ReadsInPlace(scrutinee) == true;
     }
 
     private static bool TestsReceiverItself(Pattern pattern, IMistType scrutinee)

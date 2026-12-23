@@ -17,11 +17,13 @@ internal static partial class BodyEmitter
     {
         private readonly List<Observation> reads = [];
 
-        public bool HasReads => reads.Count != 0;
+        public bool HasReads => Cells.Any();
+
+        private IEnumerable<Observation> Cells => reads.Where(read => !read.Inline);
 
         public void Declare(CSharpWriter writer)
         {
-            foreach(var read in reads)
+            foreach(var read in Cells)
             {
                 writer.WriteLine($"bool {read.Seen} = false;");
                 writer.WriteLine($"{ValueType(read)} {read.Value} = default!;");
@@ -30,7 +32,7 @@ internal static partial class BodyEmitter
 
         public string Declarations(string subject)
         {
-            return string.Join(" && ", reads.Select(read => $"default(bool) is var {read.Seen} && {Unread(read, subject)} is var {read.Value}"));
+            return string.Join(" && ", Cells.Select(read => $"default(bool) is var {read.Seen} && {Unread(read, subject)} is var {read.Value}"));
         }
 
         /// <summary>
@@ -222,10 +224,11 @@ internal static partial class BodyEmitter
 
             var access = ClosingProperties.Through(member.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient)
                 ?? $".{BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName)}";
-            return ObserveMember(receiver, member.Member, member.MemberType, access);
+            var located = observesCasts && member.Member is FieldResult && TypeNameEmitter.IsValueKind(member.MemberType) && WritesPatternReceiver(member.Pattern);
+            return ObserveMember(receiver, member.Member, member.MemberType, access, located);
         }
 
-        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string access)
+        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string access, bool located = false)
         {
             var identity = member switch
             {
@@ -239,21 +242,21 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access);
+            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access, located);
         }
 
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,
-            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access)
+            IReadOnlyList<ConstructedType> baseConstructions, IMistType? type, string access, bool located = false)
         {
             var previous = reads.FirstOrDefault(read => Origin(read.Receiver) == Origin(receiver) &&
-                Equals(read.Member, member) && read.Type == type &&
+                Equals(read.Member, member) && read.Type == type && read.Inline == located &&
                 read.DeclaringType == declaringType && read.BaseConstructions.SequenceEqual(baseConstructions));
             if(previous is not null)
             {
                 return ReferenceEquals(previous.Receiver, receiver) ? previous : previous with { Receiver = receiver };
             }
 
-            var read = new Observation(receiver, member, declaringType, baseConstructions, type, access);
+            var read = new Observation(receiver, member, declaringType, baseConstructions, type, access) { Inline = located };
             reads.Add(read);
             return read;
         }
@@ -308,7 +311,7 @@ internal static partial class BodyEmitter
         {
             var read = demand.Read;
             var test = Render(demand.Test, subject, diagnostics);
-            if(subject is null && StackInput(read.Receiver))
+            if(read.Inline || (subject is null && StackInput(read.Receiver)))
             {
                 return test;
             }

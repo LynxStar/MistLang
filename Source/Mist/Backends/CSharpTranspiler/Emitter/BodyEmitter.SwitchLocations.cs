@@ -280,7 +280,7 @@ internal static partial class BodyEmitter
         SwitchExpression selection, SwitchArm[] arms, PatternStorage? storage, IMistType held)
     {
         var opened = TypeNameEmitter.Closed(held) is UnionType;
-        if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || (opened && arms.Any(arm => WritesTestedCopy(arm.Pattern))) || arms.Any(arm => TestsReceiverItself(arm.Pattern, selection.Scrutinee.Type)))
+        if(arms.Count(arm => ObservesMember(arm.Pattern)) < 2 || (opened && arms.Any(arm => WritesTestedCopy(arm.Pattern))) || arms.Any(arm => RunsGetterBesideInstanceSlot(StructClauses(arm.Pattern, selection.Scrutinee.Type))))
         {
             return null;
         }

@@ -2012,7 +2012,7 @@ internal static partial class BodyEmitter
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
         else if(invocation.Receiver is MemberAccessExpression extended
-            && ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) is { } taken)
+            && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
         {
             EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
         }

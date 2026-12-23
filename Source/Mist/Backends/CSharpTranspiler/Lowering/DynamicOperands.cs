@@ -38,6 +38,11 @@ internal static class DynamicOperands
         return Is(call.Receiver) || call.Arguments.Any(Is);
     }
 
+    public static IMistType? ExtendedAs(Method? method, Expression receiver)
+    {
+        return method is { ClrReceiver.IsRef: false } && Is(receiver) && !Spells(receiver.Type) ? receiver.Type : null;
+    }
+
     public static bool Spells(IMistType type)
     {
         using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());

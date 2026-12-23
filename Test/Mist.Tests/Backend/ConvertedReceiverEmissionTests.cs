@@ -45,6 +45,23 @@ public sealed class ConvertedReceiverEmissionTests
         Assert.Equal("((System.Func<byte, System.Func<int>>)(__receiver => () => ((int)__receiver).Twice()))(n)", Render(group));
     }
 
+    [Theory]
+    [InlineData(true, "((int)view.Count).Twice((int)(view.Count))")]
+    [InlineData(false, "view.Count.Twice(view.Count)")]
+    public void AReceiverAndAnArgumentReadFromADynamicValueAreCastBecauseCSharpBindsNoExtensionAtRunTime(bool unknown, string expected)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var integer = model.Type("Int32");
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(box, [unknown ? UnknownType.Instance : integer])));
+        var count = new MemberAccessExpression(HandBuiltModel.Node(), view, "Count", integer);
+        var twice = Twice();
+        twice.ParametersList.Add(new Parameter("by", integer));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), count, twice.Name, integer);
+
+        Assert.Equal(expected, Render(new InvocationExpression(HandBuiltModel.Node(), callee, [count], integer, twice, [integer])));
+    }
+
     private InvocationExpression Call(Expression receiver, bool isConditional)
     {
         var twice = Twice();

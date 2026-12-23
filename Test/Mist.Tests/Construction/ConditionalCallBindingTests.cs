@@ -1,9 +1,12 @@
 using Mist.Generated;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
@@ -63,6 +66,35 @@ public sealed class ConditionalCallBindingTests
     }
 
     [Fact]
+    public void OutsideABody_AConditionalCallKeepsItsTask()
+    {
+        var initializer = BodyBinder.BindInitializer(new UnresolvedExpression(Later()), null, f.Scope, f.Builder)!;
+        var constructor = new Constructor("Box", f.Built.Type("Void"), [], DeclarationFragments.Public)
+        {
+            Scope = f.Scope,
+            Body = new Block(new BlockNode()),
+            ChainNode = new ThisChainConstructorChainNode { Arguments = BindingFragments.Arguments(Later()) },
+        };
+        BodyBinder.BindDelegate(constructor, f.Builder);
+
+        Assert.All([initializer, Assert.Single(constructor.ChainArgumentsList)], bound =>
+        {
+            Assert.Same(Optional(task), bound.Type);
+            Assert.Null(TaskResult.Dropped(bound));
+        });
+    }
+
+    [Fact]
+    public void ALambdaOutsideABody_AwaitsAConditionalTask()
+    {
+        var context = new BindingContext(f.Scope, returnType: null) { IsOutsideBody = true, InLambda = true };
+        var bound = PostfixBinder.BindPostfix(new PostfixNode { Target = BindingFragments.Identifier("maybe"), Suffix = [Suffix("Later")] }, context, f.Builder);
+
+        Assert.Same(Optional(integer), bound.Type);
+        Assert.NotNull(TaskResult.Dropped(bound));
+    }
+
+    [Fact]
     public void AWrittenDropOfAConditionalTask_ReplacesTheInsertedOne()
     {
         var bound = f.Bind(BindingFragments.Identifier("maybe"), Suffix("Later"), Suffix("Drop"));
@@ -89,6 +121,11 @@ public sealed class ConditionalCallBindingTests
     private Expression Call(string name)
     {
         return f.Bind(BindingFragments.Identifier("maybe"), Suffix(name));
+    }
+
+    private static ExpressionNode Later()
+    {
+        return BindingFragments.Expression(BindingFragments.Identifier("maybe"), Suffix("Later"));
     }
 
     private static OptionalMethodCallSuffixPostfixSuffixNode Suffix(string name)

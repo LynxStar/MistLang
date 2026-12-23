@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// what it writes so that <see cref="DependentCarrierNames.ValueRead"/> finds the innermost: a C# operator or
 /// conversion takes no hidden parameter, so it reads the owner's slot from the first operand whose type carries
 /// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>), and the
-/// owner's construction factories from its operands of the declaring type; an
+/// owner's construction factories and default witnesses from its operands of the declaring type; an
 /// attribute argument is a constant; an abstract's default body
 /// restated in an implementing type reads the abstract's slot as that type's closing supplies it; a
 /// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
@@ -39,15 +39,18 @@ internal sealed class SlotReach : IDisposable
     private readonly SlotReach? enclosing;
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
+    private readonly IReadOnlyList<(TypeParameter Parameter, string Source)> defaults;
     private readonly bool every;
     private readonly string site;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
-        IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null)
+        IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
+        IReadOnlyList<(TypeParameter Parameter, string Source)>? defaults = null)
     {
         enclosing = current;
         this.sources = sources;
         this.factories = factories ?? [];
+        this.defaults = defaults ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -168,8 +171,9 @@ internal sealed class SlotReach : IDisposable
     {
         var routed = SlotRoutes.Carried(op.DeclaringType);
         var factories = OperatorMethods.OperandFactories(op);
+        var defaults = OperatorMethods.OperandDefaults(op);
 
-        if(routed.Count == 0 && factories.Count == 0)
+        if(routed.Count == 0 && factories.Count == 0 && defaults.Count == 0)
         {
             return null;
         }
@@ -188,7 +192,7 @@ internal sealed class SlotReach : IDisposable
             _ => $"'{op.Name}', whose operands do not carry it",
         };
 
-        return new SlotReach(sources, every: false, site, factories);
+        return new SlotReach(sources, every: false, site, factories, defaults);
     }
 
     public static IDisposable? OfConverted(StructType derived, string operand)
@@ -234,13 +238,14 @@ internal sealed class SlotReach : IDisposable
         }
 
         var carried = SlotRoutes.Carried(declaring);
+        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
+        var (factories, defaults) = Restated(declaring, (StructType)absorbing, closing);
 
-        if(carried.Count == 0)
+        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0)
         {
             return null;
         }
 
-        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
         foreach(var slot in carried)
@@ -256,17 +261,26 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        foreach(var own in SlotRoutes.Carried(absorbing))
+        foreach(var own in carried.Count == 0 ? [] : SlotRoutes.Carried(absorbing))
         {
             _ = sources.TryAdd(own, null);
         }
 
         return new SlotReach(
             sources, every: false,
-            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
+            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with",
+            factories, defaults);
     }
 
-    public static IDisposable OfAbsorbingHolder(StructType holder)
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(TypeParameter, string)> Defaults) Restated(
+        MemberType declaring, StructType absorbing, ConstructedType? closing)
+    {
+        return declaring is StructType ancestor && closing is not null
+            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing))
+            : ([], []);
+    }
+
+    public static IDisposable OfAbsorbingHolder(StructType holder, Method? absorbed = null)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
@@ -275,8 +289,11 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
+        var (factories, defaults) = absorbed?.DeclaringType is MemberType declaring
+            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], []);
+
         return new SlotReach(sources, every: false, "the static method of the absorbing struct",
-            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory)))]);
+            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults);
     }
 
     public static string? Factory(ConstructorFactoryWitness witness)
@@ -286,6 +303,22 @@ internal sealed class SlotReach : IDisposable
             foreach(var (held, source) in reach.factories)
             {
                 if(ReferenceEquals(held.Parameter, witness.Parameter) && held.Index == witness.Index)
+                {
+                    return source;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public static string? Default(TypeParameter parameter)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            foreach(var (held, source) in reach.defaults)
+            {
+                if(ReferenceEquals(held, parameter))
                 {
                     return source;
                 }

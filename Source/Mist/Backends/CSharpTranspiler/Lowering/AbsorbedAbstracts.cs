@@ -29,6 +29,13 @@ internal static class AbsorbedAbstracts
             : type.ConformancesList;
     }
 
+    public static IEnumerable<IMistType> Conformed(ConcreteType type)
+    {
+        var inherited = type is StructType { BaseType: not null } derived ? InheritedAbstracts.HeldBy(derived) : [];
+        return type.ConformancesList.Select(conformance => conformance.AbstractType)
+            .Concat(inherited.Where(each => each.Conformance is not null).Select(each => each.Closing));
+    }
+
     public static IReadOnlyList<MemberMapping> Mappings(ConcreteType type)
     {
         return [.. type.ConformancesList.SelectMany(conformance => conformance.Mappings), .. InheritedMappings(type)];

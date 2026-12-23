@@ -306,7 +306,8 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        return Name(method.Name, Normalized(ParametersOf(method), arguments));
+        var name = Name(method.Name, Normalized(ParametersOf(method), arguments));
+        return active?.blocks.IndexAmongAlike(method.SourceDeclaration ?? method, arguments) is { } index ? $"{name}__o{index}" : name;
     }
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)
@@ -523,7 +524,7 @@ internal sealed partial class UnionSpecialization
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
         var blocks = new BlockMethods(model, carried);
-        List<MethodUse> calls = [.. Calls(model, requiredMethods), .. blocks.Reads];
+        var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>();
         foreach(var op in read.SelectMany(type => type.OperatorsList)

@@ -127,6 +127,59 @@ public sealed class UnionSpecializationBlockTests
         Assert.Equal(siblingIsCalled ? ["Int32", "String"] : ["Int32"], Instances(answer).Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("Boolean", "Run__Standard_Boolean__o0", "Run__Standard_Boolean__o1")]
+    [InlineData("Int32", "Run__Standard_Int32", "Run__Standard_Int32")]
+    public void OverloadsTakingTheSameTypesAtAClosingAreCopiedApart_AndAConditionalCallNamesTheOneItReaches(string closing, string first, string second)
+    {
+        var argument = built.Type(closing);
+        var returned = Union(item, built.Type("String"));
+        var calls = new IMistType[] { item, built.Type("Boolean") }.Select(taken =>
+        {
+            var method = new Method("Run", returned, [new Parameter("value", taken)], Public) { DeclaringBlock = block, Body = HandBuiltModel.Block() };
+            block.MethodsList.Add(method);
+            return method;
+        }).ToList().ConvertAll(method => Closed(method, argument));
+        calls.ForEach(call => built.Model.GenericCalls.Record(call, []));
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("rows", Union(Construct(rows, argument), built.Type("Void"))));
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var rendered = calls.ConvertAll(call => BodyEmitter.Render(new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), receiver, call.Name, call.ReturnType, isConditional: true), [], call.ReturnType, call, null), diagnostics));
+
+        Assert.Equal([$"rows?.{first}()", $"rows?.{second}()"], rendered);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(true, "get_Head__Standard_Int32")]
+    [InlineData(false, "get_Head<int>")]
+    public void APropertyWritingAUnionOverItsBlocksParameterIsReadFromTheCopyOfItsClosing(bool union, string expected)
+    {
+        var type = union ? Union(item, built.Type("Boolean")) : item;
+        var property = new Property("Head", type, Public) { DeclaringBlock = block, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+        block.PropertiesList.Add(property);
+        var closing = TypeSubstitution.ForParameters([item], [built.Type("Int32")]);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("rows", Construct(rows, built.Type("Int32"))));
+        var read = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, property, block.CarrierName, closing.Apply(type, built.Interner))
+        {
+            Block = block,
+            BlockClosing = closing,
+        };
+        built.Model.GenericCalls.Record(read);
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
+
+        Assert.EndsWith($".{expected}(rows)", BodyEmitter.Render(read, diagnostics), StringComparison.Ordinal);
+        Assert.Contains(union ? $"{expected}(this Probe.Rows<int> self)" : "get_Head<U>(this Probe.Rows<U> self)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private Method Has(MemberType owner, Block? body)
     {
         var taken = new TypeParameter("T", 0, owner.Scope, null);

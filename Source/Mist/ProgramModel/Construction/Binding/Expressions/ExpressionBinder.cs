@@ -516,13 +516,11 @@ internal static class ExpressionBinder
 
         if(declared.Count == 0)
         {
-            return (arguments, ImplicitConstruction(definition, arguments, node, context, Definition(type)));
+            return (arguments, RuntimeConstructorJudgment.Refusal(type, definition, arguments, argumentIsRef, written, node, ctx, context)
+                ?? ImplicitConstruction(definition, arguments, node, context, Definition(type)));
         }
 
-        (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => OverloadResolution.Select(
-            declared, tried, constructed, null, context.ProgramModel.TypeInterner,
-            argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
-            constructTask: context.Resolver.ConstructTask));
+        (arguments, var choice) = ChooseConstructor(declared, arguments, argumentIsRef, constructed, written, ctx, context);
 
         if(choice.Selected is null)
         {
@@ -534,6 +532,22 @@ internal static class ExpressionBinder
         }
 
         return (arguments, choice);
+    }
+
+    internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) ChooseConstructor(
+        IReadOnlyList<Constructor> candidates,
+        IReadOnlyList<Expression> arguments,
+        IReadOnlyList<bool> argumentIsRef,
+        ConstructedType? constructed,
+        ArgumentListNode? written,
+        BindingContext ctx,
+        BuilderContext context,
+        bool judgesLone = false)
+    {
+        return FlagsBinder.Choose(arguments, written, ctx, context, tried => OverloadResolution.Select(
+            candidates, tried, constructed, null, context.ProgramModel.TypeInterner,
+            argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
+            constructTask: context.Resolver.ConstructTask, judgesLone: judgesLone));
     }
 
     /// <summary>

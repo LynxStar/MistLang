@@ -71,7 +71,7 @@ public sealed class UnionSpecializationBlockGetterTests
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
 
         Assert.Equal(["Int32"], Closings(copied));
-        Assert.Null(UnionSpecialization.CopiedGetter(plain));
+        Assert.False(UnionSpecialization.Specializes(Getter(plain)));
     }
 
     [Fact]
@@ -143,9 +143,14 @@ public sealed class UnionSpecializationBlockGetterTests
         Assert.DoesNotContain("get_", error.Message, StringComparison.Ordinal);
     }
 
+    private static ExtensionGetter Getter(Property property)
+    {
+        return ExtensionPropertyCalls.Getter(property, property.DeclaringBlock!, property.Type, closing: null);
+    }
+
     private static List<string> Closings(Property property)
     {
-        return [.. UnionSpecialization.InstancesOf(UnionSpecialization.CopiedGetter(property)!)
+        return [.. UnionSpecialization.InstancesOf(Getter(property))
             .Select(arguments => arguments[0] is ConstructedType { Definition.Name: var name } ? name : arguments[0].Name)];
     }
 
@@ -198,11 +203,13 @@ public sealed class UnionSpecializationBlockGetterTests
         var block = property.DeclaringBlock!;
         var closing = TypeSubstitution.ForParameters(block.TypeParametersList, [argument]);
         var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", closing.Apply(block.ResolvedReceiverType!, built.Interner)));
-        return new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, property, block.CarrierName, closing.Apply(property.Type, built.Interner))
+        var read = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, property, block.CarrierName, closing.Apply(property.Type, built.Interner))
         {
             Block = block,
             BlockClosing = closing,
         };
+        built.Model.GenericCalls.Record(read);
+        return read;
     }
 
     private void Run(params Expression[] reads)

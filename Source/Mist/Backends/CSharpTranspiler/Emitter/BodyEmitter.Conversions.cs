@@ -376,6 +376,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(DelegateLowering.CrossesEntering(value, slot))
+        {
+            writer.Append($"new {TypeNameEmitter.Emit(slot!)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
+            return;
+        }
+
         if(TrackedBoxTarget(value, slot) is { } boxed)
         {
             writer.Append(RenderTrackedBox(value, boxed, diagnostics));

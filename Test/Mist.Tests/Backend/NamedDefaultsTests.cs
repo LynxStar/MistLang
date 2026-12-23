@@ -43,13 +43,17 @@ public sealed class NamedDefaultsTests
         Assert.False(NamedDefaults.Includes(root, held));
     }
 
-    [Fact]
-    public void ACallOnAValue_NamesTheDefaultOnTheValuesStruct()
+    [Theory]
+    [InlineData("Program", false)]
+    [InlineData("Program", true)]
+    [InlineData("Root", false)]
+    public void ACallOnAValue_NamesTheDefaultOnTheValuesStructAlone(string owner, bool group)
     {
-        using var named = Enter(fragment.Class("Program"), Call(HandBuiltRefinements.Local(leaf, "l")));
+        var value = HandBuiltRefinements.Local(root, "r");
+        using var named = Enter(owner == "Root" ? root : fragment.Class(owner), group ? Group(value) : Call(value));
 
-        Assert.True(NamedDefaults.Includes(leaf, held));
-        Assert.False(NamedDefaults.Includes(root, held));
+        Assert.True(NamedDefaults.Includes(root, held));
+        Assert.False(NamedDefaults.Includes(leaf, held));
     }
 
     [Fact]

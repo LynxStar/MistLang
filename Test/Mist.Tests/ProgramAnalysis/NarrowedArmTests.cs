@@ -29,6 +29,8 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-after-a-disjunction-of-types")]
     [InlineData("unknown-constants-after-a-test-of-each")]
     [InlineData("unknown-constant-inside-a-comparison")]
+    [InlineData("unknown-constant-twice")]
+    [InlineData("long-constant-after-an-int-of-its-value")]
     [InlineData("tuple-property-after-its-whole-constituent")]
     [InlineData("tuple-property-after-a-base-test")]
     [InlineData("tuple-property-after-a-disjunction-holding-it")]
@@ -53,6 +55,7 @@ public sealed class NarrowedArmTests
     [InlineData("unknown-constant-after-a-disjunction-of-other-types")]
     [InlineData("unknown-constant-after-a-comparison-of-another-type")]
     [InlineData("open-parameter-constant-after-a-disjunction-of-types")]
+    [InlineData("unknown-int-constant-after-a-long-of-its-value")]
     [InlineData("tuple-property-beside-a-narrower-position")]
     [InlineData("tuple-property-after-another-value")]
     [InlineData("tuple-property-after-a-sibling")]
@@ -120,6 +123,7 @@ public sealed class NarrowedArmTests
         var animalPair = new TupleType([animal, integer]);
         var openPair = new TupleType([pets, open]);
         var nestedPair = new TupleType([petPair, integer]);
+        var wide = h.Built.Type("Int64");
         var above = aged(test(dog, dog), ComparisonKind.GreaterThan, 2);
         var rest = aged(test(dog, dog), ComparisonKind.LessThanOrEqual, 2);
 
@@ -154,6 +158,9 @@ public sealed class NarrowedArmTests
             "unknown-constant-after-a-comparison-of-another-type"
                 => (unknown, [h.Compare(unknown, ComparisonKind.GreaterThan, h.Literal(3L, h.Built.Type("Int64")))], equal(5)),
             "open-parameter-constant-after-a-disjunction-of-types" => (open, [any(open, test(integer), test(h.String))], h.Compare(open, ComparisonKind.Equal, "a")),
+            "unknown-constant-twice" => (unknown, [equal(h.Literal(1L, wide))], equal(h.Literal(1L, wide))),
+            "unknown-int-constant-after-a-long-of-its-value" => (unknown, [equal(h.Literal(1L, wide))], equal(1)),
+            "long-constant-after-an-int-of-its-value" => (wide, [h.Compare(wide, ComparisonKind.Equal, 1)], h.Compare(wide, ComparisonKind.Equal, h.Literal(1L, wide))),
             "tuple-property-after-its-whole-constituent" => (petPair, [pair(integer, test(dog, dog), whole)], pair(integer, three(dog, dog), one)),
             "tuple-property-after-a-base-test" => (animalPair, [pair(integer, test(dog), whole)], pair(integer, three(dog), one)),
             "tuple-property-after-a-disjunction-holding-it"

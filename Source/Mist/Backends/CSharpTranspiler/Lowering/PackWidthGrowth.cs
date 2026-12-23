@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -42,6 +43,14 @@ internal sealed class PackWidthGrowth
         }
 
         return null;
+    }
+
+    public SpecializationUse? FindAnswering(Method slot, Method answer, IReadOnlyList<int> widths)
+    {
+        return Monomorph.PacksIn(slot.TypeParametersList).Zip(Monomorph.PacksIn(answer.TypeParametersList))
+            .Select(packs => cycles.Add((packs.First, Shape(widths)), (packs.Second, Shape(widths)), strict: false,
+                new SpecializationUse(answer, answer.TypeParametersList, packs.Second, packs.Second)))
+            .FirstOrDefault(growing => growing is not null);
     }
 
     // Addition preserves the zero/nonzero shape, so a positive contribution on a cycle of shapes repeats.

@@ -65,7 +65,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             $"{Attribute}.Method, Name = \"{accessor}\")]",
             isSetter
                 ? $"{accessibility} static extern void {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)}, {TypeNameEmitter.Emit(indexer.Type)} value);"
-                : $"{accessibility} static extern {TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)});",
+                : $"{accessibility} static extern {RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef)}{TypeNameEmitter.Emit(indexer.Type)} {name}({Target(declaring, false)}, {ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true)});",
         ]);
     }
 
@@ -103,7 +103,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return $"{TypeNames.Of("System.Threading.Tasks.Task")}<{TypeNameEmitter.Emit(result)}>";
     }
 
-    public string Method(Method method, IMistType owner, bool celled = false)
+    public string Method(Method method, IMistType owner, bool celled = false, bool witnessed = false)
     {
         var isStatic = method.Modifiers.IsStatic || celled;
         var kind = isStatic ? "StaticMethod" : "Method";
@@ -116,7 +116,8 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             var constraints = new CSharpWriter();
             ConstraintEmitter.Emit(method.TypeParametersList, constraints, liftSlots: true);
             var cell = celled ? $", {BodyEmitter.AsyncReceiverLoanType(RespelledGroups.OpenOwner(declaring), AsyncPromotion.Declaration(method))} {ReceiverSpelling.Carrier}" : "";
-            var parameters = cell + (method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
+            var witnesses = witnessed ? string.Concat(MethodEmitter.HiddenParameters(method).Select(parameter => $", {parameter}")) : "";
+            var parameters = cell + witnesses + (method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
 
             string[] lines =
             [

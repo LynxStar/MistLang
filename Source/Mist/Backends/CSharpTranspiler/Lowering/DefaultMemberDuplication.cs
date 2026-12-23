@@ -520,17 +520,12 @@ internal static class DefaultMemberDuplication
         ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared, List<RestatedDefault> restated)
     {
         var publicDefaults = restated.Where(IsPublicCopy);
-        if(type is StructType)
-        {
-            return declared.Any(candidate => candidate.ImplementedClosing is null
+        return type is StructType
+            ? publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(method, substitution, entry.Method, Closing(type, entry)))
+                || declared.Any(candidate => candidate.ImplementedClosing is null
                     && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
-                || publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(
-                    method, substitution, entry.Method, Closing(type, entry)));
-        }
-
-        var written = ValuePack.Expand(method.ParametersList, substitution, interner: null);
-        return Claims(declared, method.Name, written.Count)
-            || Claims(publicDefaults.Select(entry => entry.Method), method.Name, method.ParametersList.Count);
+            : publicDefaults.Any(entry => InterfaceHiding.SameOverload(method, substitution, entry.Method, Closing(type, entry)))
+                || Claims(declared, method.Name, ValuePack.Expand(method.ParametersList, substitution, interner: null).Count);
     }
 
     private static bool IsPublicCopy(RestatedDefault entry)

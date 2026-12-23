@@ -163,7 +163,7 @@ internal sealed partial class UnionSpecialization
         {
             return node switch
             {
-                InvocationExpression { Method: { DeclaringType: { } owner } } call => !IsCopied(owner) && call.Arguments.Any(IsContainer),
+                InvocationExpression { Method.DeclaringType: { } owner } call => !IsCopied(owner) && call.Arguments.Any(IsContainer),
                 NewExpression { Constructor: { } constructor } creation => !IsCopied(constructor.DeclaringType) && creation.Arguments.Any(IsContainer),
                 AssignmentExpression assignment => IsContainer(assignment.Value)
                     && (assignment.Target is IndexExpression || (Member(assignment.Target) is var (owner, _) && !IsCopied(owner))),

@@ -104,7 +104,7 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<IMistType> Nested(IMistType type)
+    internal static IEnumerable<IMistType> Nested(IMistType type)
     {
         return type switch
         {

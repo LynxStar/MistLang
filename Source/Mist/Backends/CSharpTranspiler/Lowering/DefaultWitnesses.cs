@@ -223,7 +223,8 @@ internal static partial class DefaultWitnesses
             {
                 var refusal = $"() => throw new {TypeNames.Of("System.InvalidOperationException")}(\"A zero-filled struct does not say which closing of {TypeNameEmitter.Emit(product)} it defaults.\")";
                 yield return new FactorySupply(product, DefaultConstraintWitness.DelegateType(product),
-                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal);
+                    TypeParameterOccurrences.BearsCapture(product) ? refusal : $"() => {value}", refusal,
+                    DefaultConstraintWitness.Name(parameter), () => $"() => {DefaultSynthesis.Expression(product)}");
             }
         }
     }

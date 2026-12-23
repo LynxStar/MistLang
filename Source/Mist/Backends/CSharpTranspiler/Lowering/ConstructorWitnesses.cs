@@ -234,9 +234,14 @@ internal static partial class ConstructorWitnesses
             if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
                 var refusal = Refusal(product, signature);
-                var (factory, captures) = BodyEmitter.OutsideBody(() => Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0));
+                string render()
+                {
+                    return Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0);
+                }
+
+                var (factory, captures) = BodyEmitter.OutsideBody(render);
                 yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, signature),
-                    captures.All(StampVisibility.Readable) ? factory : refusal, refusal);
+                    captures.All(StampVisibility.Readable) ? factory : refusal, refusal, Name(witness), render);
             }
         }
     }
@@ -465,7 +470,7 @@ internal static partial class ConstructorWitnesses
 
 internal sealed record ConstructorFactoryWitness(TypeParameter Parameter, IReadOnlyList<IMistType> Signature, int Index);
 
-internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal)
+internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal, string Field, Func<string> Render)
 {
     public string? Owner { get; init; }
 

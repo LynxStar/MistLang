@@ -106,6 +106,46 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Fact]
+    public void ArrayOfAClosingTheRegistryRefuses_HoldsOneFactoryForEveryElementOfThatClosing()
+    {
+        var maker = Maker();
+        var pen = shapes.Type("Pen");
+        var holder = Holder();
+        var plain = Close(maker, Construct(holder, pen));
+        var optional = Close(maker, Construct(holder, Optional(pen)));
+        HeldFactories.Reset();
+
+        var emitted = new[] { plain, optional, plain }.Select(element => EmitWithRuntime(Array(element)).Emitted).ToList();
+
+        Assert.StartsWith("MistArray.Stamp(new Probe.Maker<Probe.Holder<Pen>>[2], Probe.Maker<Probe.Holder<Pen>>.__FromParts("
+            + "MistHeldFactory<System.Func<Probe.Holder<Pen>>>.Of(0, static __k => () => new Probe.Holder<Pen>(", emitted[0], StringComparison.Ordinal);
+        Assert.Contains(".Of(1, static __k => ", emitted[1], StringComparison.Ordinal);
+        Assert.Equal(emitted[0], emitted[2]);
+        Assert.True(HeldFactories.Used);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ArrayOfAStructClosedOverARunTimeValue_HoldsAFactoryKeyedByTheValue(bool builds)
+    {
+        var parameter = builds ? Maker() : Keeper();
+        var ring = shapes.Type("Ring", isStruct: true);
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = shapes.Integer };
+        ring.TypeParametersList.Add(slot);
+        var initializer = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", shapes.Integer));
+        var held = Construct(ring, new SlotCapture("n", shapes.Integer, shapes.Integer, initializer, 0).Value);
+        var element = Close(parameter, builds ? Holding(held) : held);
+        using var routes = SlotRoutes.Enter([slot]);
+        HeldFactories.Reset();
+
+        var (emitted, _) = EmitWithRuntime(Array(element));
+
+        Assert.Contains(".Of((0, (int)(n)), static __k => () => ", emitted, StringComparison.Ordinal);
+        Assert.Contains(".__CreateDefault(__k.Item2)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ProductClosedOverAPrivateType_IsRegisteredByTheBodyThatNamesIt()
     {
         var parameter = Maker();

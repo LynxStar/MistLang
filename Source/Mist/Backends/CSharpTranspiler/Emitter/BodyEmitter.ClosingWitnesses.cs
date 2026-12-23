@@ -186,7 +186,7 @@ internal static partial class BodyEmitter
 
     private static string? FactoryCapture(CapturedValue captured)
     {
-        return evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture);
+        return StoredValue(captured) ?? evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture);
     }
 
     internal static List<string> FactoryWitnesses(IMistType product)

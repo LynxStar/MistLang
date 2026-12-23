@@ -14,9 +14,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// null can be forwarded to any body, so each <c>new T(...)</c> and each <c>default</c> of a <c>T</c> replaces it as it
 /// calls: with what C# itself can supply, or first with a registered delegate where some closing's product needs one.
 /// The runtime type is all a zeroed struct says of its closing, so products it does not tell apart are refused rather
-/// than guessed. Static storage of a generic type has no hidden field to read at all, so it builds or
-/// defaults a <c>T</c> from what C# supplies and asks a registry of its own first. That one is keyed by the type holding the storage too
-/// where delegates alone would collide, and where two closings share that type only those the program reads count
+/// than guessed, unless array storage holds the factory for them (<see cref="HeldFactories"/>). Static storage of a
+/// generic type has no hidden field to read at all, so it builds or defaults a <c>T</c> from what C# supplies and
+/// asks a registry of its own first. That one is keyed by the type holding the storage too where delegates alone would
+/// collide, and where two closings share that type only those the program reads count
 /// (<see cref="StaticStorageReach"/>); products still not told apart are left to C#.
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
@@ -75,6 +76,11 @@ internal sealed class ZeroedFactories : IDisposable
     public void Dispose()
     {
         current = null;
+    }
+
+    public static IEnumerable<FactorySupply> Refused(IMistType holder)
+    {
+        return (current?.defaults?.Refused(holder) ?? []).Concat(current?.factories?.Refused(holder) ?? []);
     }
 
     public static string Read(string factory)
@@ -144,6 +150,8 @@ internal sealed class ZeroedFactories : IDisposable
 
         private readonly bool refuses;
 
+        private readonly Lazy<HashSet<string>> refused;
+
         private readonly bool owned;
 
         private readonly StaticStorageReach? reach;
@@ -157,6 +165,8 @@ internal sealed class ZeroedFactories : IDisposable
             owned = !refuses && Collides(holders);
             hidden = [.. holders.Where(type => Supplied(type).Any(supply => !StampVisibility.Nameable(supply.Named)))];
             this.reach = owned && ShareAType(holders) ? reach!() : null;
+            refused = new Lazy<HashSet<string>>(() => [.. Supplies(holders, nameable: true).Concat(Supplies(hidden, nameable: false))
+                .Where(supply => supply.Factory == supply.Refusal).Select(supply => supply.Delegate)]);
         }
 
         public bool Used { get; private set; }
@@ -164,6 +174,12 @@ internal sealed class ZeroedFactories : IDisposable
         public bool Supplies(TypeParameter parameter)
         {
             return holders.Any(holder => ConstructorWitnesses.RequiredBy(holder).Any(witness => ReferenceEquals(witness.Parameter, parameter)));
+        }
+
+        public IEnumerable<FactorySupply> Refused(IMistType holder)
+        {
+            using var unannotated = TypeNameEmitter.Oblivious();
+            return [.. supplied(holder).Where(Refuses)];
         }
 
         public string Read(string factory)
@@ -242,6 +258,12 @@ internal sealed class ZeroedFactories : IDisposable
                     ? same.First().Supply with { Factory = same.First().Supply.Refusal }
                     : Agreed(same.Where(supplies => reach?.Reads(supplies.Holder) == true).Select(supplies => supplies.Supply))))
                 .OfType<FactorySupply>()];
+        }
+
+        private bool Refuses(FactorySupply supply)
+        {
+            var parameters = TypeParameterReach.Collect(supply.Named).ToList();
+            return parameters.TrueForAll(SlotRoutes.IsValueRouted) && (parameters.Count > 0 || refused.Value.Contains(supply.Delegate));
         }
 
         private IEnumerable<FactorySupply> Supplied(IMistType holder)

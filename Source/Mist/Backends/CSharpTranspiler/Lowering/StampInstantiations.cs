@@ -56,7 +56,7 @@ internal static class StampInstantiations
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null
-            ? DefaultClosings.Of(allocated, Edges(model).Select(edge => edge.Argument), () => Fills(model))
+            ? DefaultClosings.Of(allocated, Edges(model).Select(edge => edge.Argument), () => Fills(model), model.Clones)
             : [];
 
         foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)).Concat(declared))

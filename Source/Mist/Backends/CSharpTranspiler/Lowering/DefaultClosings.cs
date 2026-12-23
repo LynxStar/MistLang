@@ -1,6 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -12,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// is followed. The ones reached from it are followed shallowest first up to <see cref="Limit"/> for each declaration,
 /// because a generic that nests itself has no finite list of them, and to <see cref="Nesting"/> levels, or as deep as the
 /// source writes one, because a type's name can double with each level. A type closed by two declarations takes the
-/// shallowest closings of both, up to <see cref="Paired"/> pairs. A captured value a C# name would spell is not
+/// shallowest closings of both, up to <see cref="Paired"/> pairs, less those that break a constraint relating the two,
+/// which the program never forms and C# refuses to name. A captured value a C# name would spell is not
 /// followed, since only the capturing body can name it.
 /// </summary>
 internal sealed class DefaultClosings
@@ -28,11 +33,16 @@ internal sealed class DefaultClosings
     private readonly Dictionary<TypeParameter, int> reached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<(TypeParameter Owner, string Name)> seen = [];
     private readonly PriorityQueue<Closing, (int Depth, int Order)> pending = new();
+    private readonly List<Relation> relations;
+    private readonly TypeInterner interner = new();
+    private readonly CloneDerivation clones;
     private int nesting = Nesting;
 
-    private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, Fill> fills)
+    private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, Fill> fills, CloneDerivation clones)
     {
+        this.clones = clones;
         var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        relations = [.. owners.Keys.SelectMany(Relations)];
 
         while(pending.TryDequeue(out var closing, out _))
         {
@@ -56,7 +66,7 @@ internal sealed class DefaultClosings
     }
 
     public static IEnumerable<IMistType> Of(IReadOnlyList<IMistType> allocated, IEnumerable<IMistType> stored,
-        Func<IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)>> fills)
+        Func<IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)>> fills, CloneDerivation clones)
     {
         if(!allocated.Concat(stored).Any(IsFollowed))
         {
@@ -68,7 +78,7 @@ internal sealed class DefaultClosings
                 && !fill.Parameters.Zip(fill.Arguments).Any(pair => IsConfined(pair.First, pair.Second)))
             .SelectMany(fill => fill.Parameters.Select(parameter => (Parameter: parameter, Fill: new Fill(fill.Parameters, fill.Arguments))))
             .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter);
+        var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter, clones);
 
         return open.SelectMany(entry => closings.Substitutions([entry.Type], fixedAt: null).Select(substitution => substitution.Apply(entry.Type, interner: null)));
     }
@@ -159,9 +169,37 @@ internal sealed class DefaultClosings
 
         var width = Width(declarations);
 
-        return declarations.Aggregate((IEnumerable<TypeSubstitution>)[TypeSubstitution.Empty], (all, owner) => ReferenceEquals(owner, fixedAt?.Owner)
+        var pairs = declarations.Aggregate((IEnumerable<TypeSubstitution>)[TypeSubstitution.Empty], (all, owner) => ReferenceEquals(owner, fixedAt?.Owner)
             ? all.Select(substitution => substitution.Extend(fixedAt!.Arguments))
             : all.SelectMany(substitution => Known(owner!).Take(width).Select(substitution.Extend)));
+        var related = relations.FindAll(relation => relation.Declarations.TrueForAll(declarations.Contains));
+
+        return related.Count == 0 ? pairs : pairs.Where(substitution => related.TrueForAll(relation => Holds(relation, substitution)));
+    }
+
+    private IEnumerable<Relation> Relations(TypeParameter parameter)
+    {
+        foreach(var constraint in parameter.ConstraintsList)
+        {
+            var named = constraint switch
+            {
+                TypeConstraint typed => Parameters(typed.ConstraintType),
+                ConstructorConstraint constructor => [.. constructor.ParameterTypes.SelectMany(Parameters)],
+                _ => [],
+            };
+            var declarations = named.Append(parameter).Select(each => owners.GetValueOrDefault(each)).Distinct().ToList();
+
+            if(declarations.Count > 1 && !declarations.Contains(null))
+            {
+                yield return new Relation(parameter, constraint, declarations);
+            }
+        }
+    }
+
+    private bool Holds(Relation relation, TypeSubstitution substitution)
+    {
+        var closing = new TypeArgumentClosing(relation.Parameter, substitution.Apply(relation.Parameter, interner), null!, substitution);
+        return ConstraintAnalyzer.Admits(closing, interner, clones, constraint => ReferenceEquals(constraint, relation.Constraint));
     }
 
     private int Width(List<TypeParameter?> declarations)
@@ -197,6 +235,8 @@ internal sealed class DefaultClosings
         IEnumerable<IMistType> enclosing = type is ConstructedType { Enclosing: { } around } ? [around] : [];
         return 1 + CarrierVisibility.Parts(type).Concat(enclosing).Select(Depth).DefaultIfEmpty().Max();
     }
+
+    private sealed record Relation(TypeParameter Parameter, TypeParameterConstraint Constraint, List<TypeParameter?> Declarations);
 
     private sealed record Closing(TypeParameter Owner, TypeSubstitution Arguments, bool IsWritten);
 

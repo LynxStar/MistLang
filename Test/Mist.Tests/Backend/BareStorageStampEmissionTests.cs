@@ -185,6 +185,36 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsNotRegisteredForArgumentsAConstraintBetweenThemRefuses()
+    {
+        var key = new AbstractType("IKey<>", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        _ = DeclarationFragments.Parameter(key, key.Scope, "A");
+        var table = shapes.Type("Table");
+        var held = Parameter(table, "A");
+        var first = new Method("First", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = table };
+        var ranked = new TypeParameter("K", 0, table.Scope, null) { DeclaringMethod = first };
+        ranked.ConstraintsList.Add(new TypeConstraint(model.TypeInterner.GetOrCreateConstructedType(key, [held])));
+        first.TypeParametersList.Add(ranked);
+        var slot = shapes.Type("Slot", isStruct: true);
+        _ = (Parameter(slot, "A"), Parameter(slot, "K"));
+        _ = Slot(slot, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+
+        foreach(var (closing, name) in new[] { ((IMistType)shapes.Integer, "ByInt"), (shapes.String, "ByText") })
+        {
+            var ranking = shapes.Type(name);
+            ranking.BaseAbstractTypes.Add(model.TypeInterner.GetOrCreateConstructedType(key, [closing]));
+            _ = model.TypeInterner.GetOrCreateConstructedType(table, [closing]);
+            model.GenericCalls.Record(first, [ranking]);
+        }
+
+        var runtime = RegistrarFor(Construct(slot, held, ranked));
+
+        Assert.Contains("if(type == typeof(Probe.Slot<int, ByInt>))", runtime, StringComparison.Ordinal);
+        Assert.Contains("if(type == typeof(Probe.Slot<string, ByText>))", runtime, StringComparison.Ordinal);
+        Assert.Equal(2, runtime.Split("if(type == typeof(").Length - 1);
+    }
+
+    [Fact]
     public void DeclaredDefaultOfAGenericStruct_IsRegisteredForATypeNestedInEachClosing()
     {
         var bank = shapes.Type("Bank");

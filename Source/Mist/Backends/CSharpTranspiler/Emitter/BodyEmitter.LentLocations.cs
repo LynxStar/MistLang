@@ -97,6 +97,12 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        if(LifetimeLowering.LentAt(receiver) is { } held && UnitHoisting.ReplacementOf(receiver)?.StoredText == held.Temp)
+        {
+            writer.Append(held.Temp);
+            return true;
+        }
+
         if(EmitHeldLocation(receiver, writer, diagnostics))
         {
             return true;
@@ -119,6 +125,12 @@ internal static partial class BodyEmitter
     internal static bool LendsHeldSelection(Expression receiver)
     {
         return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && SelectsHeldValue(receiver);
+    }
+
+    internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
+    {
+        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
+            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(receiver));
     }
 
     internal static bool LendsHeldElementReceiver(Expression receiver)
@@ -157,6 +169,14 @@ internal static partial class BodyEmitter
         return HasLenderSelection(source)
             && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf)).Concat(PatternBindings.LentTemporaries(source))
                 .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
+    }
+
+    internal static Expression? HeldSelection(Expression source)
+    {
+        return Operands.Unwrapped(source) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type))
+                ? LendsHeldSelection(receiver) ? receiver : HeldSelection(receiver)
+                : null;
     }
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -213,7 +233,8 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
+        return (acrossAwait && (NeedsHeldLocation(argument) || NeedsHeldLocation(source) || HeldFieldOwner(source) is not null
+                || HeldSelection(source) is not null || NeedsResumableSelection(source)))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 
@@ -356,7 +377,8 @@ internal static partial class BodyEmitter
                 => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
             _ when LenderStorage.Of(source) is not null => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || IsDirectLocation(receiver),
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || HeldSelection(source) is not null || IsDirectLocation(receiver),
+            ResultPropagationExpression propagation => ResultPayloads.HasLocation(propagation),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
         };
     }

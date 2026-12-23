@@ -207,6 +207,13 @@ internal static partial class BodyEmitter
                     : new SymbolValue("<value-call>", "The call"), new EnumValue(unplaced.Reason));
         }
 
+        foreach(var late in hoisting.ReachedLate)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),
+                new EnumValue($"{(late.IsWritten ? "the value written through the reference it returns" : "an argument evaluated after it")} awaits; store that value in a local first"));
+            hoisting.BindRefused(late.Location);
+        }
+
         foreach(var step in hoisting.Steps)
         {
             if(step.Kind == UnitHoisting.StepKind.Initialize && step.Expression is NewExpression creation)
@@ -218,7 +225,8 @@ internal static partial class BodyEmitter
 
             if(step.Expression is ResultPropagationExpression propagation && step.Kind == UnitHoisting.StepKind.Propagate)
             {
-                hoisting.Bind(step.Expression, ResultLowering.Emit(propagation, hoisting, writer, diagnostics));
+                var (payload, isLocation) = ResultLowering.Emit(propagation, hoisting, writer, diagnostics);
+                hoisting.Bind(step.Expression, payload, isLocation);
                 continue;
             }
 
@@ -240,7 +248,7 @@ internal static partial class BodyEmitter
                     EmitSequenced(step.Expression, "return ", writer, diagnostics);
                 }
 
-                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())");
+                hoisting.Bind(step.Expression, blockingAwaits ? $"{name}()" : $"(await {name}())", suspends: !blockingAwaits);
                 continue;
             }
 
@@ -460,6 +468,13 @@ internal static partial class BodyEmitter
         {
             EmitSequenced(owner, "_ = ", writer, diagnostics);
             using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [owner] = holder.Temp });
+            return RenderDirectLocation(source, diagnostics, replayStable: true);
+        }
+
+        if(HeldSelection(source) is { } selected && NeedsResumableSelection(selected))
+        {
+            var location = PrepareSelectedLocation(selected, writer, diagnostics);
+            using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [selected] = location });
             return RenderDirectLocation(source, diagnostics, replayStable: true);
         }
 

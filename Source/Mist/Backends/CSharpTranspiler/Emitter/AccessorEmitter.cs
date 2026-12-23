@@ -35,6 +35,7 @@ internal static class AccessorEmitter
         var receiving = structure is null ? null : FieldReceiver.Emitting as StructType ?? structure;
 
         using var defaults = (receiving ?? declaring) is ConcreteType concrete ? DefaultWitnesses.UsingStored(concrete) : null;
+        using var naming = BodyEmitter.EnterAccessorBody((receiving ?? declaring) as ConcreteType, declaring);
         using var mutability = ReceiverSpelling.WithReadonly(isReadonly || memberReadonly || structure?.IsReadonly == true);
         var constructedGetter = !isSetter && ConstructionLowering.TracksGetter(owner) ? owner : null;
         var constructedSetter = isSetter && ConstructionLowering.ConstructionSetter(owner) is not null ? owner : null;

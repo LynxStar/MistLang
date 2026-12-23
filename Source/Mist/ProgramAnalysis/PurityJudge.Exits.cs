@@ -369,7 +369,7 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable, bool results = false)
     {
-        return UnionMembers.Of(type) is { } members
+        return LocalLifetimes.Members(type) is { } members
             ? members.Where(DropsAtScopeExit).SelectMany(member => Ending(member, awaitable, results))
             : Drops(type, awaitable, [], results);
     }

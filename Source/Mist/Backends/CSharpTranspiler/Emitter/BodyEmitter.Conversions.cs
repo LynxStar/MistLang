@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -175,10 +174,9 @@ internal static partial class BodyEmitter
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
-    private static bool IsWidenedTo(Expression value, IMistType? slot)
+    private static bool IsWidened(Expression value)
     {
-        return value is ImplicitConversionExpression { Operator: not null } conversion
-            && conversion.TargetType is UnionType && slot is not null && ConversionRelation.IsIdentity(conversion.TargetType, slot);
+        return value is ImplicitConversionExpression { Operator: not null } conversion && UnknownUnions.Carrier(conversion.TargetType) is not null;
     }
 
     private static string? Accessor(AsExpression asExpression)
@@ -405,7 +403,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null && !IsWidenedTo(value, slot))
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null && !IsWidened(value))
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);

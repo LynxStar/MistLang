@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// by name -- no reflection, and nothing the program's own code may touch is widened. A class is allocated
 /// uninitialized, every field being written afterwards; a constructor would run the source's code a second
 /// time. A source emitted per instantiation (<see cref="UnionSpecialization"/>) is reached as the closed type
-/// it is in C#, not through a holder over parameters it does not declare.
+/// it is in C#, not through a holder over parameters it does not declare, and so is one nested in such a type.
 /// </summary>
 internal static class CloneCopyEmitter
 {
@@ -54,33 +54,35 @@ internal static class CloneCopyEmitter
     {
         var slots = Slots(Itself(clone), diagnostics)
             .Concat(Slots(clone.CloneSourceType!, diagnostics))
-            .DistinctBy(slot => (slot.Definition, Stem(slot), slot.Storage));
+            .DistinctBy(slot => (slot.Definition, Stem(clone, slot), slot.Storage));
 
         var owners = slots.GroupBy(slot => slot.Definition).ToList();
 
-        foreach(var line in owners.Where(owner => IsFlat(clone, owner.Key)).SelectMany(owner => Declarations(owner, "private", AccessorName)))
+        foreach(var line in owners.Where(owner => IsFlat(clone, owner.First())).SelectMany(owner => Declarations(clone, owner, "private", slot => AccessorName(clone, slot))))
         {
             writer.WriteLine(line);
         }
 
-        foreach(var owner in owners.Where(owner => !IsFlat(clone, owner.Key)))
+        foreach(var owner in owners.Where(owner => !IsFlat(clone, owner.First())))
         {
-            var members = Declarations(owner, "public", slot => $"__{Sanitized(slot.Storage)}");
+            var members = Declarations(clone, owner, "public", slot => $"__{Sanitized(slot.Storage)}");
 
-            new AccessorHolder(Holder(clone, owner.Key), [.. Parameters(owner.Key)], members).Place(clone, writer);
+            var target = Target(clone, owner.First());
+
+            new AccessorHolder(Holder(clone, owner.First()), [.. AccessorTarget.Parameters(owner.Key, target)], members, target).Place(clone, writer);
         }
     }
 
-    private static List<string> Declarations(IEnumerable<Slot> slots, string accessibility, Func<Slot, string> name)
+    private static List<string> Declarations(ConcreteType clone, IEnumerable<Slot> slots, string accessibility, Func<Slot, string> name)
     {
         var lines = new List<string>();
 
         foreach(var slot in slots)
         {
-            using var closing = Instance(slot) is { } instance
+            using var closing = (Instance(slot) ?? Target(clone, slot)) is { } instance
                 ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance))
                 : null;
-            var owner = TypeNameEmitter.Emit(Itself(slot.Definition));
+            var owner = TypeNameEmitter.Emit(Target(clone, slot) ?? Itself(slot.Definition));
             var receiver = slot.Definition is StructType ? $"ref {owner}" : owner;
 
             lines.Add(
@@ -93,42 +95,34 @@ internal static class CloneCopyEmitter
 
     private static string Call(ConcreteType clone, Slot slot, string variable)
     {
-        var accessor = IsFlat(clone, slot.Definition)
-            ? AccessorName(slot)
-            : $"{Holder(clone, slot.Definition)}<{string.Join(", ", Arguments(slot.Definition, slot.Owner as ConstructedType))}>.__{Sanitized(slot.Storage)}";
+        var accessor = IsFlat(clone, slot)
+            ? AccessorName(clone, slot)
+            : $"{Holder(clone, slot)}<{string.Join(", ", AccessorTarget.Arguments(slot.Definition, slot.Owner as ConstructedType, Target(clone, slot)))}>.__{Sanitized(slot.Storage)}";
 
         return slot.Definition is StructType
             ? $"{accessor}(ref {variable})"
             : $"{accessor}({variable})";
     }
 
-    private static string AccessorName(Slot slot)
+    private static string AccessorName(ConcreteType clone, Slot slot)
     {
-        return $"__{Stem(slot)}_{Sanitized(slot.Storage)}";
+        return $"__{Stem(clone, slot)}_{Sanitized(slot.Storage)}";
     }
 
-    private static string Stem(Slot slot)
+    private static string Stem(ConcreteType clone, Slot slot)
     {
-        return AccessorHolder.Flat(Instance(slot) ?? (IMistType)slot.Definition);
+        return AccessorHolder.Flat(Instance(slot) ?? Target(clone, slot) ?? (IMistType)slot.Definition);
     }
 
-    private static bool IsFlat(ConcreteType clone, ConcreteType definition)
+    private static bool IsFlat(ConcreteType clone, Slot slot)
     {
-        return ReferenceEquals(definition, clone) || UnionSpecialization.Specializes(definition) || !Parameters(definition).Any();
+        return ReferenceEquals(slot.Definition, clone) || UnionSpecialization.Specializes(slot.Definition)
+            || !AccessorTarget.Parameters(slot.Definition, Target(clone, slot)).Any();
     }
 
-    private static IEnumerable<TypeParameter> Parameters(MemberType definition)
+    private static ConstructedType? Target(ConcreteType clone, Slot slot)
     {
-        var enclosing = definition.DeclaringType is MemberType outer ? Parameters(outer) : [];
-        return enclosing.Concat(definition.TypeParametersList).Concat(SlotLift.Synthesized(definition));
-    }
-
-    private static IEnumerable<string> Arguments(MemberType definition, ConstructedType? instance)
-    {
-        var enclosing = definition.DeclaringType is MemberType outer ? Arguments(outer, instance?.Enclosing) : [];
-        var arguments = instance?.TypeArguments ?? definition.TypeParametersList;
-        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(definition, ordinal, argument)))
-            .Concat(SlotLift.Fillers([.. arguments], definition.TypeParametersList).Select(TypeNameEmitter.Emit));
+        return ReferenceEquals(slot.Definition, clone) ? null : AccessorTarget.WithinSpecialized(slot.Definition, slot.Owner);
     }
 
     private static ConstructedType? Instance(Slot slot)
@@ -139,9 +133,9 @@ internal static class CloneCopyEmitter
             ;
     }
 
-    private static string Holder(ConcreteType clone, ConcreteType definition)
+    private static string Holder(ConcreteType clone, Slot slot)
     {
-        return AccessorHolder.NameFor(clone, $"__{AccessorHolder.Flat(definition)}_Access");
+        return AccessorHolder.NameFor(clone, $"__{AccessorHolder.Flat(Target(clone, slot) ?? (IMistType)slot.Definition)}_Access");
     }
 
     private static string Sanitized(string storage)

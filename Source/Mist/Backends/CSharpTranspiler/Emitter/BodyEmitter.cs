@@ -633,26 +633,38 @@ internal static partial class BodyEmitter
         IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var operand = operands[position];
+        var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false }
+            ? RespelledOperands.Conversion(operands, position, declared, closed)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
+        {
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
+            EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append($"{closing})");
+            return;
+        }
+
         if(declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count)
         {
             EmitSubExpression(operand, precedence, writer, diagnostics);
             return;
         }
 
-        var parameter = closed?[position] ?? declared.ParametersList[position].Type;
-        if(RespelledOperands.Conversion(operands, position, declared, closed) is { } pinned)
+        if(pinned is not null)
         {
-            EmitPinnedArgument(operand, parameter, pinned, writer, diagnostics);
+            EmitPinnedArgument(operand, slot!, pinned, writer, diagnostics);
             return;
         }
 
-        if(EntersParameter(operand, parameter))
+        if(EntersParameter(operand, slot!))
         {
-            EmitEntering(operand, parameter, writer, diagnostics);
+            EmitEntering(operand, slot!, writer, diagnostics);
             return;
         }
 
-        EmitSubExpression(operands[position], precedence, writer, diagnostics);
+        EmitSubExpression(operand, precedence, writer, diagnostics);
     }
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
@@ -2151,6 +2163,11 @@ internal static partial class BodyEmitter
         {
             var present = TemporaryName();
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
         }
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";

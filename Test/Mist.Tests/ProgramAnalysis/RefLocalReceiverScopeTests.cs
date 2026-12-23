@@ -255,6 +255,39 @@ public sealed class RefLocalReceiverScopeTests
     }
 
     [Theory]
+    [InlineData("property", false)]
+    [InlineData("dependent parameter of a class", false)]
+    [InlineData("dependent parameter of an abstract", true)]
+    [InlineData("dependent parameter of a type", true)]
+    [InlineData("literal", true)]
+    public void ARefStructIndexerOutlivesTheBlockOnlyWithAReadCertainToBeAGetters(string argument, bool ends)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var owner = HandBuiltModel.Class("Owner");
+        var declaring = new AbstractType("IOwner", "Probe", new Scope(null), null, null);
+        var ofClass = new TypeParameter("N", 0, new Scope(null), owner) { IsDependent = true, Domain = frames.Model.Type("Int32") };
+        var ofAbstract = new TypeParameter("N", 0, new Scope(null), declaring) { IsDependent = true, Domain = frames.Model.Type("Int32") };
+        var projected = new Property("N", frames.Integer, new MemberModifiers { IsStatic = true }) { ProjectedParameter = ofClass };
+        Expression index = argument switch
+        {
+            "property" => new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true })),
+            "dependent parameter of a class" => read(Ref(Local("k", owner)), new TypeResult(ofClass)),
+            "dependent parameter of an abstract" => read(Ref(Local("w", declaring)), new TypeResult(ofAbstract)),
+            "dependent parameter of a type" => read(new TypeReferenceExpression(HandBuiltModel.Node(), owner), new PropertyResult(projected, owner, [])),
+            _ => HandBuiltModel.Literal(frames.Integer, 5L),
+        };
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), Index(Ref(Local("holder", frames.Holder)), index, frames.Integer));
+
+        Assert.Equal(ends, Scopes(alias, isInner: true, rebind).OutlivesSource(rebind));
+        Assert.Equal(ends, Scopes(alias, isInner: false, rebind).RequiresScoped(alias));
+
+        MemberAccessExpression read(Expression receiver, LookupResult member)
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), receiver, "N", frames.Integer, member: member);
+        }
+    }
+
+    [Theory]
     [InlineData("class", "struct", "nothing", true, false, false)]
     [InlineData("class", "struct", "nothing", false, false, false)]
     [InlineData("class", "struct", "ref-returning call", true, false, false)]

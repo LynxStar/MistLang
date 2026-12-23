@@ -27,10 +27,12 @@ internal sealed class RefLocalScopes
     private readonly Dictionary<int, RefLocalScopes> views = [];
     private readonly RefLocalScopes? receiverBound;
     private readonly int getterRead;
+    private readonly bool forStores;
     private RefLocalScopes? byRefIndexes;
 
-    private RefLocalScopes()
+    private RefLocalScopes(bool forStores = false)
     {
+        this.forStores = forStores;
     }
 
     private RefLocalScopes(RefLocalScopes receiverBound)
@@ -62,7 +64,7 @@ internal sealed class RefLocalScopes
         }
 
         var scopes = new RefLocalScopes();
-        scopes.Read(root, forStores: false);
+        scopes.Read(root);
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
         settled.Settle(rebinds);
@@ -75,8 +77,8 @@ internal sealed class RefLocalScopes
     /// </summary>
     public static RefLocalScopes OfStores(object body)
     {
-        var scopes = new RefLocalScopes();
-        scopes.Read(body, forStores: true);
+        var scopes = new RefLocalScopes(forStores: true);
+        scopes.Read(body);
         return scopes;
     }
 
@@ -132,7 +134,7 @@ internal sealed class RefLocalScopes
         return view.Depth(source, MethodScope);
     }
 
-    private void Read(object root, bool forStores)
+    private void Read(object root)
     {
         var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
         var scrutinees = FrameLifetimes.ScrutineesIn(nodes);
@@ -271,6 +273,13 @@ internal sealed class RefLocalScopes
         return depth;
     }
 
+    // C# lets what a getter returned outlive the block where a ref local is rebound, though not where a ref struct is stored.
+    private static bool LendsGetterRead(IndexExpression index)
+    {
+        return index is { Indexer.ParametersList: [{ Modifier.Direction: ByRefDirection.Ref or ByRefDirection.In }], ParameterType: { } type }
+            && ReferenceReceivers.IsGetterRead(index.Index, type);
+    }
+
     private int IndexedDepth(IndexExpression index)
     {
         return Math.Max(ValueDepth(index.Receiver), IndexDepth(index));
@@ -300,7 +309,7 @@ internal sealed class RefLocalScopes
     {
         if(receiverBound is null)
         {
-            return LentDepth([index.Index], index.Indexer?.ParametersList);
+            return !forStores && LendsGetterRead(index) ? ValueDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
         }
 
         if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])

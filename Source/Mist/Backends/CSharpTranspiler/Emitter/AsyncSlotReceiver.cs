@@ -61,9 +61,9 @@ internal static class AsyncSlotReceiver
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
             foreach(var slot in definition.MethodsList)
             {
-                if(Slot(slot) is null
-                    || ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner) is not { } answer
-                    || !AsyncStructReceiver.AcceptsStorage(answer.Member))
+                var answer = ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner);
+                var stored = answer?.Member is null or { DeclaringType: AbstractType } ? StoredDefaults.Restated(slot, owner, closing) : null;
+                if(Slot(slot) is null || (stored?.Member ?? answer?.Member) is not { } source || !AsyncStructReceiver.AcceptsStorage(source))
                 {
                     continue;
                 }
@@ -76,10 +76,9 @@ internal static class AsyncSlotReceiver
                     continue;
                 }
 
-                var source = answer.Member;
-                var name = source.ImplementedClosing is null ? OverloadNames.Spelled(source) : QualifiedCall.HiddenName(source);
+                var name = stored?.Name ?? QualifiedCall.OwnName(source);
                 var types = MethodEmitter.ForwardingTypeArguments(slot, source);
-                var arguments = MethodEmitter.ForwardingArguments(slot, source, answer.Target);
+                var arguments = MethodEmitter.ForwardingArguments(slot, source, stored is null ? answer!.Target : null);
                 var tail = arguments.Length == 0 ? "" : ", " + arguments;
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.

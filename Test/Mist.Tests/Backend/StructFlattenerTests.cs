@@ -4,6 +4,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -81,6 +82,25 @@ public sealed class StructFlattenerTests
     }
 
     [Fact]
+    public void AnInheritedMethod_IsReadThroughTheBaseClause_WhereBothSpellAParameterOfOneName()
+    {
+        var pair = Struct("Pair<>");
+        _ = AddTypeParameter(pair, "Item");
+        var root = Struct("Root<>");
+        var element = AddTypeParameter(root, "T");
+        var kept = AddMethod(root, "Take", Int32, new Parameter("held", new ConstructedType(pair, [element])));
+        var repeated = AddMethod(root, "Same", Int32, new Parameter("held", new ConstructedType(pair, [element])));
+        var leaf = Struct("Leaf<>", new ConstructedType(root, [Int32]));
+        var own = AddMethod(leaf, "Take", Int32, new Parameter("held", new ConstructedType(pair, [AddTypeParameter(leaf, "T")])));
+        var again = AddMethod(leaf, "Same", Int32, new Parameter("held", new ConstructedType(pair, [Int32])));
+
+        var flattened = Flatten(leaf);
+
+        Assert.Equal<Method>([kept, own, again], flattened.Methods);
+        Assert.DoesNotContain(repeated, flattened.Methods);
+    }
+
+    [Fact]
     public void AnInheritedProperty_IsDroppedWhereverTheDescendantRedeclaresItsName()
     {
         var root = Struct("Root");
@@ -118,6 +138,48 @@ public sealed class StructFlattenerTests
     }
 
     [Theory]
+    [InlineData("call", true)]
+    [InlineData("group", true)]
+    [InlineData("read", true)]
+    [InlineData("implicit", true)]
+    [InlineData("other", false)]
+    public void AnInheritedQualifiedMember_StaysWhereAnInheritedBodySelectsItOnThis(string body, bool kept)
+    {
+        var hold = new AbstractType("IHold", "Probe", new Scope(null), null, null);
+        var slot = new Method("Held", Int32, [], DeclarationFragments.Public) { DeclaringType = hold };
+        var sized = new Property("Size", Int32, DeclarationFragments.Public) { DeclaringType = hold, Getter = Settable() };
+        hold.MethodsList.Add(slot);
+        hold.PropertiesList.Add(sized);
+        var root = Struct("Root");
+        root.BaseAbstractTypes.Add(hold);
+        var held = AddMethod(root, "Held", Int32, closing: hold);
+        var size = AddProperty(root, "Size", Int32, setter: null, closing: hold);
+        var self = new ThisExpression(HandBuiltModel.Node(), root);
+        var reader = new Method("Reader", Int32, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(CloneFragments.Return(body switch
+            {
+                "call" => CloneFragments.Call(slot, self, 0),
+                "group" => new FunctionReferenceExpression(HandBuiltModel.Node(), self, slot, new FunctionType([], Int32)),
+                "read" => new MemberAccessExpression(HandBuiltModel.Node(), self, "Size", Int32, member: new PropertyResult(sized, hold, [])),
+                "implicit" => CloneFragments.Call(slot, receiver: null, 0),
+                _ => CloneFragments.Call(slot, new DefaultExpression(HandBuiltModel.Node(), root), 0),
+            })),
+        };
+        root.MethodsList.Add(reader);
+        var leaf = Struct("Leaf", root);
+        leaf.BaseAbstractTypes.Add(hold);
+        var leafHeld = AddMethod(leaf, "Held", Int32, closing: hold);
+        var leafSize = AddProperty(leaf, "Size", Int32, setter: null, closing: hold);
+
+        var flattened = Flatten(leaf);
+
+        Assert.Equal<Method>(kept && body != "read" ? [held, reader, leafHeld] : [reader, leafHeld], flattened.Methods);
+        Assert.Equal<Property>(body == "read" ? [size, leafSize] : [leafSize], flattened.Properties);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AnInheritedOverload_IsDroppedOnlyWhereTheDescendantRepeatsItsConstraint(bool repeats)
@@ -134,6 +196,32 @@ public sealed class StructFlattenerTests
             var item = new TypeParameter("T", 0, new Scope(null), null);
             item.ConstraintsList.Add(new TypeConstraint(bound));
             var method = DeclarationFragments.Method(owner, "Take", Int32, new TupleType([Int32, item]));
+            method.TypeParametersList.Add(item);
+            return method;
+        }
+    }
+
+    [Fact]
+    public void AnInheritedOverloadsConstraint_IsReadThroughTheBaseClause_WhereBothSpellAParameterOfOneName()
+    {
+        var pair = Struct("Pair<>");
+        _ = AddTypeParameter(pair, "Item");
+        var root = Struct("Root<>");
+        var element = AddTypeParameter(root, "T");
+        var leaf = Struct("Leaf<>", new ConstructedType(root, [Int32]));
+        var own = AddTypeParameter(leaf, "T");
+        var inherited = declare(root, "Take", element);
+        var declared = declare(leaf, "Take", own);
+        _ = declare(root, "Same", element);
+        var again = declare(leaf, "Same", Int32);
+
+        Assert.Equal<Method>([inherited, declared, again], Flatten(leaf).Methods);
+
+        Method declare(StructType owner, string name, IMistType argument)
+        {
+            var item = new TypeParameter("U", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(new ConstructedType(pair, [argument])));
+            var method = DeclarationFragments.Method(owner, name, Int32, item);
             method.TypeParametersList.Add(item);
             return method;
         }

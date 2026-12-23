@@ -12,11 +12,8 @@ using static Mist.Tests.Backend.ValueRouteProbes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The closing witness meeting a nested type over hand-built declarations (runtime-dependent-values design, <em>Identity
-/// by value: a closing as a type argument</em> beside <em>conversions and nested types</em>): a witness for a nested
-/// closing of a value-routed type compares the enclosing slot the nested instance carries, a test against a type nested
-/// in a witnessed generic asks the enclosing witness, and a static of a nested type is found through the enclosing
-/// closing written rather than the bare nested declaration.
+/// The closing witness meeting a nested type (runtime-dependent-values design, <em>Identity by value: a closing as a type
+/// argument</em> beside <em>conversions and nested types</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ClosingWitnessNestedEmissionTests

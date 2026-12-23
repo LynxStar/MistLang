@@ -24,7 +24,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// spells the target it was declared with in its name; one into the declaring type erases to that type at every closing.
 /// A construction factory travels the same way: a C# operator reads it from an operand of the declaring type
 /// (<see cref="OperandFactories"/>), and an operator that is a method takes it from its caller. A conversion takes it only
-/// when its body reads one (<see cref="ReadsFactories"/>), because a static initializer that converts has none to pass.
+/// when its body reads one (<see cref="ReadsFactories"/>), because a generic type's static initializer has none to pass.
 /// </summary>
 internal static class OperatorMethods
 {

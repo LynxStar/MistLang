@@ -1,6 +1,5 @@
-// what a newtype's copy conversions emit. Asserted on the emitted text, since a copy
-// that skipped a private field or an inherited one would still compile and print whatever the fields it did
-// copy hold.
+// Asserted on the emitted text, since a copy that skipped a private field or an inherited one would still
+// compile and print whatever the fields it did copy hold.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;

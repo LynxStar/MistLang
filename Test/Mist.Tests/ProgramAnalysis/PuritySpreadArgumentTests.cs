@@ -12,8 +12,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: PurityJudge over a hand-built call whose frozen slots a spread field fills. The spread's source and its read
-// stand for the tuple, so each refusal names the element (purity Requirement 10.1) and answers for the field's own read.
+// The spread's source and its read stand for the tuple, so each refusal names the element (purity Requirement 10.1) and
+// answers for the field's own read.
 [Trait("Tier", "2")]
 public sealed class PuritySpreadArgumentTests
 {

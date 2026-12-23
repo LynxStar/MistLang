@@ -19,10 +19,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A default restated into a conformer of an abstract with a dependent slot: the slot it reads at the conformer's
-/// closing, the method constraints it keeps, and, where a call on the type could not say which default it takes,
-/// the copy per closing that answers only its own slot (abstract-type-unification 14.10 and 15.7 as the
-/// runtime-dependent-values design reads them, and the owner's ruling of 2026-12-09 on another abstract's default).
+/// A default restated into a conformer of an abstract with a dependent slot (abstract-type-unification 14.10 and 15.7 as
+/// the runtime-dependent-values design reads them).
 /// </summary>
 public sealed class ClosingRestatedDefaultTests
 {
@@ -480,10 +478,7 @@ public sealed class ClosingRestatedDefaultTests
         return bound;
     }
 
-    /// <summary>
-    /// <c>R Name&lt;T, U&gt;(T x, U u) where T : A where U : T { return u; }</c>, returning what <paramref name="returned"/>
-    /// picks, and casting <c>u</c> to it explicitly where <paramref name="cast"/> says.
-    /// </summary>
+    // R Name<T, U>(T x, U u) where T : A where U : T { return u; }, or { return (R)u; } with cast.
     private static Method Chained(AbstractType bound, string name, Func<TypeParameter, IMistType> returned, bool cast = false)
     {
         var a = bound.TypeParametersList[0];

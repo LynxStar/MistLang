@@ -6,9 +6,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// Tier 1 tests for <see cref="BodyEmitter.EmitLiteral"/>.
-/// </summary>
 public sealed class LiteralEmissionTests
 {
     [Theory]

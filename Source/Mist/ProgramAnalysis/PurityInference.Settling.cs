@@ -41,9 +41,9 @@ internal sealed partial class PurityInference
         running = false;
     }
 
-    // Judging Local under the kind Readonly has reached makes the outcome depend on the order members fall in. So every round
-    // keeps the full pass's order and leaves out only a member whose judgement would read exactly what it read before. One that
-    // fell is among its own readers only if it read its own answer; otherwise judging it again would find the same.
+    // Judging Local under the kind Readonly has reached makes the outcome depend on the order members fall in, so a round keeps
+    // the order of inferred and skips only a member whose judgement would read exactly what it read before. Falling makes a
+    // member stale again only if it read its own answer; otherwise judging it again would find the same.
     private bool Falls(object member)
     {
         judging = member;

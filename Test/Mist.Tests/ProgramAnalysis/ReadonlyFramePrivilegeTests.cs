@@ -10,10 +10,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// The context a readonly body is judged in: constructor privilege over the type's own fields and readonly setters
-/// (readonly-contexts Requirement 11.11), lost inside a readonly block (11.13, 11.14) and inside a function nested in
-/// the constructor; pure and local readonly bodies left to the purity rules (purity Requirement 2); and how each
-/// refusal names the context it was made in.
+/// Constructor privilege covers the type's own fields and readonly setters (readonly-contexts Requirement 11.11). It is
+/// lost inside a readonly block (11.13, 11.14) and inside a function nested in the constructor. Pure and local readonly
+/// bodies are left to the purity rules (purity Requirement 2).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyFramePrivilegeTests

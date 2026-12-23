@@ -13,9 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// The C# backend emits a suspending constructor as an allocation constructor (protected only when
-/// the owner can be derived), a static awaitable factory and an initializer, and refuses with MIST0627 the positions whose call shape,
-/// storage or evaluation order it cannot preserve. Each refusal is paired with its nearest admission.
+/// A suspending constructor is emitted as an allocation constructor, a static awaitable factory and an initializer, and
+/// MIST0627 refuses the positions whose call shape, storage or evaluation order those cannot preserve. Each refusal
+/// is paired with its nearest admission.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AsyncConstructorEmissionDecisionTests

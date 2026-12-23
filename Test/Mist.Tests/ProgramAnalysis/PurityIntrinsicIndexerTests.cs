@@ -11,10 +11,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Tier 2: PurityJudge's element read over an intrinsic indexer, judged through PurityAnalyzer on hand-built bodies.
-// The binder records no indexer on such an index, so the promise is the one the receiver's type declares (purity
-// Requirements 9.1 to 9.3): `String` declares its indexer pure, and an indexer that does not leaves the element read
-// to the storage rule and MIST0138.
+// The binder records no indexer on an intrinsic index, so the promise is the one the receiver's type declares (purity
+// Requirements 9.1 to 9.3). An indexer that is not pure leaves the element read to the storage rule and MIST0138.
 [Trait("Tier", "2")]
 public sealed class PurityIntrinsicIndexerTests
 {

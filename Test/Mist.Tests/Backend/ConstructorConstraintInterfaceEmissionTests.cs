@@ -1,6 +1,5 @@
-// the parameterized constructor constraint lowering when the signature names a type
-// parameter. Asserted on the emitted text, since an interface that spells a parameter no scope binds, or a
-// closing type that lists one interface or factory twice, fails only in Roslyn.
+// Asserted on the emitted text, since an interface that spells a parameter no scope binds, or a closing type
+// that lists one interface or factory twice, fails only in Roslyn.
 
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;

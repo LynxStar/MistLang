@@ -1,4 +1,4 @@
-// Tier 1: which call and creation forms carry a sequence's known length, each beside the nearest form that must not.
+// Each call or creation form that carries a sequence's known length sits beside the nearest form that must not.
 
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;

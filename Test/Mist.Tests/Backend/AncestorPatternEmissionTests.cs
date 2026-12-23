@@ -13,9 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// What a test against a struct the value's own struct inherits emits in each pattern position: the value held at its own
-/// type and a converted copy tested beside the pattern, in an <c>is</c>, a switch arm, a conjunction and a tuple's element
-/// (struct-inheritance Requirement 4).
+/// A test against a struct the value's own struct inherits emits the value held at its own type and a converted copy tested
+/// beside the pattern (struct-inheritance Requirement 4).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AncestorPatternEmissionTests

@@ -1,4 +1,4 @@
-// Tier 1: whether a constant can be compared with a value of a type, asked of a declared predicate exactly as a body pattern asks it.
+// Whether a constant can be compared with a value of a type, asked of a declared predicate exactly as a body pattern asks it.
 
 using Mist.Generated;
 using Mist.ProgramAnalysis;

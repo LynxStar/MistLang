@@ -93,9 +93,8 @@ public sealed class EnumVariantIdentityTests
 
     /// <summary>
     /// Two variants of Corner hold equal values, because Discarding keeps nothing it is constructed
-    /// with. Reading the value to pick a name answers First for both, which is the whole defect this
-    /// pins -- and it is invisible unless a base type throws its arguments away, since Mist otherwise
-    /// refuses two variants with the same value outright.
+    /// with, so reading the value to pick a name answers First for both. Only such a base type
+    /// allows it: Mist otherwise refuses two variants with the same value.
     /// </summary>
     [Fact]
     public void NamingNeverConsultsTheValue()

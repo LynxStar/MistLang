@@ -7,8 +7,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A moving payload test over a fresh Result evaluates the Result its handoff holds, so the holder's flag,
-/// set by that evaluation, must not guard it: a guard read first short-circuits the call it is set by.
+/// A moving payload test over a fresh Result evaluates the Result its handoff holds, which sets the holder's flag, so a
+/// guard reading that flag first short-circuits the call it is set by.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class FreshPayloadHolderDecisionTests

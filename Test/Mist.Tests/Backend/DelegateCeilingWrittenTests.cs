@@ -16,9 +16,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.Tests.Backend;
 
 // The walk that refuses a function written past the ceiling before anything is emitted (variadics
-// Requirement 16.2), over every place a model can write a type: each kind of member signature, an alias or
-// newtype, an extension block, and a body's locals, local functions and expressions. One refusal per member,
-// at that member's own declaration, under an identity that tells the members apart.
+// Requirement 16.2), over every place a model can write a type.
 [Trait("Tier", "2")]
 public sealed class DelegateCeilingWrittenTests
 {

@@ -9,10 +9,6 @@ using static Mist.Tests.Helpers.OwnedSlotFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// The decisions a slot borrow rests on (ownership-v3 Requirement 7.3 to 7.6): which arguments are slot borrows and whether
-/// <c>ref</c> was written before them, and that a location's declared type is the parameter's exactly.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotBorrowDecisionTests
 {

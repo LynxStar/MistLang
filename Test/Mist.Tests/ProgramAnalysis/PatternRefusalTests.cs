@@ -1,5 +1,3 @@
-// Tier 1 decisions and Tier 2 walks distinguish impossible tests from indeterminate inputs.
-
 using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;

@@ -55,7 +55,7 @@ internal static class MethodEmitter
         {
             Accessibility = closing is null ? StructAccessibility.Of(declared.Accessibility, self, method) : Accessibility.Public,
         };
-        if(closing is null && copy is not null)
+        if(copy is not null)
         {
             declared = declared with { Accessibility = UnionSpecialization.CopyAccessibility(method, self, declared.Accessibility) };
         }
@@ -195,7 +195,7 @@ internal static class MethodEmitter
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
         var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
-        if(hidden is null && UnionSpecialization.CopyOf(method) is not null)
+        if(UnionSpecialization.CopyOf(method) is not null)
         {
             accessibility = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, accessibility);
         }

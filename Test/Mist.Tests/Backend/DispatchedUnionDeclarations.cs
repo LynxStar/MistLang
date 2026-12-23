@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -70,6 +71,19 @@ internal sealed class DispatchedUnionDeclarations
         return Run(contract, writesUnion: false, Returning(Literal(integer, 4L)));
     }
 
+    public Method Qualified(MemberType owner)
+    {
+        owner.BaseAbstractTypes.Add(Contract);
+        return Run(owner, writesUnion: true, Returning(Literal(integer, 6L)), closing: Contract);
+    }
+
+    public StructType DeclareStruct(string name)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, null) { Assembly = assembly, Modifiers = Public };
+        Register(type);
+        return type;
+    }
+
     public Method SecondSlotOfSibling(bool defaulted, bool framework = false)
     {
         var contract = new AbstractType("IOther", "Probe", null, null, null)
@@ -114,7 +128,7 @@ internal sealed class DispatchedUnionDeclarations
         return type;
     }
 
-    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false)
+    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false, IMistType? closing = null)
     {
         var parameter = new TypeParameter("T", 0, owner.Scope, null);
         var union = writesUnion ? built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]) : null;
@@ -122,6 +136,7 @@ internal sealed class DispatchedUnionDeclarations
         {
             DeclaringType = owner,
             Body = body,
+            ImplementedClosing = closing,
         };
         parameter.DeclaringMethod = method;
         method.TypeParametersList.Add(parameter);
@@ -129,7 +144,7 @@ internal sealed class DispatchedUnionDeclarations
         return method;
     }
 
-    private ClassType Declare(string name, Accessibility access)
+    public ClassType Declare(string name, Accessibility access)
     {
         var type = Class(name);
         type.Assembly = assembly;

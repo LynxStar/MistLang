@@ -81,6 +81,41 @@ public sealed class UnsupportedUnionPatternRefusalTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    public void AConstantOverAUnionElementOfATuple_IsRefusedOnceAtItsPattern()
+    {
+        var boolean = built.Type("Boolean");
+        var pair = new TupleType([union, boolean]);
+        var tuple = new TuplePattern(HandBuiltModel.Node(65, "tuple.mist"),
+            [Constant(), new CatchAllPattern(HandBuiltModel.Node(80), boolean, null)], pair, null, null);
+        var arm = new SwitchArm(HandBuiltModel.Node(60, "arm.mist"), tuple, null, Number(1));
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitArmHead(arm, pair, null, writer, diagnostics);
+
+        AssertRefusedOnceAt(diagnostics, "pattern.mist", 70);
+    }
+
+    [Fact]
+    public void AConstantBesideATestOfAnUnknownElementForTheUnion_IsUnrefused()
+    {
+        var pair = new TupleType([UnknownType.Instance, built.Type("Boolean")]);
+        var tested = new TypeTestPattern(HandBuiltModel.Node(90, "operand.mist"), union, null);
+        var tuple = new TuplePattern(HandBuiltModel.Node(65, "tuple.mist"),
+            [new ConjunctionPattern(HandBuiltModel.Node(66), union, [tested, Constant()]), new CatchAllPattern(HandBuiltModel.Node(80), built.Type("Boolean"), null)],
+            pair, null, null);
+        var test = new IsPatternExpression(HandBuiltModel.Node(40, "narrow.mist"),
+            new LocalReferenceExpression(HandBuiltModel.Node(20), new LocalVariable("x", pair)), tuple, built.Type("Boolean"));
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitExpression(test, new CSharpWriter(), diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private ComparisonPattern Constant()
     {
         return new ComparisonPattern(HandBuiltModel.Node(70, "pattern.mist"), union, ComparisonKind.Equal, Number(3));

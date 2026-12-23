@@ -1,4 +1,3 @@
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -27,7 +26,7 @@ internal static class YieldedReads
             BinaryExpression { Operator: { } called } => Yields(called.Modifiers),
             UnaryExpression { Operator: { } called } => Yields(called.Modifiers),
             IndexExpression { Slice.Method: { } sliced } => Yields(sliced.Modifiers),
-            IndexExpression index when (index.Slice?.Indexer ?? index.Indexer ?? index.FromEnd?.Indexer) is { } indexer
+            IndexExpression index when(index.Slice?.Indexer ?? index.Indexer ?? index.FromEnd?.Indexer) is { } indexer
                 => Yields(indexer.Modifiers) && Makes(indexer.Getter, indexer.DeclaringType, entered),
             _ when PropertyOf(read) is { } property => Yields(property.Modifiers) && Makes(property.Getter, property.DeclaringType, entered),
             _ => false,

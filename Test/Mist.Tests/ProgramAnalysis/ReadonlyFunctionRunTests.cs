@@ -226,7 +226,7 @@ public sealed class ReadonlyFunctionRunTests
             "named, then saved by a lambda" => [Let(go, Lambda(Let(second, Lambda(Clear(other))), Do(OnThis(save, Use(second))))), Run(Use(go))],
             "saved by a saved lambda" => [Do(OnThis(save, Lambda(saving)))],
             "offers the field" => [Let(go, Lambda(Do(OnThis(save, Lambda(With(Static(other), Do(Calling(change)))))))), Run(Use(go))],
-            "returned" => returned,
+            "returned" => [.. returned],
             "changes a local" => [Let(held, Static(other)), .. returned],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };

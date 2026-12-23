@@ -45,6 +45,7 @@ public sealed class CapturedTupleWriteTests
     [InlineData("an element of a new variable written each time round a loop", false)]
     [InlineData("an element lent after to a method that reads it", false)]
     [InlineData("a function that writes an element called before", false)]
+    [InlineData("a function that writes an element called before and declared after", false)]
     [InlineData("a field of an object it holds written after", false)]
     [InlineData("nothing written", false)]
     public void APureLambdaReadsACapturedTupleOnlyWhenNothingCanWriteItAfterTheCapture(string form, bool refused)
@@ -84,6 +85,64 @@ public sealed class CapturedTupleWriteTests
         Assert.Equal(refused ? ["MIST0142"] : [], findings.Select(finding => finding.Number.Value));
     }
 
+    [Theory]
+    [InlineData("declared before the write and called after it", false)]
+    [InlineData("called before and after the write", true)]
+    [InlineData("writes before it captures and is called once", false)]
+    [InlineData("writes before it captures and is called twice", true)]
+    [InlineData("writes before it captures and is called in a loop", true)]
+    [InlineData("writes before it captures and is called by another function once", false)]
+    [InlineData("writes after it captures", true)]
+    public void ALocalFunctionCapturesTheTupleEachTimeItRuns(string form, bool refused)
+    {
+        var declared = new LocalDeclarationStatement(tuple, new DefaultExpression(HandBuiltModel.Node(), tuple.Type));
+        var capture = new ExpressionStatement(PureLambda(Name(tuple), tuple.Type));
+        Statement[] body = form switch
+        {
+            _ when form.StartsWith("writes before", StringComparison.Ordinal) => [Write(), capture],
+            "writes after it captures" => [capture, Write()],
+            _ => [capture],
+        };
+        var capturing = new Method("W", model.Type("Void"), [], default) { Body = HandBuiltModel.Block(body) };
+        var outer = new Method("O", model.Type("Void"), [], default) { Body = HandBuiltModel.Block(Call(capturing)) };
+        Statement[] around = form switch
+        {
+            "declared before the write and called after it" => [Write(), Call(capturing)],
+            "called before and after the write" => [Call(capturing), Write(), Call(capturing)],
+            "writes before it captures and is called twice" => [Call(capturing), Call(capturing)],
+            "writes before it captures and is called in a loop" =>
+                [new WhileStatement(Name(new LocalVariable("again", model.Type("Boolean"))), HandBuiltModel.Block(Call(capturing)))],
+            "writes before it captures and is called by another function once" => [new LocalFunctionStatement(outer, []), Call(outer)],
+            _ => [Call(capturing)],
+        };
+
+        var findings = model.Analyze(new PurityAnalyzer(), HandBuiltModel.Block([declared, new LocalFunctionStatement(capturing, []), .. around]), [bag, host]);
+
+        Assert.Equal(refused ? ["MIST0138"] : [], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReadInsideNestedPureLambdasIsReportedOnce(bool reassigned)
+    {
+        var inner = PureLambda(Name(tuple), tuple.Type);
+        var middle = PureLambda(inner, inner.Type);
+        var declared = new LocalDeclarationStatement(tuple, new DefaultExpression(HandBuiltModel.Node(), tuple.Type));
+        var whole = new ExpressionStatement(
+            new AssignmentExpression(HandBuiltModel.Node(), Name(tuple), new DefaultExpression(HandBuiltModel.Node(), tuple.Type), tuple.Type));
+
+        var findings = model.Analyze(
+            new PurityAnalyzer(), HandBuiltModel.Block([declared, new ExpressionStatement(PureLambda(middle, middle.Type)), .. reassigned ? [whole] : Array.Empty<Statement>(), Write()]), [bag, host]);
+
+        Assert.Equal("MIST0138", Assert.Single(findings).Number.Value);
+    }
+
+    private LambdaExpression PureLambda(Expression result, IMistType type)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, model.Interner.GetOrCreateFunctionType([], type, isPure: true));
+    }
+
     private Statement[] Around(string form, Statement capture)
     {
         var declared = new LocalDeclarationStatement(tuple, new DefaultExpression(HandBuiltModel.Node(), tuple.Type));
@@ -105,6 +164,7 @@ public sealed class CapturedTupleWriteTests
             "an element of a new variable written each time round a loop" => [new WhileStatement(Name(again), HandBuiltModel.Block(declared, Write(), capture))],
             "an element lent after to a method that reads it" => [declared, capture, Lend(writes: false)],
             "a function that writes an element called before" => [declared, new LocalFunctionStatement(writer, []), Call(writer), capture],
+            "a function that writes an element called before and declared after" => [declared, Call(writer), capture, new LocalFunctionStatement(writer, [])],
             "a field of an object it holds written after" => [declared, capture, Set(Access(Element(1), count))],
             "nothing written" => [declared, capture, new ExpressionStatement(Element(0))],
             _ => throw new ArgumentOutOfRangeException(nameof(form)),

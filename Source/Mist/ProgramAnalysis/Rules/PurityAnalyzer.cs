@@ -31,6 +31,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         private readonly Dictionary<(object Scope, ScopeKind Kind), Origins> origins = [];
         private readonly Dictionary<object, object> enclosingOf = new(ReferenceEqualityComparer.Instance);
         private readonly List<object> closures = [];
+        private readonly List<(object Closure, ScopeDescription Scope, IReadOnlySet<object> Refused)> pureClosures = [];
+        private readonly HashSet<object> reported = new(ReferenceEqualityComparer.Instance);
 
         public void Run()
         {
@@ -55,6 +57,12 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             foreach(var closure in closures)
             {
                 JudgeClosure(closure);
+            }
+
+            foreach(var (closure, scope, refused) in pureClosures)
+            {
+                Report(CapturedTupleWrites.Of(closure, ScopesAround(closure)).Where(read => !refused.Contains(read) && reported.Add(read))
+                    .Select(read => PurityJudge.CaptureChanges(read, scope)));
             }
 
             foreach(var reference in context.Nodes.OfType<FunctionReferenceExpression>())
@@ -223,9 +231,9 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
             if(kind is ScopeKind.Pure)
             {
-                var refused = findings.SelectMany(finding => finding.About).SelectMany(BodyWalker.DescendantsAndSelf).ToHashSet(ReferenceEqualityComparer.Instance);
-                Report(CapturedTupleWrites.Of(closure, ScopesAround(closure)).Where(read => !refused.Contains(read))
-                    .Select(read => PurityJudge.CaptureChanges(read, scope)));
+                var about = findings.SelectMany(finding => finding.About).ToList();
+                reported.UnionWith(about);
+                pureClosures.Add((closure, scope, about.SelectMany(BodyWalker.DescendantsAndSelf).ToHashSet(ReferenceEqualityComparer.Instance)));
             }
         }
 

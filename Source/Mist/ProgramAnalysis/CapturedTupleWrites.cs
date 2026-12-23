@@ -76,15 +76,31 @@ internal static class CapturedTupleWrites
             return false;
         }
 
-        var steps = FlowGraphs.Shared.GraphOf(body).Blocks
-            .SelectMany(block => block.Steps.Select((step, at) => (Block: block, At: at, step.Node, step.Kind)))
-            .Where(step => step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run).ToList();
-        var captures = steps.Where(step => isCapture(step.Node) || runs.Of(step.Node).Any(isCapture)).ToList();
-        var writing = steps.Where(step => writes.Contains(step.Node) || runs.Of(step.Node).Any(writes.Contains)).ToList();
+        var ordered = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        return follows(body);
 
-        return captures.Exists(capture => writing.Exists(write => ReferenceEquals(write.Node, capture.Node)
-            || Reaches(capture.Block, capture.At, write.Node, local)
-            || (Runs.IsKept(write.Node) && Reaches(write.Block, write.At, capture.Node, local))));
+        bool follows(object run)
+        {
+            if(!ordered.Add(run))
+            {
+                return false;
+            }
+
+            var steps = FlowGraphs.Shared.GraphOf(run).Blocks
+                .SelectMany(block => block.Steps.Select((step, at) => (Block: block, At: at, step.Node, step.Kind)))
+                .Where(step => step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not LocalFunctionStatement).ToList();
+            var captures = steps.Where(step => isCapture(step.Node) || runs.Of(step.Node).Any(isCapture)).ToList();
+            var writing = steps.Where(step => writes.Contains(step.Node) || runs.Of(step.Node).Any(writes.Contains)).ToList();
+
+            return captures.Exists(capture => writing.Exists(write => (ReferenceEquals(write.Node, capture.Node) && followsInside(write.Node))
+                || Reaches(capture.Block, capture.At, write.Node, local)
+                || (Runs.IsKept(write.Node) && Reaches(write.Block, write.At, capture.Node, local))));
+        }
+
+        bool followsInside(object node)
+        {
+            return writes.Contains(node) || isCapture(node) || runs.RunOnceBy(node) is not { } entered || follows(entered);
+        }
 
         bool isCapture(object node)
         {
@@ -174,6 +190,11 @@ internal static class CapturedTupleWrites
         public static bool IsKept(object node)
         {
             return node is LambdaExpression or AsyncBlockExpression or FunctionReferenceExpression || Entered(node) is { Modifiers.IsAsync: true };
+        }
+
+        public object? RunOnceBy(object node)
+        {
+            return node is InvocationExpression or AsyncBlockExpression ? BodyRunBy(node) : null;
         }
 
         private object? BodyRunBy(object node)

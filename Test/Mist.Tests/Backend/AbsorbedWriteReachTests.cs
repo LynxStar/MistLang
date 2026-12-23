@@ -42,7 +42,7 @@ public sealed class AbsorbedWriteReachTests
     [InlineData("postfix", "return other.Level++;", "__Absorbed_Probe_Account_get_Level(other)")]
     [InlineData("coalescing", "return other.Spare ??= this.Open;", "__Absorbed_Probe_Account_get_Spare(other) ??")]
     [InlineData("initializer", "Level = this.Open", "__Absorbed_Probe_Account_set_Level(__t, __v), (int)(this.Open))")]
-    [InlineData("conditional", "maybe?.Tell(this.Open);", "if (maybe is { } ")]
+    [InlineData("conditional", "[0].Tell(this.Open);", "if (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } ")]
     public void AnAbsorbedWrite_KeepsAnOperandReadFromThisOutsideEveryLambda(string form, string written, string expected)
     {
         var write = Write(form);

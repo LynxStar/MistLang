@@ -5,7 +5,9 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
@@ -50,6 +52,25 @@ internal static class Comparability
             MemberAccessExpression { Type: EnumType } => true,
             _ => false,
         };
+    }
+
+    public static bool IsReadAtRunTime(Expression bound)
+    {
+        return BodyWalker.DescendantsAndSelf(bound).Any(part => part switch
+        {
+            LocalReferenceExpression or ThisExpression or InvocationExpression or NewExpression
+                or PropertyReferenceExpression or BackingFieldReferenceExpression or ExtensionPropertyAccessExpression => true,
+            MemberAccessExpression { Member: PropertyResult or ExtensionPropertyResult } => true,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => IsStoredAtRunTime(field),
+            FieldReferenceExpression { Field: var field } => IsStoredAtRunTime(field),
+            _ => false,
+        });
+    }
+
+    private static bool IsStoredAtRunTime(Field field)
+    {
+        return !field.Modifiers.IsClrProjected
+            || (field.Initializer is null && field.Type is not EnumType && field.Type.FullyQualifiedName != WellKnownTypes.Decimal.FullyQualifiedName);
     }
 
     public static bool HoldsConstant(IMistType input, Expression bound, TypeInterner? interner)

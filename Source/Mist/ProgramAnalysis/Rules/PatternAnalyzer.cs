@@ -330,6 +330,12 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     private static MistDiagnostic? OptionalFinding(ComparisonPattern comparison, IMistType held, TypeInterner interner)
     {
         var orders = comparison.Kind != ComparisonKind.Equal;
+
+        if(orders && !ReadsItsValue(held) && Comparability.IsReadAtRunTime(comparison.Bound))
+        {
+            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+        }
+
         var meets = Comparability.MayReach(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
         if(meets && !(orders && Comparability.IsUnordered(held)))
@@ -338,6 +344,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
 
         return orders && !Comparability.Supports(held) ? ProgramAnalysisDiagnostics.PatternNotComparable : ProgramAnalysisDiagnostics.PatternConstantMismatch;
+    }
+
+    private static bool ReadsItsValue(IMistType held)
+    {
+        return held is UnionType || Requirement.Unrefined(held) is EnumType { Assembly.HasMistSource: true };
     }
 
     private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)

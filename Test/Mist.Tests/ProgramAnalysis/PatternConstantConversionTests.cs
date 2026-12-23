@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -111,6 +113,72 @@ public sealed class PatternConstantConversionTests
         var optional = new UnionType([HandBuiltModel.Enum("Color", h.Built.Type(underlying)), h.Built.Type("Void")]);
 
         Assert.Equal(expected, Finding(optional, ComparisonKind.Equal, h.Literal(value)));
+    }
+
+    [Theory]
+    [InlineData("local", "MIST0198")]
+    [InlineData("negated-local", "MIST0198")]
+    [InlineData("call", "MIST0198")]
+    [InlineData("property", "MIST0198")]
+    [InlineData("mist-field", "MIST0198")]
+    [InlineData("clr-field", "MIST0198")]
+    [InlineData("clr-constant", null)]
+    [InlineData("negated-clr-constant", null)]
+    public void ARelationalBoundReadAtRunTimeIsNoConstantOfAnOptional(string shape, string? expected)
+    {
+        var bound = Bound(shape);
+
+        Assert.Equal(expected, Finding(Optional("Int32"), ComparisonKind.LessThan, bound));
+    }
+
+    [Fact]
+    public void AnOptionalMistEnumIsOrderedAgainstALocal()
+    {
+        var color = HandBuiltModel.Enum("Color", h.Int);
+        color.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var optional = new UnionType([color, h.Built.Type("Void")]);
+
+        Assert.Null(Finding(optional, ComparisonKind.LessThan, HandBuiltRefinements.Local(color)));
+    }
+
+    private Expression Bound(string shape)
+    {
+        var type = h.Built.Type("Limits");
+        var method = new Method("Max", h.Int, [], default);
+
+        return shape switch
+        {
+            "local" => HandBuiltRefinements.Local(h.Int),
+            "negated-local" => Negated(HandBuiltRefinements.Local(h.Int)),
+            "call" => new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], h.Int, method, []),
+            "property" => Read(new PropertyResult(new Property("Max", h.Int, default) { DeclaringType = type }, type, [])),
+            "mist-field" => Read(Stored(isClrProjected: false, h.Literal(9))),
+            "clr-field" => Read(Stored(isClrProjected: true, null)),
+            "clr-constant" => Read(Stored(isClrProjected: true, h.Literal(9))),
+            "negated-clr-constant" => Negated(Read(Stored(isClrProjected: true, h.Literal(9)))),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+    }
+
+    private FieldResult Stored(bool isClrProjected, Expression? initializer)
+    {
+        var type = h.Built.Type("Limits");
+        var field = new Field("Max", h.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsClrProjected = isClrProjected })
+        {
+            DeclaringType = type,
+            Initializer = initializer,
+        };
+        return new FieldResult(field, type, []);
+    }
+
+    private MemberAccessExpression Read(LookupResult member)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), h.Built.Type("Limits")), "Max", h.Int, member: member);
+    }
+
+    private UnaryExpression Negated(Expression operand)
+    {
+        return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, operand, h.Int);
     }
 
     private IEnumerable<string?> Findings(string held, string constant, object value)

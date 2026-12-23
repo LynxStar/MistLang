@@ -562,6 +562,45 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal(expected, writer.ToString().ReplaceLineEndings("\n").Trim());
     }
 
+    [Theory]
+    [InlineData("ref before the await", true)]
+    [InlineData("ref readonly before the await", true)]
+    [InlineData("field by ref before the await", true)]
+    [InlineData("constructor argument before the await", true)]
+    [InlineData("ref before an await that runs ahead", true)]
+    [InlineData("ref after the await", false)]
+    [InlineData("by value before the await", false)]
+    [InlineData("ref with nothing awaited", false)]
+    public void AReturnedReferenceIsNotLentAcrossALaterAwaitedArgument(string form, bool refused)
+    {
+        var field = FieldOfReturned(HandBuiltModel.Struct("Pair"));
+        var box = new MemberAccessExpression(HandBuiltModel.Node(), Ref(f.Local("box", f.Box)), "Count", f.Int32);
+        var count = new Method("Count", f.Int32, [], new MemberModifiers { IsRef = true }) { DeclaringType = f.Box };
+        Expression lent = form.StartsWith("field") ? field : new InvocationExpression(HandBuiltModel.Node(37), box, [], f.Int32, count, []);
+        var isReadonly = form.StartsWith("ref readonly");
+        var slot = new Parameter("slot", f.Int32, form.StartsWith("by value") ? default
+            : new ParameterModifier(isReadonly, true, default, isReadonly ? ByRefDirection.In : ByRefDirection.Ref));
+        var unit = new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() };
+        IMistType awaited = form.EndsWith("runs ahead") ? unit : f.Int32;
+        var other = new Parameter("other", awaited);
+        Expression pending = form.EndsWith("nothing awaited") ? HandBuiltModel.Literal(f.Int32, 5L) : Drop(f.Local("pending", f.ValueTaskOf(awaited)));
+        var isLast = form.StartsWith("ref after");
+        List<Parameter> parameters = isLast ? [other, slot] : [slot, other];
+        List<Expression> arguments = isLast ? [pending, lent] : [lent, pending];
+        var put = new Method("Put", f.Int32, parameters, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression call = form.StartsWith("constructor")
+            ? new NewExpression(HandBuiltModel.Node(), f.Box, arguments, new Constructor("Box", f.Box, parameters, default) { DeclaringType = f.Box }, [], [])
+            : f.Call(put, [.. arguments]);
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(call, "return ", new CSharpWriter(), diagnostics);
+
+        var findings = diagnostics.ToImmutableArray();
+        Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
     private MemberAccessExpression FieldOfReturned(MemberType holder)
     {
         var node = HandBuiltModel.Node();

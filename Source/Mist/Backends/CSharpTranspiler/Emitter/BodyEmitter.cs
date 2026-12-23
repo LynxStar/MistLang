@@ -966,6 +966,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedArgument(expression, diagnostics);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {

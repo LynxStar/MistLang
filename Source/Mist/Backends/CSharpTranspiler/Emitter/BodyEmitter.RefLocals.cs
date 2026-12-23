@@ -123,6 +123,14 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static void RefuseSuspendedArgument(Expression expression, DiagnosticBag diagnostics)
+    {
+        if(!blockingAwaits && UnitHoisting.LentBeforeAwait(expression) is { } lent && !UnitHoisting.IsRefused(lent.Location))
+        {
+            RefuseLateLocation(lent, diagnostics);
+        }
+    }
+
     private static void RefuseLateLocation(UnitHoisting.LateLocation late, DiagnosticBag diagnostics)
     {
         diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, late.Location.Node, null, new NameValue(late.Name),

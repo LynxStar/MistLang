@@ -400,6 +400,13 @@ internal static partial class TypeEmitter
                     continue;
                 }
 
+                if(inherited.Unreached)
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitUnreachedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    continue;
+                }
+
                 foreach(var arguments in UnionSpecialization.RestatedCopies(inherited.Method, inherited.Explicit ? inherited.Method.DeclaringType! : type))
                 {
                     using var copy = Copying(inherited.Method, answer: null, arguments);

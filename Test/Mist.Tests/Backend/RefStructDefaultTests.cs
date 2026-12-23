@@ -1,5 +1,8 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -40,6 +43,64 @@ public sealed class RefStructDefaultTests
 
         Assert.Equal([first, second], restated.Select(entry => entry.Closing));
         Assert.All(restated, entry => Assert.True(entry is { GeneratedName: not null, AnswersClosing: true }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAsyncDefaultHiddenByARefStructsOwnMemberIsCopiedOnlyWhereAnotherDefaultCallsIt(bool called)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var contract = fragment.Abstract("IGo");
+        var hidden = Hidden(fragment, contract);
+        if(called)
+        {
+            var node = HandBuiltModel.Node();
+            contract.MethodsList.Add(new Method("Again", integer, [], DeclarationFragments.Public)
+            {
+                DeclaringType = contract,
+                Body = HandBuiltModel.Block(LifetimeFragments.Run(
+                    new InvocationExpression(node, new MethodReferenceExpression(node, hidden), [], hidden.ReturnType, hidden, []))),
+            });
+        }
+
+        var structure = Structure(isRef: true, contract);
+        _ = DeclarationFragments.Method(structure, "Go", integer);
+
+        var answer = Assert.Single(DefaultMemberDuplication.For(structure, structure.MethodsList), entry => ReferenceEquals(entry.Method, hidden));
+
+        Assert.Equal(called, answer is { GeneratedName: not null, AnswersClosing: true });
+        Assert.Equal(!called, answer.Unreached);
+    }
+
+    [Fact]
+    public void AnAsyncDefaultHiddenByARefStructsOwnMemberIsAnsweredWithAThrow()
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var contract = fragment.Abstract("IGo");
+        _ = Hidden(fragment, contract);
+        var structure = Structure(isRef: true, contract);
+        _ = DeclarationFragments.Method(structure, "Go", integer);
+        var writer = new CSharpWriter();
+
+        TypeEmitter.EmitTypeBody(structure, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+
+        Assert.Matches(@"Task<int> \S*IGo\.Go\(\) => throw new System\.Diagnostics\.UnreachableException\(\);", writer.ToString());
+    }
+
+    private static Method Hidden(DeclarationFragments fragment, AbstractType contract)
+    {
+        var integer = fragment.Built.Type("Int32");
+        var returned = new ConstructedType(fragment.Built.Type("Task<>"), [integer]);
+        var method = new Method("Go", returned, [], DeclarationFragments.Public with { IsAsync = true })
+        {
+            DeclaringType = contract,
+            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer)),
+        };
+        contract.MethodsList.Add(method);
+        return method;
     }
 
     private static StructType Structure(bool isRef, params MistType[] contracts)

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -126,6 +127,13 @@ internal static partial class TypeEmitter
                 writer.WriteLine($"this = ({EmitTypeName(owner)}){receiver};");
             }
         }
+    }
+
+    private static void EmitUnreachedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
     }
 
     internal static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)

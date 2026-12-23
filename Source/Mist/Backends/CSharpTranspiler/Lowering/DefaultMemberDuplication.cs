@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,6 +39,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// (<see cref="OverloadedAhead"/>), a call keeps that name and C# picks the overload if it takes the arguments, as it does
 /// for a class: the copy written beside it has a lower priority, and is not public so that it cannot implement the interface.
 /// </para>
+/// <para>
+/// C# never runs an interface's body for a ref struct, so each default one takes answers its closing. No Mist value holds a
+/// ref struct as an abstract, so an async default that the struct's own member hides is never run, and answers with a throw.
+/// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
 {
@@ -53,12 +58,12 @@ internal static class DefaultMemberDuplication
     {
         var restated = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
+        var isRefStruct = type is StructType { IsRef: true };
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var inheritedMethods = type is ClassType
             ? fillers.Where(filler => filler.Method is { ImplementedClosing: null } method && !ReferenceEquals(method.DeclaringType, type)).ToList()
             : [];
-        var isRefStruct = type is StructType { IsRef: true };
         var seen = new List<IMistType>();
         var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.WithWithheld(type), interner: null)
             .Select(entry => (entry, ThroughWith: false));
@@ -170,8 +175,17 @@ internal static class DefaultMemberDuplication
                     restated.Add(new RestatedDefault(method, path, closing,
                         GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: hidesObjectMember || isRefStruct));
                 }
-                else if(!ClaimsRestatement(type, method, substitution, declared, restated)
-                    && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
+                else if(ClaimsRestatement(type, method, substitution, declared, restated))
+                {
+                    if(isRefStruct && !AnswersInterface(type, closing, method, substitution, declared, restated))
+                    {
+                        restated.Add(method.Modifiers.IsAsync && IsUnreached(type, method, substitution, declared)
+                            ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)
+                            : new RestatedDefault(method, path, closing,
+                                GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: true));
+                    }
+                }
+                else if(!inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
                         && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
                 {
                     restated.Add(new RestatedDefault(method, path, closing));
@@ -245,6 +259,17 @@ internal static class DefaultMemberDuplication
         {
             return TypeNameEmitter.Emit(SlotLift.Base(each, type) ?? each);
         }
+    }
+
+    private static bool IsUnreached(ConcreteType type, Method method, TypeSubstitution substitution, IReadOnlyList<Method> declared)
+    {
+        return ClaimsRestatement(type, method, substitution, declared, [])
+            && !AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+                .Select(entry => (entry.Type as ConstructedType)?.Definition ?? entry.Type).OfType<AbstractType>()
+                .SelectMany(reached => reached.MethodsList).Where(other => other.Body is not null && !ReferenceEquals(other, method))
+                .SelectMany(other => BodyWalker.DescendantsAndSelf(other.Body!))
+                .Any(node => (node is InvocationExpression { Method: { } called } && ReferenceEquals(called.SourceDeclaration ?? called, method))
+                    || (node is FunctionReferenceExpression { Method: { } named } && ReferenceEquals(named.SourceDeclaration ?? named, method)));
     }
 
     private static bool ClaimsRestatement(
@@ -419,4 +444,4 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false, bool Forwarded = false);
+    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false, bool Forwarded = false, bool Unreached = false);

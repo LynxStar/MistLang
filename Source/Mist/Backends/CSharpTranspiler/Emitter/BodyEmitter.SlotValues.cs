@@ -380,6 +380,7 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
+        using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
         return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
     }
 

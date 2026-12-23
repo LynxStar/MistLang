@@ -42,6 +42,8 @@ internal sealed class SlotReach : IDisposable
     private readonly IReadOnlyList<(IMistType Passed, string Source)> defaults;
     private readonly bool every;
     private readonly string site;
+    private readonly Dictionary<TypeParameter, List<TypeParameter>> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TypeParameter> left = new(ReferenceEqualityComparer.Instance);
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -178,7 +180,40 @@ internal sealed class SlotReach : IDisposable
 
     public static bool IsOutOfReach(TypeParameter slot)
     {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.left.Contains(slot))
+            {
+                return true;
+            }
+        }
+
         return Finds(slot, out var source) && source is null;
+    }
+
+    /// <summary>
+    /// A bare nested type passed to a copy reads the same slot as one the copy's own body names, and only the
+    /// parameter it was passed through tells them apart, so this takes the type as written, before it is closed.
+    /// </summary>
+    public static IDisposable? OfPassed(IMistType written)
+    {
+        var slots = new List<TypeParameter>();
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.passed.Count > 0)
+            {
+                slots.AddRange(TypeParameterReach.Collect(written).SelectMany(parameter => reach.passed.GetValueOrDefault(parameter) ?? []));
+            }
+        }
+
+        if(slots.Count == 0)
+        {
+            return null;
+        }
+
+        var leaving = new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a type passed to a copy");
+        leaving.left.UnionWith(slots);
+        return leaving;
     }
 
     private static bool Finds(TypeParameter slot, out string? source)
@@ -451,7 +486,7 @@ internal sealed class SlotReach : IDisposable
             $"the copy of '{MistType.StripArity(instance.Definition.Name)}' emitted for '{TypeDisplay.Mist(instance)}', which is one C# type for every value of it standing in its type arguments");
     }
 
-    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments, Method? answer = null)
     {
         var name = MistType.StripArity(method.Name);
 
@@ -459,15 +494,17 @@ internal sealed class SlotReach : IDisposable
             arguments, UnionSpecialization.ParametersOf(method),
             [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(UnionSpecialization.ParametersOf(method))],
             UnionSpecialization.Closing(method, arguments),
-            $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
+            $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments",
+            answer?.TypeParametersList);
     }
 
     private static (TypeSubstitution, IDisposable?) OfSpecialized(
         IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own, IReadOnlyList<TypeParameter> bodySlots,
-        TypeSubstitution substitution, string site)
+        TypeSubstitution substitution, string site, IReadOnlyList<TypeParameter>? answering = null)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
+        var passed = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -487,9 +524,20 @@ internal sealed class SlotReach : IDisposable
                 }
             }
 
-            foreach(var slot in SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !bodySlots.Contains(slot)))
+            var enclosing = SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !renamed.Bindings.ContainsKey(slot))
+                .ToLookup(bodySlots.Contains);
+            foreach(var slot in enclosing[false])
             {
                 sources[slot] = null;
+            }
+
+            if(enclosing[true].Any())
+            {
+                passed.Add((own[ordinal], [.. enclosing[true]]));
+                if(ordinal < answering?.Count)
+                {
+                    passed.Add((answering[ordinal], [.. enclosing[true]]));
+                }
             }
 
             var marked = renamed.Apply(argument, interner: null);
@@ -499,7 +547,18 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        return (substitution, sources.Count == 0 ? null : new SlotReach(sources, every: false, site));
+        if(sources.Count == 0 && passed.Count == 0)
+        {
+            return (substitution, null);
+        }
+
+        var copy = new SlotReach(sources, every: false, site);
+        foreach(var (parameter, slots) in passed)
+        {
+            copy.passed[parameter] = slots;
+        }
+
+        return (substitution, copy);
     }
 
     internal static string Owner(TypeParameter slot)

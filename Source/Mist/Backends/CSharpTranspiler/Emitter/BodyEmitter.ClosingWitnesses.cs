@@ -29,6 +29,7 @@ internal static partial class BodyEmitter
 
     internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null)
     {
+        using var leaving = SlotReach.OfPassed(argument);
         var closed = Unaliased(TypeNameEmitter.Closed(argument));
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
@@ -191,6 +192,7 @@ internal static partial class BodyEmitter
 
     internal static List<string> FactoryWitnesses(IMistType product)
     {
+        using var leaving = SlotReach.OfPassed(product);
         return Unaliased(TypeNameEmitter.Closed(product)) is ConstructedType constructed
             ? [.. ClosingWitnesses.Stored(constructed.Definition).Select(parameter => Witness(WitnessArgument(constructed, parameter), null, FactoryCapture))]
             : [.. ClosingWitnesses.Stored(product).Select(SlotReach.Read)];
@@ -258,7 +260,7 @@ internal static partial class BodyEmitter
     {
         var closed = Unaliased(TypeNameEmitter.Closed(type));
 
-        switch(SlotRoutes.Closing(closed) ?? closed)
+        switch(SlotSensitivity.WithEnclosing(closed))
         {
             case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
                 cursor.Spread(parameter);
@@ -507,7 +509,7 @@ internal static partial class BodyEmitter
         {
             var closed = Unaliased(TypeNameEmitter.Closed(type));
 
-            switch(SlotRoutes.Closing(closed) ?? closed)
+            switch(SlotSensitivity.WithEnclosing(closed))
             {
                 case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
                     Parts.Add(new WitnessPart(null, null, parameter));

@@ -26,7 +26,7 @@ internal static partial class BodyEmitter
     private static IEnumerable<SlotCapture> NestedCaptures(IMistType type)
     {
         return Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
-            ? constructed.TypeArguments.SelectMany(argument => (StructStamp.HeldByValue(Unaliased(TypeNameEmitter.Closed(argument))) is null ? [] : ClosingCaptures(argument))
+            ? constructed.TypeArguments.SelectMany(argument => (StructStamp.HoldsByValue(argument) ? ClosingCaptures(argument) : [])
                 .Concat(NestedCaptures(argument)))
             : [];
     }

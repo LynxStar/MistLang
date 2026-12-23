@@ -3087,9 +3087,11 @@ internal static partial class BodyEmitter
         // A creation with no semantic default witness calls the compatibility constructor, which still takes the
         // hidden slot values first.
         witnesses ??= [];
-        witnesses.InsertRange(0, constructionFactory is null && product is not TypeParameter
-            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
-            : []);
+        if(constructionFactory is null && product is not TypeParameter)
+        {
+            using var leaving = SlotReach.OfPassed(product);
+            witnesses.InsertRange(0, SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics));
+        }
 
         if(constructionFactory is null && OverloadNames.Marker(selected) is { } marker)
         {

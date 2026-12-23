@@ -33,7 +33,8 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).Concat(AbsorbedNames(model, bodies)).Concat(ReachedApart()).ToList())
+        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).Concat(FactoryExposures(model)).Concat(RestatedExposures(model)).Concat(RestatedBodies(model, methods, bodies))
+            .Concat(AbsorbedNames(model, bodies)).Concat(ReachedApart()).ToList())
         {
             Grant(type, widened);
         }
@@ -277,7 +278,7 @@ internal sealed partial class NestedUnionDependencies
         return types.Select(type => receiver.Apply(type, interner: null));
     }
 
-    private static IEnumerable<IMistType> NamedTypes(object node)
+    internal static IEnumerable<IMistType> NamedTypes(object node)
     {
         return node switch
         {

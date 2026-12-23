@@ -131,16 +131,22 @@ internal static class RefinementClosings
             _ => null,
         };
 
-        for(var owner = declaring as MemberType; owner is not null; owner = owner.DeclaringType as MemberType)
+        return UnknownSlots(declaring as MemberType, substitution).FirstOrDefault();
+    }
+
+    public static IEnumerable<TypeParameter> UnknownSlots(MemberType? declaring, TypeSubstitution substitution)
+    {
+        for(var owner = declaring; owner is not null; owner = owner.DeclaringType as MemberType)
         {
-            if(owner.TypeParametersList.Find(parameter => parameter is { IsDependent: true, IsPack: false }
-                && substitution.Apply(parameter, interner: null) is UnknownType or UnknownValueType) is { } slot)
+            foreach(var parameter in owner.TypeParametersList)
             {
-                return slot;
+                if(parameter is { IsDependent: true, IsPack: false }
+                    && substitution.Apply(parameter, interner: null) is UnknownType or (UnknownValueType and not RefinementArgument))
+                {
+                    yield return parameter;
+                }
             }
         }
-
-        return null;
     }
 
     private static TypeParameter? SlotRead(LookupResult member)

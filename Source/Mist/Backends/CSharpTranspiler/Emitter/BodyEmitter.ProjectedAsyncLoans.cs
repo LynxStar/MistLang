@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
             }
 
             var closed = TypeNameEmitter.Closed(target ?? parameter.Type);
-            if((LendingConvention.ByLocation(parameter) || ArgumentKeywords.BorrowsGenericUnion(parameter))
+            if((LendingConvention.ByLocation(parameter) || LendingConvention.BorrowsGenericUnion(parameter))
                 && OptionalUnion.InnerType(closed) is { } payload && TypeNameEmitter.IsValueKind(payload) && CanRestoreAsyncPayload(payload))
             {
                 return new AsyncLoanProjection(payload, IsOptional: true);

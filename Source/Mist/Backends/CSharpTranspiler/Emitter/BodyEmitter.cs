@@ -725,7 +725,7 @@ internal static partial class BodyEmitter
         }
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes);
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var slots = CallSlotArguments(invocation, diagnostics);
         var separator = afterReceiver ? ", " : "";
 
@@ -1281,6 +1281,9 @@ internal static partial class BodyEmitter
                 writer.Append($" ?? {demanded})");
                 break;
 
+            case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
@@ -1342,6 +1345,13 @@ internal static partial class BodyEmitter
                 writer.Append(NarrowArithmetic.Spell(
                     binary.Type,
                     $"{RenderOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
+                break;
+
+            case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null or { Modifiers.IsIntrinsic: true } } chain
+                when DynamicOperands.Is(chain.Left) || DynamicOperands.Is(chain.Right):
+                EmitCondition(chain.Left, GetPrecedence(chain.OperatorKind), writer, diagnostics);
+                writer.Append($" {MapBinaryOperator(chain.OperatorKind)} ");
+                EmitCondition(chain.Right, GetPrecedence(chain.OperatorKind) + 1, writer, diagnostics);
                 break;
 
             case BinaryExpression binary:
@@ -1533,6 +1543,11 @@ internal static partial class BodyEmitter
                 }
 
                 writer.Append(assignment.IsCoalescing ? " ??= " : " = ");
+                if(EmitTypedForBinder(assignment, writer, diagnostics))
+                {
+                    break;
+                }
+
                 EmitEntering(assignment.Value, assignment.IsCoalescing ? OptionalUnion.InnerType(assignment.Target.Type) ?? assignment.Target.Type : assignment.Target.Type, writer, diagnostics);
                 break;
 
@@ -1548,6 +1563,9 @@ internal static partial class BodyEmitter
 
             case IndexExpression elementAccess when Based(elementAccess) is var indexed && (indexed is not null || CountsByClosing(elementAccess)):
                 EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
+                break;
+
+            case IndexExpression when EmitRelayedAccess(expression, writer, diagnostics):
                 break;
 
             case IndexExpression elementAccess:
@@ -1681,7 +1699,7 @@ internal static partial class BodyEmitter
                     PackValues.Read(typeRef.ReferencedType)
                         ?? AbstractDispatch.CopiedSlot(typeRef.ReferencedType, diagnostics)
                         ?? DependentCarrierNames.ValueRead(typeRef.ReferencedType)
-                        ?? TypeNameEmitter.Emit(typeRef.ReferencedType));
+                        ?? TypeNameEmitter.EmitNamed(typeRef.ReferencedType));
                 break;
 
             case MethodReferenceExpression methodRef:
@@ -1970,6 +1988,7 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
+        UnknownLocationRelay? relay = null;
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
         var lendSelectedReceiver = LendsInPlace(invocation)
             && (invocation.Receiver is not MemberAccessExpression lent || !ContainsAwait(lent.Receiver) || LendsCalledReceiver(invocation));
@@ -2002,11 +2021,8 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
-        else if(invocation.Receiver is MemberAccessExpression lending
-            && UnknownLocationRelays.Name(invocation) is { } relay)
+        else if((relay = EmitRelayedCallee(invocation, lendSelectedReceiver, awaitFollows, writer, diagnostics)) is not null)
         {
-            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
-                lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression selectedCallee
             && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing) is { } selectedClosing)
@@ -2077,8 +2093,10 @@ internal static partial class BodyEmitter
         }
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
+            exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");
+        writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }
 
     private static void EmitAnonymousObject(
@@ -2512,7 +2530,10 @@ internal static partial class BodyEmitter
 
             case ConjunctionPattern conjunction:
                 EmitBindingLast(conjunction, hoisted, () => EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
-                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics)));
+                {
+                    writer.Append(Restated(conjunction, operand) is { } narrower ? $"{TypeNameEmitter.EmitUnannotated(narrower)} and " : "");
+                    EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics);
+                }));
                 break;
 
             case DisjunctionPattern disjunction:
@@ -2558,7 +2579,7 @@ internal static partial class BodyEmitter
     {
         ReportUnboundRefinement(typeTest.NarrowedType, typeTest.Refinement, typeTest.Node, diagnostics);
 
-        if(typeTest.TestsAbsence)
+        if(typeTest.TestsAbsence || ClosedArmTests.PresentBeside(typeTest) is not null)
         {
             writer.Append("null");
             return;
@@ -2992,7 +3013,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append(UnsafeReach.Factory(newExpression, HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList)) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression, HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList)) ?? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -3041,21 +3062,21 @@ internal static partial class BodyEmitter
         var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
             && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
         var target = creatingMethod is not null
-            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            ? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{creatingMethod}("
             : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
-                : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
+                : $"new {TypeNameEmitter.EmitNamed(newExpression.Type)}("
             ;
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression, !blockingAwaits && newExpression.Initializer.Any(entry => ContainsAwait(entry.Value))) : null;
 
         var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
-        if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
+        if(initialize && newExpression.Initializer.Count > 0 && initialized is null && (callsFactory || HiddenBaseCall.AddsThroughBase(newExpression)))
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null)));
             return;
@@ -3067,7 +3088,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
-        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product);
+        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product, newExpression.Arguments.Any(DynamicOperands.Is));
         if(selected is not null && witnesses is not null)
         {
             var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
@@ -3513,6 +3534,25 @@ internal static partial class BodyEmitter
         }
 
         EmitExpression(child, writer, diagnostics);
+    }
+
+    internal static string RenderCondition(Expression condition, int operatorPrecedence, DiagnosticBag diagnostics)
+    {
+        var scratch = new CSharpWriter();
+        EmitCondition(condition, operatorPrecedence, scratch, diagnostics);
+        return scratch.ToString();
+    }
+
+    private static void EmitCondition(Expression condition, int operatorPrecedence, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!DynamicOperands.Is(condition))
+        {
+            EmitSubExpression(condition, operatorPrecedence, writer, diagnostics);
+            return;
+        }
+
+        writer.Append("(bool)");
+        EmitSubExpression(condition, PrefixPrecedence, writer, diagnostics);
     }
 
     private static int GetPrecedence(Expression expression)

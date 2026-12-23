@@ -68,6 +68,39 @@ public sealed class RestatedStaticFactoryTests
         Assert.Contains("return new Probe.V<Probe.K<U>>(() => new Probe.K<U>((() => new U())));", Emit(derived), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "return __default_T();")]
+    [InlineData(true, "return Probe.V<Probe.K<U>>.__CreateDefault(__default_T);")]
+    public void ADefaultOfATypeHoldingTheDerivedParameter_ReadsTheParameterItsMethodDeclares(bool nested, string body)
+    {
+        var product = Generic("V", isStruct: false, defaulted: true);
+        var source = Generic("S", isStruct: true, defaulted: true);
+        Declare(source, nested ? Construct(product, source.TypeParametersList[0]) : source.TypeParametersList[0], defaulted: true);
+
+        var emitted = Emit(HoldingItsParameter(source, defaulted: true));
+
+        Assert.Contains("Mk(System.Func<Probe.K<U>> __default_T)", emitted, StringComparison.Ordinal);
+        Assert.Contains(body, emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "() => Probe.K<U>.__CreateDefault(value.__default_U)")]
+    [InlineData(false, "() => Probe.K<U>.__CreateDefault(value.__construct_U_0)")]
+    public void TheConversionToTheAncestor_ReadsTheHiddenValuesOfTheConvertedStruct(bool defaulted, string expected)
+    {
+        var source = Generic("S", isStruct: true, defaulted: true);
+
+        Assert.Contains(expected, Emit(HoldingItsParameter(source, defaulted)), StringComparison.Ordinal);
+    }
+
+    private ConcreteType HoldingItsParameter(ConcreteType source, bool defaulted)
+    {
+        var kept = Generic("K", isStruct: false, defaulted);
+        var derived = Generic("D", isStruct: true, defaulted, "U");
+        derived.BaseType = Construct(source, Construct(kept, derived.TypeParametersList[0]));
+        return derived;
+    }
+
     private ConcreteType Generic(string name, bool isStruct, bool defaulted, params string[] parameters)
     {
         var type = shapes.Type(name, isStruct);

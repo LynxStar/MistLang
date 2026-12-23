@@ -4,6 +4,8 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -24,6 +26,25 @@ internal static class StampVisibility
     public static bool Nameable(IMistType type)
     {
         return Hidden(type).Count == 0;
+    }
+
+    public static bool Readable(SlotCapture capture)
+    {
+        return BodyWalker.DescendantsAndSelf(capture.Initializer).All(node => node switch
+        {
+            LocalReferenceExpression or ThisExpression or PropertyReferenceExpression => false,
+            FieldReferenceExpression { Field: var field } => field.Modifiers.IsStatic && Readable(field.Modifiers, field.DeclaringType)
+                && field.DeclaringType is { TypeParametersList.Count: 0 },
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => Readable(field.Modifiers, field.DeclaringType),
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => Readable(property.Modifiers, property.DeclaringType),
+            TypeReferenceExpression reference => Nameable(reference.ReferencedType) && TypeParameterReach.Collect(reference.ReferencedType).Count == 0,
+            _ => true,
+        });
+    }
+
+    private static bool Readable(MemberModifiers modifiers, IMistType? declaring)
+    {
+        return modifiers.Accessibility is not (Accessibility.Private or Accessibility.Protected) && (declaring is null || Nameable(declaring));
     }
 
     public static IReadOnlyList<ConcreteType> Hidden(IMistType type)

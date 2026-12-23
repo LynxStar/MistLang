@@ -95,7 +95,7 @@ internal sealed class DispatchedMethods
     private bool Settles(HashSet<Method> joined, ILookup<Method, IReadOnlyList<IMistType>> uses)
     {
         return Closings(joined, uses) is var (closings, declaring)
-            && closings.TrueForAll(closing => declaring.All(type => CopyVisibility.Exposes(type, closing)));
+            && closings.TrueForAll(closing => declaring.All(type => CopyVisibility.Admits(type, closing)));
     }
 
     private (List<IMistType> Closings, HashSet<MemberType> Declaring)? Closings(HashSet<Method> joined, ILookup<Method, IReadOnlyList<IMistType>> uses)

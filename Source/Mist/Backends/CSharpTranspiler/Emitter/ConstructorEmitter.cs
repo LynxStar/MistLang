@@ -121,7 +121,7 @@ internal static class ConstructorEmitter
                 supplied.Insert(0, OverloadNames.MarkerArgument(marker));
             }
 
-            supplied.Insert(0, trackedReceiver || trackedChain ? $"{runtime}.Call.Create()" : $"default({runtime}.Call)");
+            supplied.Insert(0, UntrackedCall(constructor)!);
             writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", supplied)})");
             using(writer.Block())
             {
@@ -135,14 +135,19 @@ internal static class ConstructorEmitter
         var guarded = ChainGuards.Guards(constructor);
         if(guarded)
         {
-            var supplied = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name))
-                .Append($"default({ChainGuards.Type})");
+            var supplied = new[] { construction, marker is null ? null : OverloadNames.MarkerArgument(marker) }.OfType<string>().Concat(hidden.Select(part => part[(part.LastIndexOf(' ') + 1)..]))
+                .Concat(passed).Append($"default({ChainGuards.Type})");
             writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", supplied)})");
             using(writer.Block())
             {
             }
 
             writer.WriteBlankLine();
+            if(constructor.ParametersList is [.., { IsFlattened: true }])
+            {
+                parts[^1] = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor, collects: false);
+            }
+
             parts.Add($"{ChainGuards.Type} {ChainGuards.Ends}");
             modifiers = ChainGuards.Accessibility(constructor);
         }
@@ -177,16 +182,6 @@ internal static class ConstructorEmitter
             {
                 forwarded ??= [];
                 forwarded.Insert(0, $"{construction}.Chain()");
-            }
-
-            if(forwarded is { Count: > 0 })
-            {
-                writer.Append(string.Join(", ", forwarded));
-
-                if(BodyEmitter.HasArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList))
-                {
-                    writer.Append(", ");
-                }
             }
 
             var chain = constructor.ChainedConstructor;
@@ -238,22 +233,27 @@ internal static class ConstructorEmitter
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
             var ends = ChainGuards.Guards(chain) ? ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags) : null;
+            var passes = BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList)
+                || (ends is not null && chain!.ParametersList is [.., { IsFlattened: true }]);
+            if(ends is not null && chainConstruction is null && UntrackedCall(chain!) is { } untracked)
+            {
+                forwarded ??= [];
+                forwarded.Insert(0, untracked);
+            }
+
+            writer.Append(forwarded is not { Count: > 0 } ? "" : string.Join(", ", forwarded) + (passes ? ", " : ""));
             BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
-                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline));
-            writer.Append(ends is null ? ")" : BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList) ? $", {ends})" : $"{ends})");
+                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline, packs: ends is not null));
+            writer.Append(ends is null ? ")"
+                : (passes ? ", " : "") + ChainGuards.Entering(ends, chain!, constructor.ChainKind == ConstructorChainKind.Base ? targetType : null) + ")");
         }
 
         if(!loweredToCall && constructor.ChainKind == ConstructorChainKind.None && !constructor.Modifiers.IsStatic
             && concrete?.BaseType is { } baseType)
         {
-            if(guarded && ImplicitChains.Of(concrete) is Constructor implied && ChainGuards.Guards(implied))
-            {
-                writer.Append($" : base({ChainGuards.Ends})");
-            }
-            else
-            {
-                EmitImplicitChain(concrete, baseType, writer, diagnostics);
-            }
+            var ends = ImplicitChains.Of(concrete) is Constructor implied && ChainGuards.Guards(implied)
+                ? ChainOperands.EndsAtCall(constructor, [], held: null, []) : null;
+            EmitImplicitChain(concrete, baseType, writer, diagnostics, ends);
         }
 
         writer.AppendLine();
@@ -316,7 +316,7 @@ internal static class ConstructorEmitter
     /// would pass too little: the base's witnesses, and the empty tuple that a value-pack parameter
     /// closed to no elements still receives, C# having no convention that packs nothing into it.
     /// </summary>
-    internal static void EmitImplicitChain(ConcreteType derived, MistType baseType, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitImplicitChain(ConcreteType derived, MistType baseType, CSharpWriter writer, DiagnosticBag diagnostics, string? ends = null)
     {
         var reached = ImplicitChains.Of(derived) as Constructor;
         var closing = TypeSubstitution.ForReceiver(baseType as ConstructedType);
@@ -326,10 +326,14 @@ internal static class ConstructorEmitter
         forwarded.AddRange(reached is null
             ? []
             : ContextKeyWitnesses.Arguments(reached, ContextBinding.TypesOf(reached, key => closing.Apply(key, interner: null))));
-        var packs = reached?.ParametersList is [{ IsFlattened: true, Type: TupleType or NamedTupleType }];
+        var packs = reached?.ParametersList is [{ IsFlattened: true, Type: var pack }] && (ends is not null || pack is TupleType or NamedTupleType);
         forwarded.InsertRange(0, BodyEmitter.SlotValues(baseType, diagnostics));
+        if(ends is not null && UntrackedCall(reached!) is { } untracked)
+        {
+            forwarded.Insert(0, untracked);
+        }
 
-        if(forwarded.Count == 0 && !packs)
+        if(forwarded.Count == 0 && !packs && ends is null)
         {
             return;
         }
@@ -340,10 +344,17 @@ internal static class ConstructorEmitter
         {
             writer.Append(forwarded.Count > 0 ? ", " : "");
             BodyEmitter.EmitArguments([], reached!.ParametersList,
-                reached.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null)), writer, diagnostics, reached);
+                reached.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null)), writer, diagnostics, reached, packs: ends is not null);
         }
 
-        writer.Append(")");
+        writer.Append(ends is null ? ")" : (packs || forwarded.Count > 0 ? ", " : "") + ChainGuards.Entering(ends, reached!, baseType) + ")");
+    }
+
+    private static string? UntrackedCall(Constructor constructor)
+    {
+        return !ConstructionLowering.TracksConstructor(constructor) ? null
+            : ConstructionLowering.TracksStructFields((ConcreteType)constructor.DeclaringType!) || ConstructionLowering.TracksConstructorChain(constructor)
+                ? $"{ConstructionLowering.Runtime()}.Call.Create()" : $"default({ConstructionLowering.Runtime()}.Call)";
     }
 
     private static string ResolveModifiers(Constructor constructor, MemberType declaringType)

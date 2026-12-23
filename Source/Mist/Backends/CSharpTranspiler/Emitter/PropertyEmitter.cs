@@ -137,6 +137,8 @@ internal static class PropertyEmitter
     {
         var instance = tracked && !property.Modifiers.IsStatic;
         var flag = tracked && property.Modifiers.IsStatic ? ConstructionLowering.PropertyState(property) : null;
+        var ending = ChainGuards.InitializerCall(property, TypeNameEmitter.Emit(property.Type));
+        writer.Append(ending ?? "");
         if(instance)
         {
             writer.Append($"{ConstructionLowering.Runtime()}.StageInitializer<{TypeNameEmitter.Emit(property.Type)}>(");
@@ -147,6 +149,8 @@ internal static class PropertyEmitter
         {
             writer.Append(")");
         }
+
+        writer.Append(ending is null ? "" : ")");
 
         return hosted;
     }

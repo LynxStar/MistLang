@@ -16,13 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// So the obligation travels: a method dropping a task becomes async, its callers must await IT, and
 /// they become async in turn.
 /// <para>
-/// A TARGET CONCERN, NOT A LANGUAGE ONE. Mist's method is sync and its callers see a sync method; this
-/// is only how C# is made to honour that. A backend with blocking primitives would read the same
-/// registry and emit none of it.
-/// </para>
-/// <para>
-/// Ambient for the duration of an emission, for the reason <see cref="Monomorph"/> gives: the
-/// alternative is a parameter threaded through every emitter that writes a signature or a call.
+/// A target concern, not a language one: Mist's callers still see a sync method. Ambient for the duration of
+/// an emission, for the reason <see cref="Monomorph"/> gives.
 /// </para>
 /// </summary>
 internal sealed class AsyncPromotion

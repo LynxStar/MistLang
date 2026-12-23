@@ -9,9 +9,8 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The decisions of ownership-v3 Requirement 11 that read types and declarations only. Mist proves nothing about .NET
 /// code, so: a linear or relevant value is never moved there, since .NET would never drop it; a .NET result of an
-/// owned value type is unproven unless it is a task .NET creates per call; and a Mist member .NET calls back may not
-/// take a tier .NET cannot give. The level a filler needs of <c>this</c> is the caller's to supply, from the filler's
-/// signature.
+/// owned value type is unproven unless it is a new array or a task .NET creates per call; and a Mist member .NET calls
+/// back may not take a tier .NET cannot give. The caller reads the level a filler needs of <c>this</c> from its signature.
 /// </summary>
 internal static class ClrBoundary
 {

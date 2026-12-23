@@ -16,10 +16,10 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The derived <c>Clone</c>s this program reaches, which are the only ones written: a type no clone, call, conversion
-/// or <c>IClonable</c> requirement reaches keeps the C# it had before derivation. Reaching one class reaches its
-/// deriving subclasses, which a copy of the class may turn out to be, and its deriving bases, whose <c>Clone</c> its
-/// own overrides; reaching a type reaches whatever its copy clones in turn. An unsubstituted slot
+/// The derived <c>Clone</c>s some clone, call, conversion or <c>IClonable</c> requirement in this program reaches,
+/// which are the only ones written. Reaching one class reaches its deriving subclasses, which a copy of the class
+/// may turn out to be, and its deriving bases, whose <c>Clone</c> its own overrides; reaching a type reaches
+/// whatever its copy clones in turn. An unsubstituted slot
 /// retains every derivable generic argument type: inferred and forwarded arguments need not have a
 /// written closing, and C# excludes ref structs from those arguments.
 /// </summary>

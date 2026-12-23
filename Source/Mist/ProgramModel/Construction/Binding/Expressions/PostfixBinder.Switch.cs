@@ -58,9 +58,7 @@ internal static partial class PostfixBinder
     }
 
     /// <summary>
-    /// A scope of its own, so the bindings the pattern introduces reach this arm's guard and result and
-    /// nothing else. As for a <see cref="StatementBinder"/> branch, the scope exists before the pattern
-    /// binds into it.
+    /// A scope of its own, so the pattern's bindings reach this arm's guard and result and nothing else.
     /// </summary>
     private static SwitchArm? BindArm(
         SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, ResultTypes? result)

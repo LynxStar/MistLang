@@ -19,8 +19,7 @@ internal sealed class GeneratedFiles
     }
 
     /// <summary>
-    /// The path itself, or a numbered neighbour once another file holds it: projects may share a namespace
-    /// root, and some file systems ignore case.
+    /// Projects may share a namespace root, and some file systems ignore case.
     /// </summary>
     public string Vacant(string path)
     {

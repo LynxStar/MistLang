@@ -6,10 +6,8 @@ using Mist.ProgramModel.Model.Statements;
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// Whether every value a body returns is Fresh (ownership-v3 Glossary): a construction, <c>default</c>, an array
-/// literal, or the result of a call to a member whose every return is Fresh, which is read from that member's
-/// signature and never from its body (Requirement 21.5). A result that may be one of several values is Fresh when
-/// each of them is. A body that returns no value proves nothing, and a nested body's returns are its own.
+/// Whether every value a body returns is Fresh (ownership-v3 Glossary). What a called member returns is read from its
+/// signature and never from its body (Requirement 21.5), and a body that returns no value proves nothing.
 /// </summary>
 internal static partial class UsesTable
 {

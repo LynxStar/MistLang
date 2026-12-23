@@ -11,13 +11,13 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what the type's own
-/// declaration settled -- its modifiers and base chain, a union's or tuple's member list -- so no judgment is recomputed
-/// from an owner (ownership-v3 Requirement 4.1). It leaves out a Lendable_Composite, which only <see cref="TakesTier"/>
-/// counts: every other reader asks about a name that writes no Tier, and Requirement 4.4 judges such a name as an
-/// Ordinary_Type. Copyable reads the field-aware <see cref="CloneDerivation"/>, not
-/// <c>Origins.IsUnchangeable</c>, whose struct arm counts every value type and stays purity's, and it walks fields for
-/// drops, since a field whose type drops gives its holder a synthesized <c>Drop()</c> (drop-semantics Requirement 1).
+/// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what each type's own
+/// declaration settled, so no judgment is recomputed from an owner (ownership-v3 Requirement 4.1). It leaves out a
+/// Lendable_Composite, which only <see cref="TakesTier"/> counts: every other reader asks about a name that writes no
+/// Tier, and Requirement 4.4 judges such a name as an Ordinary_Type. Copyable reads the field-aware
+/// <see cref="CloneDerivation"/>, not <c>Origins.IsUnchangeable</c>, whose struct arm counts every value type but a view
+/// and stays purity's, and it walks fields for drops, since a field whose type drops gives its holder a synthesized
+/// <c>Drop()</c> (drop-semantics Requirement 1).
 /// </summary>
 internal static class OwnedTypes
 {

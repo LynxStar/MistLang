@@ -39,6 +39,7 @@ internal static class StructFieldInitializers
             var flag = state is not null && StateKey(slot) is { } key
                 ? $"{ConstructionLowering.Runtime()}.State.Field(ref {state}, {key})"
                 : null;
+            using var reached = UnsafeReach.Within(DefaultWitnesses.Declaring(slot), initializer);
             using var stamps = BodyEmitter.RegisterStamps(initializer, writer);
             StatementHost.EmitInPlace(initializer, writer, diagnostics, () => BodyEmitter.EmitSequenced(
                 initializer, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics, slot: slot.Type, construction: flag));

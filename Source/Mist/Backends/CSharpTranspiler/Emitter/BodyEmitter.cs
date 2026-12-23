@@ -641,16 +641,37 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitOperand(
-        Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
-            && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand, closed?[position] ?? declared.ParametersList[position].Type)
-                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+        var operand = operands[position];
+        var slot = closed?.ElementAtOrDefault(position) ?? declared?.ParametersList.ElementAtOrDefault(position)?.Type;
+        var pinned = declared is { Modifiers.IsIntrinsic: false }
+            ? RespelledOperands.Conversion(operands, position, declared, closed)
+            : null;
+
+        if(!JoinsText(declared, slot) && EnteringChain(operand.Type, slot) is var (opening, closing))
         {
-            writer.Append($"(({pinned})");
+            writer.Append($"(({pinned ?? TypeNameEmitter.Emit(slot!)}){opening}");
             EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
-            writer.Append(")");
+            writer.Append($"{closing})");
+            return;
+        }
+
+        if(declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count)
+        {
+            EmitSubExpression(operand, precedence, writer, diagnostics);
+            return;
+        }
+
+        if(pinned is not null)
+        {
+            EmitPinnedArgument(operand, slot!, pinned, writer, diagnostics);
+            return;
+        }
+
+        if(EntersParameter(operand, slot!))
+        {
+            EmitEntering(operand, slot!, writer, diagnostics);
             return;
         }
 
@@ -978,6 +999,7 @@ internal static partial class BodyEmitter
 
         RefuseSuspendedWrite(expression, diagnostics);
         RefuseSuspendedArgument(expression, diagnostics);
+        using var viewed = ThroughAncestor(expression);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
@@ -1276,13 +1298,13 @@ internal static partial class BodyEmitter
             case BinaryExpression binary when NarrowArithmetic.Promotes(binary.Type):
                 writer.Append(NarrowArithmetic.Spell(
                     binary.Type,
-                    $"{RenderOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand(binary.Right, binary.Operator, binary.ParameterTypes, 1, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
+                    $"{RenderOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), diagnostics)} {MapBinaryOperator(binary.OperatorKind)} {RenderOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, diagnostics)}"));
                 break;
 
             case BinaryExpression binary:
-                EmitOperand(binary.Left, binary.Operator, binary.ParameterTypes, 0, GetPrecedence(binary.OperatorKind), writer, diagnostics);
+                EmitOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), writer, diagnostics);
                 writer.Append($" {MapBinaryOperator(binary.OperatorKind)} ");
-                EmitOperand(binary.Right, binary.Operator, binary.ParameterTypes, 1, GetPrecedence(binary.OperatorKind) + 1, writer, diagnostics);
+                EmitOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, writer, diagnostics);
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
@@ -1296,7 +1318,7 @@ internal static partial class BodyEmitter
 
             case UnaryExpression unary:
                 writer.Append(Prefixed(
-                    unary.OperatorKind, RenderOperand(unary.Operand, unary.Operator, unary.ParameterTypes, 0, PrefixPrecedence, diagnostics)));
+                    unary.OperatorKind, RenderOperand([unary.Operand], 0, unary.Operator, unary.ParameterTypes, PrefixPrecedence, diagnostics)));
                 break;
 
             case IsPatternExpression isPattern:
@@ -1347,6 +1369,11 @@ internal static partial class BodyEmitter
                     () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
                 break;
 
+            case CastExpression { ParameterType: null, Operator: null, IsConditional: false } cast when EntersSpelled(cast.Operand, cast.Type):
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderExplicitUnionEntry(cast.Operand, cast.Type, diagnostics), diagnostics));
+                break;
+
             case CastExpression { Operator: null, IsConditional: false } cast when IsDecomposed(cast.Operand, cast.Type):
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
                     () => $"(({TypeNameEmitter.Emit(cast.Type)}){RenderDecomposed(cast.Operand, cast.Type, diagnostics)})", diagnostics));
@@ -1384,7 +1411,13 @@ internal static partial class BodyEmitter
                 // parameter reaches one a restated default released converts through `object`, as it does
                 // when it enters implicitly: C# knows no conversion from it to the closed type.
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
-                    () => $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({CastLowering.Argument(cast, LentOperand(cast.Operator, cast.Operand, diagnostics))}))", diagnostics));
+                    () =>
+                    {
+                        var (operand, entered) = Converted(cast.Operator, cast.Operand, cast.ParameterType, () => LentOperand(cast.Operator, cast.Operand, diagnostics), diagnostics);
+                        var argument = CastLowering.Argument(cast, operand, entered);
+                        return CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
+                            ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({argument}))";
+                    }, diagnostics));
                 break;
 
             case ImplicitConversionExpression { Operator: { } called } conversion when CastLowering.ByLocation(called):
@@ -1393,7 +1426,12 @@ internal static partial class BodyEmitter
                 break;
 
             case ImplicitConversionExpression conversion:
-                writer.Append(CastLowering.Implicit(conversion, LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics));
+                {
+                    var (operand, entered) = Converted(conversion.Operator, conversion.Operand, conversion.ParameterType,
+                        () => LentOperand(conversion.Operator, conversion.Operand, diagnostics), diagnostics);
+                    writer.Append(CastLowering.Implicit(conversion, operand, diagnostics, entered));
+                }
+
                 break;
 
             case AsExpression asExpression:
@@ -1401,7 +1439,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
+                when ReachedAssignment(assignment, diagnostics) is { } written:
                 writer.Append(written);
                 break;
 
@@ -1457,7 +1495,7 @@ internal static partial class BodyEmitter
                 break;
 
             case IndexExpression elementAccess
-                when UnsafeReach.Index(elementAccess, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } reachedIndex:
+                when UnsafeReach.Index(elementAccess, RenderReached(elementAccess, diagnostics)) is { } reachedIndex:
                 writer.Append(reachedIndex);
                 break;
 
@@ -1728,8 +1766,8 @@ internal static partial class BodyEmitter
                 writer.Append(LocalRead(localRef));
                 break;
 
-            case ThisExpression:
-                writer.Append(ReceiverSpelling.This);
+            case ThisExpression self:
+                writer.Append(ReferenceEquals(self, ancestral) ? $"(({TypeNameEmitter.Emit(self.Type)}){ReceiverSpelling.This})" : ReceiverSpelling.This);
                 break;
 
             case FieldReferenceExpression { Through: not null } or PropertyReferenceExpression { Through: not null }:
@@ -2139,6 +2177,11 @@ internal static partial class BodyEmitter
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
         }
 
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
+        }
+
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
     }
@@ -2253,10 +2296,10 @@ internal static partial class BodyEmitter
     }
 
     private static string RenderOperand(
-        Expression operand, Operator? declared, IReadOnlyList<IMistType>? closed, int position, int precedence, DiagnosticBag diagnostics)
+        IReadOnlyList<Expression> operands, int position, Operator? declared, IReadOnlyList<IMistType>? closed, int precedence, DiagnosticBag diagnostics)
     {
         var scratch = new CSharpWriter();
-        EmitOperand(operand, declared, closed, position, precedence, scratch, diagnostics);
+        EmitOperand(operands, position, declared, closed, precedence, scratch, diagnostics);
         return scratch.ToString();
     }
 
@@ -2884,7 +2927,7 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append($"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(UnsafeReach.Factory(newExpression) ?? $"{TypeNameEmitter.Emit(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -2955,7 +2998,7 @@ internal static partial class BodyEmitter
 
         if(initialized is { } helper)
         {
-            writer.Append($"{helper.Helper}(");
+            writer.Append(helper.Open);
         }
 
         writer.Append(target);
@@ -3016,12 +3059,12 @@ internal static partial class BodyEmitter
 
         if(initialized is { } entries)
         {
-            writer.Append($", {entries.Target} => {{ ");
+            writer.Append(entries.Lead);
 
             foreach(var entry in newExpression.Initializer)
             {
                 var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null);
-                writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
+                writer.Append(entries.Write(InitializerWrites.Entry(newExpression, entry, entries.Target, value)));
             }
 
             writer.Append(entries.Close);

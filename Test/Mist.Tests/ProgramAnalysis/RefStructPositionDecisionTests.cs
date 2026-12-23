@@ -125,6 +125,42 @@ public sealed class RefStructPositionDecisionTests
     }
 
     [Theory]
+    [InlineData("Int32,Boolean", "MIST0156")]
+    [InlineData("String,String", "MIST0156")]
+    [InlineData("Int32,Int64", null)]
+    [InlineData("String,Int32", null)]
+    [InlineData("String,Int32,Boolean", null)]
+    [InlineData("span of Char,Int32,Boolean", null)]
+    [InlineData("unknown,Int32", null)]
+    [InlineData("unknown,Int32,Boolean", "MIST0156")]
+    [InlineData("unknown", "MIST0250")]
+    public void AHoleTakesTheOneConversionPreferredAmongSeveral(string targets, string? expected)
+    {
+        foreach(var target in targets.Split(','))
+        {
+            IMistType result = target switch
+            {
+                "unknown" => UnknownType.Instance,
+                "span of Char" => SpanOf(model.Type("Char")),
+                _ => model.Type(target),
+            };
+            _ = HandBuiltModel.Conversion(cursor, cursor, result);
+        }
+
+        Assert.Equal(expected, RefStructPositions.Hole(cursor, model.Interner)?.Number.Value);
+    }
+
+    [Fact]
+    public void AHoleDoesNotReadAnInheritedConversion()
+    {
+        var derived = new StructType("Derived", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true }, BaseType = cursor };
+        _ = HandBuiltModel.Conversion(cursor, cursor, model.Type("Int32"));
+
+        Assert.Null(RefStructPositions.Hole(cursor, model.Interner));
+        Assert.Equal("MIST0250", RefStructPositions.Hole(derived, model.Interner)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData(true, false, "MIST0244")]
     [InlineData(true, true, null)]
     [InlineData(false, false, null)]

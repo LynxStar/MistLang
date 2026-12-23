@@ -64,6 +64,14 @@ internal static class AsyncAccessors
         return AsyncPromotion.IsPromoted(Called(expression));
     }
 
+    public static string Name(object member, PropertyAccessor accessor)
+    {
+        var (name, setter, node) = member is Property property
+            ? (property.Name, property.Setter, property.DeclarationNode)
+            : ("Item", ((Indexer)member).Setter, ((Indexer)member).DeclarationNode);
+        return Name(name, ReferenceEquals(accessor, setter), node?.Span.Start ?? 0);
+    }
+
     public static string Name(string name, bool setter, int offset)
     {
         return $"__{(setter ? "Set" : "Get")}_{name}_{offset}";

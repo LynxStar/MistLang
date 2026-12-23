@@ -106,6 +106,7 @@ internal static partial class TypeEmitter
         using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
             ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
+        using var absorbing = UnsafeReach.Absorbing(type, diagnostics);
         using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
@@ -229,6 +230,7 @@ internal static partial class TypeEmitter
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
+                using var reached = UnsafeReach.Within(property.DeclaringType, UnsafeReach.Bodies(property.Getter, property.Setter).Append(property.Initializer));
                 SeparateMember(writer, ref anyEmitted);
                 if(ClosingProperties.IsKeyed(property))
                 {
@@ -249,6 +251,7 @@ internal static partial class TypeEmitter
             foreach(var (indexer, path) in flattened is null ? [] : AbsorbedIndexers.Of((StructType)type, flattened))
             {
                 using var inherited = Substituting(path);
+                using var reached = UnsafeReach.Within(indexer.DeclaringType, UnsafeReach.Bodies(indexer.Getter, indexer.Setter));
                 SeparateMember(writer, ref anyEmitted);
                 IndexerEmitter.Emit(
                     indexer, readonlyMembers.OnIndexer(indexer), readonlyMembers.OnGetterOf(indexer),
@@ -273,6 +276,7 @@ internal static partial class TypeEmitter
             foreach(var method in methods)
             {
                 using var inherited = Substituting(flattened?.MethodPaths.GetValueOrDefault(method));
+                using var reached = UnsafeReach.Within(method.DeclaringType, method.Body);
                 if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
                     && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
                 {
@@ -317,6 +321,7 @@ internal static partial class TypeEmitter
             {
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);
+                CoincidingConversions.Emit(castOperator, writer);
             }
 
             foreach(var op in concrete?.OperatorsList ?? [])
@@ -415,7 +420,7 @@ internal static partial class TypeEmitter
                         else
                         {
                             var forwarded = inherited is { AnswersClosing: true, GeneratedName: { } generated } ? generated
-                                : inherited is { Explicit: false, GeneratedName: null, Yields: false } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
+                                : inherited is { Explicit: false, GeneratedName: null } && RestatedAccessibility(inherited.Method, type) != Accessibility.Public
                                     ? AbstractDispatch.RestatedName(inherited.Method) ?? OverloadNames.Spelled(inherited.Method) : null;
                             if(forwarded is not null)
                             {
@@ -423,7 +428,7 @@ internal static partial class TypeEmitter
                             }
 
                             EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName, yields: inherited.Yields);
+                                explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
                         }
                     }
                 }
@@ -452,7 +457,7 @@ internal static partial class TypeEmitter
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null && !entry.Yields).Select(entry => entry.Method)],
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
                     writer, ref anyEmitted);
             }
 
@@ -469,6 +474,7 @@ internal static partial class TypeEmitter
 
             EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             relocatedReach?.Emit(writer);
+            UnsafeReach.EmitAbsorbed(writer);
             AccessorHolder.WritePending(type, writer);
         }
 
@@ -546,7 +552,7 @@ internal static partial class TypeEmitter
 
     internal static void EmitRestatedDefault(
         Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
-        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null, bool yields = false)
+        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
@@ -555,16 +561,10 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is not null ? "" : MemberModifierEmitter.Spell(owner is ConcreteType ? RestatedAccessibility(method, owner) : Accessibility.Public);
-        if(generatedName is not null || yields)
+        if(generatedName is not null)
         {
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
-            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private
-                : yields && access == Accessibility.Public ? Accessibility.Internal : access);
-        }
-
-        if(yields)
-        {
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.OverloadResolutionPriority")}(-1)]");
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
         }
 
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(

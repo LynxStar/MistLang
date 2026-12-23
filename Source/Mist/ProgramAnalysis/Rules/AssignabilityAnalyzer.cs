@@ -46,7 +46,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         [conversion, conversion.Operand],
                         DiagnosticSnapshot.Type(conversion.Operand.Type),
                         DiagnosticSnapshot.Type(conversion.TargetType),
-                        new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
+                        CastAnalyzer.Signatures(conversion.AmbiguousOperators));
                     break;
 
                 case ReturnStatement { Value: null, Node: { } at, TargetType: { } result } when Assignability.JudgeBareReturn(result) is { } missing:

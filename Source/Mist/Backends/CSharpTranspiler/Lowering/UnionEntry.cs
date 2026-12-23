@@ -86,10 +86,20 @@ internal static class UnionEntry
             return null;
         }
 
-        var parts = elements.Select((element, i) => Element(element, slots[i], $"{bound}.Item{i + 1}")).ToList();
+        var parts = elements.Select((element, i) => Element(element, slots[i], $"{bound}.Item{i + 1}")
+            ?? (isLiteral ? null : Carried(element, slots[i], $"{bound}.Item{i + 1}"))).ToList();
         return parts.Exists(part => part is not null)
             ? $"({string.Join(", ", parts.Select((part, i) => part ?? $"{bound}.Item{i + 1}"))})"
             : null;
+    }
+
+    // C# gives the arms of a switch one type before any enters the slot, and would widen the element as its base there.
+    private static string? Carried(IMistType from, IMistType slot, string read)
+    {
+        return ConversionClassifier.Normalized(from, interner: null) is RefinedType refined && Carrier(slot) is { } union
+            && union.Constituents.Any(constituent => ReferenceEquals(ConversionClassifier.Normalized(constituent, interner: null), refined))
+                ? $"({TypeNameEmitter.Emit(slot)}){read}"
+                : null;
     }
 
     public static string? Element(IMistType from, IMistType slot, string read)

@@ -172,6 +172,15 @@ public sealed class SpelledUnionEntryTests
     }
 
     [Fact]
+    public void AStoredElementEntersTheUnionHoldingItsRefinementBeforeArmsShareAType()
+    {
+        var value = HandBuiltRefinements.Local(Tuple(small, h.Int), "t");
+        var target = Tuple(Union(small, h.Built.Type("Int64")), h.Int);
+
+        Assert.Matches(@"^\(t is var (\w+) \? \(\(Union_Int32_Int64\)\1\.Item1, \1\.Item2\) : default\)$", Entering(value, target));
+    }
+
+    [Fact]
     public void AnOperandOfADeclaredOperatorEntersItsParameterAsAnArgumentDoes()
     {
         var parameter = Tuple(h.String, Union(small, h.Built.Type("Int64")));

@@ -11,13 +11,13 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class UnknownElementRelayTests
+public sealed class UnknownAccessorRelayTests
 {
     private readonly QualifiedFixture shape = new();
     private readonly ClassType box;
     private readonly TypeParameter element;
 
-    public UnknownElementRelayTests()
+    public UnknownAccessorRelayTests()
     {
         box = shape.Fragment.Class("Box");
         element = DeclarationFragments.Parameter(box, box.Scope, "T");
@@ -27,9 +27,9 @@ public sealed class UnknownElementRelayTests
     public void AnIndexHeldAsUnknownEntersTheClosingInsideTheClass()
     {
         var read = Read(Declare(element), Held());
-        using var relays = UnknownElementRelays.Enter([read]);
+        using var relays = UnknownAccessorRelays.Enter([read]);
 
-        var name = UnknownElementRelays.Of(read)?.Name;
+        var name = UnknownAccessorRelays.Of(read)?.Name;
         var written = Emit();
 
         Assert.NotNull(name);
@@ -42,7 +42,7 @@ public sealed class UnknownElementRelayTests
     [Fact]
     public void AnIndexerWithoutASetterIsRelayedForReadingOnly()
     {
-        using var relays = UnknownElementRelays.Enter([Read(Declare(element, writes: false), Held())]);
+        using var relays = UnknownAccessorRelays.Enter([Read(Declare(element, writes: false), Held())]);
 
         Assert.Contains("(() => this[entered], null!);", Emit(), StringComparison.Ordinal);
     }
@@ -52,7 +52,7 @@ public sealed class UnknownElementRelayTests
     {
         var pair = new TupleLiteralExpression(HandBuiltModel.Node(), [Held(), HandBuiltModel.Literal(shape.Integer)], [null, null], new TupleType([UnknownType.Instance, shape.Integer]));
         var read = Read(Declare(new TupleType([element, shape.Integer])), pair);
-        using var relays = UnknownElementRelays.Enter([read]);
+        using var relays = UnknownAccessorRelays.Enter([read]);
         var integer = TypeNameEmitter.Emit(shape.Integer);
 
         Assert.Contains($"((object, {integer}))((held, ", Render(read), StringComparison.Ordinal);
@@ -64,7 +64,7 @@ public sealed class UnknownElementRelayTests
     {
         var typed = Read(Declare(element), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("text", shape.Text)));
         var plain = Read(Declare(UnknownType.Instance), Held());
-        using var relays = UnknownElementRelays.Enter([typed, plain]);
+        using var relays = UnknownAccessorRelays.Enter([typed, plain]);
 
         Assert.Equal("view[text]", Render(typed));
         Assert.Equal("view[held]", Render(plain));
@@ -109,7 +109,7 @@ public sealed class UnknownElementRelayTests
     {
         var writer = new CSharpWriter();
         var emitted = false;
-        UnknownElementRelays.Emit(box, writer, ref emitted);
+        UnknownAccessorRelays.Emit(box, writer, ref emitted);
         return writer.ToString().Trim();
     }
 }

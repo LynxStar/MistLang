@@ -129,6 +129,7 @@ internal sealed partial class CSharpEmitterV2
         ConstructorConstraintInterfaces.Reset();
         BorrowMarker.Used = false;
         UnknownEntries.Used = false;
+        UnknownReturns.Used = false;
         BorrowedCarrier.UsesOptional = false;
         AsyncLoanRuntime.Used = false;
         GenericReadonlyLoan.Used = false;

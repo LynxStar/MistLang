@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, string Name)
+internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
 {
     public IReadOnlySet<int> Exact { get; } = Lent.Where(each => each.IsCollected || (!each.Parameter.Modifier.IsRef && !UnknownEntries.IsObject(each.Viewed)))
         .Select(each => Method.ParametersList.IndexOf(each.Parameter)).ToHashSet();
@@ -46,9 +46,9 @@ internal static class UnknownLocationRelays
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Method: { } method } call && Lending(call) is var (owner, closing, lent) && Find(relays, owner, method, closing, lent) is null)
+            if(node is InvocationExpression { Method: { } method } call && Lending(call) is { } lending && Find(relays, lending) is null)
             {
-                relays.Add(new UnknownLocationRelay(owner, method, closing, lent, IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}")));
+                relays.Add(lending with { Name = IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}") });
             }
         }
 
@@ -58,14 +58,14 @@ internal static class UnknownLocationRelays
 
     public static UnknownLocationRelay? Of(InvocationExpression call)
     {
-        return current is { Count: > 0 } relays && Lending(call) is var (owner, closing, lent) ? Find(relays, owner, call.Method!, closing, lent) : null;
+        return current is { Count: > 0 } relays && Lending(call) is { } lending ? Find(relays, lending) : null;
     }
 
     public static void Emit(ClassType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Owner, type)) ?? [])
         {
-            UnknownClosingRelays.EmitCopies(relay.Method, relay.Closing, type, relay.Name, relay.Lent, writer, diagnostics, ref anyEmitted);
+            UnknownClosingRelays.EmitCopies(relay.Method, relay.Closing, type, relay.Name, relay.Lent, relay.Returned, writer, diagnostics, ref anyEmitted);
         }
     }
 
@@ -80,15 +80,15 @@ internal static class UnknownLocationRelays
         return closing is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
     }
 
-    private static (ClassType Owner, IMistType? Closing, IReadOnlyList<LentParameter> Lent)? Lending(InvocationExpression call)
+    private static UnknownLocationRelay? Lending(InvocationExpression call)
     {
         if(call is not { Receiver: MemberAccessExpression access, Method: { DeclaringType: { } declaring } method }
-            || method is { Modifiers: { IsStatic: true } or { IsRef: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
+            || method is { Modifiers: { IsStatic: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
             || DefaultSlots.ConcreteReceiver(access.Receiver.Type) is not ConstructedType { Definition: ClassType viewed } view
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
-            || Reached(call, method) is not { Count: > 0 } reached
-            || ConstructionLowering.TracksCall(method))
+            || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef)
+            || ConstructionLowering.TracksCall(method) || GenericReadonlyLoan.ReturnsLoan(method))
         {
             return null;
         }
@@ -101,7 +101,9 @@ internal static class UnknownLocationRelays
             : reached.Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
                 .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(written, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
                 .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
-        return lent.Count == 0 ? null : (owner, written, lent);
+        var returned = UnknownReturns.Of(method.Modifiers, call.Type, access.IsConditional, method.ParametersList, method);
+        return (lent.Count == 0 && returned == UnknownReturn.Declared) || (written is null && call.DefaultClosing is not null) ? null
+            : new UnknownLocationRelay(owner, method, written, lent, returned, "");
     }
 
     internal static TypeSubstitution? Viewed(ClassType owner, ConstructedType view)
@@ -185,11 +187,11 @@ internal static class UnknownLocationRelays
             || (node is not (NewExpression or LambdaExpression) && BodyWalker.ChildrenOf(node).Any(BindsAtRunTime));
     }
 
-    private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, ClassType owner, Method method, IMistType? closing, IReadOnlyList<LentParameter> lent)
+    private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, UnknownLocationRelay lending)
     {
-        return relays.Find(relay => ReferenceEquals(relay.Owner, owner) && ReferenceEquals(relay.Method, method)
-            && (closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, closing)) && relay.Lent.Count == lent.Count
-            && relay.Lent.Zip(lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)
+        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Method, lending.Method) && relay.Returned == lending.Returned
+            && (lending.Closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, lending.Closing)) && relay.Lent.Count == lending.Lent.Count
+            && relay.Lent.Zip(lending.Lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)
                 && pair.First.IsCollected == pair.Second.IsCollected && ContextKeys.Same(pair.First.Viewed, pair.Second.Viewed)));
     }
 

@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false, bool absentable = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -77,6 +77,11 @@ internal static partial class BodyEmitter
             }
 
             return $"await {call};";
+        }
+
+        if(LifetimeLowering.Active.TaskOf(local) is { } held)
+        {
+            return TaskReleases.Held(LocalSlot(local), local.Type, held, !AwaitsReleases, dropsResult, absentable);
         }
 
         return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);

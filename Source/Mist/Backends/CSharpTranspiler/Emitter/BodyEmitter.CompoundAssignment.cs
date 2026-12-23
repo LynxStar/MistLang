@@ -312,7 +312,7 @@ internal static partial class BodyEmitter
             ? $"({RenderAt(compound.Value, SwitchPrecedence + 1, diagnostics)} switch {{ -1 => 1, var {divisor} => {divisor} }})"
             : InvariantCulture.Appends(compound)
                 ? Concatenated(compound.Value, AssignmentPrecedence, diagnostics)
-                : RenderOperand(compound.Value, compound.Operator, compound.ParameterTypes, 1, AssignmentPrecedence, diagnostics);
+                : RenderOperand([compound.Target, compound.Value], 1, compound.Operator, compound.ParameterTypes, AssignmentPrecedence, diagnostics);
     }
 
     private static bool IsDiscarded(AssignmentExpression assignment)

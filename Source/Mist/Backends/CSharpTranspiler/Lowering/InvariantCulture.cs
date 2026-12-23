@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -186,6 +187,12 @@ internal static class InvariantCulture
         if(Classify(type) == Kind.Composite)
         {
             return Helper(value);
+        }
+
+        if(provided && RefStructs.Is(type) && RefStructText.InHole(type, interner: null) is { } read)
+        {
+            value = $"(({TypeNameEmitter.Emit(read.Result)}){value})";
+            type = read.Result;
         }
 
         return provided && Unwrap(TypeNameEmitter.Closed(type)) is ConstructedType { Definition.FullyQualifiedName: SpanName or ReadOnlySpanName }

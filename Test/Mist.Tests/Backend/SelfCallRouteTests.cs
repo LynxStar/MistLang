@@ -49,6 +49,25 @@ public sealed class SelfCallRouteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AGroupOnThisInARestatedDefaultBindsTheConformerWhoseMemberItNames(bool structure)
+    {
+        var child = new AbstractType("IAt", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        child.BaseAbstractTypes.Add(At(2));
+        _ = Declare(child, "Run", Group(new ThisExpression(HandBuiltModel.Node(), child)));
+        ConcreteType only = structure ? HandBuiltModel.Struct("Only") : HandBuiltModel.Class("Only");
+        only.Modifiers = Public;
+        only.BaseAbstractTypes.Add(child);
+        using var routes = SlotRoutes.Enter([n]);
+
+        var bound = Assert.Single(Body(only), line => line.Contains("__receiver =>", StringComparison.Ordinal));
+
+        Assert.StartsWith("return ((System.Func<Only, ", bound, StringComparison.Ordinal);
+        Assert.Contains("__receiver.SizeǀRestatedǀProbe_ISized(2)", bound, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ACallOnAConcreteReceiverReadsTheRunTimeSlotTheTypeStores(bool structure)
     {
         var flex = (ConcreteType)HandBuiltSlots.Generic(structure ? HandBuiltModel.Struct("Flex<>") : HandBuiltModel.Class("Flex<>"), "M", slots.Int);

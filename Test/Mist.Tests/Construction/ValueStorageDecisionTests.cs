@@ -10,10 +10,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Construction;
 
 /// <summary>
-/// Stampability judges a tuple by its element types and every other caller gates on value storage
-/// before asking, so these layouts are pinned here: a tuple slot is named by its storage position,
-/// variadics Requirement 9.4 expands a spread into one element per pack element in order, and only a
-/// struct or tuple has storage to describe. The named-tuple unwrap is held by LocalStorageFlowTests.
+/// variadics Requirement 9.4 expands a spread into one element per pack element, in order. The named-tuple
+/// unwrap is held by LocalStorageFlowTests.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ValueStorageDecisionTests

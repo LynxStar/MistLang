@@ -9,19 +9,13 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
-/// <summary>
-/// The decisions <see cref="MemberTypeBuilder"/> makes for every member-bearing type that no other test
-/// reaches directly: accessibility takes no part in recording an entry point, and a bare <c>ref</c>
-/// writes no ownership tier.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class MemberTypeBuilderDecisionTests
 {
     /// <summary>
-    /// top-level-statements defines a Static_Main_Method as <c>static void Main()</c> or
-    /// <c>static void Main(string[] args)</c>, with no access modifier, and full-accessibility-model
-    /// Requirement 5.3 makes an unmodified class member private. A private <c>Main</c> is therefore
-    /// the spec's own spelling of an entry point, and no access level may keep one off the record.
+    /// top-level-statements spells a Static_Main_Method with no access modifier, and full-accessibility-model
+    /// Requirement 5.3 makes an unmodified class member private, so a private <c>Main</c> is the spec's own
+    /// spelling of an entry point.
     /// </summary>
     [Theory]
     [InlineData(Accessibility.Private)]
@@ -41,9 +35,8 @@ public sealed class MemberTypeBuilderDecisionTests
     }
 
     /// <summary>
-    /// ownership-v2 Requirement 9.9, restated by ownership-v3 Requirement 9.4: a bare <c>ref</c> carries
-    /// no ownership. The specifier shares the grammar's <c>OwnershipSpecifier</c> rule with the tiers,
-    /// so it reaches the same resolution and must come out as the tier nothing was written for.
+    /// ownership-v2 Requirement 9.9, restated by ownership-v3 Requirement 9.4. The specifier shares the
+    /// grammar's <c>OwnershipSpecifier</c> rule with the tiers, so it reaches the same resolution.
     /// </summary>
     [Fact]
     public void ABareRefSpecifierResolvesToNoOwnershipTier()
@@ -52,8 +45,7 @@ public sealed class MemberTypeBuilderDecisionTests
     }
 
     /// <summary>
-    /// Reaches the protected recording step without a builder: the class is never instantiated, so
-    /// its constructor's collaborators are never needed.
+    /// Reaches the protected recording step. Never instantiated, so its constructor's collaborators are never needed.
     /// </summary>
     private sealed class EntryPointRecorder : MemberTypeBuilder
     {

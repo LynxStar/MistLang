@@ -8,9 +8,8 @@ namespace Mist.Tests.Construction;
 
 /// <summary>
 /// An init accessor runs while an instance is constructed, so a static property cannot have one
-/// (MIST0315). The refusal is reported at the declaration and the accessor is kept as a plain
-/// setter, so a later write to the property is not refused a second time as an init-only
-/// assignment. An instance property's init accessor is kept as written.
+/// (MIST0315). It is kept as a plain setter so a later write to the property is not refused a second
+/// time as an init-only assignment.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class StaticInitAccessorRecoveryTests

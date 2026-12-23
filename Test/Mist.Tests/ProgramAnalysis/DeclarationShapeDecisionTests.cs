@@ -543,8 +543,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
     }
 
     /// <summary>
-    /// Every pair complete, each over the same operands and result, and an operator whose declaring
-    /// type is only its RIGHT operand -- found there, since an operator is searched on either operand.
+    /// One operator's declaring type is only its RIGHT operand: an operator is searched on either operand.
     /// </summary>
     [Fact]
     public void ACompleteOperatorSetOnItsOwnType_IsAdmitted()

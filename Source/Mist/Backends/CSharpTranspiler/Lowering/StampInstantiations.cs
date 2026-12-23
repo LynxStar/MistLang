@@ -44,9 +44,13 @@ internal static class StampInstantiations
             .Where(constructed => TypeParameterReach.Collect(constructed).Count > 0 && !AnonymousTypeArguments.HasNoName(constructed));
         var allocated = parameters.Concat(open).ToList();
 
-        // A spelling that only keys an open instance reaches no enumerator; a registration that writes one spells it again.
-        var partly = ArrayEnumeration.Unreached(() => Instances(model, allocated, new Dictionary<TypeParameter, int>(ReferenceEqualityComparer.Instance)));
-        return [.. Instances(model, allocated, open: null), .. partly.Where(type => TypeParameterReach.Collect(type).Count > 0)];
+        // A spelling that only keys an instance reaches no enumerator; a registration that writes one spells it again.
+        return ArrayEnumeration.Unreached<IReadOnlyList<IMistType>>(() =>
+        [
+            .. Instances(model, allocated, open: null),
+            .. Instances(model, allocated, new Dictionary<TypeParameter, int>(ReferenceEqualityComparer.Instance))
+                .Where(type => TypeParameterReach.Collect(type).Count > 0),
+        ]);
     }
 
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,

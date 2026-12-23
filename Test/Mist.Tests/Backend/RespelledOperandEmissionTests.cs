@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -79,6 +80,74 @@ public sealed class RespelledOperandEmissionTests
         Assert.Equal("c + d", Emit(held, Constrained("x"), [held, held]));
     }
 
+    [Theory]
+    [InlineData("p", "c = ((Probe.Tag<(int p, int q)>)c) + (d)")]
+    [InlineData("x", "c += d")]
+    public void ATargetWhoseSpellingIsTheOneToChange_IsUpdatedInTheLongForm(string right, string expected)
+    {
+        var held = Closed("x");
+        var sub = HandBuiltModel.Class("Sub", Closed(right));
+
+        Assert.Equal(expected, BodyEmitter.Render(Update(Read("c", held), Read("d", sub), [held, sub]), new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(false, "(new MistIndexLocation<Wrap>(ref h.Held) switch")]
+    [InlineData(true, "(h switch")]
+    public void ATargetInAStructField_BindsTheFieldsOwnerWhereTheValueAwaits(bool awaits, string expected)
+    {
+        var held = Closed("x");
+        var sub = HandBuiltModel.Class("Sub", Closed("p"));
+        var wrap = HandBuiltModel.Struct("Wrap");
+        var holder = HandBuiltModel.Class("Holder");
+        var target = Through(Through(Read("h", holder), holder, "Held", wrap), wrap, "Tagged", held);
+        var negate = new Operator(OperatorKind.Minus, sub, [new Parameter("s", sub)], new MemberModifiers { IsStatic = true, IsAsync = awaits }) { DeclaringType = sub };
+        var value = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, Read("d", sub), sub) { Operator = negate, ParameterTypes = [sub] };
+        BodyEmitter.ResetTemporaries();
+
+        Assert.StartsWith(expected, BodyEmitter.Render(Update(target, value, [held, sub]), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("p", "(((int x, int y))(((Probe.Tag<(int p, int q)>)c) + d))")]
+    [InlineData("x", "c + d")]
+    public void AResultCSharpWouldNameAsTheOtherOperandDoes_TakesItsOwnNames(string right, string expected)
+    {
+        var held = Closed("x");
+        var sub = HandBuiltModel.Class("Sub", Closed(right));
+        var sum = new BinaryExpression(HandBuiltModel.Node(), Read("c", held), BinaryOperatorKind.Add, Read("d", sub), held.TypeArguments[0])
+        {
+            Operator = Plus(tag.TypeParametersList[0]),
+            ParameterTypes = [held, sub],
+        };
+
+        Assert.Equal(expected, BodyEmitter.Render(sum, new DiagnosticBag()));
+    }
+
+    private CompoundAssignmentExpression Update(Expression target, Expression value, IReadOnlyList<IMistType> parameters)
+    {
+        return new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, target.Type, Plus(parameters[0]), IncrementForm.None)
+        {
+            ParameterTypes = parameters,
+        };
+    }
+
+    private static MemberAccessExpression Through(Expression receiver, ConcreteType owner, string name, IMistType type)
+    {
+        var field = new Field(name, type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner };
+        owner.FieldsList.Add(field);
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, name, type, member: new FieldResult(field, owner, []));
+    }
+
+    private Operator Plus(IMistType returned)
+    {
+        var open = model.Interner.GetOrCreateConstructedType(tag, tag.TypeParametersList);
+        return new Operator(OperatorKind.Plus, returned, [new Parameter("l", open), new Parameter("r", open)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = tag,
+        };
+    }
+
     private TypeParameter Constrained(string first)
     {
         var parameter = new TypeParameter("U", 0, tag.Scope, tag);
@@ -96,13 +165,9 @@ public sealed class RespelledOperandEmissionTests
 
     private string Emit(IMistType left, IMistType right, IReadOnlyList<IMistType> parameters)
     {
-        var open = model.Interner.GetOrCreateConstructedType(tag, tag.TypeParametersList);
-        var plus = new Operator(OperatorKind.Plus, model.Type("String"), [new Parameter("l", open), new Parameter("r", open)],
-            new MemberModifiers { IsStatic = true })
-        { DeclaringType = tag };
         var sum = new BinaryExpression(HandBuiltModel.Node(), Read("c", left), BinaryOperatorKind.Add, Read("d", right), model.Type("String"))
         {
-            Operator = plus,
+            Operator = Plus(model.Type("String")),
             ParameterTypes = parameters,
         };
 

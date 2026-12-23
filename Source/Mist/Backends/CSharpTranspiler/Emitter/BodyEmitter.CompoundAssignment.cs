@@ -149,6 +149,11 @@ internal static partial class BodyEmitter
             return spelled;
         }
 
+        if(RespelledOperands.Target(compound) is { } conversion)
+        {
+            return ($"(({conversion})", ")");
+        }
+
         if(compound is not { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var parameter, ..] } || TypeNameEmitter.TupleSlots(compound.Target.Type) is null)
         {
             return null;
@@ -169,7 +174,8 @@ internal static partial class BodyEmitter
             return $"(new {carrier}(ref {source}) switch {{ var {boundTarget} => {CarriedUpdate(compound, location, diagnostics)} }})";
         }
 
-        return WithBoundParts(compound.Target, [.. BoundParts(compound.Target)], diagnostics,
+        var parts = !blockingAwaits && ContainsAwait(compound.Value) ? PartsAcrossAwait(compound.Target) : BoundParts(compound.Target);
+        return WithBoundParts(compound.Target, [.. parts], diagnostics,
             () => CarriedUpdate(compound, Target(compound, diagnostics), diagnostics));
     }
 
@@ -290,6 +296,15 @@ internal static partial class BodyEmitter
         {
             yield return index;
         }
+    }
+
+    // A location carrier is a ref struct, which no await preserves, so what selects the location is bound in its place.
+    private static IEnumerable<Expression> PartsAcrossAwait(Expression target)
+    {
+        var receiver = ReceiverOf(target);
+        return BoundParts(target).SelectMany(part => ReferenceEquals(part, receiver) && CarriesReceiver(part) && !ReturnsLocation(part)
+            ? PartsAcrossAwait(part).Where(selector => selector is not TypeReferenceExpression)
+            : [part]);
     }
 
     private static bool CarriesReceiver(Expression receiver)

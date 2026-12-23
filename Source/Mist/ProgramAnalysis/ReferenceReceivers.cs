@@ -35,14 +35,16 @@ internal static class ReferenceReceivers
             return widened;
         }
 
-        if(StorageLocations.NotALocation(receiver) is not { } value)
+        var value = StorageLocations.NotALocation(receiver);
+        if(value is not null && !LendsSelection(receiver))
         {
-            return null;
+            return value;
         }
 
-        return !LendsSelection(receiver) ? value
-            : Suspends(receiver, drops) || (call.Arguments.Any(argument => Suspends(argument, drops)) && !Blocks(root, call))
-                ? "a selection in a call that awaits"
+        var lent = value is null ? Transient(receiver) : "a selection";
+        return lent is not null
+            && ((value is not null && Suspends(receiver, drops)) || (call.Arguments.Any(argument => Suspends(argument, drops)) && !Blocks(root, call)))
+                ? $"{lent} in a call that awaits"
                 : null;
     }
 
@@ -60,6 +62,24 @@ internal static class ReferenceReceivers
         return OwnedTypes.IsValue(Requirement.Unrefined(source.Type)) && IsSelection(source) && Lends(source) && !Mixes(source);
     }
 
+    private static string? Transient(Expression location)
+    {
+        return Operands.Unwrapped(location) switch
+        {
+            InvocationExpression or PropertyReferenceExpression or MemberAccessExpression { Member: PropertyResult } or IndexExpression { Indexer: not null }
+                => "a returned reference",
+            IndexExpression index when !IsArray(index.Receiver.Type) => "a span element",
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder }
+                when OwnedTypes.IsValueHolder(holder.Type) => Transient(holder),
+            _ => null,
+        };
+    }
+
+    private static bool IsArray(IMistType type)
+    {
+        return Requirement.Unrefined(type) is ConstructedType { Definition.FullyQualifiedName: var name } && name == WellKnownTypes.Array.FullyQualifiedName;
+    }
+
     private static string? Widened(InvocationExpression call, Expression receiver)
     {
         return call.Signature?.ReceiverBlock?.ResolvedReceiverType is { } declared && Widens(receiver.Type, declared)
@@ -71,10 +91,21 @@ internal static class ReferenceReceivers
     {
         return Place(source) switch
         {
-            SwitchExpression choice => choice.Arms.Any(arm => Widens(arm.Result.Type, choice.Type) || Mixes(arm.Result)),
-            CoalesceExpression coalesce => Widens(coalesce.Right.Type, coalesce.Type) || Mixes(coalesce.Left) || Mixes(coalesce.Right),
+            SwitchExpression choice => choice.Arms.Any(arm => Converts(arm.Result.Type, choice.Type) || Mixes(arm.Result)),
+            CoalesceExpression coalesce => Converts(coalesce.Right.Type, coalesce.Type) || Mixes(coalesce.Left) || Mixes(coalesce.Right),
+            AssignmentExpression assignment when Lends(assignment) => Narrows(assignment.Value.Type, assignment.Target.Type),
             _ => false,
         };
+    }
+
+    private static bool Converts(IMistType from, IMistType to)
+    {
+        return Widens(from, to) || Narrows(from, to);
+    }
+
+    private static bool Narrows(IMistType from, IMistType to)
+    {
+        return IntegralConstant.IsIntegral(Requirement.Unrefined(from)) && IntegralConstant.IsIntegral(Requirement.Unrefined(to)) && !Same(from, to) && !Widens(from, to);
     }
 
     private static bool Widens(IMistType from, IMistType to)

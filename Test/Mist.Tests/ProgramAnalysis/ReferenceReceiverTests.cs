@@ -17,6 +17,8 @@ public sealed class ReferenceReceiverTests
 {
     private const string Computed = "a computed value";
     private const string Awaited = "a selection in a call that awaits";
+    private const string Returned = "a returned reference in a call that awaits";
+    private const string Spanned = "a span element in a call that awaits";
 
     private readonly FrameFragments f = new();
     private readonly StructType owned = HandBuiltModel.OwnedStruct("Core");
@@ -24,6 +26,13 @@ public sealed class ReferenceReceiverTests
     private readonly StructType outer = HandBuiltModel.Struct("Outer");
     private readonly StructType byteType = new("Byte", "Standard", new Scope(null), null, null);
     private readonly StructType intType = new("Int32", "Standard", new Scope(null), null, null);
+    private readonly StructType uintType = new("UInt32", "Standard", new Scope(null), null, null);
+    private readonly ConstructedType task;
+
+    public ReferenceReceiverTests()
+    {
+        task = new ConstructedType(new ClassType("Task<>", "Standard", new Scope(null), null, null), [f.Point]);
+    }
 
     [Theory]
     [InlineData("local")]
@@ -50,6 +59,10 @@ public sealed class ReferenceReceiverTests
     [InlineData("coalesce-of-a-switch")]
     [InlineData("switch-of-a-coalesce")]
     [InlineData("coalesce-of-a-conditional-field")]
+    [InlineData("coalesce-of-a-byte-place")]
+    [InlineData("coalesce-of-an-int-literal")]
+    [InlineData("switch-of-a-widened-assignment")]
+    [InlineData("switch-of-a-narrowed-property-assignment")]
     [InlineData("switch-of-an-unresolved-name")]
     [InlineData("owned-field-of-a-switch")]
     public void AReceiverThatLendsALocationIsAccepted(string shape)
@@ -71,6 +84,11 @@ public sealed class ReferenceReceiverTests
     [InlineData("switch-of-enums", Computed)]
     [InlineData("switch-of-widened-places", Computed)]
     [InlineData("coalesce-of-a-widened-switch", Computed)]
+    [InlineData("coalesce-of-a-narrowed-literal", Computed)]
+    [InlineData("switch-of-a-narrowed-coalesce", Computed)]
+    [InlineData("coalesce-of-a-narrowed-switch", Computed)]
+    [InlineData("coalesce-of-a-literal-of-other-sign", Computed)]
+    [InlineData("switch-of-a-narrowed-assignment", Computed)]
     [InlineData("field-of-a-switch", "a field of a computed value")]
     [InlineData("owned-field-of-a-switch-of-values", "a field of a computed value")]
     public void AReceiverThatIsOnlyAValueIsRefused(string shape, string expected)
@@ -112,9 +130,7 @@ public sealed class ReferenceReceiverTests
     [InlineData("plain-argument", "method", null)]
     public void ASelectionCannotBeHeldAcrossAnAwait(string where, string body, string? expected)
     {
-        var task = new ConstructedType(new ClassType("Task<>", "Standard", new Scope(null), null, null), [f.Point]);
-        var drop = new Method("Drop", f.Point, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task.Definition as MemberType };
-        var awaited = FrameFragments.Call(drop, Local("pending", task), 0);
+        var awaited = AwaitedRead();
         var read = new Method("Read", f.Point, [], new MemberModifiers { IsStatic = true });
         var relay = new Method("Relay", f.Point, [], new MemberModifiers { IsStatic = true });
         var drops = new TaskDropRegistry();
@@ -132,11 +148,44 @@ public sealed class ReferenceReceiverTests
         };
         var call = FrameFragments.Call(
             f.ClrExtension(ByRefDirection.Ref), Switch(f.Point, Local("a"), where == "arm" ? awaited : Local("b")), 0, where == "arm" ? [] : [argument]);
-        object root = body == "method"
-            ? FrameFragments.Run(call)
-            : new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, Function(body == "lambda" ? f.Integer : task));
 
-        Assert.Equal(expected, ReferenceReceivers.Refused(call, root, drops));
+        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), drops));
+    }
+
+    [Theory]
+    [InlineData("ref-call", "method", Returned)]
+    [InlineData("ref-call", "async-lambda", Returned)]
+    [InlineData("ref-call", "lambda", null)]
+    [InlineData("ref-property", "method", Returned)]
+    [InlineData("ref-member-property", "method", Returned)]
+    [InlineData("ref-indexer", "method", Returned)]
+    [InlineData("field-of-a-ref-call", "method", Returned)]
+    [InlineData("field-of-a-ref-call", "lambda", null)]
+    [InlineData("span-element", "method", Spanned)]
+    [InlineData("field-of-a-span-element", "method", Spanned)]
+    [InlineData("field-of-an-object-from-a-ref-call", "method", null)]
+    [InlineData("local", "method", null)]
+    [InlineData("parameter", "method", null)]
+    [InlineData("this", "method", null)]
+    [InlineData("field", "method", null)]
+    [InlineData("static-field", "method", null)]
+    [InlineData("field-of-an-object", "method", null)]
+    [InlineData("field-of-a-struct-field", "method", null)]
+    [InlineData("array-element", "method", null)]
+    public void AReferenceThatIsNotKeptCannotBeHeldAcrossAnAwait(string shape, string body, string? expected)
+    {
+        var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), Receiver(shape), 0, AwaitedRead());
+
+        Assert.Equal(expected, ReferenceReceivers.Refused(call, Root(call, body), new TaskDropRegistry()));
+    }
+
+    [Fact]
+    public void AnAwaitThatEndsBeforeTheReferenceIsReturnedIsAccepted()
+    {
+        var share = new Method("Share", f.Point, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var call = FrameFragments.Call(f.ClrExtension(ByRefDirection.Ref), FrameFragments.Call(share, null, 0, AwaitedRead()), 0);
+
+        Assert.Null(ReferenceReceivers.Refused(call, Root(call, "method"), new TaskDropRegistry()));
     }
 
     [Theory]
@@ -152,6 +201,19 @@ public sealed class ReferenceReceiverTests
     public void AnAcceptedReceiverThatMayBeAValueLendsATemporary(ByRefDirection direction, string shape, string? expected)
     {
         Assert.Equal(expected, ReferenceReceivers.Temporary(FrameFragments.Call(f.ClrExtension(direction), Receiver(shape), 0)));
+    }
+
+    private InvocationExpression AwaitedRead()
+    {
+        var drop = new Method("Drop", f.Point, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task.Definition as MemberType };
+        return FrameFragments.Call(drop, Local("pending", task), 0);
+    }
+
+    private object Root(InvocationExpression call, string body)
+    {
+        return body == "method"
+            ? FrameFragments.Run(call)
+            : new LambdaExpression(HandBuiltModel.Node(), [], call, null, false, Function(body == "lambda" ? f.Integer : task));
     }
 
     private static string? Refused(InvocationExpression call)
@@ -202,6 +264,30 @@ public sealed class ReferenceReceiverTests
                     HandBuiltModel.Node(), MakeOf("MakeBox", box), "Place", optional, isConditional: true, member: new FieldResult(place, box, [])), Make()),
             "switch-of-an-unresolved-name" => Switch(point, new UnresolvedExpression(HandBuiltModel.Node()), Make()),
             "owned-field-of-a-switch" => FrameFragments.Member(Switch(engine, Local("x", engine), Local("y", engine)), core),
+            "coalesce-of-a-byte-place" => Coalesced(byteType, Local("narrow", byteType)),
+            "coalesce-of-an-int-literal" => Coalesced(intType, HandBuiltModel.Literal(intType)),
+            "coalesce-of-a-narrowed-literal" => Coalesced(byteType, HandBuiltModel.Literal(intType)),
+            "coalesce-of-a-literal-of-other-sign" => Coalesced(uintType, HandBuiltModel.Literal(intType)),
+            "coalesce-of-a-narrowed-switch" => Coalesced(byteType, Switch(intType, HandBuiltModel.Literal(intType), HandBuiltModel.Literal(intType))),
+            "switch-of-a-narrowed-coalesce" => Switch(byteType, Coalesced(byteType, HandBuiltModel.Literal(intType)), Local("narrow", byteType)),
+            "switch-of-a-narrowed-assignment" => Assigned(byteType, intType),
+            "switch-of-a-widened-assignment" => Assigned(intType, byteType),
+            "switch-of-a-narrowed-property-assignment" => Switch(byteType,
+                FrameFragments.Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Small", byteType, default)), HandBuiltModel.Literal(intType)),
+                Local("narrow", byteType)),
+            "ref-member-property" => new MemberAccessExpression(
+                HandBuiltModel.Node(), Local("box", box), "Current", point,
+                member: new PropertyResult(new Property("Current", point, new MemberModifiers { IsRef = true }), box, [])),
+            "ref-indexer" => new IndexExpression(HandBuiltModel.Node(), Local("box", box), HandBuiltModel.Literal(f.Integer), point)
+            {
+                Indexer = new Indexer(point, [], new MemberModifiers { IsRef = true }),
+            },
+            "field-of-a-ref-call" => Inner(FrameFragments.Call(new Method("ShareOuter", outer, [], new MemberModifiers { IsStatic = true, IsRef = true }), null, 0)),
+            "field-of-an-object-from-a-ref-call" => FrameFragments.Member(
+                FrameFragments.Call(new Method("ShareBox", box, [], new MemberModifiers { IsStatic = true, IsRef = true }), null, 0), place),
+            "span-element" => f.Element(Local("s", f.Span)),
+            "field-of-a-span-element" => Inner(new IndexExpression(HandBuiltModel.Node(), Local("s", f.Span), HandBuiltModel.Literal(f.Integer), outer)),
+            "static-field" => FrameFragments.Member(Local("box", box), f.Shared),
             "call" => Make(),
             "property" => Property(isRef: false),
             "literal" => HandBuiltModel.Literal(point),
@@ -242,6 +328,16 @@ public sealed class ReferenceReceiverTests
     private CoalesceExpression Coalesce(Expression left, Expression right)
     {
         return new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Point);
+    }
+
+    private CoalesceExpression Coalesced(IMistType type, Expression right)
+    {
+        return new CoalesceExpression(HandBuiltModel.Node(), Local("o", f.Model.Interner.GetOrCreateUnionType([type, f.Model.Type("Void")])), right, type);
+    }
+
+    private SwitchExpression Assigned(IMistType target, IMistType value)
+    {
+        return Switch(target, FrameFragments.Assign(Local("z", target), HandBuiltModel.Literal(value)), Local("other", target));
     }
 
     private IMistType Function(IMistType result)

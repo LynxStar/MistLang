@@ -105,7 +105,7 @@ internal static class StackSuspensions
             yield return (source.Root, source.Member, true);
         }
 
-        foreach(var (node, blocks) in BodyWalker.DescendantsAndSelf(source.Root, BlocksInstead(source.Member), BlocksInstead))
+        foreach(var (node, blocks) in BodyWalker.DescendantsAndSelf(source.Root, BlockingWaits.InMember(source.Member), BlockingWaits.Within))
         {
             switch(node)
             {
@@ -120,21 +120,6 @@ internal static class StackSuspensions
                     break;
             }
         }
-    }
-
-    private static bool BlocksInstead(object? member)
-    {
-        return member is Method { DeclaringType: AbstractType, Modifiers.IsAsync: false };
-    }
-
-    private static bool BlocksInstead(object node, bool enclosing)
-    {
-        return node switch
-        {
-            LambdaExpression lambda => TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is null,
-            LocalFunctionStatement or AsyncExpression { IsLift: true } => false,
-            _ => enclosing,
-        };
     }
 
     private static bool SignatureRefused(object? callable, DiagnosticBag diagnostics)

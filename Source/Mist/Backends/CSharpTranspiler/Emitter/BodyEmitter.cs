@@ -2321,7 +2321,7 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         bool matchCarrier = true)
     {
-        if(matchCarrier && PatternUnion(pattern) is { } union)
+        if(matchCarrier && PatternUnion(pattern) is { } union && !AsksHeldUnion(pattern))
         {
             EmitUnionArmPattern(pattern, union, hoisted, writer, diagnostics);
             return;

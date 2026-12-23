@@ -70,6 +70,8 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string Parameter(TypeParameter parameter)
     {
+        parameter = TypeParameterReach.Written(parameter);
+
         if(parameterNames?.TryGetValue(parameter, out var mappedName) == true)
         {
             return mappedName;

@@ -29,9 +29,19 @@ internal static class TypeParameterReach
         return Collect(type, Reach.Carried);
     }
 
+    public static TypeParameter Written(TypeParameter parameter)
+    {
+        return parameter is SettledParameter settled ? settled.Written : parameter;
+    }
+
     public static TypeParameter Declared(TypeParameter parameter)
     {
-        return parameter is PackElementType element ? element.Pack : parameter;
+        return parameter switch
+        {
+            PackElementType element => element.Pack,
+            SettledParameter settled => settled.Written,
+            _ => parameter,
+        };
     }
 
     public static IReadOnlyList<TypeParameter> Spelled(IMistType type)

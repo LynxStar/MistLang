@@ -260,7 +260,7 @@ internal static partial class DefaultWitnesses
 
     public static bool IsWitnessed(TypeParameter parameter)
     {
-        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(parameter) == true;
+        return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)

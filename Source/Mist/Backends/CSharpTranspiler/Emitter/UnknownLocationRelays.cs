@@ -13,6 +13,11 @@ internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IMis
 {
     public IReadOnlySet<int> Exact { get; } = Lent.Where(each => each.IsCollected || (!each.Parameter.Modifier.IsRef && !UnknownEntries.IsObject(each.Viewed)))
         .Select(each => Method.ParametersList.IndexOf(each.Parameter)).ToHashSet();
+
+    public bool Lends(Parameter parameter)
+    {
+        return Lent.Any(each => ReferenceEquals(each.Parameter, parameter));
+    }
 }
 
 /// <param name="Viewed">
@@ -88,7 +93,7 @@ internal static class UnknownLocationRelays
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
             || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef)
-            || ConstructionLowering.TracksCall(method) || GenericReadonlyLoan.ReturnsLoan(method))
+            || ConstructionLowering.TracksCall(method))
         {
             return null;
         }
@@ -100,7 +105,8 @@ internal static class UnknownLocationRelays
         var lent = viewedBy is null ? []
             : reached.Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
                 .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(written, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
-                .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
+                .Where(each => IsReadonlyLoan(each.Parameter, method)
+                    || IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
         var returned = UnknownReturns.Of(method.Modifiers, call.Type, access.IsConditional, method.ParametersList);
         return (lent.Count == 0 && returned == UnknownReturn.Declared) || (written is null && call.DefaultClosing is not null) ? null
             : new UnknownLocationRelay(owner, method, written, lent, returned, "");
@@ -133,6 +139,11 @@ internal static class UnknownLocationRelays
         if(!parameter.IsFlattened && UnknownEntries.IsObject(viewed))
         {
             return !UnknownEntries.IsObject(written) && (parameter.Modifier.IsRef || arguments.Any(IsHeldAsObject));
+        }
+
+        if(BorrowedCarrier.IsReadonly(parameter))
+        {
+            return UnknownEntries.HasParts(lent.Viewed, written);
         }
 
         return !parameter.Modifier.IsRef && UnknownEntries.HasParts(lent.Viewed, written)
@@ -168,7 +179,7 @@ internal static class UnknownLocationRelays
 
     private static List<Parameter> Reached(InvocationExpression call, Method method)
     {
-        return method.ParametersList.FindAll(parameter => TypeParameterOccurrences.In(parameter.Type).Any() && (parameter.Modifier.IsRef
+        return method.ParametersList.FindAll(parameter => (IsReadonlyLoan(parameter, method) || TypeParameterOccurrences.In(parameter.Type).Any()) && (parameter.Modifier.IsRef
             ? call.DefaultClosing is null && LendsLocation(parameter, method)
             : (!parameter.IsFlattened || ValuePack.ElementOf(parameter) is not null)
                 && !LendingConvention.PassesLocation(parameter) && !AsyncLentLocations.TakesCell(method, parameter)));
@@ -178,7 +189,12 @@ internal static class UnknownLocationRelays
     {
         return AsyncLentLocations.TakesCell(method, parameter)
             ? BodyEmitter.AsyncLoanProjection.Of(AsyncPromotion.Declaration(method), parameter) is null
-            : ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method);
+            : BorrowedCarrier.IsReadonly(parameter) || (ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method));
+    }
+
+    private static bool IsReadonlyLoan(Parameter parameter, Method method)
+    {
+        return BorrowedCarrier.IsReadonly(parameter) && BorrowedCarrier.PassesLoan(parameter, method);
     }
 
     private static bool IsHeldAsObject(Expression argument)

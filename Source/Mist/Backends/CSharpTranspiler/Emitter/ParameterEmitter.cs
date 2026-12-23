@@ -43,7 +43,7 @@ internal static class ParameterEmitter
                     parts.Add($"{BorrowMarker.Type} {marker}");
                 }
 
-                if(BorrowedCarrier.PassesLoan(parameter, method))
+                if(erased?.ContainsKey(parameter) != true && BorrowedCarrier.PassesLoan(parameter, method))
                 {
                     type = GenericReadonlyLoan.Applies(parameter, method)
                         ? GenericReadonlyLoan.Type(parameter.Type)

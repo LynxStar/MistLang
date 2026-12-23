@@ -2094,7 +2094,7 @@ internal static partial class BodyEmitter
 
         EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
         EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction,
-            exact: relay?.Exact, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
+            relay: relay, receiver: (invocation.Receiver as MemberAccessExpression)?.Receiver);
         writer.Append(capturesResult ? "))" : ")");
         writer.Append(relay is null ? "" : UnknownReturns.Closing(relay.Returned));
     }

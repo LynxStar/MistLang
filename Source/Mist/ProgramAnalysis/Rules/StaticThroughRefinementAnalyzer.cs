@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -25,7 +26,7 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
                 _ => (null, null, null),
             };
 
-            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || Unnamed(closing) is not [var first, ..] unnamed)
+            if(member is null || receiver is not TypeReferenceExpression { ReferencedType: var closing } || Unnamed(closing, member) is not [var first, ..] unnamed)
             {
                 continue;
             }
@@ -50,9 +51,9 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static List<TypeParameter> Unnamed(IMistType closing)
+    private static List<TypeParameter> Unnamed(IMistType closing, object member)
     {
-        var unnamed = new List<TypeParameter>();
+        var unnamed = Unknown(closing, (member as Method)?.DeclaringType ?? (member as Property)?.DeclaringType);
 
         for(var current = Ancestry.Unwrap(closing) as ConstructedType; current is not null; current = current.Enclosing)
         {
@@ -64,5 +65,14 @@ internal sealed class StaticThroughRefinementAnalyzer : IProgramAnalyzer
         }
 
         return unnamed;
+    }
+
+    private static List<TypeParameter> Unknown(IMistType closing, MemberType? declaring)
+    {
+        return declaring is not null
+            && Ancestry.Unwrap(closing) is ConstructedType { Definition: MistType held } constructed
+            && Ancestry.PathTo(held, declaring) is { } path
+            ? [.. RefinementClosings.UnknownSlots(declaring, TypeSubstitution.ForPath(constructed, path, interner: null))]
+            : [];
     }
 }

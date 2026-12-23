@@ -139,7 +139,7 @@ internal static class GuardChain
         {
             return string.Join(
                 kind is BinaryOperatorKind.LogicalAnd ? " && " : " || ",
-                guard.Select(link => BodyEmitter.RenderAt(link, BodyEmitter.GetPrecedence(kind), diagnostics)));
+                guard.Select(link => BodyEmitter.RenderCondition(link, BodyEmitter.GetPrecedence(kind), diagnostics)));
         }
         finally
         {

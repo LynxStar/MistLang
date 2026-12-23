@@ -323,7 +323,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         if(comparison.Kind == ComparisonKind.Equal)
         {
             var holds = isNewtype
-                ? comparison.Bound.Type is EnumType constant
+                ? comparison.Bound.Type is var constant && EnumClosings.Declared(constant) is not null
                     && (EmittedEquality.Exists(held, constant, interner) || EmittedEquality.Exists(input, constant, interner))
                 : Comparability.HoldsConstant(held, comparison.Bound, interner) && Comparability.Represents(held, comparison.Bound);
 
@@ -365,7 +365,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool ReadsItsValue(IMistType held)
     {
-        return held is UnionType || Requirement.Unrefined(held) is EnumType { Assembly.HasMistSource: true };
+        return held is UnionType || EnumClosings.Declared(Requirement.Unrefined(held)) is { Assembly.HasMistSource: true };
     }
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)

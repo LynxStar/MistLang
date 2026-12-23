@@ -209,4 +209,31 @@ public sealed class StaticThroughRefinementFlowTests
         Assert.Equal("MIST0630", refused.Number.Value);
         Assert.Equal("'Width' is reached through 'Counter<Range>', which names no single value of 'N', and it reads 'N'.", refused.Message);
     }
+
+    [Fact]
+    public void ACallThroughASlotWrittenUnknownIsJudgedByTheSlotsOfTheTypeThatDeclaresTheMember()
+    {
+        var get = Method(counter, "Get", Returns(new FieldReferenceExpression(HandBuiltModel.Node(), hits)));
+        var twice = Method(counter, "Twice", ReturnsFour());
+        var forwarding = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Forwarding<>"), "M", slots.ZeroOrPositive);
+        forwarding.BaseType = slots.Closed(counter, forwarding.TypeParametersList[0]);
+        var valued = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Valued<>"), "M", slots.ZeroOrPositive);
+        valued.BaseType = slots.Closed(counter, slots.Literal(4));
+
+        var reported = slots.Refinements.Built.Analyze(new StaticThroughRefinementAnalyzer(), HandBuiltModel.Block(
+            HandBuiltRefinements.Evaluate(Call(get, Unknown(counter))),
+            HandBuiltRefinements.Evaluate(Call(twice, Unknown(counter))),
+            HandBuiltRefinements.Evaluate(Call(get, Unknown(forwarding))),
+            HandBuiltRefinements.Evaluate(Call(get, Unknown(valued)))));
+
+        Assert.Equal(
+            ["'Get' is reached through 'Counter<unknown>', which names no single value of 'N', and it reads 'hits'.",
+                "'Get' is reached through 'Forwarding<unknown>', which names no single value of 'N', and it reads 'hits'."],
+            reported.Select(each => each.Message));
+    }
+
+    private TypeReferenceExpression Unknown(ClassType definition)
+    {
+        return new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(definition, UnknownType.Instance));
+    }
 }

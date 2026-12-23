@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -137,6 +138,17 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             }
         }
 
+        if(node is NewExpression creation)
+        {
+            foreach(var entry in creation.Initializer)
+            {
+                if(entry is { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: false } inherited } } && ReadonlyStorage.InheritsReadonly(creation.Type, inherited.DeclaringType))
+                {
+                    ReportFixed(context, inherited, entry.Node);
+                }
+            }
+        }
+
         var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
             ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
@@ -176,9 +188,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, entry.Node, [],
-                    new NameValue(initialized.Name), initialized.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+                ReportFixed(context, initialized, entry.Node);
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:
@@ -626,12 +636,17 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
                 [target], new NameValue(field.Name), new NameValue(frame.MemberName()));
         }
-        else if(field.Modifiers.IsReadonly && !frame.Constructs(field, target))
+        else if(frame.IsFixed(field, target))
         {
-            context.Report(
-                ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node,
-                [target], new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+            ReportFixed(context, field, target.Node, target);
         }
+    }
+
+    private static void ReportFixed(AnalysisContext context, Field field, SyntaxNode at, params Expression[] about)
+    {
+        context.Report(
+            ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, at, about,
+            new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
     }
 
     private static void JudgeIndexedAssignment(IndexExpression index, bool own, Frame frame, AnalysisContext context, PurityInference inference)

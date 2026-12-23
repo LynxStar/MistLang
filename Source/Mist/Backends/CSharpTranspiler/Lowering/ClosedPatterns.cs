@@ -118,7 +118,7 @@ internal static class ClosedPatterns
 
     private static bool IsNeverNull(IMistType input)
     {
-        return input is not EnumType { Assembly.HasMistSource: true } && TypeNameEmitter.IsValueKind(input);
+        return EnumClosings.Declared(input) is not { Assembly.HasMistSource: true } && TypeNameEmitter.IsValueKind(input);
     }
 
     private static bool AsksPresent(Pattern pattern)

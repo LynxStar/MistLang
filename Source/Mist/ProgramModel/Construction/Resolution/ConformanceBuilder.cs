@@ -189,6 +189,7 @@ internal sealed class ConformanceBuilder
                 {
                     mappings.Add(new MethodMapping(method, methodSlot, slot.Declarer)
                     {
+                        DeclaredSlot = slot.Declared!,
                         Dispatch = NativeSlotFills.DispatchForMapping(conformer, method, interner),
                     });
                 }
@@ -216,7 +217,7 @@ internal sealed class ConformanceBuilder
 
             foreach(var method in definition.MethodsList.Where(method => method.Name == name))
             {
-                slots.Add(new Slot(declarer, Close(method, close), null, fill));
+                slots.Add(new Slot(declarer, Close(method, close), null, fill, method));
             }
 
             foreach(var property in definition.PropertiesList.Where(property => property.Name == name))
@@ -319,5 +320,5 @@ internal sealed class ConformanceBuilder
         return closed;
     }
 
-    private sealed record Slot(IMistType Declarer, Method? Method, Property? Property, Func<IMistType, IMistType> Fill);
+    private sealed record Slot(IMistType Declarer, Method? Method, Property? Property, Func<IMistType, IMistType> Fill, Method? Declared = null);
 }

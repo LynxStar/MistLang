@@ -702,7 +702,13 @@ is value-routed when any of these holds, to a fixed point:
 - a closing of its declaration that holds `unknown`, in this slot or another,
   is named by a creation or a type value, since the carrier route spells that
   closing `dynamic`, which neither can use (decided 2026-12-05, MIST-1688; a
-  test and a read no longer route, below);
+  test and a read no longer route, below). A creation or type value written over
+  a type parameter, as `new Box<T>(x)` is, names such a closing in the copy
+  `UnionSpecialization` emits for `T` = `Tag<unknown>`, so the copies are read
+  once they are known and the routes widened from them;
+- an abstract's own base list closes it with `unknown`, as in
+  `abstract ISub : ISized<unknown>`, since a C# interface's base list can spell
+  neither `dynamic` nor a carrier for it;
 - its slot is inferred from an `unknown` slot;
 - its domain is of the fourth kind;
 - another dependent parameter of its declaration is value-routed.
@@ -747,6 +753,9 @@ arities, `S<N>` and `S<N, M>`, take distinct bases.
   reference (`ref readonly` for a readonly field), a property, an indexer.
   An inherited member is reached on the type the closing fixes, and an
   extension over the closing takes the base. Nothing goes through `dynamic`.
+- A list pattern on the base reads the forwarders of the count, the indexer
+  and a slice's range indexer. C# finds a count by its name, which the base's
+  is not, so the length and the elements are tested beside the pattern.
 - A struct binding, a local or parameter typed with a struct closing the base
   answers, and an array element typed with one hold the struct boxed as the
   base, and each is read as a copy wherever it is not a location: the
@@ -2419,7 +2428,9 @@ collision with main.
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs
   the static constructor of" or "it runs the initializer of", and `{through}`
-  names the called member the use sits in.
+  names the called member the use sits in. A closing written with `unknown` is
+  judged by the slots of the type that declares the member (Requirement 7.4),
+  and a member it admits is called with a placeholder in each such slot.
 - `AbstractClosingAmbiguous`, Stage 4: "'{source}' converts to '{target}'
   through more than one of its closings: {closings}." (Requirement 11.3).
 - `AbstractClosingNeedsExactClass`, Stage 4: "'{source}' may be a subclass with

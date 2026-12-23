@@ -135,7 +135,7 @@ public sealed class CallableReachabilityTests
 
         var reached = Reach(() => lookups++, [.. statements]);
 
-        Assert.Equal(1 + (2 * length), reached.Bodies.Count);
+        Assert.Equal(1 + 2 * length, reached.Bodies.Count);
         Assert.InRange(lookups, 1, 4 * length * length);
     }
 

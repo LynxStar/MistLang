@@ -86,8 +86,8 @@ internal static class ProgramAnalysisRunner
         var declarations = new AnalysisScope(types, [], [], []);
 
         // Later consumers follow base types and stored fields to their end, so a model in which either never ends cannot enter them.
-        if(Refuses(HierarchyAnalyzer, InheritanceCycleAnalyzer.Decide, InheritanceCycleAnalyzer.Report)
-            || Refuses(LayoutAnalyzer, StructLayoutCycleAnalyzer.Decide, StructLayoutCycleAnalyzer.Report))
+        if(refuses(HierarchyAnalyzer, InheritanceCycleAnalyzer.Decide, InheritanceCycleAnalyzer.Report)
+            || refuses(LayoutAnalyzer, StructLayoutCycleAnalyzer.Decide, StructLayoutCycleAnalyzer.Report))
         {
             return;
         }
@@ -145,7 +145,7 @@ internal static class ProgramAnalysisRunner
                 purity),
             diagnostics);
 
-        bool Refuses<T>(IProgramAnalyzer analyzer, Func<IEnumerable<MistType>, IReadOnlyList<T>> decide, Action<AnalysisContext, IReadOnlyList<T>> report)
+        bool refuses<T>(IProgramAnalyzer analyzer, Func<IEnumerable<MistType>, IReadOnlyList<T>> decide, Action<AnalysisContext, IReadOnlyList<T>> report)
         {
             var started = Stopwatch.GetTimestamp();
             var cycles = decide(types);

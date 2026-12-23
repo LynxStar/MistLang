@@ -29,7 +29,7 @@ internal sealed class StructLayoutCycleAnalyzer : IProgramAnalyzer
             {
                 if(contents.Holds(slot.Type, owner))
                 {
-                    Break(owner, slot.Name, Slot(owner, slot.Name));
+                    breakAt(owner, slot.Name, Slot(owner, slot.Name));
                 }
             }
         }
@@ -38,13 +38,13 @@ internal sealed class StructLayoutCycleAnalyzer : IProgramAnalyzer
         {
             if(contents.IsCyclic(owner))
             {
-                Break(owner, null, new StructLayoutCycle(owner, "Base", owner.BaseType!.Name, InheritanceCycleAnalyzer.Site(owner, owner.BaseType)));
+                breakAt(owner, null, new StructLayoutCycle(owner, "Base", owner.BaseType!.Name, InheritanceCycleAnalyzer.Site(owner, owner.BaseType)));
             }
         }
 
         return cycles;
 
-        void Break(StructType owner, string? slot, StructLayoutCycle cycle)
+        void breakAt(StructType owner, string? slot, StructLayoutCycle cycle)
         {
             if(owner.CloneSource is not StructType source || !broken.Contains((source, slot)))
             {

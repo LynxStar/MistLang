@@ -1,8 +1,6 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -20,9 +18,9 @@ public sealed class StructLayoutCycleDecisionTests
     public StructLayoutCycleDecisionTests()
     {
         (wrap, var stored) = Generic("Wrap");
-        Store(wrap, "inner", stored);
+        _ = Store(wrap, "inner", stored);
         (phantom, _) = Generic("Phantom");
-        Store(phantom, "count", built.Type("Int32"));
+        _ = Store(phantom, "count", built.Type("Int32"));
     }
 
     [Fact]
@@ -51,7 +49,7 @@ public sealed class StructLayoutCycleDecisionTests
     public void OnlyStorageInsideTheStructMakesACycle(Holder holder, bool cyclic)
     {
         var node = HandBuiltModel.Struct("Node");
-        Store(node, "next", holder switch
+        _ = Store(node, "next", holder switch
         {
             Holder.Direct => node,
             Holder.Argument => Of(wrap, Of(wrap, node)),
@@ -72,10 +70,10 @@ public sealed class StructLayoutCycleDecisionTests
     {
         var first = HandBuiltModel.Struct("First");
         var second = HandBuiltModel.Struct("Second");
-        Store(first, "itself", first);
-        Store(first, "other", second);
-        Store(first, "count", built.Type("Int32"));
-        Store(second, "back", first);
+        _ = Store(first, "itself", first);
+        _ = Store(first, "other", second);
+        _ = Store(first, "count", built.Type("Int32"));
+        _ = Store(second, "back", first);
 
         Assert.Equal([(first, "itself"), (first, "other")], Decide(first, second).Select(cycle => (cycle.Owner, cycle.Member)));
     }
@@ -84,15 +82,15 @@ public sealed class StructLayoutCycleDecisionTests
     public void NestedConstructionsOfOneDefinitionAreFinite()
     {
         var (outer, held) = Generic("Outer");
-        Store(outer, "value", Of(wrap, held));
+        _ = Store(outer, "value", Of(wrap, held));
         var (relay, relayed) = Generic("Relay");
-        Store(relay, "value", Of(outer, relayed));
+        _ = Store(relay, "value", Of(outer, relayed));
         var user = HandBuiltModel.Struct("User");
-        Store(user, "value", Of(outer, Of(relay, built.Type("Int32"))));
+        _ = Store(user, "value", Of(outer, Of(relay, built.Type("Int32"))));
 
         Assert.Empty(Decide(wrap, outer, relay, user));
 
-        Store(user, "itself", Of(outer, Of(relay, user)));
+        _ = Store(user, "itself", Of(outer, Of(relay, user)));
 
         Assert.Equal("itself", Assert.Single(Decide(wrap, outer, relay, user)).Member);
     }
@@ -101,9 +99,9 @@ public sealed class StructLayoutCycleDecisionTests
     public void AUserOfACyclicStructIsNotReportedItself()
     {
         var (bad, parameter) = Generic("Bad");
-        Store(bad, "next", Of(bad, Of(wrap, parameter)));
+        _ = Store(bad, "next", Of(bad, Of(wrap, parameter)));
         var user = HandBuiltModel.Struct("User");
-        Store(user, "value", Of(bad, built.Type("Int32")));
+        _ = Store(user, "value", Of(bad, built.Type("Int32")));
 
         Assert.Same(bad, Assert.Single(Decide(user, wrap, bad)).Owner);
     }
@@ -112,7 +110,7 @@ public sealed class StructLayoutCycleDecisionTests
     public void AStaticFieldIsNotStoredInsideTheStruct()
     {
         var node = HandBuiltModel.Struct("Node");
-        Store(node, "Zero", node, isStatic: true);
+        _ = Store(node, "Zero", node, isStatic: true);
 
         Assert.Empty(Decide(node));
     }
@@ -133,10 +131,10 @@ public sealed class StructLayoutCycleDecisionTests
     public void ANewtypeRepeatsItsSourcesCycleWithoutASecondReport()
     {
         var source = HandBuiltModel.Struct("Source");
-        Store(source, "next", source);
+        _ = Store(source, "next", source);
         var clone = HandBuiltModel.Struct("Clone");
         clone.CloneSource = source;
-        Store(clone, "next", clone);
+        _ = Store(clone, "next", clone);
 
         Assert.Same(source, Assert.Single(Decide(clone, source)).Owner);
     }
@@ -145,7 +143,7 @@ public sealed class StructLayoutCycleDecisionTests
     public void TheFindingNamesTheSlotAndItsStruct()
     {
         var node = HandBuiltModel.Struct("Node");
-        Store(node, "next", node);
+        _ = Store(node, "next", node);
         var diagnostics = new DiagnosticBag();
         var context = built.Context(new StructLayoutCycleAnalyzer(), diagnostics);
 

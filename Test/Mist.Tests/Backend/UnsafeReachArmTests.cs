@@ -245,6 +245,38 @@ public sealed class UnsafeReachArmTests
         Assert.Contains("UnsafeAccessorKind.Method, Name = \"set_Item\")]", declared);
     }
 
+    [Theory]
+    [InlineData(false, "other")]
+    [InlineData(true, "(Strip?)null")]
+    public void AnAssignmentReadAsAValueThroughAPrivateComputedProperty_AnswersWhatItStored(bool isStatic, string receiver)
+    {
+        var note = Computed("Note", Accessibility.Private, isStatic: isStatic, type: model.Type("Int64"));
+        Expression target = isStatic
+            ? new PropertyReferenceExpression(HandBuiltModel.Node(), note)
+            : new MemberAccessExpression(HandBuiltModel.Node(), Local("other", strip), "Note", note.Type, member: new PropertyResult(note, strip, []));
+
+        var (emitted, declared) = Emit(new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(Integer, 5L), note.Type));
+
+        Assert.Equal($"__Out_Assigned({receiver}, (object?)null, (long)(5), (__t, __k, __v) => __Out_Probe_Strip_set_Note(__t, __v))", emitted);
+        Assert.DoesNotContain("get_Note", declared);
+    }
+
+    [Fact]
+    public void AnAssignmentReadAsAValueThroughAPrivateIndexer_AnswersWhatItStored()
+    {
+        var indexer = new Indexer(Integer, [new Parameter("index", Integer)], new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = strip,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+        var element = new IndexExpression(HandBuiltModel.Node(), Local("other", strip), HandBuiltModel.Literal(Integer, 1L), Integer) { Indexer = indexer };
+
+        Assert.Equal(
+            "__Out_Assigned(other, 1, (int)(2), (__t, __k, __v) => __Out_Probe_Strip_set_Item(__t, __k, __v))",
+            Emit(new AssignmentExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(Integer, 2L), Integer)).Emitted);
+    }
+
     [Fact]
     public void ACoalescingWriteToAPrivateStaticComputedProperty_PassesATypedNullTarget()
     {

@@ -1382,7 +1382,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment
-                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics)) is { } written:
+                when UnsafeReach.Assignment(assignment, operand => RenderAt(operand, PostfixPrecedence, diagnostics), discarded: IsDiscarded(assignment)) is { } written:
                 writer.Append(written);
                 break;
 

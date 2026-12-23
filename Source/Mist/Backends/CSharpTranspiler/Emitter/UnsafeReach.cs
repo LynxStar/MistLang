@@ -21,7 +21,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// a generic definition's. Nothing the program's own code may touch is widened, and a member C# already admits
 /// is written as it always is.
 /// </summary>
-internal sealed class UnsafeReach : IDisposable
+internal sealed partial class UnsafeReach : IDisposable
 {
     [ThreadStatic]
     private static UnsafeReach? current;
@@ -247,7 +247,7 @@ internal sealed class UnsafeReach : IDisposable
         };
     }
 
-    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render)
+    public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, bool discarded)
     {
         if(current is not { } reach)
         {
@@ -262,7 +262,9 @@ internal sealed class UnsafeReach : IDisposable
 
             if(!assignment.IsCoalescing)
             {
-                return $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})";
+                return discarded
+                    ? $"{set}({render(index.Receiver)}, {render(index.Index)}, {render(assignment.Value)})"
+                    : reach.Assigned(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{set}(__t, __k, __v)", Stored(assignment, render));
             }
 
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
@@ -287,13 +289,19 @@ internal sealed class UnsafeReach : IDisposable
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
         var target = Leading(property.DeclaringType, property.Modifiers.IsStatic, renderReceiver);
 
-        if(!assignment.IsCoalescing)
+        if(!assignment.IsCoalescing && discarded)
         {
             return $"{setter}({target}, {render(assignment.Value)})";
         }
 
-        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var typedTarget = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : target;
+
+        if(!assignment.IsCoalescing)
+        {
+            return reach.Assigned(InPlace(property), typedTarget, "(object?)null", $"{setter}(__t, __v)", Stored(assignment, render));
+        }
+
+        var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
 
         return reach.Coalesced(InPlace(property), typedTarget, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", render(assignment.Value));
     }

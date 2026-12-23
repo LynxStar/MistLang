@@ -81,7 +81,7 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<(object Root, object? Member)> OfMembers(MemberType member)
+    internal static IEnumerable<(object Root, object? Member)> OfMembers(MemberType member)
     {
         foreach(var method in member.EnumerateDelegates())
         {

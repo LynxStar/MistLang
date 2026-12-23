@@ -67,7 +67,7 @@ public sealed class ProgramModel : IProgramModel
     /// records nothing a consumer reads. Nothing reads a registry during binding, which is what makes
     /// swapping them safe.
     /// </summary>
-    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false)
+    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false, bool keepsTree = false)
     {
         var interner = TypeInterner;
         if(isolateTypes)
@@ -81,7 +81,7 @@ public sealed class ProgramModel : IProgramModel
 
         try
         {
-            return trial();
+            return keepsTree ? trial() : TypeInterner.Trying(trial);
         }
         finally
         {

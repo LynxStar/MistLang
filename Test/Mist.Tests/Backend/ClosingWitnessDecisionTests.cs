@@ -42,6 +42,17 @@ public sealed class ClosingWitnessDecisionTests
         Assert.Equal([t], found);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypeNamedInsideTheValueRoutedTypeItIsNestedInTakesAWitness(bool routed)
+    {
+        var node = new ClassType("Node", "Probe", new Scope(ring.Scope), ring, null);
+        using var routes = SlotRoutes.Enter(routed ? [capacity] : []);
+
+        Assert.Equal(routed ? [t] : [], Decide([TestOf(t)], [(tester, [new TupleType([node, slots.Int])])]));
+    }
+
     [Fact]
     public void AUnionOfPlainTypesCarriesAWitness()
     {

@@ -50,9 +50,11 @@ internal sealed class SlotValueBinder(BindingContext ctx, BuilderContext context
             return null;
         }
 
-        return new SlotCapture(
+        var capture = new SlotCapture(
             writtenName, contract, ConversionRelation.Unrefined(domain),
             converted ? value : ImplicitConversions.At(value, contract, interner), value.Node.Span.Start);
+        interner.Made(capture);
+        return capture;
     }
 
     public static string Written(Storm.Runtime.SyntaxNode node, string otherwise)

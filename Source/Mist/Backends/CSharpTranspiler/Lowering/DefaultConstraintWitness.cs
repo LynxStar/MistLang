@@ -79,11 +79,16 @@ internal static class DefaultConstraintWitness
                 ? elements
                 : [typeArguments[i]];
 
-            witnesses.AddRange(filling.Select(
-                argument => DefaultSynthesis.Expression(argument) is { } value ? (typed ? $"({DelegateType(TypeNameEmitter.Closed(argument))})(() => {value})" : $"() => {value}") : null));
+            witnesses.AddRange(filling.Select(argument => Supplied(argument, typed)));
         }
 
         return witnesses;
+    }
+
+    private static string? Supplied(IMistType argument, bool typed)
+    {
+        var factory = SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value ? $"() => {value}" : null);
+        return typed && factory is not null ? $"({DelegateType(TypeNameEmitter.Closed(argument))})({factory})" : factory;
     }
 
     private static IEnumerable<TypeParameter> Constrained(IReadOnlyList<TypeParameter> typeParameters)

@@ -49,11 +49,22 @@ internal static class PlainConstituent
             return true;
         }
 
-        var convertible = reached.Where(constituent => !NeedsFactory(union, constituent)).ToList();
-        var entered = convertible.Find(constituent => Same(from, constituent))
-            ?? MostSpecific(convertible);
+        var entered = Preferred(from, [.. reached.Where(constituent => !NeedsFactory(union, constituent))]);
 
         return entered is not null && (IsPlain(entered) || (!Requirement.IsIntegral(Bare(from)) && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+    }
+
+    public static IMistType? Converted(Expression value, UnionType union)
+    {
+        return Entering(value.Type, union, callsFactory: false) is { } from
+            ? Preferred(from, [.. union.Constituents.Where(constituent => !NeedsFactory(union, constituent)
+                && (Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)))])
+            : null;
+    }
+
+    public static IMistType? Preferred(IMistType from, List<IMistType> constituents)
+    {
+        return constituents.Find(constituent => Same(from, constituent)) ?? MostSpecific(constituents);
     }
 
     public static bool Admits(IMistType target, Expression value, PlainEntry entry, out IMistType? spelled)

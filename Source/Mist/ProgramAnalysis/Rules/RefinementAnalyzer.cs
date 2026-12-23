@@ -341,6 +341,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 var outcome = ProveRefinement(state, value, considered[i], reading, measured);
                 if(outcome is Proven)
                 {
+                    EnterProven(state, value, target, considered, reading, measured, plain, variable);
                     return;
                 }
 
@@ -366,6 +367,10 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 {
                     context.Refinements.Enter((object?)variable ?? value, spelled, target);
                 }
+                else
+                {
+                    EnterProven(state, value, target, considered, reading, measured, plain, variable);
+                }
 
                 return;
             }
@@ -386,6 +391,36 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 RefinementFindings.ReportUnreadable(
                     context, value, considered[0], DiagnosticSnapshot.Type(target), at, Requirement.IsAnonymous(target) ? onConstraint : null);
+            }
+        }
+
+        // Where C# converts the value by itself it can select a refined constituent other than the one proven.
+        private void EnterProven(
+            FactState state, Expression value, IMistType target, List<IMistType> considered, Reading reading, Expression? measured, PlainEntry plain, LocalVariable? variable)
+        {
+            if(plain != PlainEntry.Conversion || target is not UnionType union || value is ImplicitConversionExpression { Operator: not null })
+            {
+                return;
+            }
+
+            var converted = PlainConstituent.Converted(value, union);
+            if(converted is not null && (Requirement.Refined(converted) is null || meets(converted)))
+            {
+                return;
+            }
+
+            var proven = considered.Where(meets).ToList();
+            if((PlainConstituent.Preferred(value.Type, proven) ?? proven.FirstOrDefault()) is { } entered)
+            {
+                context.Refinements.Enter((object?)variable ?? value, entered, target);
+            }
+
+            bool meets(IMistType constituent)
+            {
+                var known = Known(state, value);
+                var literal = LiteralValue.Of(value, held => state.TryGetValue(held, out var exact) ? exact.Literal : null);
+                return ProveRefinement(state, value, constituent, reading, measured) is Proven
+                    || AnySatisfied(known, [constituent], value.Type, reading, measured, Length(state, measured), literal, value);
             }
         }
 

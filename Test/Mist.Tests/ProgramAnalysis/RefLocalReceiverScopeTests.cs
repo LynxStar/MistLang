@@ -288,6 +288,58 @@ public sealed class RefLocalReceiverScopeTests
     }
 
     [Theory]
+    [InlineData("ref struct", "stack span", false, true, false)]
+    [InlineData("ref struct", "stack span", true, false, true)]
+    [InlineData("ref struct", "caller's span", false, false, false)]
+    [InlineData("ref struct", "caller's span", true, false, false)]
+    [InlineData("ref struct", "literal", false, true, false)]
+    [InlineData("ref struct", "literal", true, false, true)]
+    [InlineData("ref struct", "property", false, false, false)]
+    [InlineData("ref struct", "property", true, false, false)]
+    [InlineData("class", "stack span", false, true, false)]
+    [InlineData("class", "stack span", true, true, false)]
+    [InlineData("class", "caller's span", false, false, false)]
+    [InlineData("class", "caller's span", true, false, false)]
+    [InlineData("class", "literal", false, true, false)]
+    [InlineData("class", "literal", true, false, true)]
+    [InlineData("class", "property", false, false, false)]
+    [InlineData("class", "property", true, false, false)]
+    public void AGetterReadLastsNoLongerThanWhatTheGetterWasGiven(string receiver, string given, bool isInner, bool scoped, bool outlives)
+    {
+        var alias = Local("alias", frames.Integer, isRef: true);
+        var span = Local("span", frames.Span);
+        var owner = HandBuiltModel.Class("Owner");
+        Expression read = given switch
+        {
+            "stack span" => length(span),
+            "caller's span" => length(Parameter("lent", frames.Span)),
+            "literal" => element(HandBuiltModel.Literal(frames.Integer, 5L)),
+            _ => element(new PropertyReferenceExpression(HandBuiltModel.Node(), new Property("Count", frames.Integer, new MemberModifiers { IsStatic = true }))),
+        };
+        var rebind = new RefRebindStatement(HandBuiltModel.Node(), Ref(alias), Index(Ref(Local("container", Receiver(receiver))), read, frames.Integer));
+
+        var scopes = Scopes(alias, isInner, Declare(span, frames.Stackalloc()), rebind);
+
+        Assert.Equal(outlives, scopes.OutlivesSource(rebind));
+        Assert.Equal(scoped, scopes.RequiresScoped(alias));
+
+        MemberAccessExpression length(LocalVariable local)
+        {
+            return new MemberAccessExpression(HandBuiltModel.Node(), Ref(local), "Length", frames.Integer,
+                member: new PropertyResult(new Property("Length", frames.Integer, default) { DeclaringType = frames.SpanDefinition }, frames.Span, []));
+        }
+
+        IndexExpression element(Expression index)
+        {
+            return new IndexExpression(HandBuiltModel.Node(), Ref(Local("list", owner)), index, frames.Integer)
+            {
+                Indexer = new Indexer(frames.Integer, [Borrowed(frames.Integer)], default) { DeclaringType = owner },
+                ParameterType = frames.Integer,
+            };
+        }
+    }
+
+    [Theory]
     [InlineData("class", "struct", "nothing", true, false, false)]
     [InlineData("class", "struct", "nothing", false, false, false)]
     [InlineData("class", "struct", "ref-returning call", true, false, false)]

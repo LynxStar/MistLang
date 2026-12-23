@@ -280,6 +280,16 @@ internal sealed class RefLocalScopes
             && ReferenceReceivers.IsGetterRead(index.Index, type);
     }
 
+    private int GetterDepth(Expression read)
+    {
+        return Operands.Unwrapped(read) switch
+        {
+            MemberAccessExpression access => ValueDepth(access.Receiver),
+            IndexExpression index => IndexedDepth(index),
+            _ => 0,
+        };
+    }
+
     private int IndexedDepth(IndexExpression index)
     {
         return Math.Max(ValueDepth(index.Receiver), IndexDepth(index));
@@ -302,14 +312,15 @@ internal sealed class RefLocalScopes
     /// <summary>
     /// C# lets what a getter returns outlive the block and ends every other value with it. The emitter writes some getter
     /// reads as such a value, such as a dependent parameter read through an abstract, and nothing here tells them apart.
-    /// So every getter read takes <see cref="getterRead"/>: the depth <see cref="receiverBound"/> gives the whole source,
-    /// where a struct's ref-returning member lends for as long as its receiver lives and a class's indexer lends forever.
+    /// So every getter read lasts no longer than what the getter was given, nor than <see cref="getterRead"/>: the depth
+    /// <see cref="receiverBound"/> gives the whole source, where a struct's ref-returning member lends for as long as its
+    /// receiver lives and a class's indexer lends forever.
     /// </summary>
     private int IndexDepth(IndexExpression index)
     {
         if(receiverBound is null)
         {
-            return !forStores && LendsGetterRead(index) ? ValueDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
+            return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
         }
 
         if(index.Indexer?.ParametersList is not [{ Modifier: var modifier }])
@@ -325,7 +336,7 @@ internal sealed class RefLocalScopes
         return Math.Max(ValueDepth(index.Index), index.ParameterType switch
         {
             { } type when ReferenceReceivers.IsLocationOf(index.Index, type) => Depth(index.Index, MethodScope),
-            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => getterRead,
+            { } type when ReferenceReceivers.IsReadOf(index.Index, type) => Math.Max(getterRead, GetterDepth(index.Index)),
             _ => evaluations.GetValueOrDefault(index.Index),
         });
     }

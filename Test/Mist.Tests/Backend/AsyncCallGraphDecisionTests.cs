@@ -148,37 +148,53 @@ public sealed class AsyncCallGraphDecisionTests
     }
 
     /// <summary>
-    /// A constructor stays synchronous, so a synchronous delegate that creates the object keeps compiling.
+    /// A member that holds a task completes it before it returns (structured-concurrency 7.3) and stays synchronous, so a
+    /// synchronous delegate, a static initializer or a property pattern may still reach it. An async block has no such caller.
     /// </summary>
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("late")]
     [InlineData("deconstructed")]
     [InlineData("parameter")]
-    public void AFollowedTaskHolderPromotesAMethodButNotAConstructor(string holder)
+    [InlineData("handed on, then replaced")]
+    public void AFollowedTaskHolderIsCompletedInPlaceByAMemberAndAwaitedByAnAsyncBlock(string holder)
     {
         var f = new LifetimeFragments();
         var widget = HandBuiltModel.Class("Widget");
         var start = new Method("Start", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
         var taken = new Parameter("p", f.Task);
         var constructor = new Constructor(widget.Name, widget, [taken], default) { DeclaringType = widget, Body = body() };
-        var method = new Method("Use", f.Void, [taken], new MemberModifiers { IsStatic = true }) { DeclaringType = widget, Body = body() };
+        var method = f.Function("Use", body(), taken);
+        var local = new Method("Inner", f.Void, [taken], new MemberModifiers()) { Body = body() };
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(), body(), f.Task, isValueTask: false);
+        var outer = f.Function("Outer", HandBuiltModel.Block(new LocalFunctionStatement(local, []), LifetimeFragments.Declare(f.Local("b", f.Task), block)));
         widget.ConstructorsList.Add(constructor);
-        widget.MethodsList.Add(method);
+        widget.MethodsList.AddRange([method, outer]);
         f.AddSourceTypes(widget);
 
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
-        Assert.True(AsyncPromotion.IsPromoted(method));
+        Assert.False(AsyncPromotion.IsPromoted(method));
         Assert.False(AsyncPromotion.IsPromoted(constructor));
+        Assert.False(AsyncPromotion.IsPromoted(local));
+        Assert.Equal(holder != "parameter", AsyncPromotion.EmitsAsync(block));
+        var emitted = LifetimeFragments.EmittedMethod(method);
+        Assert.Contains("finally", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistTasks.Complete(", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("await ", emitted, StringComparison.Ordinal);
 
         Block body()
         {
             var held = f.Local("t", f.Task);
             var stored = new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(taken), f.Call(start), f.Task);
-            return holder == "parameter" ? HandBuiltModel.Block(LifetimeFragments.Run(stored))
-                : holder == "late" ? HandBuiltModel.Block(LifetimeFragments.Declare(held, null), LifetimeFragments.Run(LifetimeFragments.Assign(held, f.Call(start))))
-                : HandBuiltModel.Block(new TupleDeconstructionStatement([held, f.Local("n", f.Int32)], f.Tuple(f.Call(start), HandBuiltModel.Literal(f.Int32, 1))));
+            var assigned = LifetimeFragments.Run(LifetimeFragments.Assign(held, f.Call(start)));
+            return holder switch
+            {
+                "parameter" => HandBuiltModel.Block(LifetimeFragments.Run(stored)),
+                "late" => HandBuiltModel.Block(LifetimeFragments.Declare(held, null), assigned),
+                "deconstructed" => HandBuiltModel.Block(new TupleDeconstructionStatement([held, f.Local("n", f.Int32)], f.Tuple(f.Call(start), HandBuiltModel.Literal(f.Int32, 1)))),
+                _ => HandBuiltModel.Block(LifetimeFragments.Declare(held, f.Call(start)), LifetimeFragments.Run(f.Call(f.Risky, LifetimeFragments.Ref(held))), assigned),
+            };
         }
     }
 

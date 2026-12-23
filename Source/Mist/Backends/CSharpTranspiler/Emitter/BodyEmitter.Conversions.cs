@@ -388,10 +388,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Unwrapped(value.Type, slot) is { } underlying)
+        if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
         {
-            var through = UnionEntry.Factory(underlying, slot);
-            writer.Append($"{through}(({TypeNameEmitter.Emit(underlying)})");
+            writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;

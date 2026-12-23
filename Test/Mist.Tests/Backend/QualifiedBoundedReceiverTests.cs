@@ -110,6 +110,37 @@ public sealed class QualifiedBoundedReceiverTests
         Assert.Equal(structure ? $"sink.{OverloadNames.Of(plain)}()" : "((Refusal.IG<int>)sink).Pick()", Render(call));
     }
 
+    [Theory]
+    [InlineData("two closings", true)]
+    [InlineData("a hiding member", true)]
+    [InlineData("one closing", false)]
+    [InlineData("the closing itself", false)]
+    public void ACopyClosingTheParameterToAnAbstractNamesTheClosingOnlyBesideARival(string reached, bool cast)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        var wider = shape.Fragment.Abstract("IWider");
+        wider.BaseAbstractTypes.Add(shape.OfInt);
+        if(reached == "two closings")
+        {
+            wider.BaseAbstractTypes.Add(shape.OfText);
+        }
+        else if(reached == "a hiding member")
+        {
+            _ = DeclarationFragments.Method(wider, "Pick", shape.Text);
+            wider.PropertiesList.Add(new Property("Count", shape.Text, DeclarationFragments.Public) { DeclaringType = wider, Getter = new PropertyAccessor() });
+        }
+
+        var item = Bounded("W", shape.OfInt);
+        var (call, count, last) = Reads(shape, slot, item);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [reached == "the closing itself" ? shape.OfInt : wider]));
+
+        Assert.Equal(
+            cast ? ("((Refusal.IG<int>)sink).Pick()", "((Refusal.IG<int>)sink).Count", "sink[((Refusal.IG<int>)sink).Count - 1]")
+                : ("sink.Pick()", "sink.Count", "sink[^1]"),
+            (Render(call), Render(count), Render(last)));
+    }
+
     [Fact]
     public void ACopyOverATypeQualifyingNothingKeepsThePlainNames()
     {

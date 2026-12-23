@@ -70,7 +70,7 @@ internal static class QualifiedCall
                 { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
                 { Mapping: not null, Member: Property mapped } => IdentifierSpelling.Of(mapped.Name),
                 { } => StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)?.GeneratedName,
-                _ => OverloadNames.Of(selected is Method slot ? Plain(copied.Type, slot, copied.Substitution) : null),
+                _ => OverloadNames.Of(selected is Method slot ? Plain((StructType)copied.Type, slot, copied.Substitution) : null),
             };
         }
 
@@ -219,7 +219,7 @@ internal static class QualifiedCall
 
     public static IMistType? ThroughConstraint(IMistType? receiver, object? selected)
     {
-        return InCopy(receiver, selected) is { Type: ClassType type, Closing: var closing } ? SlotLift.Base(closing, type) ?? closing : null;
+        return InCopy(receiver, selected) is { Type: not StructType and var type, Closing: var closing } ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
     private static Constrained? InCopy(IMistType? receiver, object? selected)
@@ -230,7 +230,8 @@ internal static class QualifiedCall
         }
 
         var closed = TypeNameEmitter.Closed(parameter);
-        if((closed is ConstructedType constructed ? constructed.Definition : closed) is not ConcreteType type)
+        var definition = closed is ConstructedType constructed ? constructed.Definition : closed;
+        if(definition is not (ConcreteType or AbstractType))
         {
             return null;
         }
@@ -239,7 +240,21 @@ internal static class QualifiedCall
         var named = ConformanceAnalyzer.ReachedTypes(bounds, interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
             .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
 
-        if(named is not [var only] || QualifiedAnswers.Reached(closed).FirstOrDefault(each => ContextKeys.Same(each.Closing, only)) is not { Closing: { } reached } found)
+        if(named is not [var only])
+        {
+            return null;
+        }
+
+        if(definition is AbstractType contract)
+        {
+            var inherited = ConformanceAnalyzer.ReachedTypes([closed], interner: null, conformer: null).ToList();
+            var (asked, _, through) = inherited.Find(each => ContextKeys.Same(each.Type, only));
+            return asked is not null && inherited.Exists(each => !ContextKeys.Same(each.Type, only) && Rivals(each.Abstract, owner, selected!))
+                ? new Constrained(contract, asked, through, Answer: null) : null;
+        }
+
+        var type = (ConcreteType)definition;
+        if(QualifiedAnswers.Reached(closed).FirstOrDefault(each => ContextKeys.Same(each.Closing, only)) is not { Closing: { } reached } found)
         {
             return null;
         }
@@ -247,6 +262,16 @@ internal static class QualifiedCall
         var answer = QualifiedAnswers.At(closed, reached, selected!);
         return answer is { Qualified: true } or { Mapping: not null } || QualifiedAnswers.Splits(type, owner)
             ? new Constrained(type, reached, found.Substitution, answer) : null;
+    }
+
+    private static bool Rivals(AbstractType inherited, AbstractType owner, object selected)
+    {
+        var name = selected is Method method ? method.Name : ((Property)selected).Name;
+
+        // Every closing of a value-routed abstract is one C# interface, which cannot be its own rival.
+        return ReferenceEquals(inherited, owner) ? AbstractClosingEmitter.Slots(owner).Count == 0
+            : inherited.MethodsList.Exists(member => !member.Modifiers.IsStatic && member.Name == name)
+                || inherited.PropertiesList.Exists(member => !member.Modifiers.IsStatic && member.Name == name);
     }
 
     public static IMistType? Through(IMistType? receiver, Method? selected, Expression? target = null)
@@ -409,7 +434,7 @@ internal static class QualifiedCall
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
     }
 
-    private sealed record Constrained(ConcreteType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer);
+    private sealed record Constrained(MemberType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer);
 
     private sealed class Scope(Action restore) : IDisposable
     {

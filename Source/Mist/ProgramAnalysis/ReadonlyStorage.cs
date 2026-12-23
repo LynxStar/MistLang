@@ -3,12 +3,14 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis;
@@ -120,12 +122,17 @@ internal static class ReadonlyStorage
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, local.Name, kind),
             ThisExpression when !OwnedTypes.IsValue(Requirement.Unrefined(current.Type))
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyVariableReassigned, current, "this", "receiver"),
-            FieldReferenceExpression { Field: { Modifiers.IsReadonly: true } field } when !Constructs(field, current, member)
+            FieldReferenceExpression { Field: { } field } when IsFixed(field, current, member)
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
-            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsReadonly: true } field } } when !Constructs(field, current, member)
+            MemberAccessExpression { Member: FieldResult { Field: { } field } } when IsFixed(field, current, member)
                 => new ReadonlyHit(ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, current, field.Name, null, field),
             _ => null,
         };
+    }
+
+    public static bool IsFixed(Field field, Expression target, object? member)
+    {
+        return (field.Modifiers.IsReadonly && !Constructs(field, target, member)) || SetsInReadonlyStruct(field.DeclaringType, target, member);
     }
 
     public static bool Constructs(Field field, Expression target, object? member)
@@ -147,9 +154,44 @@ internal static class ReadonlyStorage
     /// </summary>
     public static bool SetsOutsideConstruction(Property property, Expression target, object? member)
     {
-        return property is { Modifiers.IsReadonly: true, Setter: { IsInit: false } setter }
+        return (property is { Modifiers.IsReadonly: true, Setter: { IsInit: false } setter }
             && ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
-            && !Constructs(property, target, member);
+            && !Constructs(property, target, member))
+            || (IsAutomatic(property) && SetsInReadonlyStruct(property.DeclaringType, target, member));
+    }
+
+    public static bool IsAutomatic(Property property)
+    {
+        return property is { Getter.IsAuto: true, Setter: { IsAuto: true, IsInit: false }, Modifiers.IsStatic: false };
+    }
+
+    public static bool InheritsReadonly(IMistType? holder, MemberType? declaring)
+    {
+        return holder is not null && PurityJudge.DefinitionOf(holder) is StructType { IsReadonly: true } inheriting
+            && ConformanceAnalyzer.ReceiverChain(inheriting).Skip(1).Any(link => ReferenceEquals(link.Type, declaring));
+    }
+
+    private static bool SetsInReadonlyStruct(MemberType? declaring, Expression target, object? member)
+    {
+        var (holder, isOwn) = target switch
+        {
+            MemberAccessExpression { Receiver: var receiver } => (receiver.Type, receiver is ThisExpression),
+            FieldReferenceExpression or PropertyReferenceExpression => (DeclaringTypeOf(member), true),
+            _ => (null, false),
+        };
+
+        return InheritsReadonly(holder, declaring) && !(isOwn && member is Constructor);
+    }
+
+    private static MemberType? DeclaringTypeOf(object? member)
+    {
+        return member switch
+        {
+            Method method => method.DeclaringType,
+            Property property => property.DeclaringType,
+            Indexer indexer => indexer.DeclaringType,
+            _ => null,
+        };
     }
 
     private static bool Constructs(Property property, Expression target, object? member)

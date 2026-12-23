@@ -17,7 +17,7 @@ public sealed class UnknownClosingCopyTests
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType box;
     private readonly ClassType parent;
-    private readonly AbstractType sight = new("ISight<>", "Probe", new Scope(null), null, null);
+    private readonly AbstractType sight = new("ISight<>", "Probe", new Scope(null), null, null) { Assembly = new("Probe", MistAssemblyKind.Self) };
     private readonly IMistType text;
 
     public UnknownClosingCopyTests()
@@ -156,7 +156,84 @@ public sealed class UnknownClosingCopyTests
         Assert.Equal(unknown, Copied(parent));
     }
 
-    private bool Copied(ClassType type, DiagnosticBag? diagnostics = null)
+    [Theory]
+    [InlineData("view", "method", true)]
+    [InlineData("view", "parameter", true)]
+    [InlineData("view", "property", true)]
+    [InlineData("view", "indexer", true)]
+    [InlineData("view", "qualified", true)]
+    [InlineData("view", "other", false)]
+    [InlineData("view", "none", false)]
+    [InlineData("unknown", "method", false)]
+    [InlineData("known", "method", false)]
+    public void AnAbstractIsCopiedWithAClassWhoseCopyAnswersItAsDynamic(string closing, string slot, bool copied)
+    {
+        Answers(slot);
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named(closing));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Fact]
+    public void AnAbstractProjectedFromAnAssemblyIsNotCopied()
+    {
+        var projected = new AbstractType("ISight<>", "Probe", new Scope(null), null, null) { Assembly = new("Clr", MistAssemblyKind.Ambient) };
+        projected.TypeParametersList.Add(new TypeParameter("T", 0, projected.Scope, projected));
+        Method(projected, "Read", projected.TypeParametersList[0]);
+        Method(parent, "Read", parent.TypeParametersList[0]);
+        parent.BaseAbstractTypes.Add(slots.Closed(projected, parent.TypeParametersList[0]));
+        Derived(Named("view"), Chained(parent, parent.TypeParametersList[0]), Named("view"), Named("view"));
+
+        Assert.True(Copied(parent));
+        Assert.False(Copied(projected));
+    }
+
+    private void Answers(string slot)
+    {
+        foreach(var type in new MemberType[] { sight, parent })
+        {
+            var element = type.TypeParametersList[0];
+
+            switch(slot)
+            {
+                case "method":
+                    Method(type, "Read", element);
+                    break;
+                case "qualified":
+                    type.MethodsList.Add(new Method("Read", element, [], new MemberModifiers())
+                    {
+                        DeclaringType = type,
+                        ImplementedClosing = type is AbstractType ? null : slots.Closed(sight, element),
+                    });
+                    break;
+                case "parameter":
+                    Method(type, "Take", slots.Int, element);
+                    break;
+                case "property":
+                    type.PropertiesList.Add(new Property("Held", element, new MemberModifiers()) { DeclaringType = type });
+                    break;
+                case "indexer":
+                    type.IndexersList.Add(new Indexer(element, [new Parameter("i", slots.Int)], new MemberModifiers()) { DeclaringType = type });
+                    break;
+                case "other":
+                    Method(type, "Size", slots.Int);
+                    Method(type, type is AbstractType ? "Size" : "Read", type is AbstractType ? slots.Int : element);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+    private static void Method(MemberType type, string name, IMistType returns, params IMistType[] taken)
+    {
+        type.MethodsList.Add(new Method(name, returns, [.. taken.Select(each => new Parameter("x", each))], new MemberModifiers()) { DeclaringType = type });
+    }
+
+    private bool Copied(MemberType type, DiagnosticBag? diagnostics = null)
     {
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics ?? new DiagnosticBag());
         return UnionSpecialization.Specializes(type);

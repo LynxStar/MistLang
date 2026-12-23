@@ -585,9 +585,11 @@ internal sealed partial class UnionSpecialization
                         require(constructed, ofExtensions: true);
                         requireEnclosing(carried.OfCopy(constructed));
 
-                        if(TypeParameterOccurrences.BearsUnknown(constructed) && BaseTakingView(definition, TypeSubstitution.ForReceiver(constructed)) is { } reached)
+                        if(TypeParameterOccurrences.BearsUnknown(constructed))
                         {
-                            _ = requiredTypes.Add(reached);
+                            var closing = TypeSubstitution.ForReceiver(constructed);
+                            requiredTypes.UnionWith(BaseTakingView(definition, closing) is { } reached ? [reached] : []);
+                            requiredTypes.UnionWith(AbstractsRespelled(definition, closing));
                         }
                     }
                 }

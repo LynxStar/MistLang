@@ -29,6 +29,47 @@ internal sealed partial class UnionSpecialization
                 : null;
     }
 
+    /// <summary>
+    /// The abstracts a class or struct copied for a closing that holds <c>unknown</c> answers with a member the copy spells
+    /// <c>dynamic</c>. One C# interface for every closing spells that slot with the nominal closing, which the member then
+    /// does not answer, while a copy of the abstract spells it as the member does.
+    /// </summary>
+    private static IEnumerable<MemberType> AbstractsRespelled(MemberType copied, TypeSubstitution closing)
+    {
+        if(copied is not ConcreteType)
+        {
+            return [];
+        }
+
+        using var closed = TypeNameEmitter.Substituting(closing);
+        var members = Signatures(copied).ToLookup(member => (member.Name, member.Types.Count), member => member.Types);
+
+        return [.. AbstractInheritance.Reached(SlotLift.Reached(copied), interner: null)
+            .Where(each => each.Definition.Assembly.Kind is MistAssemblyKind.Self or MistAssemblyKind.Reference
+                && Signatures(each.Definition).Any(slot => members[(slot.Name, slot.Types.Count)].Any(member => slot.Types.Zip(member).Any(pair =>
+                    !TypeParameterOccurrences.BearsUnknown(pair.First) && DynamicOperands.Respells(pair.Second)
+                    && DynamicOperands.Respells(each.Substitution.Apply(pair.First, interner: null))))))
+            .Select(each => each.Definition)];
+    }
+
+    private static IEnumerable<(string Name, IReadOnlyList<IMistType> Types)> Signatures(MemberType type)
+    {
+        foreach(var method in type.MethodsList)
+        {
+            yield return (method.Name, [method.ReturnType, .. method.ParametersList.Select(parameter => parameter.Type)]);
+        }
+
+        foreach(var property in type.PropertiesList)
+        {
+            yield return (property.Name, [property.Type]);
+        }
+
+        foreach(var indexer in type.IndexersList)
+        {
+            yield return ("this", [indexer.Type, .. indexer.ParametersList.Select(parameter => parameter.Type)]);
+        }
+    }
+
     private static bool HandsView(Constructor constructor, TypeSubstitution closing)
     {
         if(constructor is not { ChainedConstructor.ParametersList: { } parameters, ChainParameterTypes: { } targets })

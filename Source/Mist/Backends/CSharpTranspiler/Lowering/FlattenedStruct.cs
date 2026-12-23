@@ -12,9 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// deriving, because a C# struct cannot inherit.
 /// <para>
 /// Every struct flattens its whole chain from the root independently, so a flattened struct never
-/// reads a member off one of its ancestors. That is what keeps accessibility honest -- with no
-/// cross-type access there is nothing to widen, and an ancestor's private field stays private on
-/// the struct that absorbed it.
+/// reads an instance member off one of its ancestors, and an ancestor's private field stays private
+/// on the struct that absorbed it.
 /// </para>
 /// </summary>
 /// <param name="Fields">
@@ -25,13 +24,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// for a struct holding no managed reference, transitively; with one anywhere inside it, references
 /// are grouped first for GC tracking and the declared order is discarded. A derived struct adding a
 /// reference of its own therefore displaces its ancestor's fields, so a shared prefix does NOT sit
-/// at shared offsets. Generic structs are auto-laid-out regardless. Measured both ways.
+/// at shared offsets. Generic structs are auto-laid-out regardless.
 /// </para>
 /// <para>
 /// Which is why <see cref="Emitter.StructConversionEmitter"/> copies rather than reinterprets. A
 /// reinterpreting path would be sound only where every field in the whole chain is an unmanaged
-/// value type and no type parameter is involved -- decidable here, but not yet needed, since the
-/// only thing that requires aliasing is <c>ref</c> widening and this backend has no <c>ref</c> yet.
+/// value type and no type parameter is involved.
 /// </para>
 /// </param>
 internal sealed record FlattenedStruct(
@@ -57,11 +55,6 @@ internal sealed record FlattenedStruct(
         new Dictionary<Property, IReadOnlyList<ConstructedType>>();
 }
 
-/// <summary>
-/// A field as it will be emitted on the flattened struct, which is not always how it was
-/// declared: its type may have been substituted on the way down a generic chain, and its
-/// accessibility is remapped by <see cref="StructFlattener"/>.
-/// </summary>
 /// <param name="Type">
 /// The field's type in terms of the flattened struct. Differs from <c>Field.Type</c> only where a
 /// generic ancestor's type parameter is substituted.

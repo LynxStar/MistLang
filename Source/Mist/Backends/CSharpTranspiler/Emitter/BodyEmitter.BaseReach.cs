@@ -190,10 +190,6 @@ internal static partial class BodyEmitter
         EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
     }
 
-    /// <summary>
-    /// Whether an element read holds a struct boxed as its base, which is read as a copy wherever it is not a location, as
-    /// a local holding one is.
-    /// </summary>
     private static bool CopiesElement(IndexExpression element)
     {
         return SlotBases.Answered(element.Type) is { } based && SlotBases.IsCopied(based) && Based(element) is null;
@@ -355,7 +351,6 @@ internal static partial class BodyEmitter
             : $"(({SlotBases.Spelled(based)})(object){name})";
     }
 
-    /// <summary>The binding a test bound, as its comparisons read it.</summary>
     private static string BoundRead(TypeTestPattern typeTest, string bound)
     {
         return typeTest.Binding is { } binding && SlotBases.Holds(binding) && SlotBases.Answered(typeTest.NarrowedType) is { } based
@@ -410,12 +405,6 @@ internal static partial class BodyEmitter
         return located?.Contains(expression) == true;
     }
 
-    /// <summary>
-    /// How a value of a based place, or a derived struct's closing, enters a place of its base: by the
-    /// conversion <see cref="SlotBases"/> decides, through object to a type the base converts to nothing else,
-    /// or, entering an optional or a union, to the type present or the constituent it reaches, which C#
-    /// converts into the optional or the carrier.
-    /// </summary>
     internal static (string Opening, string Closing)? EnteringBase(IMistType? from, IMistType? slot)
     {
         if(SlotBases.Converting(from, slot) is { } converted)

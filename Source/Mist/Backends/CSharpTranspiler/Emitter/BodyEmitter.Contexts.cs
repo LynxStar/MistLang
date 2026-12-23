@@ -13,9 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class BodyEmitter
 {
     /// <summary>
-    /// A `with Type name` clause read at body entry. Emitted whether the body uses the name or not:
-    /// the clause is what makes the method a context CONSUMER, and a transparent intermediate declares
-    /// one precisely so the value stays reachable through it.
+    /// Emitted whether the body uses the name or not: the clause is what makes the method a context CONSUMER, and a
+    /// transparent intermediate declares one precisely so the value stays reachable through it.
     /// </summary>
     private static void EmitContextBindings(Method method, CSharpWriter writer)
     {
@@ -36,18 +35,9 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// <c>with(x) { ... }</c>: the value is made ambient for the block and dropped on the way out,
-    /// whichever way the block leaves -- hence try/finally, which is the only C# that survives a
-    /// return or a throw from inside.
-    /// <para>
-    /// Evaluated into a temporary first, because the same instance is pushed, popped and dropped and
-    /// the expression must run once.
-    /// </para>
-    /// <para>
-    /// BRACED, so that the binding is scoped to the block Mist scoped it to. Without this the local
-    /// lands in the enclosing method and two sibling `with`s binding the same name collide, as does a
-    /// `with` beside an ordinary block reusing it.
-    /// </para>
+    /// A try/finally, because the value is popped and released whichever way the block leaves, a return or a throw
+    /// included. The value goes into a local first, because the same instance is pushed and released and the expression
+    /// must run once. Braced, because a sibling `with` or an ordinary block beside this one may bind the same name.
     /// </summary>
     private static void EmitWithBlock(
         WithBlockStatement withBlock, CSharpWriter writer, DiagnosticBag diagnostics)

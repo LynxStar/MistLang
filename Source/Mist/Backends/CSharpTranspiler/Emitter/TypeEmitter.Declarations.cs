@@ -21,12 +21,9 @@ internal static partial class TypeEmitter
     }
 
     /// <summary>
-    /// The declarations whose C# the target already has, so that emitting one would collide with it
-    /// rather than add anything: an intrinsic type, whose implementation is the backend's by
-    /// declaration and whose Mist-bodied members <see cref="IntrinsicMemberEmitter"/> carries
-    /// elsewhere; Standard.Void, whose shape needs members Mist cannot spell (see
-    /// <see cref="VoidStandIn"/>); and an abstract that IS a CLR interface, where a structurally
-    /// identical duplicate would satisfy no framework API (see <see cref="ClrProjection"/>).
+    /// The declarations whose C# the target already has: an intrinsic type, whose Mist-bodied members
+    /// <see cref="IntrinsicMemberEmitter"/> carries elsewhere; Standard.Void (<see cref="VoidStandIn"/>);
+    /// and an abstract that is a CLR interface (<see cref="ClrProjection"/>).
     /// </summary>
     private static bool SuppliedByBackend(DeclaredType type)
     {

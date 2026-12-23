@@ -42,10 +42,6 @@ internal static partial class PostfixBinder
         return result!;
     }
 
-    /// <summary>
-    /// Whether a receiver closed with <c>unknown</c> hides the field or property found on it in the
-    /// direction this site uses it, reporting so where it does.
-    /// </summary>
     private static bool HiddenOn(
         ConstructedType? constructed, LookupResult found, StorageAccess access, SyntaxNode node, BuilderContext context)
     {

@@ -12,9 +12,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A value with no statement of its own -- a field or property initializer, an argument chained to a base or
 /// sibling constructor -- that needs statements, a stamped default's registration among them, run ahead of
-/// it. They run in a private static method called where the value stood, taking the constructor parameters
-/// the value reads. Static because C# lets none of these positions read the instance; a method rather than a
-/// lambda because a lambda captures, and a by-reference parameter cannot be captured.
+/// it. They run in a private method called where the value stood, taking the constructor parameters the value
+/// reads: static outside a static holder, because C# lets none of these positions read the instance, and not a
+/// lambda, because no lambda can capture a by-reference parameter.
 /// </summary>
 internal static class StatementHost
 {

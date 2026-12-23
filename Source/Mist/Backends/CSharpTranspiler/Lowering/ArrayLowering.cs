@@ -8,19 +8,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The runtime a GENERATED array needs, which fills every slot by calling a factory with the index.
-/// <para>
-/// C# HAS NO SYNTAX FOR IT. <c>new T[n]</c> zero-fills and a braced initializer lists elements one
-/// by one; neither takes a function of the index, so the construction cannot be spelled as an
-/// expression at all without something to call. A helper keeps it one expression, where hoisting a
-/// temporary and a loop ahead of the statement would make every enclosing expression -- a ternary
-/// arm, an argument -- a place that has to know how to hoist.
-/// </para>
-/// <para>
-/// EMITTED ONLY WHEN A CONSTRUCTION USED ONE. Thread-static for the same reason
-/// <see cref="ContextLowering"/> is, and read after the bodies are written, since only writing them
-/// discovers it.
-/// </para>
+/// The runtime a generated array needs, since C# has no syntax that fills an array from a function of the index. A
+/// helper keeps the construction one expression, where hoisting a temporary and a loop ahead of the statement
+/// would make every enclosing expression -- a ternary arm, an argument -- a place that has to know how to
+/// hoist. Emitted only when used, and thread-static, for the reasons <see cref="ContextLowering"/> gives.
 /// </summary>
 internal static class ArrayLowering
 {

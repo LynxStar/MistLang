@@ -80,7 +80,7 @@ internal static class OperatorAdmissibility
                     : null,
             BinaryOperatorKind.LessThan or BinaryOperatorKind.GreaterThan
                 or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThanOrEqual
-                => Promoted(leftBase, rightBase) is not null || (SameEnum(left, right) && OrdersAsANumber((EnumType)leftBase))
+                => Promoted(leftBase, rightBase) is not null || (SameEnum(left, right) && OrdersAsANumber(leftBase))
                     ? wellKnown(WellKnownTypes.Boolean)
                     : null,
             BinaryOperatorKind.Concatenate => wellKnown(WellKnownTypes.String),
@@ -199,7 +199,9 @@ internal static class OperatorAdmissibility
 
     private static bool SameEnum(IMistType left, IMistType right)
     {
-        return Underlying(left) is EnumType leftEnum && Underlying(right) is EnumType rightEnum
+        var (leftEnum, rightEnum) = (Underlying(left), Underlying(right));
+
+        return EnumClosings.Declared(leftEnum) is not null && EnumClosings.Declared(rightEnum) is not null
             && leftEnum.FullyQualifiedName == rightEnum.FullyQualifiedName;
     }
 
@@ -207,9 +209,9 @@ internal static class OperatorAdmissibility
     /// No enum declares an ordering operator, so standard-library Requirement 6.4 refuses one except where the enum
     /// converts to a number the target compares by itself. The target looks for no operator on the underlying type.
     /// </summary>
-    private static bool OrdersAsANumber(EnumType type)
+    private static bool OrdersAsANumber(IMistType type)
     {
-        return type.UnderlyingType is not { } declared
+        return EnumClosings.Underlying(type) is not { } declared
             || (Underlying(declared) is var underlying
                 && (IsIndeterminate(underlying) || IsNumeric(underlying) || underlying.FullyQualifiedName is "System.IntPtr" or "System.UIntPtr"));
     }

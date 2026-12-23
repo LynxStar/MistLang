@@ -2,7 +2,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -47,7 +46,7 @@ internal sealed class CastExpression(
 
     public override IMistType Type { get; } = resultType;
 
-    public IMistType? LookupParameterType => Operator is null && TargetType is EnumType { UnderlyingType: { } underlying } && !ReferenceEquals(Type, TargetType) ? underlying : null;
+    public IMistType? LookupParameterType => Operator is null && !ReferenceEquals(Type, TargetType) ? EnumClosings.Underlying(TargetType) : null;
 
     public IMistType? ParameterType => CalledParameter ?? LookupParameterType;
 

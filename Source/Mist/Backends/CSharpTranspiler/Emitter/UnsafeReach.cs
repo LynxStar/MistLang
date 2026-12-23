@@ -606,7 +606,7 @@ internal sealed partial class UnsafeReach : IDisposable
             && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
                 start => Definition(start) is StructType && DerivesFrom(start, declaring)) is { } holder
             ? holder
-            : ClosedOwner(declaring, starts);
+            : (isStatic && UnionSpecialization.Specializes(declaring) ? EnclosingOwner(declaring) : null) ?? ClosedOwner(declaring, starts);
     }
 
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)

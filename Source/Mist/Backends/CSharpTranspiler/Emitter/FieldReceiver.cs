@@ -37,6 +37,11 @@ internal static class FieldReceiver
 
     private static string Holder(MemberType declaring, Field field)
     {
+        if(UnsafeReach.EnclosingOwner(declaring) is { } enclosing)
+        {
+            return TypeNameEmitter.Emit(enclosing);
+        }
+
         for(var frame = holders; frame is not null; frame = frame.Outer)
         {
             if(frame.Fields.Contains(field))

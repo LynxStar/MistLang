@@ -177,6 +177,73 @@ public sealed class ImplicitConstructorArgumentBindingTests
     }
 
     [Theory]
+    [InlineData("number, number", "MIST0390")]
+    [InlineData("text, text", "MIST0390")]
+    [InlineData("from unknown, number", null)]
+    [InlineData("from unknown to cat, number", null)]
+    [InlineData("from text, number", "MIST0390")]
+    [InlineData("from unknown, number, text", "MIST0390")]
+    [InlineData("to cat", null)]
+    [InlineData("optional to cat", null)]
+    [InlineData("to number", "MIST0390")]
+    [InlineData("=> cat", null)]
+    [InlineData("=> number", "MIST0390")]
+    [InlineData("=> new Cat(), number, number, number", null)]
+    [InlineData("=> cat, number, number, number", "MIST0390")]
+    public void AnArgumentARuntimeConstructorTakesByACSharpConversionOfItsOwn_IsNotRefused(string given, string? expected)
+    {
+        var f = new BindingFragments();
+        var (number, text, unit) = (f.Built.Type("Int32"), f.Built.Type("String"), f.Built.Type("Void"));
+        var animal = HandBuiltModel.Class("Animal");
+        var cat = HandBuiltModel.Class("Cat", animal);
+        f.Register(cat);
+        var root = new ClassType("Object", "System", new Scope(null), null, null);
+        var work = f.Built.Type("Work");
+        work.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        work.RuntimeConstructors = new(() =>
+        [
+            Runtime(work, new FunctionType([], animal)),
+            Runtime(work, new FunctionType([root], animal), root),
+            Runtime(work, new FunctionType([root], animal), root, f.Built.Type("Boolean")),
+            Runtime(work, new FunctionType([number], animal)),
+            Runtime(work, new FunctionType([number], unit), number, number, number),
+        ]);
+        var toCat = new FunctionType([], cat);
+        _ = f.Local("number", number);
+        _ = f.Local("text", text);
+        _ = f.Local("cat", cat);
+        _ = f.Local("from unknown", new FunctionType([UnknownType.Instance], animal));
+        _ = f.Local("from unknown to cat", new FunctionType([UnknownType.Instance], cat));
+        _ = f.Local("from text", new FunctionType([text], animal));
+        _ = f.Local("to cat", toCat);
+        _ = f.Local("optional to cat", f.Built.Interner.GetOrCreateUnionType([toCat, unit]));
+        _ = f.Local("to number", new FunctionType([], number));
+        var construction = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        construction.Type = BindingFragments.Name("Cat");
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+        creation.Arguments = BindingFragments.Arguments([.. given.Split(", ").Select(written => written switch
+        {
+            "=> new Cat()" => lambda(BindingFragments.Expression(construction)),
+            ['=', '>', ' ', .. var name] => lambda(Value(name)),
+            _ => Value(written),
+        })]);
+
+        Expression bound;
+        using(f.Binding.PushTargetType(work))
+        {
+            bound = f.Bind(creation);
+        }
+
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
+
+        static ExpressionNode lambda(ExpressionNode result)
+        {
+            return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(result, "Int32") };
+        }
+    }
+
+    [Theory]
     [InlineData("Int32", false, "MIST0385")]
     [InlineData("Boolean", false, "MIST0385")]
     [InlineData("Decimal", false, null)]

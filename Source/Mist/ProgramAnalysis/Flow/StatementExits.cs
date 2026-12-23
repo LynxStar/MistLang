@@ -31,6 +31,40 @@ internal static class StatementExits
         return PurityJudge.ScopeNodes(entry).Any(node => node is ResultPropagationExpression);
     }
 
+    /// <summary>
+    /// Whether evaluating the node itself, its parts having been evaluated in steps of their own, always goes on to the
+    /// next step. A propagation counts, because the graph follows its failure as a path. An operator that is not named
+    /// may compare with code of the operands' types, so only a logical one or one between enums is known to run none.
+    /// </summary>
+    public static bool OnlyCombines(Expression evaluated)
+    {
+        return evaluated switch
+        {
+            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr, Operator: null } => true,
+            BinaryExpression { Operator: null, Left.Type: EnumType, Right.Type: EnumType } => true,
+            BinaryExpression { Operator: { } op } => op.Modifiers.IsIntrinsic,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot or UnaryOperatorKind.Negate, Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },
+            ImplicitConversionExpression { Operator: var op } => op is null or { Modifiers.IsIntrinsic: true },
+            CastExpression { Operator: null, LookupParameterType: null, AmbiguousOperators.Count: 0 } or CastExpression { Operator.Modifiers.IsIntrinsic: true } => true,
+            IsPatternExpression test => !RunsCode(test.Pattern),
+            SwitchExpression choice => !choice.Arms.Any(arm => RunsCode(arm.Pattern)),
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or EnumMemberResult } => true,
+            ResultConstructionExpression or ResultIdentityExpression or ResultPropagationExpression or ElementReadExpression => true,
+            _ => false,
+        };
+    }
+
+    private static bool RunsCode(Pattern pattern)
+    {
+        return PurityJudge.ScopeNodes(pattern).Any(part => part switch
+        {
+            PropertySubpattern subpattern => PatternCalls.GetterOf(subpattern) is not null,
+            ListPattern list => PatternCalls.Of(list).Any(),
+            TypeTestPattern { Refinement: { } refinement } => RunsCode(refinement),
+            _ => false,
+        });
+    }
+
     private static IEnumerable<object> BoundsOf(IndexExpression index)
     {
         return (index.Index is RangeExpression range ? new object?[] { range, range.Start, range.End } : [index.Index])

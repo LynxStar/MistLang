@@ -272,8 +272,8 @@ public sealed class UnionSpecializationAdmissionTests
         var thing = new AbstractType("IThing<>", "Probe", new Scope(null), null, null);
         thing.TypeParametersList.Add(new TypeParameter("A", 0, thing.Scope, thing));
         var owner = new AbstractType("IIn", "Probe", new Scope(null), null, null);
-        var inner = Applied("Lock<>", key => new ConstructedType(thing, [new ConstructedType(holder, [key])]));
-        var used = throughAnotherSlot ? Applied("Key<>", key => new ConstructedType(thing, [new ConstructedType(inner, [key])])) : inner;
+        var inner = applied("Lock<>", key => new ConstructedType(thing, [new ConstructedType(holder, [key])]));
+        var used = throughAnotherSlot ? applied("Key<>", key => new ConstructedType(thing, [new ConstructedType(inner, [key])])) : inner;
         Register(thing, owner);
         owner.MethodsList.Add(new Method("Go", built.Interner.GetOrCreateConstructedType(used, [integer]), [], Public) { DeclaringType = owner });
 
@@ -282,7 +282,7 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Contains("Holder__Standard_Int32", InstanceNames(holder));
         Assert.Contains(built.Interner.UnionTypes, union => union.Constituents.Contains(integer));
 
-        TypeSlot Applied(string name, Func<TypeParameter, IMistType> bound)
+        TypeSlot applied(string name, Func<TypeParameter, IMistType> bound)
         {
             var slot = new TypeSlot(name, owner.TypeSlotsList.Count, owner.Scope, owner);
             slot.TypeParametersList.Add(new TypeParameter("B", 0, slot.Scope, slot));

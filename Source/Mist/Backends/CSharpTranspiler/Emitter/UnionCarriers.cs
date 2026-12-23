@@ -13,7 +13,7 @@ internal sealed class UnionCarriers
     private static UnionCarriers? active;
 
     private readonly SortedDictionary<string, Carrier> carriers = new(StringComparer.Ordinal);
-    private readonly List<Carrier> placed = [];
+    private readonly List<Carrier> placed;
     private readonly ILookup<MemberType?, Carrier> byOwner;
 
     private UnionCarriers(IEnumerable<UnionType> unions, IEnumerable<ClassType> classes)
@@ -32,12 +32,11 @@ internal sealed class UnionCarriers
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
             site = site is null ? null : site with { IsAssemblyOnly = IsAssemblyOnly(site, named) };
-            var carrier = new Carrier(name, union, site) { IsInherited = site is not null && IsAmbient(site.Owner) };
-            carriers[name] = carrier;
-            placed.AddRange(!carrier.IsInherited ? [carrier]
-                : entries.Value.Where(site!.IsInheritedBy).Select(type => carrier with { Site = Inside(type) }));
+            carriers[name] = new Carrier(name, union, site) { IsInherited = site is not null && IsAmbient(site.Owner) };
         }
 
+        placed = [.. carriers.Values.SelectMany(carrier => !carrier.IsInherited ? [carrier]
+            : entries.Value.Where(carrier.Site!.IsInheritedBy).Select(type => carrier with { Site = Inside(type) }))];
         byOwner = placed.ToLookup(carrier => carrier.Site?.Owner);
     }
 

@@ -302,6 +302,53 @@ public sealed class PatternAssignmentTests
         }
     }
 
+    [Theory]
+    [InlineData("body", false)]
+    [InlineData("body", true)]
+    [InlineData("function", false)]
+    [InlineData("function", true)]
+    [InlineData("lambda", false)]
+    [InlineData("lambda", true)]
+    [InlineData("async", false)]
+    [InlineData("async", true)]
+    public void FunctionCaptureOfALocalDeclaredWithAValueIsCheckedAtEveryEntryBeforeIt(string kind, bool declaredFirst)
+    {
+        var fixture = new PatternAssignmentFixture();
+        var variable = fixture.Variable("later");
+        var function = fixture.Function(HandBuiltModel.Block(Use(Read(variable))));
+        var declaration = new LocalDeclarationStatement(variable, HandBuiltModel.Literal(fixture.Integer, 1L));
+        var entry = Use(fixture.Call(function));
+        var body = declaredFirst ? HandBuiltModel.Block(declaration, entry, function) : HandBuiltModel.Block(entry, declaration, function);
+
+        AssertEntries(declaredFirst ? [] : ["later"], fixture.Analyze(kind == "body" ? body : fixture.Wrap(kind, body)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FunctionCaptureOfADeconstructedLocalIsCheckedAtEntry(bool declaredFirst)
+    {
+        var fixture = new PatternAssignmentFixture();
+        var part = fixture.Variable("part");
+        var function = fixture.Function(HandBuiltModel.Block(Use(Read(part))));
+        var declaration = new TupleDeconstructionStatement([part, fixture.Variable("other")], fixture.Pair());
+        var entry = Use(fixture.Reference(function));
+
+        AssertEntries(declaredFirst ? [] : ["part"], declaredFirst ? fixture.Analyze(declaration, entry, function) : fixture.Analyze(entry, declaration, function));
+    }
+
+    [Fact]
+    public void AnEntryInAClosureCreatedBeforeTheCapturedLocalIsDeclaredIsRefused()
+    {
+        var fixture = new PatternAssignmentFixture();
+        var variable = fixture.Variable("later");
+        var function = fixture.Function(HandBuiltModel.Block(Use(Read(variable))));
+
+        AssertEntries(["later"], fixture.Analyze(
+            fixture.Wrap("lambda", HandBuiltModel.Block(Use(fixture.Call(function)))),
+            new LocalDeclarationStatement(variable, HandBuiltModel.Literal(fixture.Integer, 1L)), function));
+    }
+
     [Fact]
     public void TransitiveFunctionCaptureRemainsCheckedAtEntry()
     {
@@ -410,6 +457,12 @@ public sealed class PatternAssignmentTests
     {
         Assert.Equal("MIST0220", diagnostic.Number.Value);
         Assert.Equal($"Local variable '{name}' is read before being definitely assigned.", diagnostic.Message);
+    }
+
+    private static void AssertEntries(string[] names, IReadOnlyList<Diagnostic> diagnostics)
+    {
+        Assert.Equal(names.Length, diagnostics.Count);
+        Assert.All(names.Zip(diagnostics), pair => AssertEntry(pair.Second, pair.First));
     }
 
     private static void AssertEntry(Diagnostic diagnostic, string name)

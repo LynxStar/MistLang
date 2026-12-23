@@ -71,8 +71,9 @@ internal static class MethodGroupConversion
 
         List<IMistType> closedParameters = [.. match.Parameters.Select(parameter => parameter.Type)];
         var closedReturn = match.ReturnType;
+        var (receiver, method) = Reached(group, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, interner);
 
-        return new FunctionReferenceExpression(group.Node, group.Receiver, match.Method.DefaultDeclaration ?? match.Method.ConstraintDeclaration ?? match.Method, target)
+        return new FunctionReferenceExpression(group.Node, receiver, method, target)
         {
             ReceiverPath = group.Paths?.GetValueOrDefault(match.Method) ?? [],
             CatchAdapter = match.Adapter,
@@ -83,6 +84,17 @@ internal static class MethodGroupConversion
             ClosedParameterTypes = closedParameters,
             ClosedReturnType = closedReturn,
         };
+    }
+
+    private static (Expression? Receiver, Method Method) Reached(MethodGroupExpression group, Method method, TypeInterner interner)
+    {
+        if(group.Receiver is not null || method is not { ClosedBlock: null, DeclaringBlock: { DeclarationNode: not null } block })
+        {
+            return (group.Receiver, method);
+        }
+
+        return (method.Modifiers.IsStatic || block.Receiver is not { } self ? null : new LocalReferenceExpression(group.Node, self),
+            block.TypeParametersList.Count == 0 ? method : ExtensionSpecialization.Close(method, block, block.TypeParametersList, interner));
     }
 
     /// <summary>
@@ -110,10 +122,13 @@ internal static class MethodGroupConversion
 
         Dictionary<Method, Match> closedBy(bool proof)
         {
-            return group.Candidates
+            var closings = group.Candidates
                 .Select(candidate => Closing(candidate, group.StatedArgumentsFor(candidate), parameterTypes, returnType, substitutionOf(candidate), interner, constructTask, proof))
                 .OfType<Match>()
-                .Where(match => OverloadResolution.AdmitsConstraintOverload(match.Method, match.Substitution, interner))
+                .ToList();
+            return closings
+                .Where(match => !OverloadResolution.BreaksOverload(
+                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner))
                 .ToDictionary(match => match.Method);
         }
 

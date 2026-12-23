@@ -490,13 +490,16 @@ internal static partial class TypeEmitter
     {
         var self = EmitTypeName(type);
         var members = StructAncestorFactory.Members(flattened);
+        var confined = StructAncestorFactory.MemberTypes(flattened)
+            .Select(member => !UnionSpecialization.Admits(member, Accessibility.Internal, type)).ToList();
         var defaults = DefaultWitnesses.Stored(type);
         var constructors = ConstructorWitnesses.Stored(type);
         var routed = SlotRoutes.Carried(type);
-        var parameters = string.Join(", ", SlotRoutes.HiddenParameters(routed).Concat(defaults.Select(DefaultConstraintWitness.Parameter))
-            .Concat(ConstructorWitnesses.Parameters(constructors)).Append(StructAncestorFactory.Parameters(members)));
+        var hidden = SlotRoutes.HiddenParameters(routed).Concat(defaults.Select(DefaultConstraintWitness.Parameter))
+            .Concat(ConstructorWitnesses.Parameters(constructors)).ToList();
+        var parameters = string.Join(", ", hidden.Append(StructAncestorFactory.Parameters(members)));
         var arguments = string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(defaults.Select(DefaultConstraintWitness.Name))
-            .Concat(ConstructorWitnesses.Names(constructors)).Append(StructAncestorFactory.Arguments(members)));
+            .Concat(ConstructorWitnesses.Names(constructors)).Append(StructAncestorFactory.Arguments(members, confined)));
         var name = StructAncestorFactory.Name(flattened);
 
         SeparateMember(writer, ref anyEmitted);
@@ -512,7 +515,7 @@ internal static partial class TypeEmitter
         }
 
         SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine($"internal static {self} {name}({parameters})");
+        writer.WriteLine($"internal static {self} {name}({string.Join(", ", hidden.Append(StructAncestorFactory.Parameters(members, confined)))})");
         using(writer.Block())
         {
             writer.WriteLine($"return new {self}({arguments});");

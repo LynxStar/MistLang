@@ -149,6 +149,37 @@ public sealed class StructProtectedMemberGrantTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void TheAncestorFactoryTakesStateOfATypeThatCannotBeWidenedAsAnObject()
+    {
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        bank.BaseType = converter;
+        var account = Account(Accessibility.Public);
+        foreach(var held in new[] { descriptor, note })
+        {
+            account.FieldsList.Add(new Field($"held{held.Name}", held, OwnershipKind.Unrestricted, Modifiers(Accessibility.Private)) { DeclaringType = account });
+        }
+
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.Emit(bank, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
+
+        var code = writer.ToString();
+        Assert.Contains("internal static Account __FromParts(object? p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
+        Assert.Contains("private Account(Clr.Converter.Descriptor p0, Probe.Bank.Note p1, ", code, StringComparison.Ordinal);
+        Assert.Contains("return new Account((Clr.Converter.Descriptor)p0!, p1, ", code, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void TheTypeIsEmittedAsFarAsTheMemberThatNamesIt()
     {
         var account = Account(Accessibility.Public);

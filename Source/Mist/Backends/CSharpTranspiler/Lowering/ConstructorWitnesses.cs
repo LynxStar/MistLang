@@ -196,9 +196,14 @@ internal static partial class ConstructorWitnesses
     {
         var bounds = signature.Select(type => TypeSlots.Bound(type) is { } bound ? TypeNameEmitter.Closed(bound) : null).ToList();
 
-        if(bounds.TrueForAll(bound => bound is null) || AppliedSlotConstraints.Reached(product, signature, bounds, interner: null) is not [var constructor])
+        if(bounds.TrueForAll(bound => bound is null) || AppliedSlotConstraints.Reached(product, signature, bounds, interner: null) is not [var constructor, .. var others])
         {
             return null;
+        }
+
+        if(others.Count > 0)
+        {
+            return FilledByConformer(product, signature);
         }
 
         var closing = TypeSubstitution.ForReceiver(product as ConstructedType);

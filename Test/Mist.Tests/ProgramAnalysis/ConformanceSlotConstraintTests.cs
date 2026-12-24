@@ -101,11 +101,12 @@ public sealed class ConformanceSlotConstraintTests
     [InlineData("parameter over the type that fills the slot", false)]
     [InlineData("internal bound", false)]
     [InlineData("private input beside the slot", false)]
-    [InlineData("class with a second constructor under the bound", false)]
-    [InlineData("class with a constructor taking the bound", false)]
+    [InlineData("class with a second constructor under the bound", true)]
+    [InlineData("class with a constructor taking the bound", true)]
+    [InlineData("class whose two constructors under the bound take other types", false)]
     [InlineData("class taking a writable ref", false)]
     [InlineData("class with a second constructor taking a writable ref", true)]
-    public void AConstructorConstraintOverASlotWithTypeParametersIsClosedOnlyWhereTheBoundNamesTheSameConstructor(string filler, bool admitted)
+    public void AConstructorConstraintOverASlotWithTypeParametersIsSatisfiedByTheConstructorThatTakesWhatFillsTheSlot(string filler, bool admitted)
     {
         var bound = fragment.Abstract("IHeld");
         bound.Modifiers = bound.Modifiers with { Accessibility = filler == "internal bound" ? Accessibility.Internal : Accessibility.Public };
@@ -133,11 +134,11 @@ public sealed class ConformanceSlotConstraintTests
             "class with a constructor outside the bound" => Integer,
             "class with a second constructor taking a writable ref" => held,
             "class with a second constructor under the bound" => new ConstructedType(box, [fragment.Built.Type("String")]),
-            "class with a constructor taking the bound" => bound,
+            "class with a constructor taking the bound" or "class whose two constructors under the bound take other types" => bound,
             _ => null,
         };
         var writable = new ParameterModifier(IsReadonly: false, IsRef: true, OwnershipKind.Unrestricted);
-        var made = Constructed(Accessibility.Public, [new Parameter("held", held, filler == "class taking a writable ref" ? writable : default), .. beside.Select(type => new Parameter("beside", type))]);
+        var made = Constructed(Accessibility.Public, [new Parameter("held", filler == "class whose two constructors under the bound take other types" ? new ConstructedType(box, [fragment.Built.Type("String")]) : held, filler == "class taking a writable ref" ? writable : default), .. beside.Select(type => new Parameter("beside", type))]);
         if(second is not null)
         {
             made.ConstructorsList.Add(new Constructor(made.Name, made, [new Parameter("other", second, ReferenceEquals(second, held) ? writable : default)], DeclarationFragments.Public) { DeclaringType = made });
@@ -154,7 +155,7 @@ public sealed class ConformanceSlotConstraintTests
     [InlineData("X", "closed conformer", true)]
     [InlineData("X", "generic conformer", false)]
     [InlineData("Box<X>", "generic conformer", true)]
-    [InlineData("X beside Y", "closed conformer", false)]
+    [InlineData("X beside Y", "closed conformer", true)]
     public void AGenericFillerIsAdmittedOnlyWhereItsDefinitionNamesTheBoundOfTheSlotItsConstructorTakes(string taken, string conforming, bool admitted)
     {
         var bound = fragment.Abstract("IHeld<>");

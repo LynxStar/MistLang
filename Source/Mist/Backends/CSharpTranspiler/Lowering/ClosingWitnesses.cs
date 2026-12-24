@@ -2,8 +2,10 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -112,7 +114,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var valued = Decide(sensitivity, closings, answers);
         var fills = SlotConstructorClosures.Fills(model).ToList();
-        var unanswered = new HashSet<TypeParameter>(constructors?.Unanswered() ?? [], ReferenceEqualityComparer.Instance);
+        var unanswered = new HashSet<TypeParameter>((constructors?.Unanswered() ?? []).Concat(fills.Where(fill => ConstraintClosureRegistry.Parameterized(fill.Slot)
+            .Exists(signature => AppliedSlotConstraints.ReachesSeveral(fill.Filler, signature, fill.Close))).Select(fill => fill.Slot)), ReferenceEqualityComparer.Instance);
         var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings, fills, unanswered);
         var confined = Declared(model).Concat(SourceTypes.Of(model).OfType<AbstractType>().SelectMany(type => type.TypeSlotsList)).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
         var built = Factored(closings, answers, valued, confined, fills);

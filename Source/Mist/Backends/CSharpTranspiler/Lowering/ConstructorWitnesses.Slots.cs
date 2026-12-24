@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -68,6 +69,20 @@ internal static partial class ConstructorWitnesses
         {
             return TypeSlots.Applied(substitution.Apply(type, interner: null), closing, conformer);
         }
+    }
+
+    private static (Constructor Constructor, IReadOnlyList<IMistType> Inputs)? FilledByConformer(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        if(((BodyEmitter.EnclosingType as ConstructedType)?.Definition ?? BodyEmitter.EnclosingType) is not ConcreteType conformer
+            || Defaultability.DeclarationOf(product) is not ConcreteType declaration)
+        {
+            return null;
+        }
+
+        var inputs = signature.Select(type => type is ConstructedType { Definition: TypeSlot slot } applied
+            ? TypeSlots.Close(slot, conformer, applied.TypeArguments, interner: null) ?? type : type).ToList();
+        return ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), inputs, interner: null) is { } constructor
+            ? (constructor, inputs) : null;
     }
 
     private static List<IMistType> Spelled(ConstructorFactoryWitness witness, IReadOnlyList<IMistType> signature, Func<IMistType, IMistType> close)

@@ -14,10 +14,26 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
+    private HashSet<object> copiedForViews = [];
+
+    public static bool IsRespelledForView(Expression value)
+    {
+        return active is { copiedForViews.Count: > 0 } plan && DynamicOperands.Is(value)
+            && ((current is { } copy && TypeParameterOccurrences.BearsUnknown(copy) && plan.IsCopiedForView(copy.Definition as MistType))
+                || (currentMethod is { } method && method.Arguments.Any(TypeParameterOccurrences.BearsUnknown) && plan.copiedForViews.Contains(method.Method))
+                || BodyWalker.DescendantsAndSelf(value).OfType<Expression>().Any(read => CopiedBodies.Member(read) is var (owner, _) && plan.IsCopiedForView(owner) && DynamicOperands.Spells(read.Type)));
+    }
+
+    private bool IsCopiedForView(MistType? type)
+    {
+        return type is not null && (copiedForViews.Contains(type) || IsCopiedForView(type.DeclaringType));
+    }
+
     private static (UnionSpecialization Plan, Withheld Reported) Plan(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
     {
         var views = new ConvertedViews(model);
         var (plan, reported) = Attempt(model, diagnostics, respelled, views);
+        var generic = plan;
         var refused = new HashSet<MemberType>();
         var together = true;
 
@@ -37,6 +53,7 @@ internal sealed partial class UnionSpecialization
             together = false;
         }
 
+        plan.copiedForViews = [.. plan.types.Keys.Except(generic.types.Keys), .. plan.methods.Keys.Except(generic.methods.Keys)];
         return (plan, reported);
     }
 

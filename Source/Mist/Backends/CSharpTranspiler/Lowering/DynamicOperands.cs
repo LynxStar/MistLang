@@ -1,10 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -70,6 +73,30 @@ internal static class DynamicOperands
         }
 
         return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
+    }
+
+    /// <summary>
+    /// The type an argument is written in where a copy made for a view spells <c>dynamic</c> what the one generic gives a type.
+    /// The copy is made only where an object picks the overload its type would, but <c>null</c> has no class for the runtime binder to pick by.
+    /// </summary>
+    public static string? TypeInGeneric(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
+    {
+        if(!UnionSpecialization.IsRespelledForView(argument) || Unconverted(argument).Type is UnknownType or TypeParameter)
+        {
+            return null;
+        }
+
+        var target = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closed ?? parameter.Type));
+        var holdsNull = OptionalUnion.IsOptional(target) || !EmittedType.IsValue(target);
+        var isNamed = Spells(target)
+            ? TypeParameterReach.Carried(parameter.Type).Count == 0 || (callee?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring))
+            : !Respells(target);
+        return holdsNull && isNamed ? StaticType(argument, parameter, closed, callee) : null;
+    }
+
+    private static Expression Unconverted(Expression value)
+    {
+        return value is ImplicitConversionExpression { Operator: null } conversion ? Unconverted(conversion.Operand) : value;
     }
 
     /// <summary>

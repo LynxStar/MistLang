@@ -1,3 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -109,6 +112,63 @@ public sealed partial class ConvertedViewCopyTests
         Runs(derived, PatternFragments.Switch(scrutinee, slots.Int, PatternFragments.Arm(PatternFragments.Test(slots.Int), one), PatternFragments.Arm(PatternFragments.Any(type), one)));
 
         Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("text", true, "Pick((string)(this.V.N))")]
+    [InlineData("text", false, "Pick(this.V.N)")]
+    [InlineData("an optional", true, "Pick((Gem?)(this.V.N))")]
+    [InlineData("a class as unknown", true, "Pick((object)(this.V.N))")]
+    [InlineData("unknown", true, "Pick(this.V.N)")]
+    [InlineData("a number", true, "Pick(this.V.N)")]
+    public void AnArgumentReadFromACopyIsWrittenInItsTypeWhereNullWouldHaveNoClassToPickTheOverloadBy(string read, bool another, string expected)
+    {
+        var gem = HandBuiltModel.Class("Gem");
+        var type = read switch
+        {
+            "text" => slots.Refinements.String,
+            "an optional" => new UnionType([gem, slots.Refinements.Built.Type("Void")]),
+            "a class as unknown" => gem,
+            "unknown" => UnknownType.Instance,
+            _ => slots.Int,
+        };
+        var derived = Chain(parent, "tuple");
+        HoldAnother(another);
+        Expression value = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
+        value = read == "a class as unknown" ? new ImplicitConversionExpression(HandBuiltModel.Node(), value, UnknownType.Instance, []) : value;
+        var call = Call(null, Method(derived, "Pick", value.Type), value);
+        Runs(derived, call);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void AnEntryAddedFromACopyIsWrittenInItsType()
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var text = Read(Held(parent.TypeParametersList[0]), new Field("N", slots.Refinements.String, default, default) { DeclaringType = box });
+        var add = Method(HandBuiltModel.Class("Shelf"), "Add", slots.Refinements.String);
+        Runs(derived, text);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), memberName: null, text, targetType: null, add) { AddParameterTypes = [slots.Refinements.String] };
+
+        Assert.Equal("(string)(this.V.N)", BodyEmitter.RenderInitialized(entry, new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void AnArgumentReadInsideACopyFromItsOwnParameterIsWrittenInItsType()
+    {
+        var held = HandBuiltRefinements.Local(slots.Closed(box, parent.TypeParametersList[0]), "b");
+        var call = Call(null, Method(HandBuiltModel.Class("Tool"), "Pick", slots.Refinements.String),
+            Read(held, new Field("N", slots.Refinements.String, default, default) { DeclaringType = box }));
+        var written = "";
+
+        _ = InTheCopy(() => written = BodyEmitter.Render(call, new DiagnosticBag()));
+
+        Assert.EndsWith("Pick((string)(b.N))", written, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -190,7 +190,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         if(lent is { Count: > 0 })
         {
             needing.UnionWith(lent);
-            storing.UnionWith(lent.Concat(sensitivity.Reaching(SlotSensitivity.Kind.Storage)));
+            storing.UnionWith(lent.Concat(sensitivity.Reaching(SlotSensitivity.Kind.Storage)).Concat(sensitivity.Reaching(SlotSensitivity.Kind.Static)));
         }
 
         var found = new HashSet<TypeParameter>(sizedParameters ?? [], ReferenceEqualityComparer.Instance);
@@ -209,7 +209,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
                     var parameter = definition.TypeParametersList[i];
 
                     if(!found.Contains(parameter) && needing.Contains(parameter) && !Specialized(parameter)
-                        && (Carries(arguments[i], found) || (storing.Contains(parameter) && EnclosingWitnesses.Of(arguments[i]).Any(each => lent!.Contains(each) && found.Contains(each)))
+                        && (Carries(arguments[i], found) || (storing.Contains(parameter) && EnclosingWitnesses.Stored(arguments[i]).Any(each => lent!.Contains(each) && found.Contains(each)))
                             || (parameter.ConstraintsList.OfType<ConstructorConstraint>().Any()
                             && Defaultability.DeclarationOf(arguments[i]) is { } built && StoresWitness(built, found))))
                     {
@@ -421,7 +421,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
     {
         return current?.lent.Count > 0
             ? SlotSensitivity.Bare(type).Where(nested => EnclosingWitnesses.IsWithin(nested, (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) as MemberType))
-                .SelectMany(EnclosingWitnesses.Read).Where(IsLent)
+                .SelectMany(EnclosingWitnesses.Stored).Where(IsLent)
             : [];
     }
 

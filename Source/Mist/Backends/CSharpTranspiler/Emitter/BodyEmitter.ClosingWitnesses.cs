@@ -492,12 +492,13 @@ internal static partial class BodyEmitter
     private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics, out bool omitsDefault)
     {
         var omits = false;
-        var written = StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        var zeroed = StructStamp.KeepsWitnessInStatics(type);
+        var written = !zeroed && StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
         {
-            var stamp = StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out omits);
+            var stamp = zeroed ? StructStamp.OfStatics(type, diagnostics ?? new DiagnosticBag()) : StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out omits);
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
         });
-        omitsDefault = omits;
+        omitsDefault = zeroed || omits;
         return written;
     }
 

@@ -258,6 +258,50 @@ public sealed class RoutedStampRegistrationTests
         Assert.Contains(".__CreateDefault(__closing_H, () => __closing_H.Stamp())", witness, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StorageOfAnyStructNestedInALendingTypeKeepsTheWitnessItReads(bool mentions)
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, null) { Modifiers = cell.Modifiers };
+        _ = GenericDefaultShapes.Slot(nested, "J", Number(), HandBuiltModel.Literal(Number(), 7L));
+
+        if(mentions)
+        {
+            _ = GenericDefaultShapes.Slot(nested, "K", held);
+        }
+
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, held], lent: [held]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        using var within = BodyEmitter.Within(buffer);
+
+        var name = TypeNameEmitter.Emit(nested);
+        var witness = BodyEmitter.Witness(nested, null);
+
+        Assert.Contains($"__s => {name}.__FromParts(__closing_H, default(int), {(mentions ? "__closing_H.StaticStamp(), " : "")}", witness, StringComparison.Ordinal);
+        Assert.Contains($"{{ Declared = __s => {name}.__CreateDefault(__closing_H", witness, StringComparison.Ordinal);
+        Assert.StartsWith($"{name}.__CreateDefault(__closing_H", StructStamp.Of(nested, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStaticOfAStructThatKeepsAnotherWitnessStartsWithTheWitness()
+    {
+        var top = Top(holdsParameter: true);
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, top.TypeParametersList[0]]);
+        using var representation = StampRepresentation.Enter([t], holdsWitnesses: true);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        var witness = BodyEmitter.Witness(slots.Closed(top, t), null);
+
+        Assert.Contains("__s => Probe.Top<T>.__FromParts(__closing_T, default(int), __closing_T.StaticStamp(), ", witness, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnOperatorOfANestedStructReadsALentWitnessFromItsOperand()
     {

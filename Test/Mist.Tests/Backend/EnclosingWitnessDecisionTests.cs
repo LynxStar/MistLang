@@ -71,6 +71,25 @@ public sealed class EnclosingWitnessDecisionTests
         Assert.Equal(lends ? [t, x] : [], ClosingWitnesses.Decide(sensitivity, closings, [], lent: lent).OrderBy(parameter => parameter == x));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AParameterThatStoresAStructOfALendingTypeIsWitnessedThoughTheStructMentionsNone(bool isStatic)
+    {
+        _ = GenericDefaultShapes.Slot(cell, "K", t);
+        var plain = new StructType("Plain", "Probe", new Scope(buffer.Scope), buffer, null);
+        buffer.NestedTypes.Add(plain);
+        var other = HandBuiltModel.Class("Other<>");
+        var y = Parameter(other, "Y");
+        other.FieldsList.Add(new Field("Last", y, default, new MemberModifiers { IsStatic = isStatic }) { DeclaringType = other });
+        using var routes = SlotRoutes.Enter([capacity]);
+        var sensitivity = SlotSensitivity.Discover([new ArrayCreationExpression(HandBuiltModel.Node(), x, HandBuiltModel.Literal(slots.Int, 2L), x)], [other], []);
+        List<(IHasTypeParameters, IReadOnlyList<IMistType>)> closings = [(filler, [cell]), (other, [plain]), (buffer, [routed])];
+        var lent = EnclosingWitnesses.Lent(sensitivity, closings, [], []);
+
+        Assert.Equal(isStatic, ClosingWitnesses.Decide(sensitivity, closings, [], lent: lent).Contains(y));
+    }
+
     private IsPatternExpression TestOf(TypeParameter parameter)
     {
         return Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(parameter, null));

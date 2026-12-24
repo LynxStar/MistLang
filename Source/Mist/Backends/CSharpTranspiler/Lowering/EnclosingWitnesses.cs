@@ -124,6 +124,11 @@ internal static class EnclosingWitnesses
         return layout.Fields.Select(field => field.Type).Concat(layout.BaseType is { } parent ? [parent] : []).SelectMany(type => SlotSensitivity.Parameters(type).Concat(SlotSensitivity.Bare(type).SelectMany(bare => Mentioned(bare, seen))));
     }
 
+    public static IEnumerable<TypeParameter> Stored(IMistType type)
+    {
+        return SlotSensitivity.Bare(type).SelectMany(nested => TypeParameterReach.Around(nested.DeclaringType));
+    }
+
     public static IEnumerable<TypeParameter> Around(MemberType? declaration)
     {
         return declaration is null ? [] : declaration.TypeParametersList.Concat(TypeParameterReach.Around(declaration.DeclaringType));

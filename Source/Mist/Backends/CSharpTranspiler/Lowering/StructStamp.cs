@@ -44,6 +44,21 @@ internal static class StructStamp
         return stamp;
     }
 
+    /// <summary>
+    /// Whether static storage of the closing, though it holds no value-routed struct, starts from a stamp: the zero would
+    /// leave the witness the struct keeps null, and its members read that witness. Its declared defaults stay unread.
+    /// </summary>
+    public static bool KeepsWitnessInStatics(IMistType closing)
+    {
+        return HeldByValue(closing) is null && (StampRepresentation.SuppliesWitnessed(closing)
+            || StampRepresentation.Holds(closing, held => ClosingWitnesses.Stored(held).Any(ClosingWitnesses.IsLent)));
+    }
+
+    public static string? OfStatics(IMistType closing, DiagnosticBag diagnostics)
+    {
+        return Of(closing, diagnostics, Use.Static);
+    }
+
     private static string? Of(IMistType element, DiagnosticBag diagnostics, Use use)
     {
         using var leaving = SlotReach.OfPassed(element);
@@ -158,7 +173,7 @@ internal static class StructStamp
             ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition).Count > 0
                 || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter)))
                 || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories)),
-            StructType definition when includeFactories => Members(definition, TypeSubstitution.Empty)
+            StructType definition when includeFactories => ClosingWitnesses.LendsTo(definition) || Members(definition, TypeSubstitution.Empty)
                 .Any(member => HoldsWitnessed(member, seen, includeFactories)),
             TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
             NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
@@ -233,7 +248,7 @@ internal static class StructStamp
         return type switch
         {
             ITupleType tuple => Tuple(type, [.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Part(element, diagnostics, use))]),
-            _ => (use == Use.Held ? null : Default(type, use)) ?? FromParts(type, diagnostics, use),
+            _ => (use == Use.Held || (use == Use.Static && KeepsWitnessInStatics(type)) ? null : Default(type, use)) ?? FromParts(type, diagnostics, use),
         };
     }
 

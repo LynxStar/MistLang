@@ -14,14 +14,15 @@ namespace Mist.ProgramAnalysis.Rules;
 /// fills that slot with, which <see cref="TypeSlots.Closing"/> does not bind. C# spells the slot as its bound, in one
 /// public interface the filler answers, so the constraint is closed only where that spelling still names the filler's
 /// constructor: not where an input is less accessible than the interface, where a type parameter promises its
-/// constructor over the filler rather than the bound, where the filler's definition, which carries the interface for all
-/// its closings, cannot name the spelling, or where the bound reaches a second constructor in one of those closings. Left
-/// open, no filler satisfies it.
+/// constructor over the filler rather than the bound, or where the filler's definition, which carries the interface for
+/// all its closings, cannot name the spelling. Left open, no filler satisfies it. Where the bound reaches a second
+/// constructor the interface cannot tell them apart, so a slot is built through a factory its conformer chooses
+/// (<see cref="ReachesSeveral"/>), and a method's type parameter, which no conformer fills, is left open.
 /// </summary>
 internal static class AppliedSlotConstraints
 {
     public static TypeParameterConstraint Closed(
-        TypeParameterConstraint constraint, IMistType filler, IMistType closing, TypeSubstitution substitution, IMistType conformer, TypeInterner interner)
+        TypeParameterConstraint constraint, IMistType filler, IMistType closing, TypeSubstitution substitution, IMistType conformer, TypeInterner interner, bool fillsSlot)
     {
         if(constraint is not ConstructorConstraint { ParameterTypes: var written } || !written.Any(TypeSlots.IsApplied))
         {
@@ -33,7 +34,7 @@ internal static class AppliedSlotConstraints
         var spelled = written.Select(type => TypeSlots.Bound(type) ?? type).ToList();
         var isAnswered = spelled.TrueForAll(IsNameable) && (filler is TypeParameter
             ? spelled.Zip(filled).All(pair => ConversionRelation.IsIdentity(pair.First, pair.Second))
-            : HasOneConstructor(filler, filled, [.. written.Select(type => TypeSlots.IsApplied(type) ? substitution.Apply(TypeSlots.Bound(type) ?? type, interner) : null)], interner));
+            : IsSpelled(filler, filled, [.. written.Select(type => TypeSlots.IsApplied(type) ? substitution.Apply(TypeSlots.Bound(type) ?? type, interner) : null)], interner, fillsSlot));
 
         return isAnswered ? new ConstructorConstraint(filled) : constraint;
     }
@@ -70,12 +71,18 @@ internal static class AppliedSlotConstraints
         }
     }
 
-    private static bool HasOneConstructor(IMistType filler, List<IMistType> filled, List<IMistType?> bounds, TypeInterner interner)
+    public static bool ReachesSeveral(IMistType filler, IReadOnlyList<IMistType> written, Func<IMistType, IMistType> close)
+    {
+        return written.Any(TypeSlots.IsApplied) && Reached(filler, [.. written.Select(close)],
+            [.. written.Select(type => TypeSlots.IsApplied(type) ? close(TypeSlots.Bound(type) ?? type) : null)], interner: null).Count > 1;
+    }
+
+    private static bool IsSpelled(IMistType filler, List<IMistType> filled, List<IMistType?> bounds, TypeInterner interner, bool fillsSlot)
     {
         var closing = TypeSubstitution.ForReceiver(filler as ConstructedType);
         var reached = Reached(filler, filled, bounds, interner);
 
-        return reached.Count == 0 || (reached.Count == 1 && reached[0].ParametersList.Zip(bounds).All(pair =>
+        return reached.Count > 1 ? fillsSlot : reached.TrueForAll(constructor => constructor.ParametersList.Zip(bounds).All(pair =>
             pair.Second is null || Spelling(pair.First.Type, closing, pair.Second, interner) is not null));
     }
 

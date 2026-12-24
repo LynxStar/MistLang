@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -72,8 +73,13 @@ internal static partial class DefaultWitnesses
             }
 
             var abstracts = SlotLift.Reached(declaration);
-            foreach(var (_, definition, closing) in AbstractInheritance.Reached(abstracts, interner: null))
+            foreach(var (reached, definition, closing) in AbstractInheritance.Reached(abstracts, interner: null))
             {
+                foreach(var factory in AbstractFactoryEmitter.Factories(definition).Where(factory => factory.Parameter is TypeSlot).DistinctBy(factory => factory.Parameter))
+                {
+                    yield return (TypeSlots.Applied(factory.Parameter, reached, declaration), false);
+                }
+
                 if(!definition.MethodsList.Exists(method => method is { Body: not null, Modifiers.IsStatic: false }))
                 {
                     continue;

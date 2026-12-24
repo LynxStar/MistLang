@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -56,6 +57,9 @@ internal static class TypeIdentity
 
     public static bool Same(IMistType left, IMistType right)
     {
+        left = AsItsBodyNamesIt(left);
+        right = AsItsBodyNamesIt(right);
+
         if(ReferenceEquals(left, right))
         {
             return true;
@@ -136,7 +140,25 @@ internal static class TypeIdentity
 
     private static bool SameEnclosing(ConstructedType? left, ConstructedType? right, Func<IMistType, IMistType, bool> same)
     {
-        return left is null || right is null ? left is null && right is null : same(left, right);
+        return left is null || right is null ? IsSelfClosed(left ?? right) : same(left, right);
+    }
+
+    /// <summary>
+    /// Inside <c>B</c> of <c>K</c> and <c>V</c> a nested type has two spellings: the open definition, which a body
+    /// writes, and that definition enclosed by <c>B</c> closed over its own parameters, which two swapping closings
+    /// compose to. They are one type.
+    /// </summary>
+    public static IMistType AsItsBodyNamesIt(IMistType type)
+    {
+        return type is ConstructedType { TypeArguments.Count: 0, Enclosing: { } enclosing } nested && IsSelfClosed(enclosing) ? nested.Definition : type;
+    }
+
+    public static bool IsSelfClosed(ConstructedType? enclosing)
+    {
+        return enclosing is null
+            || (enclosing.Definition is IHasTypeParameters definition
+                && enclosing.TypeArguments.SequenceEqual(definition.TypeParametersList, ReferenceEqualityComparer.Instance)
+                && IsSelfClosed(enclosing.Enclosing));
     }
 
     private static bool SameValue(object left, object right)

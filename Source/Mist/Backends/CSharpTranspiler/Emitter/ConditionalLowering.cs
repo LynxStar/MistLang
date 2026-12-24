@@ -148,6 +148,12 @@ internal static class ConditionalLowering
     {
         var slot = StartedSlot(coalesce);
         var release = SelectedReleaseTest(coalesce.Left);
+        if(release == "false" && BodyEmitter.IsClosedPresent(coalesce.Left.Type))
+        {
+            BodyEmitter.EmitSequenced(coalesce.Left, "_ = ", writer, diagnostics);
+            return;
+        }
+
         var present = release == "false" ? null : BodyEmitter.TemporaryName();
         writer.Write("if (");
         BodyEmitter.EmitCoalesceTest(coalesce.Left, present, writer, diagnostics);
@@ -259,6 +265,12 @@ internal static class ConditionalLowering
             return null;
         }
 
+        if(BodyEmitter.IsClosedPresent(assignment.Target.Type))
+        {
+            writer.WriteLine($"_ = {BodyEmitter.Render(assignment.Target, diagnostics)};");
+            return null;
+        }
+
         if(BodyEmitter.TryLowerConstructionCoalescingAssignment(assignment, assignment.Target, writer, diagnostics))
         {
             return null;
@@ -300,6 +312,12 @@ internal static class ConditionalLowering
             var local = new LocalVariable(receiver, access.BoundReceiverType ?? OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type);
             var member = new MemberAccessExpression(access.Node, new LocalReferenceExpression(access.Receiver.Node, local),
                 access.MemberName, access.Type, access.TypeArguments, member: access.Member);
+            if(access.PresentType is { } present && BodyEmitter.IsClosedPresent(present))
+            {
+                writer.WriteLine($"_ = {BodyEmitter.Render(member, diagnostics)};");
+                return;
+            }
+
             if((access.Member is not FieldResult field || OptionalUnion.ContainsVoid(TypeNameEmitter.Closed(field.Field.Type)))
                 && BodyEmitter.TryLowerConstructionCoalescingAssignment(assignment, member, writer, diagnostics))
             {

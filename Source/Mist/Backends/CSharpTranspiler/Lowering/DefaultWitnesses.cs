@@ -307,6 +307,15 @@ internal static partial class DefaultWitnesses
         return UnionSpecialization.FilledFromSite(closed).FirstOrDefault(IsWitnessed) ?? closed;
     }
 
+    /// <summary>
+    /// The default a copy reads where its argument has none of its own: the witness the generic reads for the parameter.
+    /// </summary>
+    public static string? CopiedDefault(IMistType closed)
+    {
+        return closed is not TypeParameter && witnessed?.FirstOrDefault(parameter => ConversionRelation.IsIdentity(TypeNameEmitter.Closed(parameter), closed)) is { } copied
+            ? $"{Callable(copied)}()" : null;
+    }
+
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(Of(declaration), type, requireZeroes: true);

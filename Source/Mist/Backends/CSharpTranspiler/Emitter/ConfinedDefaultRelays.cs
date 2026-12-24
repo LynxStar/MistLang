@@ -186,7 +186,8 @@ internal static class ConfinedDefaultRelays
         var signature = MethodEmitter.EmitSignature(method, diagnostics, relay,
             leadingTypeParameter: string.Join(", ", confined.Returned ? inputs.Values.Append(Result) : inputs.Values),
             erasure: new SignatureErasure(inputs, confined.Returned ? Result : null));
-        var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
+        var lent = inputs.Where(input => IsLent(input.Key.Type)).Select(input => input.Value).Concat(confined.Returned && IsLent(method.ReturnType) ? [Result] : []);
+        var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Concat(lent.Select(parameter => $"where {parameter} : allows ref struct")).Select(line => $" {line}"));
         var arguments = MethodEmitter.ForwardingArguments(method, spell: parameter =>
             inputs.TryGetValue(parameter, out var input) ? Taking(parameter.Type, input, IdentifierSpelling.Of(parameter.Name)) : null);
         var call = $"this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
@@ -248,7 +249,6 @@ internal static class ConfinedDefaultRelays
         var returned = IsConfined(type, closing, method.ReturnType);
 
         return (parameters.Count > 0 || returned)
-            && !parameters.Exists(parameter => IsLent(closing.Apply(parameter.Type, interner: null))) && !(returned && IsLent(closing.Apply(method.ReturnType, interner: null)))
             && parameters.TrueForAll(parameter => !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter)
                 && !BorrowedCarrier.PassesLoan(parameter, method) && !ArgumentKeywords.BorrowsByRef(parameter, method) && !AsyncLentLocations.TakesCell(method, parameter))
             && !(returned && method.Modifiers.IsRef)

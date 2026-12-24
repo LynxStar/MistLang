@@ -57,7 +57,7 @@ internal static class StampInstantiations
         Func<IMistType, bool>? follows = null)
     {
         var admits = DefaultClosings.Admission(model);
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory, admits);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.Supplies, admits);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null

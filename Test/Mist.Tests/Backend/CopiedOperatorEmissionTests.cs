@@ -184,6 +184,26 @@ public sealed class CopiedOperatorEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ConversionsOutOfANestedTypeThatCoincideAtAClosing_AreMethodsAndOthersStayOperators(bool isImplicit)
+    {
+        var (owner, parameter, closed) = Copied(isStruct: true);
+        var nested = Nested(owner, "I");
+        var apart = Nested(owner, "J");
+        var plain = ConversionOut(nested, built.Type("Int32"), isImplicit);
+        var generic = ConversionOut(nested, parameter, isImplicit: false);
+        _ = ConversionOut(apart, parameter, isImplicit: false);
+        var distinct = ConversionOut(apart, built.Type("Int64"), isImplicit: false);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains($"static int {(isImplicit ? "__Implicit" : "__Explicit")}_Standard_dInt32(", Declared(closed, plain), StringComparison.Ordinal);
+        Assert.Contains($"static int {OperatorMethods.Name(generic)}(", Declared(closed, generic), StringComparison.Ordinal);
+        Assert.Contains("static explicit operator long(", Declared(closed, distinct), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void ACopyAnswersTheOperatorSlotItListsWithItsOwnMethod(bool isStruct)
     {
         var (owner, _, closed) = Copied(isStruct);
@@ -225,6 +245,17 @@ public sealed class CopiedOperatorEmissionTests
         {
             DeclaringType = owner,
             Body = HandBuiltModel.Block(new ReturnStatement(Local("kept", Self(owner)), Self(owner))),
+        };
+        owner.CastOperatorsList.Add(conversion);
+        return conversion;
+    }
+
+    private static CastOperator ConversionOut(StructType owner, IMistType target, bool isImplicit)
+    {
+        var conversion = new CastOperator(target, new Parameter("x", owner), isImplicit, Static)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(Local("kept", target), target)),
         };
         owner.CastOperatorsList.Add(conversion);
         return conversion;

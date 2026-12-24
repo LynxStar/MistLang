@@ -3217,6 +3217,12 @@ internal static partial class BodyEmitter
             return copied;
         }
 
+        if(method is not null && receiverType is null && copying is not null
+            && UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(copying)) is { } inherited)
+        {
+            return inherited;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()

@@ -82,6 +82,7 @@ internal sealed partial class UnionSpecialization
 
     private readonly DispatchedMethods dispatched;
 
+    private readonly Dictionary<Method, bool> coinciding = new(ReferenceEqualityComparer.Instance);
     private readonly TypeInterner interner;
     private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
@@ -429,7 +430,7 @@ internal sealed partial class UnionSpecialization
         string signature(Method candidate)
         {
             var parameters = candidate.ParametersList.Select(
-                parameter => substitution.Apply(parameter.Type, interner: null).FullyQualifiedName);
+                parameter => (parameter.Modifier.IsRef ? "ref " : "") + substitution.Apply(parameter.Type, interner: null).FullyQualifiedName);
 
             return $"{candidate.Name}`{candidate.TypeParametersList.Count}({string.Join(",", parameters)})";
         }
@@ -464,6 +465,22 @@ internal sealed partial class UnionSpecialization
 
         return instance is null ? null : TypeSubstitution.ForReceiver(instance.Enclosing)
             .Extend(TypeSubstitution.ForParameters(copied.TypeParametersList, Normalized(copied.TypeParametersList, instance.TypeArguments)));
+    }
+
+    public static bool CoincidesInACopy(Method nested, Func<TypeSubstitution, bool> coincides)
+    {
+        if(active is not { } plan || nested.DeclaringType is not MemberType declaring || CopiedAround(declaring) is not { } copied || ReferenceEquals(copied, declaring))
+        {
+            return false;
+        }
+
+        if(!plan.coinciding.TryGetValue(nested, out var found))
+        {
+            found = InstancesOf(copied).Any(instance => ClosingOfCopy(declaring, instance) is { } copy && coincides(copy));
+            plan.coinciding[nested] = found;
+        }
+
+        return found;
     }
 
     public static MemberType? CopiedAround(MemberType type)

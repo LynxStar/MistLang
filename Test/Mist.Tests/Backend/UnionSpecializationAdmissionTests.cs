@@ -520,6 +520,57 @@ public sealed class UnionSpecializationAdmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(true, true, false, null, null)]
+    [InlineData(false, true, false, null, null)]
+    [InlineData(true, true, true, "Take__o0", "Take__o1")]
+    public void MembersOfOneCopy_AreNamedApartOnlyWhereBothOrNeitherIsTakenByReference(
+        bool isNested, bool byReference, bool otherByReference, string? first, string? second)
+    {
+        var (owner, nested) = Enclosing();
+        var declaring = isNested ? nested : owner;
+        var byKey = Take(declaring, "key", owner.TypeParametersList[0], new ParameterModifier(false, byReference, OwnershipKind.Unrestricted));
+        var byNumber = Take(declaring, "number", built.Type("Int32"), new ParameterModifier(true, otherByReference, OwnershipKind.Unrestricted));
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [built.Type("Int32")]);
+        var receiver = isNested ? Within(nested, closed) : closed;
+
+        using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
+        {
+            Assert.Equal(first, UnionSpecialization.CollidingName(byKey, receiver));
+            Assert.Equal(second, UnionSpecialization.CollidingName(byNumber, receiver));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnqualifiedCallFromAClassDerivedOutsideTheCopy_TakesTheNameTheCopyDeclares(bool isNested)
+    {
+        var (owner, nested) = Enclosing();
+        var declaring = isNested ? nested : owner;
+        _ = Take(declaring, "key", owner.TypeParametersList[0]);
+        var byNumber = Take(declaring, "number", built.Type("Int32"));
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [built.Type("Int32")]);
+        var receiver = isNested ? Within(nested, closed) : closed;
+        var derived = new ClassType("Derived", "Probe", new Scope(null), null, null) { BaseType = Assert.IsType<ConstructedType>(receiver) };
+        Register(derived);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), byNumber),
+            [HandBuiltModel.Literal(built.Type("Int32"), 2L)], byNumber.ReturnType, byNumber, [built.Type("Int32")]);
+        var caller = new Method("Go", built.Type("Int32"), [], Public)
+        {
+            DeclaringType = derived,
+            Body = HandBuiltModel.Block(new ReturnStatement(call, built.Type("Int32"))),
+        };
+        var writer = new CSharpWriter();
+
+        using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
+        {
+            MethodEmitter.Emit(caller, emitReadonly: false, writer, new DiagnosticBag());
+        }
+
+        Assert.Contains("return Take__o1(2);", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AParameterANestedTypeDeclares_StaysOpenInTheCopyWhereTheEnclosingOneIsClosed()
     {
@@ -705,9 +756,9 @@ public sealed class UnionSpecializationAdmissionTests
         return Assert.IsType<ConstructedType>(TypeSubstitution.ForReceiver(enclosing).Apply(nested, interner: null));
     }
 
-    private Method Take(ClassType owner, string parameter, IMistType type)
+    private Method Take(ClassType owner, string parameter, IMistType type, ParameterModifier modifier = default)
     {
-        var take = new Method("Take", built.Type("Int32"), [new Parameter(parameter, type)], Public) { DeclaringType = owner };
+        var take = new Method("Take", built.Type("Int32"), [new Parameter(parameter, type, modifier)], Public) { DeclaringType = owner };
         owner.MethodsList.Add(take);
         return take;
     }

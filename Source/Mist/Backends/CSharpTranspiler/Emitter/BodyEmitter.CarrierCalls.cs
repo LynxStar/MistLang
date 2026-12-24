@@ -43,7 +43,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(relay is not null ? $"{(relay.ExtendsOwner ? "" : carrier)}.{relay.Name}({stated}"
-            : $"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
+            : $"{ExtensionCalls.HeldCarrier(call.Method, arguments, parameters) ?? carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
         writer.Append(stated is null || !takesReceiver ? "" : ", ");
         if(takesReceiver)
         {

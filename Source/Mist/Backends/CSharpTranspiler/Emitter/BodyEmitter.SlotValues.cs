@@ -507,6 +507,11 @@ internal static partial class BodyEmitter
         {
             var type = Unaliased(TypeNameEmitter.Closed(method.ParametersList[i].Type));
 
+            if(ClosingWitnesses.IsLent(slot) && SlotRoutes.Enclosed(type) is { } lent && ClosingWitnesses.Stored(lent).Contains(slot) && ReferenceEquals(SlotRoutes.Argument(type, slot), slot))
+            {
+                return (i, lent, slot);
+            }
+
             if(type is MemberType nested && SlotRoutes.ValueRouted(nested).FirstOrDefault(carried => ReferenceEquals(SlotRoutes.Argument(nested, carried), slot)) is { } own)
             {
                 return (i, new ConstructedType(nested, nested.TypeParametersList), own);

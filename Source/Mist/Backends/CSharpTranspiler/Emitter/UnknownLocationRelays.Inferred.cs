@@ -31,7 +31,7 @@ internal static partial class UnknownLocationRelays
         var viewing = TypeSubstitution.ForParameters(declared, arguments);
         var opened = declared.Where((parameter, i) => TypeParameterOccurrences.BearsUnknown(arguments[i])
             && method.ParametersList.Exists(taken => taken is { IsFlattened: false, Modifier.IsRef: false } && Closes(taken.Type, parameter)
-                && DynamicOperands.Spells(viewing.Apply(taken.Type, interner: null)))).ToList();
+                && viewing.Apply(taken.Type, interner: null) is var viewed && (DynamicOperands.Spells(viewed) || SlotBases.Erases(viewed)))).ToList();
         if(opened.Count == 0)
         {
             return null;

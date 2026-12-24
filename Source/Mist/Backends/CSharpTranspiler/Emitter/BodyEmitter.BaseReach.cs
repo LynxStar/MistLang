@@ -555,6 +555,7 @@ internal static partial class BodyEmitter
     internal static string? BaseEntering(IMistType? from, IMistType? slot)
     {
         return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null
+            && TypeNameEmitter.Closed(slot) is not TypeParameter
             && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;

@@ -946,7 +946,7 @@ internal sealed partial class UnionSpecialization
     private static bool HoldsUnspelled(ConstructedType closing)
     {
         return SlotSensitivity.Constructed(closing).Any(each => SlotBases.Asked(each) is { Definition: MemberType definition }
-            && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted));
+            && !SlotBases.Erases(definition) && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted));
     }
 
     internal static string InstanceKey(ConstructedType instance)

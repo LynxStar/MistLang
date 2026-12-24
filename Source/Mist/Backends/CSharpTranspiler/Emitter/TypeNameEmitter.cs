@@ -208,6 +208,12 @@ internal static partial class TypeNameEmitter
         return Emit(type);
     }
 
+    public static string EmitBase(IMistType type)
+    {
+        using var nominal = new NominalArgumentsScope(required: true);
+        return EmitNamed(type);
+    }
+
     public static string EmitAsked(IMistType closing)
     {
         asking = true;
@@ -360,6 +366,7 @@ internal static partial class TypeNameEmitter
         {
             UnknownType => includeUnknownType,
             UnknownValueType => readingBase,
+            ConstructedType constructed when SlotBases.Erases(constructed) => false,
             ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => !IsValueRouted(constructed.Definition, ordinal)).Any(contains),
             UnionType union => union.Constituents.Any(contains),
             ITupleType tuple => tuple.ElementTypes.Any(contains),

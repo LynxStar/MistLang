@@ -169,6 +169,7 @@ internal sealed partial class CSharpEmitterV2
         using var viewAccess = UnknownViewAccess.Enter(model);
         using var binding = RuntimeBinding.Enter(model);
         using var slotOptionals = SlotOptionals.Enter(model);
+        using var erased = SlotBases.Enter(SlotBases.Erased(model), []);
         using var specialization = SpecializeUnions(model);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {

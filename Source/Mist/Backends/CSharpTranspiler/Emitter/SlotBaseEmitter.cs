@@ -368,7 +368,7 @@ internal static partial class SlotBaseEmitter
 
     private static string Fit(IReadOnlyList<TypeParameter> slots, ConstructedType closing)
     {
-        return $"({Fitting(slots, closing)} ? 1 : 0)";
+        return slots.Count == 0 ? "1" : $"({Fitting(slots, closing)} ? 1 : 0)";
     }
 
     private static string Fitting(IReadOnlyList<TypeParameter> slots, ConstructedType closing)

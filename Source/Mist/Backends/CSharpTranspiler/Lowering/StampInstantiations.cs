@@ -56,14 +56,15 @@ internal static class StampInstantiations
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
         Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
+        var admits = DefaultClosings.Admission(model);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory, admits);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null
             ? DefaultClosings.Of(model, allocated, Edges(model).Select(edge => edge.Argument))
             : [];
 
-        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)).Concat(declared))
+        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null, admits)).Concat(declared))
         {
             _ = instances.TryAdd(TypeNameEmitter.Emit(instance) + Owners(instance, open), instance);
         }
@@ -88,7 +89,7 @@ internal static class StampInstantiations
     }
 
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows, Func<IMistType, bool> admits)
     {
         var edges = Edges(model).ToList();
         edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
@@ -112,7 +113,7 @@ internal static class StampInstantiations
 
                 read[(parameter, argument)] = known;
 
-                foreach(var instance in Instantiate(argument, bindings, open is not null, sources.Count == 1 ? before : 0).ToList())
+                foreach(var instance in Instantiate(argument, bindings, open is not null, admits, sources.Count == 1 ? before : 0).ToList())
                 {
                     if(bound is null)
                     {
@@ -241,7 +242,7 @@ internal static class StampInstantiations
     }
 
     private static IEnumerable<IMistType> Instantiate(
-        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, bool keepsOpen, int read = 0)
+        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, bool keepsOpen, Func<IMistType, bool> admits, int read = 0)
     {
         IEnumerable<TypeSubstitution> substitutions = [TypeSubstitution.Empty];
 
@@ -261,6 +262,7 @@ internal static class StampInstantiations
                 .Concat(keepsOpen ? [substitution] : []));
         }
 
-        return substitutions.Take(Limit).Skip(read).Select(substitution => substitution.Apply(type, interner: null));
+        var instances = substitutions.Take(Limit).Skip(read).Select(substitution => substitution.Apply(type, interner: null));
+        return type is TypeParameter ? instances : instances.Where(instance => ReferenceEquals(instance, type) || admits(instance));
     }
 }

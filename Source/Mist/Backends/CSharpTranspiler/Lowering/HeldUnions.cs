@@ -68,6 +68,7 @@ internal sealed class HeldUnions : IDisposable
     {
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
+        fills.AddRange(ClosingWitnesses.Viewed.Select(each => (each.Taken, (IMistType)each.Stored)));
         var filled = Reached(fills, HoldsCarrier);
         var absent = Reached(fills, AdmitsVoid);
         var seen = Reached(fills, HoldsView);
@@ -105,6 +106,12 @@ internal sealed class HeldUnions : IDisposable
     public static bool IsFilled(IMistType type)
     {
         return Parameter(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } parameter && filled?.Contains(parameter) == true;
+    }
+
+    public static bool IsCopiedWithCarrier(IMistType type)
+    {
+        return Stored(BodyEmitter.Unaliased(type)) is { } parameter && filled?.Contains(parameter) == true
+            && UnknownUnions.Carrier(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is not null;
     }
 
     public static HashSet<TypeParameter> Filled(

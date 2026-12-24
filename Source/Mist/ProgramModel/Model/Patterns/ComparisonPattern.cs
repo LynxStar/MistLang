@@ -20,6 +20,8 @@ internal sealed class ComparisonPattern(
 
     public Expression Bound { get; } = bound;
 
+    public bool IsExactEquality { get; init; }
+
     public override IMistType NarrowedType { get; } = scrutineeType;
 
     public override LocalVariable? Binding => null;

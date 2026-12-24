@@ -714,6 +714,10 @@
           "match": "\\.\\."
         },
         {
+          "name": "keyword.operator.bitwise.mist",
+          "match": "<<=?|>>=?|&=|\\|=|\\^=|~|&(?!&)"
+        },
+        {
           "comment": "Index-from-end operator: ^expr",
           "name": "keyword.operator.mist",
           "match": "\\^"
@@ -741,6 +745,10 @@
           "captures": {
             "1": { "name": "keyword.operator.type.union.mist" }
           }
+        },
+        {
+          "name": "keyword.operator.bitwise.mist",
+          "match": "\\|(?!\\|)"
         },
         {
           "name": "keyword.operator.logical.mist",

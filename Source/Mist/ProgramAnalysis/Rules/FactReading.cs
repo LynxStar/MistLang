@@ -12,7 +12,7 @@ using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
-internal sealed class FactReading(LiftedReturns lifted)
+internal sealed partial class FactReading(LiftedReturns lifted)
 {
     private readonly HashSet<Value> learningSlotFacts = [];
 
@@ -314,6 +314,11 @@ internal sealed class FactReading(LiftedReturns lifted)
 
     public static Term Operation(ref FactState state, BinaryExpression operation, Term left, Term right)
     {
+        if(BitwiseOperators.IsBinary(operation.OperatorKind))
+        {
+            return Bitwise(ref state, operation, left, right);
+        }
+
         if(operation.OperatorKind == BinaryOperatorKind.Divide && right is { Variables.Length: 0, Constant.IsZero: false } && Exactness.Holds(operation, left, state.Bag))
         {
             var quotient = Fresh(ref state, operation.Type, RefinementFindings.Display(operation), operation.Node, Declares(operation));

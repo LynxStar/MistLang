@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -8,6 +9,31 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal static partial class PatternBinder
 {
+    private static void RejectEqualityBounds(SyntaxNode node, BuilderContext context)
+    {
+        if(EqualityBounds(node).FirstOrDefault() is { } equality)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, equality, null,
+                new TextValue("type bound without =="));
+        }
+    }
+
+    private static IEnumerable<SyntaxNode> EqualityBounds(SyntaxNode node)
+    {
+        if(node is Generated.EqualRelationalPatternPrimaryPatternNode)
+        {
+            yield return node;
+        }
+
+        foreach(var child in node.Children())
+        {
+            foreach(var equality in EqualityBounds(child))
+            {
+                yield return equality;
+            }
+        }
+    }
+
     internal static Pattern? TestRefinement(IMistType tested, SyntaxNode node, BindingContext ctx, BuilderContext context)
     {
         return RefinementPattern.Compose(tested, node, refined => PredicateOfTest(refined, ctx, context));

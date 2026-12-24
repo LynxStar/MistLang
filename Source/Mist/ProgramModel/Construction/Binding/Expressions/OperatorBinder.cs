@@ -19,7 +19,7 @@ internal static partial class OperatorBinder
         Expression scrutinee;
         using(ctx.PushTargetType(null))
         {
-            scrutinee = BindAdditive(node.Left, ctx, context);
+            scrutinee = BindBitwiseOr(node.Left, ctx, context);
         }
 
         scrutinee = ResultPatterns.Scrutinee(scrutinee, [node.Pattern], ctx, context);
@@ -45,7 +45,7 @@ internal static partial class OperatorBinder
         Expression operand;
         using(ctx.PushTargetType(null))
         {
-            operand = BindAdditive(node.Left, ctx, context);
+            operand = BindBitwiseOr(node.Left, ctx, context);
         }
 
         var values = new SlotValueBinder(ctx, context);
@@ -228,6 +228,13 @@ internal static partial class OperatorBinder
                     return CompoundAssignmentBinder.BindIncrement(node, target, prefix.Operator.Lexeme, IncrementForm.Prefix, ctx, context);
                 }
 
+            case BitwiseNotUnaryNode bitwiseNot:
+                {
+                    var operand = BitwiseOperands.ComplementOperand(BindUnary(bitwiseNot.Operand, ctx, context), ctx.TargetType);
+                    var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.BitwiseNot, operand.Type);
+                    return MakeUnary(node, UnaryOperatorKind.BitwiseNot, operand, choice.Type, choice, ctx, context);
+                }
+
             case LogicalNotUnaryNode logicalNot:
                 {
                     var operand = BindUnary(logicalNot.Operand, ctx, context);
@@ -342,6 +349,11 @@ internal static partial class OperatorBinder
         out ArithmeticProof.Verdict? verdict)
     {
         verdict = null;
+        if(BitwiseOperators.IsBinary(op))
+        {
+            (left, right) = BitwiseOperands.Contextualize(op, left, right);
+        }
+
         var interner = context.ProgramModel.TypeInterner;
         var choice = OperatorAdmissibility.Binary(
             op, left.Type, right.Type, context.Resolver.LookupWellKnown,
@@ -480,6 +492,11 @@ internal static partial class OperatorBinder
     {
         return lexeme switch
         {
+            "&" => BinaryOperatorKind.BitwiseAnd,
+            "|" => BinaryOperatorKind.BitwiseOr,
+            "^" => BinaryOperatorKind.ExclusiveOr,
+            "<<" => BinaryOperatorKind.LeftShift,
+            ">>" => BinaryOperatorKind.RightShift,
             "+" => BinaryOperatorKind.Add,
             "-" => BinaryOperatorKind.Subtract,
             "*" => BinaryOperatorKind.Multiply,

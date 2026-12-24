@@ -20,6 +20,10 @@ internal sealed record LiteralValue(object Value, string TypeName)
             LiteralExpression { Value: decimal number, Type: var type } => new LiteralValue(number, type.FullyQualifiedName),
             LiteralExpression { Value: var value, Type: var type } when IntegralConstant.Of(value) is { } number
                 => new LiteralValue(Integral(number, type), type.FullyQualifiedName),
+            BinaryExpression binary when BitwiseOperators.IsBinary(binary.OperatorKind) && IntegralConstant.Fold(binary) is { } folded
+                => new LiteralValue(Integral(folded, binary.Type), binary.Type.FullyQualifiedName),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } unary when IntegralConstant.Fold(unary) is { } folded
+                => new LiteralValue(Integral(folded, unary.Type), unary.Type.FullyQualifiedName),
             LocalReferenceExpression local => held?.Invoke(local.Local),
             CloneExpression clone => Of(clone.Source, held),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true } } unary

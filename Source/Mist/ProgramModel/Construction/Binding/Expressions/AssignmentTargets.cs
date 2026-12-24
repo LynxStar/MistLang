@@ -63,9 +63,16 @@ internal static class AssignmentTargets
 
     internal static PostfixNode? BarePostfix(RelationalNode target)
     {
-        return target is RelationalComparisonRelationalNode { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: NonRangeRangeNode { Operand: PostfixExpressionUnaryNode { Primary: var postfix } } } } }
-            ? postfix
-            : null;
+        return target is RelationalComparisonRelationalNode { Group0.IsDefaultOrEmpty: true } comparison
+            ? BarePostfix(comparison.Left) : null;
+    }
+
+    internal static PostfixNode? BarePostfix(BitwiseOrNode target)
+    {
+        return target.BitwiseXors.IsDefaultOrEmpty && target.Left.BitwiseAnds.IsDefaultOrEmpty
+            && target.Left.Left.Shifts.IsDefaultOrEmpty && target.Left.Left.Left.Group0.IsDefaultOrEmpty
+            && target.Left.Left.Left.Left is { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: NonRangeRangeNode { Operand: PostfixExpressionUnaryNode { Primary: var postfix } } } }
+            ? postfix : null;
     }
 
     public static SyntaxNode? AccessNodeOf(UnaryNode target)

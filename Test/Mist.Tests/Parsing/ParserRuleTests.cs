@@ -76,7 +76,7 @@ public class ParserRuleTests
             var logicalAnd = logicalOr.Left;
             var equality = logicalAnd.Left;
             var relational = (RelationalComparisonRelationalNode)equality.Left;
-            var additive = relational.Left;
+            var additive = relational.Left.Left.Left.Left.Left;
 
             Assert.Equal((int)TokenKind.PLUS, additive.Group0[^1].Operator.Kind);
             var multiplicative = additive.Group0[^1].Right;

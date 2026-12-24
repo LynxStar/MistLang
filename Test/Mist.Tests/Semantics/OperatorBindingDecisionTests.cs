@@ -138,7 +138,7 @@ public sealed class OperatorBindingDecisionTests
     {
         var expression = Read(operand);
         var conversion = BindingFragments.At<AsExpressionRelationalNode>();
-        conversion.Left = AdditiveOf(Read(operand));
+        conversion.Left = BitwiseSyntax.Wrap(AdditiveOf(Read(operand)));
         conversion.TargetType = BindingFragments.TypeName(target);
         expression.AsAssignment().Target.Left.Left.Left.Left = conversion;
         return expression;
@@ -176,7 +176,7 @@ public sealed class OperatorBindingDecisionTests
 
     private static AdditiveNode AdditiveOf(ExpressionNode expression)
     {
-        return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left;
+        return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
     }
 
     private sealed class GenericResults

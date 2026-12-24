@@ -47,6 +47,8 @@ internal static class Comparability
     {
         return bound switch
         {
+            BinaryExpression binary when BitwiseOperators.IsBinary(binary.OperatorKind) => IntegralConstant.Fold(bound) is not null,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } => IntegralConstant.Fold(bound) is not null,
             LiteralExpression => true,
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression } => true,
             MemberAccessExpression access => EnumClosings.Declared(access.Type) is not null,

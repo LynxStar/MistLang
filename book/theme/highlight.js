@@ -1432,7 +1432,7 @@ hljs.registerLanguage("mist", function(hljs) {
       // Operators (yellow)
       {
         className: 'operator',
-        match: /=>|&&|\|\||[!=<>]=?|[+\-*/%&|^~]/
+        match: /=>|&&|\|\||<<=?|>>=?|[&|^]=|[!=<>]=?|[+\-*/%&|^~]/
       },
 
       // Type/class declarations — PascalCase after class/struct/abstract/enum/namespace/type (aqua)

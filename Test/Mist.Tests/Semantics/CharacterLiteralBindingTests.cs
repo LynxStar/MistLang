@@ -62,7 +62,7 @@ public sealed class CharacterLiteralBindingTests
     public void RefinementBound_UsesTheDecodedTab()
     {
         var expression = (AssignmentFormExpressionNode)BindingFragments.Expression(Literal("'\\t'"));
-        var comparison = new GreaterThanRelationalPatternPrimaryPatternNode { Constant = expression.Assignment.Target };
+        var comparison = new GreaterThanRelationalPatternPrimaryPatternNode { Constant = BitwiseSyntax.Bound(expression.Assignment.Target) };
         var bound = Assert.IsType<ComparisonPattern>(PatternBinder.BindPredicate(Predicate(comparison), Character, fragments.Binding, fragments.Builder));
 
         Assert.Equal(ComparisonKind.GreaterThan, bound.Kind);

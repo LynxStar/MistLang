@@ -139,7 +139,7 @@ Relational patterns (`<`, `<=`, `>`, `>=`) compare the scrutinee against a const
 
 Relational patterns eliminate the need for `when` guards in many numeric scenarios. The `and` combinator creates range checks — `>= 80 and < 90` matches values in the half-open interval [80, 90). Arms are evaluated top-to-bottom, so order matters when ranges overlap.
 
-An arm whose every value the earlier arms already match can never run, and is a compile-time error. Earlier arms count together, endpoints count exactly, and an arm with a `when` guard covers nothing, since its guard may fail. Here every value above 10 is already above 0:
+An ordinary arm whose every value the earlier arms already match can never run, and is a compile-time error. A final `_` or `var` arm is accepted even after complete coverage, over every type including `bool` and in generic code. An unguarded catch-all still makes all later arms errors. Earlier arms count together, endpoints count exactly, and an arm with a `when` guard covers nothing, since its guard may fail. Here every value above 10 is already above 0:
 
 ```mist
 // error MIST0199: This switch arm is unreachable: an earlier arm already matches everything it could.

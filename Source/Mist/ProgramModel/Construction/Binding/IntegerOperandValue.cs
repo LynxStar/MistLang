@@ -9,6 +9,12 @@ internal static class IntegerOperandValue
 {
     public static Int128? Exact(BindingContext ctx, Scope scope, Expression expression)
     {
+        if(expression is UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } complemented
+            && Exact(ctx, scope, complemented.Operand) is { } bits && BitwiseOperators.Width(complemented.Type) > 0)
+        {
+            return BitwiseOperators.Truncate(complemented.Type, ~bits);
+        }
+
         switch(expression)
         {
             case UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true } } unary

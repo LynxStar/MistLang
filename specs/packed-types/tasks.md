@@ -12,7 +12,7 @@ today compiling and printing the same, apart from those the requirements and the
 | 3. Packed structs and groups | 2 |
 | 4. Packed enums and .NET flags enums | 1, 2, 3 |
 
-- [ ] 1. Bitwise operators and patterns
+- [x] 1. Bitwise operators and patterns (MIST-4393)
   - The operators of [bitwise-operators](../bitwise-operators/requirements.md) over whole numbers.
   - `== m` as a pattern, and an `_` arm after arms that already cover every value.
   - _Requirements: 9.7 for types other than a Packed_Enum; bitwise-operators; "Specs That Change", rows pattern-matching

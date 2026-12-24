@@ -29,6 +29,20 @@ internal static class OperatorAdmissibility
         BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown,
         IReadOnlyList<Int128?>? constants = null, TypeInterner? interner = null)
     {
+        if(BitwiseOperators.IsBinary(op))
+        {
+            var first = Underlying(left);
+            var second = Underlying(right);
+            if(BitwiseOperators.Width(first) == 0 || BitwiseOperators.Width(second) == 0)
+            {
+                return OperatorChoice.None;
+            }
+
+            var preservesLeft = BitwiseOperators.IsShift(op)
+                || (first.FullyQualifiedName == second.FullyQualifiedName && !Is(first, WellKnownTypes.Char));
+            return OperatorChoice.Typed(preservesLeft ? first : Binary(BinaryOperatorKind.Add, first, second, wellKnown, constants, interner).Type);
+        }
+
         var equality = op is BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual;
         if(IsIndeterminate(left, allowTypeParameter: false) || IsIndeterminate(right, allowTypeParameter: false))
         {
@@ -103,6 +117,10 @@ internal static class OperatorAdmissibility
     public static OperatorChoice Unary(UnaryOperatorKind op, IMistType operand, TypeInterner? interner = null)
     {
         var underlying = Underlying(operand);
+        if(op == UnaryOperatorKind.BitwiseNot)
+        {
+            return OperatorChoice.Typed(BitwiseOperators.Width(underlying) > 0 ? underlying : null);
+        }
 
         if(underlying is ErrorType or UnknownType or UnionType)
         {

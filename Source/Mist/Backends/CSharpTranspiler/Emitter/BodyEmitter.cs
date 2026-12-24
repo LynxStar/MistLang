@@ -1363,6 +1363,10 @@ internal static partial class BodyEmitter
                 EmitCoalesce(coalesce, writer, diagnostics);
                 break;
 
+            case BinaryExpression binary when BitwiseOperators.IsBinary(binary.OperatorKind):
+                writer.Append(RenderBitwise(binary, diagnostics));
+                break;
+
             case BinaryExpression binary when CarriedOperator.Applies(binary):
                 writer.Append(CarriedOperator.Call(binary, diagnostics));
                 break;
@@ -1416,6 +1420,10 @@ internal static partial class BodyEmitter
                 EmitOperand([binary.Left, binary.Right], 0, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind), writer, diagnostics);
                 writer.Append($" {MapBinaryOperator(binary.OperatorKind)} ");
                 EmitOperand([binary.Left, binary.Right], 1, binary.Operator, binary.ParameterTypes, GetPrecedence(binary.OperatorKind) + 1, writer, diagnostics);
+                break;
+
+            case UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot } complemented:
+                writer.Append($"unchecked(({TypeNameEmitter.Emit(complemented.Type)})(~({Render(complemented.Operand, diagnostics)})))");
                 break;
 
             case UnaryExpression unary when CarriedOperator.Applies(unary):
@@ -2385,7 +2393,7 @@ internal static partial class BodyEmitter
             }
         });
 
-        if(live || unsettled)
+        if(live || unsettled || (RetainsCoveredFallback(switchExpression) && !arms.Any(arm => arm.Pattern is CatchAllPattern && arm.Guard is null)))
         {
             writer.Append($", _ => throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}()");
         }
@@ -3679,6 +3687,10 @@ internal static partial class BodyEmitter
         {
             BinaryOperatorKind.LogicalOr => 2,
             BinaryOperatorKind.LogicalAnd => 3,
+            BinaryOperatorKind.BitwiseOr => 3,
+            BinaryOperatorKind.ExclusiveOr => 3,
+            BinaryOperatorKind.BitwiseAnd => 3,
+            BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift => 5,
             BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual => 4,
             BinaryOperatorKind.LessThan or BinaryOperatorKind.GreaterThan or
             BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThanOrEqual => RelationalPrecedence,
@@ -3699,6 +3711,11 @@ internal static partial class BodyEmitter
             BinaryOperatorKind.Multiply => "*",
             BinaryOperatorKind.Divide => "/",
             BinaryOperatorKind.Modulo => "%",
+            BinaryOperatorKind.BitwiseAnd => "&",
+            BinaryOperatorKind.BitwiseOr => "|",
+            BinaryOperatorKind.ExclusiveOr => "^",
+            BinaryOperatorKind.LeftShift => "<<",
+            BinaryOperatorKind.RightShift => ">>",
             BinaryOperatorKind.Equal => "==",
             BinaryOperatorKind.NotEqual => "!=",
             BinaryOperatorKind.LessThan => "<",
@@ -3716,6 +3733,7 @@ internal static partial class BodyEmitter
     {
         return kind switch
         {
+            UnaryOperatorKind.BitwiseNot => "~",
             UnaryOperatorKind.Negate => "-",
             UnaryOperatorKind.LogicalNot => "!",
             UnaryOperatorKind.FromEnd => "^",

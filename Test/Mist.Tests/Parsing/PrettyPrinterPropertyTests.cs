@@ -5,6 +5,7 @@
 using System.Collections.Immutable;
 using Mist.Generated;
 using Mist.Parsing;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -73,7 +74,7 @@ public class PrettyPrinterPropertyTests
         var unary = new PostfixExpressionUnaryNode { Primary = postfix };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -98,7 +99,7 @@ public class PrettyPrinterPropertyTests
         var unary = new PostfixExpressionUnaryNode { Primary = postfix };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -108,15 +109,15 @@ public class PrettyPrinterPropertyTests
 
     private static ExpressionNode MakeBinaryExpression(ExpressionNode left, string op, ExpressionNode right)
     {
-        var leftUnary = ((RelationalComparisonRelationalNode)left.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.UnwrapRange()!;
-        var rightUnary = ((RelationalComparisonRelationalNode)right.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.UnwrapRange()!;
+        var leftUnary = ((RelationalComparisonRelationalNode)left.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left.Left.Left.UnwrapRange()!;
+        var rightUnary = ((RelationalComparisonRelationalNode)right.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left.Left.Left.UnwrapRange()!;
 
         var add = new AdditiveNode
         {
             Left = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = leftUnary } },
             Group0 = ImmutableArray.Create(new AdditiveNodeGroup0 { Operator = MakeToken(op), Right = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = rightUnary } } }),
         };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };
@@ -222,7 +223,7 @@ public class PrettyPrinterPropertyTests
         var unary = new PostfixExpressionUnaryNode { Primary = postfix };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var targetLogOr = new LogicalOrNode { Left = logAnd };

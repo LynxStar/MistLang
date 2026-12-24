@@ -114,4 +114,5 @@ ExplicitClosingImplementations = { path = "../ExplicitClosingImplementations" }
 LendableComposites = { path = "../LendableComposites" }
 RuntimeDependentValues = { path = "../RuntimeDependentValues" }
 ClrFlags = { path = "../ClrFlags" }
+BitwiseOperators = { path = "../BitwiseOperators" }
 EnumObjects = { path = "../EnumObjects" }

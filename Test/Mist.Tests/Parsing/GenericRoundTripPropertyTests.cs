@@ -9,6 +9,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.Parsing;
 using Mist.Tests.Generators;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Parsing;
 
@@ -332,7 +333,7 @@ public class GenericRoundTripPropertyTests
         var unary = new PostfixExpressionUnaryNode { Primary = postfix };
         var mult = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } };
         var add = new AdditiveNode { Left = mult };
-        var rel = new RelationalComparisonRelationalNode { Left = add };
+        var rel = new RelationalComparisonRelationalNode { Left = BitwiseSyntax.Wrap(add) };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };

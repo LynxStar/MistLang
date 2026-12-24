@@ -189,16 +189,16 @@ internal static partial class OperatorBinder
     }
 
     private static Expression BindComparisonOperand(
-        AdditiveNode operand, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+        BitwiseOrNode operand, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
     {
         rejectedTypeArguments = false;
         if(operand.Origin is not ParsedOrigin { AmbiguousTypeArgumentSpans.IsEmpty: false } parsed)
         {
-            return BindAdditive(operand, ctx, context);
+            return BindBitwiseOr(operand, ctx, context);
         }
 
         Expression bound = null!;
-        var reports = context.Diagnostics.Withhold(() => bound = BindAdditive(operand, ctx, context));
+        var reports = context.Diagnostics.Withhold(() => bound = BindBitwiseOr(operand, ctx, context));
         if(reports.Occurrences is not [{ Descriptor: var descriptor, Location: SourceRange location }]
             || location.Offset + location.Length != operand.Span.End
             || (descriptor != ProgramModelDiagnostics.MethodGroupNotConverted && descriptor != ProgramModelDiagnostics.UnresolvedIdentifier))

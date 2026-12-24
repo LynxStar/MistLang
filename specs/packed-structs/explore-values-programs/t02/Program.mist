@@ -1,0 +1,20 @@
+using Standard;
+using System;
+
+namespace T02;
+
+public struct Permissions
+{
+    public bool Read;
+    public bool Write;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions p = new Permissions { Read = true };
+        Permissions q = new Permissions { Read = true };
+        Console.WriteLine($"{p == q}");
+    }
+}

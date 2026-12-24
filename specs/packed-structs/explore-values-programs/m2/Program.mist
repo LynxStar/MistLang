@@ -1,0 +1,23 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write,
+    Execute,
+    ReadWrite = [Permissions.Read, Permissions.Write]
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions p = [];
+        ref bool r = p.Read;
+        r = true;
+        Console.WriteLine($"{p}");
+    }
+}

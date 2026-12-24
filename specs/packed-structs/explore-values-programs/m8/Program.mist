@@ -1,0 +1,15 @@
+using Standard;
+using System;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes found = [FileAttributes.Hidden];
+        Console.WriteLine($"{found.None}");
+        Console.WriteLine($"{found.HasFlag(FileAttributes.Hidden)}");
+        FileAttributes? maybe = found;
+        Console.WriteLine($"{maybe.Hidden}");
+    }
+}

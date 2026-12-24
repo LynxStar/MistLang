@@ -1,0 +1,23 @@
+using Standard;
+using System;
+
+namespace P2;
+
+type Priority = int >= 0 and < 8;
+
+public struct WithRefined
+{
+    public bool Enabled;
+    public Priority Level = 0;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        WithRefined one = new WithRefined();
+        Console.WriteLine($"{one.Level}");
+        WithRefined[] three = new WithRefined[3];
+        Console.WriteLine($"{three.Length}");
+    }
+}

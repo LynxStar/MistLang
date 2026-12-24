@@ -1,0 +1,20 @@
+using Standard;
+using System;
+using System.IO;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions p = [Permissions.Read];
+        p.Write = p.Read;
+        bool was = p.Read = false;
+        Console.WriteLine($"{p} {was}");
+    }
+}

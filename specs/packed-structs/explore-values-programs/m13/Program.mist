@@ -1,0 +1,29 @@
+using Standard;
+using System;
+
+public enum Before : bool[]
+{
+    Read,
+    Write,
+    Execute
+}
+
+public enum After : bool[]
+{
+    Read,
+    Append,
+    Write,
+    Execute
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int before = Before.Write;
+        int after = After.Write;
+        Console.WriteLine($"Write is {before}, and {after} once Append is added before it");
+        Before? loaded = (Before)after;
+        Console.WriteLine($"a stored {after} read by the old program: {loaded ?? []}");
+    }
+}

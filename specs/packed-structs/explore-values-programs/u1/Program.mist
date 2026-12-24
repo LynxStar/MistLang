@@ -1,0 +1,39 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace U1;
+
+public struct Attributes
+{
+    public bool ReadOnly;
+    public bool Hidden;
+    public bool Sys;
+
+    public static Attributes From(FileAttributes value)
+    {
+        return new Attributes { ReadOnly = value.ReadOnly, Hidden = value.Hidden, Sys = value.System };
+    }
+
+    public FileAttributes Back()
+    {
+        FileAttributes value = [];
+        value.ReadOnly = ReadOnly;
+        value.Hidden = Hidden;
+        value.System = Sys;
+        return value;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes extra = (FileAttributes)11 ?? [];
+        Attributes copy = Attributes.From(extra);
+        copy.ReadOnly = false;
+        int back = copy.Back();
+        int kept = extra;
+        Console.WriteLine($"from .NET: {kept}, through a struct of bool fields and back: {back}");
+    }
+}

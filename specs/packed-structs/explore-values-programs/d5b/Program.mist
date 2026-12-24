@@ -1,0 +1,36 @@
+using Standard;
+using System;
+
+namespace D5;
+
+public struct Small
+{
+    public bool A;
+    public bool B;
+    public bool C;
+    public bool D;
+    public bool E;
+    public bool F;
+    public bool G;
+    public bool H;
+    public bool I;
+}
+
+public struct Tiny
+{
+    public byte Bits;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        Small[] million = new Small[1000000];
+        long middle = GC.GetAllocatedBytesForCurrentThread();
+        Tiny[] other = new Tiny[1000000];
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Console.WriteLine($"nine bool fields: {middle - before} bytes for {million.Length}");
+        Console.WriteLine($"one byte field: {after - middle} bytes for {other.Length}");
+    }
+}

@@ -1,0 +1,21 @@
+using Standard;
+using System;
+
+namespace D5;
+
+type Level = int >= 1 and <= 8;
+
+public struct Reading
+{
+    public bool Valid;
+    public Level Step;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Reading[] three = new Reading[3];
+        Console.WriteLine($"{three[0].Step}");
+    }
+}

@@ -1,0 +1,16 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace T04;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes found = [FileAttributes.ReadOnly, FileAttributes.Hidden];
+        Console.WriteLine($"{found.ReadOnly}");
+        found.ReadOnly = false;
+        Console.WriteLine($"{found}");
+    }
+}

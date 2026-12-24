@@ -1,0 +1,12 @@
+using Standard;
+using System;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes found = new FileAttributes { ReadOnly = true, Hidden = true };
+        Console.WriteLine($"{found}");
+    }
+}

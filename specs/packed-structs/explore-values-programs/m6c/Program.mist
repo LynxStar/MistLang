@@ -1,0 +1,18 @@
+using Standard;
+using System;
+
+public enum Permissions : bool[]
+{
+    default None = [],
+    Read,
+    Write
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions[] three = new Permissions[3];
+        Console.WriteLine($"{three.Length}");
+    }
+}

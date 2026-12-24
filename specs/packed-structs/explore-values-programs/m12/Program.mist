@@ -1,0 +1,29 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write,
+    Execute,
+    ReadWrite = [Permissions.Read, Permissions.Write]
+}
+
+public class Program
+{
+    public struct Holder
+    {
+        public Permissions Rights;
+        public int Count;
+    }
+    public static void Main(string[] args)
+    {
+        Holder h = new Holder { Rights = [Permissions.Read], Count = 1 };
+        h.Rights.Write = true;
+        Console.WriteLine($"{h.Rights} {h.Count}");
+        Holder[] many = new Holder[2];
+        Console.WriteLine($"{many[0].Count}");
+    }
+}

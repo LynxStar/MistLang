@@ -1,0 +1,24 @@
+using Standard;
+using System;
+
+namespace D2;
+
+public struct DeviceState
+{
+    private ushort bits;
+    public bool Ready
+    {
+        get { return bits / 2 % 2 == 1; }
+        set { bits = 2; }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        DeviceState d = new DeviceState();
+        ref bool ready = d.Ready;
+        ready = false;
+    }
+}

@@ -1,0 +1,60 @@
+using Standard;
+using System;
+
+namespace P2;
+
+type Priority = int >= 0 and < 8;
+
+public enum Mode : int
+{
+    default Idle = 0,
+    Active = 1,
+    Paused = 2
+}
+
+public struct DeviceState
+{
+    public bool Enabled;
+    public bool Ready;
+    public Priority Level = 0;
+    public Mode State;
+    public int ErrorCount;
+}
+
+public class Box<T>
+{
+    public T Held;
+
+    public Box(T held)
+    {
+        Held = held;
+    }
+}
+
+public class Program
+{
+    private static T Same<T>(T value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        DeviceState d = new DeviceState { Enabled = true, Level = 5, State = Mode.Active };
+        d.Ready = true;
+        d.Level = 7;
+        d.ErrorCount = 3;
+        Console.WriteLine($"{d.Enabled} {d.Ready} {d.Level} {d.State} {d.ErrorCount}");
+
+        DeviceState zero = new DeviceState();
+        Console.WriteLine($"new T(): {zero.Enabled} {zero.Ready} {zero.Level} {zero.State} {zero.ErrorCount}");
+
+        Console.WriteLine($"generic method: {Same(d).Level}");
+        Box<DeviceState> box = new Box<DeviceState>(d);
+        Console.WriteLine($"generic container: {box.Held.State}");
+
+        ref bool ready = d.Ready;
+        ready = false;
+        Console.WriteLine($"through a ref: {d.Ready}");
+    }
+}

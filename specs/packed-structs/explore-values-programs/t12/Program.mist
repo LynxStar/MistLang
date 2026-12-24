@@ -1,0 +1,55 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+namespace T12;
+
+public struct Pair
+{
+    public bool Left;
+    public bool Right;
+}
+
+public class Program
+{
+    private static FileAccess shared = [];
+    private static Pair pair = new Pair();
+    private static int flagsWrong = 0;
+    private static int fieldsWrong = 0;
+
+    public static void Main(string[] args)
+    {
+        for(int round = 0; round < 300; round++)
+        {
+            shared = [];
+            pair = new Pair();
+            Parallel.For(0, 2, i =>
+            {
+                for(int n = 0; n < 20001; n++)
+                {
+                    if(i == 0)
+                    {
+                        shared[FileAccess.Read] = n % 2 == 0;
+                        pair.Left = n % 2 == 0;
+                    }
+                    else
+                    {
+                        shared[FileAccess.Write] = n % 2 == 0;
+                        pair.Right = n % 2 == 0;
+                    }
+                }
+            });
+            if(!(shared[FileAccess.Read] && shared[FileAccess.Write]))
+            {
+                flagsWrong = flagsWrong + 1;
+            }
+            if(!(pair.Left && pair.Right))
+            {
+                fieldsWrong = fieldsWrong + 1;
+            }
+        }
+        Console.WriteLine($"two bool fields ended wrong in some round: {fieldsWrong > 0}");
+        Console.WriteLine($"two flags of one value ended wrong in some round: {flagsWrong > 0}");
+    }
+}

@@ -1,0 +1,50 @@
+using Standard;
+using System;
+
+public enum Permissions : bool[]
+{
+    default None = [],
+    Read,
+    Write,
+    Execute,
+    ReadWrite = [Permissions.Read, Permissions.Write]
+}
+
+public struct Holder
+{
+    public Permissions Rights;
+    public int Count;
+}
+
+public class Box<T>
+{
+    public T Held;
+
+    public Box(T held)
+    {
+        Held = held;
+    }
+}
+
+public class Program
+{
+    private static T Same<T>(T value)
+    {
+        return value;
+    }
+
+    public static void Main(string[] args)
+    {
+        Holder h = new Holder();
+        Console.WriteLine($"new T(): {h.Rights} {h.Count}");
+        h.Rights.Write = true;
+        Console.WriteLine($"struct field: {h.Rights} {h.Count}");
+        Console.WriteLine($"generic method: {Same(h.Rights).Write}");
+        Box<Permissions> box = new Box<Permissions>([Permissions.Read]);
+        box.Held.Write = true;
+        Console.WriteLine($"generic container: {box.Held} {box.Held == Permissions.ReadWrite}");
+        Permissions[] two = [[Permissions.Read], []];
+        two[1].Execute = true;
+        Console.WriteLine($"array literal: {two[0]} and {two[1]}");
+    }
+}

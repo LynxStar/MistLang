@@ -1,0 +1,28 @@
+using Standard;
+using System;
+
+namespace T01;
+
+public struct Permissions
+{
+    public bool Read;
+    public bool Write;
+    public bool Execute;
+
+    public static readonly Permissions ReadWrite = new Permissions { Read = true, Write = true };
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions p = Permissions.ReadWrite;
+        p.Execute = true;
+        p.Read = false;
+        Console.WriteLine($"{p.Read} {p.Write} {p.Execute}");
+        Console.WriteLine($"{p}");
+        ref bool w = p.Write;
+        w = false;
+        Console.WriteLine($"{p.Write}");
+    }
+}

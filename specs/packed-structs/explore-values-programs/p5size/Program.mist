@@ -1,0 +1,50 @@
+using Standard;
+using System;
+
+namespace P5;
+
+public enum Mode : int
+{
+    default Idle = 0,
+    Active = 1,
+    Paused = 2
+}
+
+public struct Plain
+{
+    public bool Enabled;
+    public bool Ready;
+    public int Level;
+    public int ErrorCount;
+}
+
+public struct WithEnum
+{
+    public bool Enabled;
+    public bool Ready;
+    public int Level;
+    public Mode State;
+    public int ErrorCount;
+}
+
+public struct ByHand
+{
+    public ushort Bits;
+    public int ErrorCount;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        long a = GC.GetAllocatedBytesForCurrentThread();
+        Plain[] plain = new Plain[1000000];
+        long b = GC.GetAllocatedBytesForCurrentThread();
+        ByHand[] hand = new ByHand[1000000];
+        long c = GC.GetAllocatedBytesForCurrentThread();
+        Console.WriteLine($"two bool and two int fields: {b - a} bytes for {plain.Length}");
+        Console.WriteLine($"one ushort and one int field: {c - b} bytes for {hand.Length}");
+        WithEnum one = new WithEnum();
+        Console.WriteLine($"a struct with an enum field: {one.State}");
+    }
+}

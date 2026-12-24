@@ -1,0 +1,42 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace T03;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        string path = Path.GetTempFileName();
+        File.SetAttributes(path, [FileAttributes.ReadOnly, FileAttributes.Hidden]);
+        FileAttributes found = File.GetAttributes(path);
+        int number = found;
+        Console.WriteLine($"found: {found} = {number}");
+
+        FileAttributes withExtra = (FileAttributes)(number + 8) ?? [];
+        int extraNumber = withExtra;
+        Console.WriteLine($"with a bit .NET has no name for: {withExtra} = {extraNumber}");
+
+        withExtra[FileAttributes.ReadOnly] = false;
+        int cleared = withExtra;
+        Console.WriteLine($"read-only cleared: {withExtra} = {cleared}");
+        Console.WriteLine($"is read-only on: {withExtra[FileAttributes.ReadOnly]}");
+
+        EnumerationOptions options = new EnumerationOptions();
+        options.AttributesToSkip = withExtra;
+        int kept = options.AttributesToSkip;
+        Console.WriteLine($".NET holds: {kept}");
+
+        foreach(FileAttributes one in withExtra)
+        {
+            Console.WriteLine($"on: {one}");
+        }
+
+        File.SetAttributes(path, withExtra);
+        FileAttributes after = File.GetAttributes(path);
+        Console.WriteLine($"the file now: {after}");
+        File.SetAttributes(path, []);
+        File.Delete(path);
+    }
+}

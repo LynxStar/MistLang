@@ -1,0 +1,19 @@
+using Standard;
+using System;
+
+public enum Odd : bool[]
+{
+    One,
+    Two = 5,
+    Both = [Odd.One, Odd.Three],
+    Three
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Odd w = [Odd.Three];
+        Console.WriteLine($"{w} {Odd.Both} {Odd.Two}");
+    }
+}

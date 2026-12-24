@@ -1,0 +1,32 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write,
+    Execute,
+    ReadWrite = [Permissions.Read, Permissions.Write]
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions? seven = (Permissions)7;
+        Permissions? eight = (Permissions)8;
+        Console.WriteLine($"7 is {seven ?? []}");
+        if(eight is Permissions present)
+        {
+            Console.WriteLine($"8 is {present}");
+        }
+        else
+        {
+            Console.WriteLine("8 is absent");
+        }
+        int n = Permissions.ReadWrite;
+        Console.WriteLine($"ReadWrite is {n}");
+    }
+}

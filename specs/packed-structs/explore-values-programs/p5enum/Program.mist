@@ -1,0 +1,26 @@
+using Standard;
+using System;
+
+namespace P5;
+
+public enum Mode : int
+{
+    default Idle = 0,
+    Active = 1,
+    Paused = 2
+}
+
+public struct WithEnum
+{
+    public bool Enabled;
+    public Mode State;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        WithEnum[] three = new WithEnum[3];
+        Console.WriteLine($"{three.Length}");
+    }
+}

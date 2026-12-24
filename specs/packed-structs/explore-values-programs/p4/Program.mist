@@ -1,0 +1,49 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace P4;
+
+[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method])]
+public class MarkAttribute : Attribute
+{
+}
+
+[Mark]
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        string path = Path.GetTempFileName();
+        File.SetAttributes(path, [FileAttributes.ReadOnly, FileAttributes.Hidden]);
+
+        FileAttributes found = File.GetAttributes(path);
+        int number = found;
+        Console.WriteLine($"found: {found} = {number}");
+
+        FileAttributes extra = (FileAttributes)(number + 8) ?? [];
+        int extraNumber = extra;
+        Console.WriteLine($"with bit 8, which .NET has no name for: {extra} = {extraNumber}");
+
+        Console.WriteLine($"read-only on: {extra.ReadOnly}, hidden on: {extra.Hidden}, system on: {extra.System}");
+        extra.ReadOnly = false;
+        int cleared = extra;
+        Console.WriteLine($"read-only cleared: {extra} = {cleared}");
+
+        EnumerationOptions options = new EnumerationOptions();
+        options.AttributesToSkip = extra;
+        int held = options.AttributesToSkip;
+        Console.WriteLine($".NET holds: {held}");
+        options.AttributesToSkip.System = true;
+        int changed = options.AttributesToSkip;
+        Console.WriteLine($"a .NET property, system on: {changed}");
+
+        found.ReadOnly = false;
+        File.SetAttributes(path, found);
+        Console.WriteLine($"the file now: {File.GetAttributes(path)}");
+        File.Delete(path);
+
+        AttributeTargets targets = [AttributeTargets.Class, AttributeTargets.Method];
+        Console.WriteLine($"targets: {targets}, class: {targets.Class}, all: {targets.All}");
+    }
+}

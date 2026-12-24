@@ -1,0 +1,62 @@
+using Standard;
+using System;
+
+namespace P1;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write,
+    Execute,
+    ReadWrite = [Permissions.Read, Permissions.Write]
+}
+
+public class Program
+{
+    private static string Describe(Permissions p)
+    {
+        return p switch
+        {
+            Permissions.ReadWrite => "read and write, nothing else",
+            Permissions.Read => "read only",
+            _ when p.Execute => "can execute",
+            _ => "something else"
+        };
+    }
+
+    public static void Main(string[] args)
+    {
+        Permissions p = Permissions.ReadWrite;
+        Console.WriteLine($"start: {p}");
+
+        p.Execute = true;
+        Console.WriteLine($"execute on: {p}");
+
+        p.Read = false;
+        Console.WriteLine($"read off: {p}");
+
+        Console.WriteLine($"is write on: {p.Write}");
+        Console.WriteLine($"is read on: {p.Read}");
+        Console.WriteLine($"are read and write both on: {p.ReadWrite}");
+
+        Permissions q = [Permissions.Execute, Permissions.Write];
+        Console.WriteLine($"same as [Execute, Write]: {p == q}");
+        Console.WriteLine($"same as ReadWrite: {p == Permissions.ReadWrite}");
+
+        Console.WriteLine($"switch: {Describe(p)}");
+        Console.WriteLine($"switch: {Describe(Permissions.ReadWrite)}");
+        Console.WriteLine($"switch: {Describe([Permissions.Read])}");
+        Console.WriteLine($"switch: {Describe([])}");
+
+        Permissions none = [];
+        Console.WriteLine($"nothing on: {none}");
+
+        p[Permissions.Read] = true;
+        Console.WriteLine($"array form, read on: {p}, asks {p[Permissions.ReadWrite]}");
+
+        foreach(Permissions one in p)
+        {
+            Console.WriteLine($"on: {one}");
+        }
+    }
+}

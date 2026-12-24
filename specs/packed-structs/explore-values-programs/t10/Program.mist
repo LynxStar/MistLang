@@ -1,0 +1,19 @@
+using Standard;
+using System;
+
+namespace T10;
+
+public enum Permissions : bool[]
+{
+    Read = [true, false],
+    Write = [false, true]
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Permissions p = Permissions.Read;
+        Console.WriteLine($"{p}");
+    }
+}

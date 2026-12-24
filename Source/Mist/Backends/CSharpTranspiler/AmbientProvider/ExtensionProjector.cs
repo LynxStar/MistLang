@@ -72,7 +72,7 @@ internal static class ExtensionProjector
 
             try
             {
-                ProjectExtensionMethod(method, namespaceName, resolver, programModel);
+                ProjectExtensionMethod(method, namespaceName, extensionClass.Name, resolver, programModel);
             }
             catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))
             {
@@ -84,6 +84,7 @@ internal static class ExtensionProjector
     private static void ProjectExtensionMethod(
         MethodInfo method,
         string namespaceName,
+        string carrierName,
         AmbientTypeResolver resolver,
         ProgramModelType programModel)
     {
@@ -116,7 +117,7 @@ internal static class ExtensionProjector
 
         // Parented to null: ambient extensions have no file scope.
         var blockScope = new ExtensionScope(null);
-        var extensionBlock = new ExtensionBlock("self", namespaceName, blockScope, null);
+        var extensionBlock = new ExtensionBlock("self", namespaceName, blockScope, null) { CarrierName = carrierName };
 
         var methodScope = new MethodScope(blockScope) { IsStatic = true };
 

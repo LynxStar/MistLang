@@ -328,6 +328,7 @@ internal static partial class TypeEmitter
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);
                 CoincidingConversions.Emit(castOperator, writer);
+                ViewConversions.Emit(castOperator, writer);
             }
 
             foreach(var op in concrete?.OperatorsList ?? [])
@@ -412,7 +413,7 @@ internal static partial class TypeEmitter
 
             foreach(var inherited in restated)
             {
-                if(inherited.GeneratedName is not null && inherited.Method.EnclosingConditions.Count > 0
+                if(inherited.Method.EnclosingConditions.Count > 0
                     && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new()))
                 {
                     continue;

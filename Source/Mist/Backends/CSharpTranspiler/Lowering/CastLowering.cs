@@ -58,7 +58,7 @@ internal static class CastLowering
 
     private static bool TakesSlotValues(CastOperator operation)
     {
-        return OperatorMethods.Applies(operation) && SlotRoutes.ValueRouted(operation.DeclaringType!).Count > 0;
+        return OperatorMethods.Applies(operation) && SlotRoutes.Carried(operation.DeclaringType!).Count > 0;
     }
 
     public static string Argument(CastExpression cast, string operand, bool entered = false)
@@ -93,7 +93,7 @@ internal static class CastLowering
         var argument = entered ? Entered(parameter, operand) : Argument(conversion.Operand, parameter, called, operand);
         var result = ReadsPattern(called, parameter) ? Pattern(argument)
             : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
-            : CoincidingConversions.Call(called, conversion.Type, conversion.OperatorClosing, argument)
+            : ViewConversions.Leave(called, conversion.Type, parameter, argument) ?? CoincidingConversions.Call(called, conversion.Type, conversion.OperatorClosing, argument)
                 ?? $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
         return Widen(conversion, result);

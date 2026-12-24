@@ -126,6 +126,40 @@ public sealed class SlotConstructorClosureTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASlotWhoseBoundReachesASecondConstructorIsBuiltThroughTheConformersFactory(bool second)
+    {
+        var bound = new AbstractType("IHeld", "Probe", new Scope(null), null, null) { Assembly = source, Modifiers = DeclarationFragments.Public };
+        var held = Declare("Held<>");
+        _ = DeclarationFragments.Parameter(held, held.Scope, "X");
+        held.BaseAbstractTypes.Add(bound);
+        var holding = new TypeSlot("Hold<>", 0, contract.Scope, contract);
+        _ = DeclarationFragments.Parameter(holding, contract.Scope, "X");
+        holding.ConstraintsList.Add(new TypeConstraint(bound));
+        contract.TypeSlotsList.Insert(0, holding);
+        contract.TypeSlotsList[1].ConstraintsList.Clear();
+        contract.TypeSlotsList[1].ConstraintsList.Add(new ConstructorConstraint([new ConstructedType(holding, [built.Type("Int32")])]));
+        word.ConstructorsList[0].ParametersList[0].Type = new ConstructedType(held, [built.Type("Int32")]);
+        if(second)
+        {
+            word.ConstructorsList.Add(new Constructor("Word", word, [new Parameter("n", bound)], DeclarationFragments.Public) { DeclaringType = word });
+        }
+
+        var words = Declare("Words");
+        Fill(words);
+        var alias = new TypeAlias("Hold<>", "Probe", new Scope(null), words, null!);
+        alias.AliasedType = new ConstructedType(held, [DeclarationFragments.Parameter(alias, alias.Scope, "Y")]);
+        words.NestedTypes.Add(alias);
+
+        using var witnesses = ClosingWitnesses.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(second, Emit(words).Exists(line => line.StartsWith("System.Func<Probe.IHeld, Probe.Word> ", StringComparison.Ordinal)
+            && line.EndsWith("((Probe.Held<int>)(object)__arg0_0);", StringComparison.Ordinal)));
+        Assert.Equal(!second, Emit(word).Contains("public static Word __New(Probe.IHeld arg0)"));
+    }
+
+    [Theory]
     [InlineData("Item", true, true)]
     [InlineData("Item", false, false)]
     [InlineData("Item<>", true, true)]

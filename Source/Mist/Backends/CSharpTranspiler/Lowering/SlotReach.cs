@@ -31,7 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies
 /// is refused by name rather than written as a member C# cannot find.
 /// </summary>
-internal sealed class SlotReach : IDisposable
+internal sealed partial class SlotReach : IDisposable
 {
     [ThreadStatic]
     private static SlotReach? current;
@@ -629,7 +629,7 @@ internal sealed class SlotReach : IDisposable
         {
             sources[slot] = slot.IsDependent
                 ? BodyEmitter.SlotValue(closing.Apply(slot, interner: null), diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{Owner(slot)}.{slot.Name}", "default")
-                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics);
+                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics, slot: slot);
         }
 
         return new SlotReach(sources, every: false, $"the restated default '{method.Name}'");

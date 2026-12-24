@@ -1,12 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// An abstract keeps no fields, so a default that builds the abstract's own type parameter through a factory
+/// An abstract keeps no fields, so a default that builds the abstract's own type parameter or slot through a factory
 /// (<see cref="ClosingWitnesses.IsAnsweredByConformers"/>) reads it from a member of the interface, which
 /// every conformer answers with the constructor its closing chose.
 /// </summary>
@@ -34,15 +35,22 @@ internal static class AbstractFactoryEmitter
                     if(answered.Add(name))
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        writer.WriteLine($"{ConstructorWitnesses.ArgumentType(factory, closing)} {name} => {ConstructorWitnesses.Arguments([factory], closing)[0]};");
+                        var isSlot = factory.Parameter is TypeSlot or AssociatedType;
+                        var delegated = isSlot ? ConstructorWitnesses.Answer(factory, closing, conformer).Type : ConstructorWitnesses.ArgumentType(factory, closing);
+                        string value()
+                        {
+                            return isSlot ? ConstructorWitnesses.Answer(factory, closing, conformer).Value : ConstructorWitnesses.Arguments([factory], closing)[0];
+                        }
+
+                        writer.WriteLine($"{delegated} {name} => {(conformer is StructType structure ? SlotReach.HeldOutside(structure, value) : value())};");
                     }
                 }
             }
         }
     }
 
-    private static IEnumerable<ConstructorFactoryWitness> Factories(AbstractType definition)
+    internal static IEnumerable<ConstructorFactoryWitness> Factories(AbstractType definition)
     {
-        return ConstructorWitnesses.Of(definition.TypeParametersList).Where(factory => ClosingWitnesses.IsAnsweredByConformers(factory.Parameter));
+        return ConstructorWitnesses.Of([.. definition.TypeParametersList, .. definition.TypeSlotsList.Where(slot => slot.TypeParametersList.Count == 0)]).Where(factory => ClosingWitnesses.IsAnsweredByConformers(factory.Parameter));
     }
 }

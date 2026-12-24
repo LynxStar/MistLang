@@ -18,7 +18,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// generic type has no hidden field to read at all, so it builds or defaults a <c>T</c> from what C# supplies and
 /// asks a registry of its own first. That one is keyed by the type holding the storage too where delegates alone would
 /// collide, and where two closings share that type only those the program reads count
-/// (<see cref="StaticStorageReach"/>); products still not told apart are left to C#.
+/// (<see cref="StaticStorageReach"/>). Two such closings the program reads have a holder each
+/// (<see cref="AbsentClosings"/>), which asks with its witnesses; products still not told apart are left to C#.
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
 {
@@ -52,10 +53,11 @@ internal sealed class ZeroedFactories : IDisposable
         var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
         var structs = types.OfType<StructType>().ToList();
         var factories = structs.Exists(declaration => ConstructorWitnesses.Stored(declaration).Count > 0)
-            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType && ConstructorWitnesses.RequiredBy(type).Count > 0)) : null;
+            ? new Registry("MistFactory", ConstructorWitnesses.Supplies, Holders(model, type => type.Definition is StructType && ConstructorWitnesses.RequiredBy(type).Count > 0), close: close) : null;
         var keeping = structs.Where(declaration => DefaultWitnesses.Stored(declaration).Count > 0).ToHashSet(ReferenceEqualityComparer.Instance);
         var defaults = keeping.Count > 0
-            ? new Registry("MistDefaultFactory", DefaultWitnesses.Supplies, Holders(model, type => keeping.Contains(type.Definition))) : null;
+            ? new Registry("MistDefaultFactory", DefaultWitnesses.Supplies, Holders(model, type => keeping.Contains(type.Definition)), close: close) : null;
+        current = new ZeroedFactories(factories, defaults, statics: null, staticDefaults: null);
         var building = types.Where(ConstructorWitnesses.BuildsInStaticStorage).ToHashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var statics = building.Count > 0
             ? new Registry("MistStaticFactory", ConstructorWitnesses.SuppliesStatic, Holders(model, type => building.Contains(type.Definition)), reads(building)) : null;
@@ -66,6 +68,12 @@ internal sealed class ZeroedFactories : IDisposable
 
         current = (factories ?? defaults ?? statics ?? staticDefaults) is null ? null : new ZeroedFactories(factories, defaults, statics, staticDefaults);
         return current;
+
+        IReadOnlyList<IMistType> close(IMistType holder)
+        {
+            using var written = TypeNameEmitter.Unsubstituted();
+            return StampInstantiations.Closings(model, [holder]);
+        }
 
         Func<StaticStorageReach> reads(IEnumerable<IMistType> declarations)
         {
@@ -160,9 +168,19 @@ internal sealed class ZeroedFactories : IDisposable
 
         private readonly StaticStorageReach? reach;
 
-        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, (IReadOnlyList<IMistType> Written, IReadOnlyList<IMistType> Closed) closings, Func<StaticStorageReach>? reach = null)
+        private readonly Lazy<List<(FactorySupply Supply, string Witnesses)>> split;
+
+        private readonly Func<IMistType, IReadOnlyList<IMistType>>? close;
+
+        private readonly Dictionary<TypeParameter, int> known = new(ReferenceEqualityComparer.Instance);
+
+        private readonly Dictionary<string, HashSet<string>> reached = new(StringComparer.Ordinal);
+
+        public Registry(string name, Func<IMistType, IEnumerable<FactorySupply>> supplied, (IReadOnlyList<IMistType> Written, IReadOnlyList<IMistType> Closed) closings,
+            Func<StaticStorageReach>? reach = null, Func<IMistType, IReadOnlyList<IMistType>>? close = null)
         {
             this.name = name;
+            this.close = close;
             refuses = reach is null;
             this.supplied = supplied;
             using var nested = NestedFactories.Enter();
@@ -172,6 +190,7 @@ internal sealed class ZeroedFactories : IDisposable
             this.reach = owned && ShareAType(holders) ? reach!() : null;
             refused = new Lazy<HashSet<string>>(() => [.. Supplies(holders, nameable: true).Concat(Supplies(hidden, nameable: false))
                 .Where(supply => supply.Factory == supply.Refusal).Select(supply => supply.Delegate)]);
+            split = new Lazy<List<(FactorySupply, string)>>(Split);
             refusesAny = new Lazy<bool>(() =>
             {
                 using var nested = NestedFactories.Enter();
@@ -191,7 +210,7 @@ internal sealed class ZeroedFactories : IDisposable
         public IEnumerable<FactorySupply> Refused(IMistType holder)
         {
             using var unannotated = TypeNameEmitter.Oblivious();
-            return [.. supplied(holder).Where(Refuses)];
+            return [.. supplied(holder).Where(supply => Refuses(holder, supply))];
         }
 
         public string Read(string factory)
@@ -202,7 +221,10 @@ internal sealed class ZeroedFactories : IDisposable
             }
 
             Used = true;
-            return $"{TypeNames.Of(name)}<{factory}{(owned ? $", {FieldReceiver.EmittingName ?? "object"}" : "")}>.Supplied ?? ";
+            var held = $"{TypeNames.Of(name)}<{factory}{(owned ? $", {FieldReceiver.EmittingName ?? "object"}" : "")}>";
+            return split.Value.Count > 0 && ClosingWitnesses.Stored(FieldReceiver.Emitting) is { Count: > 0 } witnesses
+                ? $"{held}.Of({string.Join(", ", witnesses.Select(SlotReach.Read))}) ?? "
+                : $"{held}.Supplied ?? ";
         }
 
         public IEnumerable<string> Registrations(object body, IMistType? enclosing)
@@ -233,6 +255,12 @@ internal sealed class ZeroedFactories : IDisposable
                 using(writer.Block())
                 {
                     writer.WriteLine("Supplied ??= factory;");
+                }
+
+                if(split.Value.Count > 0)
+                {
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public static T Of(params object[] closing) => {name}.Of(typeof({name}<{parameters}>), closing) as T ?? Supplied;");
                 }
             }
 
@@ -268,7 +296,55 @@ internal sealed class ZeroedFactories : IDisposable
                         return written.GetValueOrDefault(key) == factory ? $"{TypeNames.Of(name)}<{key}>.Supplied" : null;
                     }
                 }
+
+                if(split.Value.Count > 0)
+                {
+                    EmitSplit(writer);
+                }
             }
+        }
+
+        private void EmitSplit(CSharpWriter writer)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static object Of({TypeNames.Of("System.Type")} type, object[] closing)");
+            using(writer.Block())
+            {
+                foreach(var (supply, witnesses) in split.Value)
+                {
+                    writer.WriteLine($"if(type == typeof({name}<{supply.Key}>) && {TypeNames.Of("System.Linq.Enumerable")}.SequenceEqual(closing, new object[] {{ {witnesses} }}))");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"return ({supply.Delegate})({supply.Factory});");
+                    }
+
+                    writer.WriteBlankLine();
+                }
+
+                writer.WriteLine("return null;");
+            }
+        }
+
+        private List<(FactorySupply Supply, string Witnesses)> Split()
+        {
+            if(reach is null || !ClosingWitnesses.HoldsAbsences)
+            {
+                return [];
+            }
+
+            using var unannotated = TypeNameEmitter.Oblivious();
+            using var nested = NestedFactories.Enter();
+            return [.. holders.Where(reach.Reads).SelectMany(holder => Supplied(holder).Select(supply => (Supply: supply, Witnesses: Witnesses(holder))))
+                .Where(supplies => supplies.Witnesses.Length > 0 && StampVisibility.Nameable(supplies.Supply.Named))
+                .GroupBy(supplies => supplies.Supply.Key, StringComparer.Ordinal)
+                .Where(same => Agreed(same.Select(supplies => supplies.Supply)) is null)
+                .SelectMany(same => same.DistinctBy(supplies => supplies.Witnesses, StringComparer.Ordinal))];
+        }
+
+        private static string Witnesses(IMistType holder)
+        {
+            return string.Join(", ", ClosingWitnesses.Stored(holder)
+                .Select(parameter => BodyEmitter.Witness(SlotRoutes.Argument(holder, parameter) ?? parameter, diagnostics: null, slot: parameter)));
         }
 
         private List<FactorySupply> Supplies(IReadOnlyList<IMistType> from, bool nameable)
@@ -284,10 +360,35 @@ internal sealed class ZeroedFactories : IDisposable
                 .OfType<FactorySupply>()];
         }
 
-        private bool Refuses(FactorySupply supply)
+        private bool Refuses(IMistType holder, FactorySupply supply)
         {
             var parameters = TypeParameterReach.Collect(supply.Named).ToList();
-            return parameters.TrueForAll(SlotRoutes.IsValueRouted) && (parameters.Count > 0 || refused.Value.Contains(supply.Delegate));
+            return parameters.TrueForAll(SlotRoutes.IsValueRouted)
+                ? parameters.Count > 0 || refused.Value.Contains(supply.Delegate)
+                : refused.Value.Count > 0 && RefusedOnceClosed(holder).Contains(supply.Field) && ConstructorWitnesses.CreationInputs(holder).All(IsReadable);
+        }
+
+        private static bool IsReadable(ConstructorInput input)
+        {
+            return input.Factory is not null || input.Parameter is not { DeclaringMethod: null, DeclaringType: AbstractType }
+                || SlotReach.Default(input.Parameter) is not null;
+        }
+
+        private HashSet<string> RefusedOnceClosed(IMistType holder)
+        {
+            var key = $"{holder.FullyQualifiedName}|{string.Join(",", TypeParameterReach.Collect(holder).Select(parameter =>
+            {
+                _ = known.TryAdd(parameter, known.Count);
+                return known[parameter];
+            }))}";
+
+            if(!reached.TryGetValue(key, out var fields))
+            {
+                fields = [.. close!(holder).SelectMany(supplied).Where(supply => refused.Value.Contains(supply.Delegate)).Select(supply => supply.Field)];
+                reached[key] = fields;
+            }
+
+            return fields;
         }
 
         private IEnumerable<FactorySupply> Supplied(IMistType holder)

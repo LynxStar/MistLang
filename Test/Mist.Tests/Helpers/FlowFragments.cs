@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -63,7 +64,7 @@ internal sealed class FlowFragments
             "a-class" => HandBuiltModel.Class("Dog"),
             "a-function" => model.Interner.GetOrCreateFunctionType([integer], integer),
             "a-newtype" => HandBuiltModel.Newtype("Actor", HandBuiltModel.Class("Entity")),
-            "a-refinement" => HandBuiltModel.Refined(integer, "PositiveInt"),
+            "a-refinement" => new HandBuiltRefinements().Refine(integer, ComparisonKind.GreaterThan, 0L, "PositiveInt"),
             "a-type-parameter" => new TypeParameter("T", 0, new Scope(null), null),
             "an-enum" => HandBuiltModel.Enum("Color", integer),
             "string" => text,

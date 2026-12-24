@@ -508,7 +508,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.FieldNotDefinitelyAssigned"] = "Field 'arg0' must be definitely assigned before constructor 'arg1' completes. The field's type 'arg2' is not defaultable and has no initializer.",
         ["ProgramAnalysisDiagnostics.StampableDeclarationNotSatisfied"] = "Struct 'arg0' is declared 'stampable', but arg1. Every instance storage type must be stampable; constrain stored type parameters with 'where T : stampable'.",
         ["ProgramAnalysisDiagnostics.ArrayRequiresInitializer"] = "Cannot create a bare array 'new arg0[size]' because arg1. Use 'new Array<arg0, Size>(i => ...)' to supply a value for each element, or use an array literal with explicit elements.",
-        ["ProgramAnalysisDiagnostics.StackallocElementNotStampable"] = "Cannot use 'arg0' as a stackalloc element type because arg1. Only primitives and structs whose fields are all stampable can be stack-allocated.",
+        ["ProgramAnalysisDiagnostics.StackallocElementNotStampable"] = "Cannot use 'arg0' as a stackalloc element type because arg1. Only a type whose default can be copied into every element can be stack-allocated.",
         ["ProgramAnalysisDiagnostics.OptionalNarrowingInvalidated"] = "A write can make 'arg0' void before this read.",
         ["ProgramAnalysisDiagnostics.RegexInvalid"] = "Invalid regex pattern: arg0",
         ["ProgramAnalysisDiagnostics.RefinementViolated"] = "Value 'arg0' does not satisfy refinement 'arg1' on type 'arg2'arg3.",

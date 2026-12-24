@@ -21,27 +21,51 @@ public class Label
     }
 }
 
-public sealed record class Severity(Label Value)
+public readonly struct Severity : System.IEquatable<Severity>
 {
-    public static readonly Severity Critical = new Severity(new Label("CRITICAL", 1));
-    public static readonly Severity Warning = new Severity(new Label("WARNING", 2));
-    public static readonly Severity Info = new Severity(new Label("INFO", 3));
+    private readonly byte numberλ;
+
+    private Severity(byte number) => numberλ = number;
+
+    public static readonly Severity Critical = new Severity(0);
+    public static readonly Severity Warning = new Severity(1);
+    public static readonly Severity Info = new Severity(2);
+
+    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? CriticalλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("CRITICAL", 1));
+    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? WarningλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("WARNING", 2));
+    private static readonly System.Runtime.CompilerServices.StrongBox<Label>? InfoλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("INFO", 3));
+
+    public Label Value => numberλ switch
+    {
+        1 => Snippet.Severity.WarningλHeld!.Value,
+        2 => Snippet.Severity.InfoλHeld!.Value,
+        _ => Snippet.Severity.CriticalλHeld!.Value,
+    };
 
     public static implicit operator Label(Severity e) => e.Value;
 
     public static explicit operator Severity?(Label value)
     {
-        if(Equals(value, Severity.Critical.Value)) return Severity.Critical;
-        if(Equals(value, Severity.Warning.Value)) return Severity.Warning;
-        if(Equals(value, Severity.Info.Value)) return Severity.Info;
+        if(Equals(value, Snippet.Severity.CriticalλHeld!.Value)) return Snippet.Severity.Critical;
+        if(Equals(value, Snippet.Severity.WarningλHeld!.Value)) return Snippet.Severity.Warning;
+        if(Equals(value, Snippet.Severity.InfoλHeld!.Value)) return Snippet.Severity.Info;
         return null;
     }
 
-    public override string ToString()
+    public bool Equals(Severity other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Label>.Default.Equals(Value, other.Value);
+
+    public override bool Equals(object? other) => other is Severity variant && Equals(variant);
+
+    public override int GetHashCode() => Value is { } value ? System.Collections.Generic.EqualityComparer<Label>.Default.GetHashCode(value) : 0;
+
+    public static bool operator ==(Severity left, Severity right) => left.Equals(right);
+
+    public static bool operator !=(Severity left, Severity right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
     {
-        if(ReferenceEquals(this, Severity.Critical)) return "Critical";
-        if(ReferenceEquals(this, Severity.Warning)) return "Warning";
-        if(ReferenceEquals(this, Severity.Info)) return "Info";
-        return Value.ToString()!;
-    }
+        1 => "Warning",
+        2 => "Info",
+        _ => "Critical",
+    };
 }

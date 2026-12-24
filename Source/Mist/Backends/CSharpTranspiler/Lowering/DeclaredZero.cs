@@ -29,6 +29,11 @@ internal static class DeclaredZero
             TypeAlias { AliasedType: { } aliased } => Holds(aliased, visiting),
             ConstructedType { Definition: TypeAlias { AliasedType: { } aliased } } constructed
                 => Holds(TypeSubstitution.ForReceiver(constructed).Apply(aliased, interner: null), visiting),
+            RefinedType refined => Holds(refined.BaseType, visiting),
+            Newtype { SourceType: { } source } => Holds(source, visiting),
+            ConstructedType { Definition: Newtype { SourceType: { } source } } constructed
+                => Holds(TypeSubstitution.ForReceiver(constructed).Apply(source, interner: null), visiting),
+            _ when EnumClosings.Declared(type) is { } declared => declared.Assembly.HasMistSource && declared.MembersList.Exists(member => member.IsDefault),
             StructType { IsIntrinsic: true } or StructType { ClrMetadataName: not null } => true,
             ConstructedType { Definition: StructType { ClrMetadataName: not null } } => true,
             ITupleType => StorageHolds(type, visiting),

@@ -30,6 +30,24 @@ public stampable struct Marker<T>
     public int Item;
 }
 
+public enum Mode
+{
+    Active,
+    default Idle,
+    Paused
+}
+
+public type Level = int >= 0 and < 8;
+
+public type Port = new ushort;
+
+public struct Channel
+{
+    public Mode State;
+    public Level Priority;
+    public Port Source;
+}
+
 public class Program
 {
     private static int sizeCalls = 0;
@@ -69,7 +87,31 @@ public class Program
         var stack = stackalloc Box<int>[NextSize()];
         Console.WriteLine($"computedLengths={sized.Length},{stack.Length}");
         Console.WriteLine($"sizeCalls={sizeCalls}");
+        ShowDefaults();
         Console.WriteLine("=== Stampable Types Done ===");
+    }
+
+    private static void ShowDefaults()
+    {
+        var modes = new Mode[2];
+        modes[1] = Mode.Paused;
+        Console.WriteLine($"enum.Items={modes[0]},{modes[1]}");
+        var levels = new Level[2];
+        levels[1] = 7;
+        Console.WriteLine($"range.Items={levels[0]},{levels[1]}");
+        var ports = new Port[2];
+        ports[1] = new Port(80);
+        Console.WriteLine($"newtype.Items={ports[0].Value},{ports[1].Value}");
+        var channels = new Channel[1];
+        Console.WriteLine($"struct.Items={channels[0].State},{channels[0].Priority},{channels[0].Source.Value}");
+        Console.WriteLine($"generic.Items={FirstOf<Mode>()},{FirstOf<Level>()},{FirstOf<Port>().Value}");
+        Console.WriteLine($"genericStack.Enum={StackItem<Mode>(Mode.Active)}");
+    }
+
+    private static T FirstOf<T>() where T : stampable
+    {
+        var items = new T[1];
+        return items[0];
     }
 
     private static Array<Box<T>, 2> MakeBoxes<T>(T item) where T : stampable

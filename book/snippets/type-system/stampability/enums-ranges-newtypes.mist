@@ -1,0 +1,26 @@
+using Standard;
+
+namespace StampableDefaults;
+
+public enum Mode { Active, default Idle, Paused }
+public type Level = int >= 0 and < 8;
+public type Port = new ushort;
+
+public class Program
+{
+    static T First<T>() where T : stampable
+    {
+        var items = new T[4];
+        return items[0];
+    }
+
+    public static void Main(string[] args)
+    {
+        var modes = new Mode[2];
+        var levels = new Level[2];
+        var ports = new Port[2];
+
+        Console.WriteLine($"{modes[1]}, {levels[1]}, {ports[1].Value}");   // Idle, 0, 0
+        Console.WriteLine(First<Mode>().ToString());                       // Idle
+    }
+}

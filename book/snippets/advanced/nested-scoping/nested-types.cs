@@ -36,26 +36,48 @@ public class Outer
         }
     }
 
-    public sealed record class Status(string Value)
+    public readonly struct Status : System.IEquatable<Status>
     {
-        public static readonly Status Active = new Status("active");
-        public static readonly Status Inactive = new Status("inactive");
+        private readonly byte numberλ;
+
+        private Status(byte number) => numberλ = number;
+
+        public static readonly Status Active = new Status(0);
+        public static readonly Status Inactive = new Status(1);
+
+        private static readonly string ActiveλHeld = "active";
+        private static readonly string InactiveλHeld = "inactive";
+
+        public string Value => numberλ switch
+        {
+            1 => Outer.Status.InactiveλHeld,
+            _ => Outer.Status.ActiveλHeld,
+        };
 
         public static implicit operator string(Status e) => e.Value;
 
         public static explicit operator Status?(string value)
         {
-            if(Equals(value, Outer.Status.Active.Value)) return Outer.Status.Active;
-            if(Equals(value, Outer.Status.Inactive.Value)) return Outer.Status.Inactive;
+            if(Equals(value, Outer.Status.ActiveλHeld)) return Outer.Status.Active;
+            if(Equals(value, Outer.Status.InactiveλHeld)) return Outer.Status.Inactive;
             return null;
         }
 
-        public override string ToString()
+        public bool Equals(Status other) => numberλ == other.numberλ;
+
+        public override bool Equals(object? other) => other is Status variant && Equals(variant);
+
+        public override int GetHashCode() => numberλ.GetHashCode();
+
+        public static bool operator ==(Status left, Status right) => left.Equals(right);
+
+        public static bool operator !=(Status left, Status right) => !left.Equals(right);
+
+        public override string ToString() => numberλ switch
         {
-            if(ReferenceEquals(this, Outer.Status.Active)) return "Active";
-            if(ReferenceEquals(this, Outer.Status.Inactive)) return "Inactive";
-            return Value.ToString()!;
-        }
+            1 => "Inactive",
+            _ => "Active",
+        };
     }
 }
 

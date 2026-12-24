@@ -2,63 +2,111 @@ using Standard;
 
 namespace Enums;
 
-public sealed record class Permission(string Value)
+public readonly struct Permission : System.IEquatable<Permission>
 {
-    public static readonly Permission Read = new Permission("Read");
-    public static readonly Permission Write = new Permission("Write");
-    public static readonly Permission Execute = new Permission("Execute");
+    private readonly byte numberλ;
+
+    private Permission(byte number) => numberλ = number;
+
+    public static readonly Permission Read = new Permission(0);
+    public static readonly Permission Write = new Permission(1);
+    public static readonly Permission Execute = new Permission(2);
+
+    private static readonly string ReadλHeld = "Read";
+    private static readonly string WriteλHeld = "Write";
+    private static readonly string ExecuteλHeld = "Execute";
+
+    public string Value => numberλ switch
+    {
+        1 => Enums.Permission.WriteλHeld,
+        2 => Enums.Permission.ExecuteλHeld,
+        _ => Enums.Permission.ReadλHeld,
+    };
 
     public static implicit operator string(Permission e) => e.Value;
 
     public static explicit operator Permission?(string value)
     {
-        if(Equals(value, Permission.Read.Value)) return Permission.Read;
-        if(Equals(value, Permission.Write.Value)) return Permission.Write;
-        if(Equals(value, Permission.Execute.Value)) return Permission.Execute;
+        if(Equals(value, Enums.Permission.ReadλHeld)) return Enums.Permission.Read;
+        if(Equals(value, Enums.Permission.WriteλHeld)) return Enums.Permission.Write;
+        if(Equals(value, Enums.Permission.ExecuteλHeld)) return Enums.Permission.Execute;
         return null;
     }
 
-    public override string ToString()
+    public bool Equals(Permission other) => numberλ == other.numberλ;
+
+    public override bool Equals(object? other) => other is Permission variant && Equals(variant);
+
+    public override int GetHashCode() => numberλ.GetHashCode();
+
+    public static bool operator ==(Permission left, Permission right) => left.Equals(right);
+
+    public static bool operator !=(Permission left, Permission right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
     {
-        if(ReferenceEquals(this, Permission.Read)) return "Read";
-        if(ReferenceEquals(this, Permission.Write)) return "Write";
-        if(ReferenceEquals(this, Permission.Execute)) return "Execute";
-        return Value.ToString()!;
-    }
+        1 => "Write",
+        2 => "Execute",
+        _ => "Read",
+    };
 }
 
-public sealed record class Environment(string Value)
+public readonly struct Environment : System.IEquatable<Environment>
 {
-    public static readonly Environment Development = new Environment("dev");
-    public static readonly Environment Staging = new Environment("Staging");
-    public static readonly Environment Production = new Environment("prod");
+    private readonly byte numberλ;
+
+    private Environment(byte number) => numberλ = number;
+
+    public static readonly Environment Development = new Environment(0);
+    public static readonly Environment Staging = new Environment(1);
+    public static readonly Environment Production = new Environment(2);
+
+    private static readonly string DevelopmentλHeld = "dev";
+    private static readonly string StagingλHeld = "Staging";
+    private static readonly string ProductionλHeld = "prod";
+
+    public string Value => numberλ switch
+    {
+        1 => Enums.Environment.StagingλHeld,
+        2 => Enums.Environment.ProductionλHeld,
+        _ => Enums.Environment.DevelopmentλHeld,
+    };
 
     public static implicit operator string(Environment e) => e.Value;
 
     public static explicit operator Environment?(string value)
     {
-        if(Equals(value, Environment.Development.Value)) return Environment.Development;
-        if(Equals(value, Environment.Staging.Value)) return Environment.Staging;
-        if(Equals(value, Environment.Production.Value)) return Environment.Production;
+        if(Equals(value, Enums.Environment.DevelopmentλHeld)) return Enums.Environment.Development;
+        if(Equals(value, Enums.Environment.StagingλHeld)) return Enums.Environment.Staging;
+        if(Equals(value, Enums.Environment.ProductionλHeld)) return Enums.Environment.Production;
         return null;
     }
 
-    public override string ToString()
+    public bool Equals(Environment other) => numberλ == other.numberλ;
+
+    public override bool Equals(object? other) => other is Environment variant && Equals(variant);
+
+    public override int GetHashCode() => numberλ.GetHashCode();
+
+    public static bool operator ==(Environment left, Environment right) => left.Equals(right);
+
+    public static bool operator !=(Environment left, Environment right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
     {
-        if(ReferenceEquals(this, Environment.Development)) return "Development";
-        if(ReferenceEquals(this, Environment.Staging)) return "Staging";
-        if(ReferenceEquals(this, Environment.Production)) return "Production";
-        return Value.ToString()!;
-    }
+        1 => "Staging",
+        2 => "Production",
+        _ => "Development",
+    };
 }
 
 public class Program
 {
     public static void Main()
     {
-        string perm = Permission.Read;
+        string perm = Enums.Permission.Read;
         System.Console.WriteLine(perm);
-        string env = Environment.Staging;
+        string env = Enums.Environment.Staging;
         System.Console.WriteLine(env);
     }
 

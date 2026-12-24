@@ -33,30 +33,56 @@ public readonly struct Vec2
     }
 }
 
-public sealed record class CardinalDir(Vec2 Value)
+public readonly struct CardinalDir : System.IEquatable<CardinalDir>
 {
-    public static readonly CardinalDir Up = new CardinalDir(new Vec2(0, 1));
-    public static readonly CardinalDir Down = new CardinalDir(new Vec2(0, -1));
-    public static readonly CardinalDir Left = new CardinalDir(new Vec2(-1, 0));
-    public static readonly CardinalDir Right = new CardinalDir(new Vec2(1, 0));
+    private readonly byte numberλ;
+
+    private CardinalDir(byte number) => numberλ = number;
+
+    public static readonly CardinalDir Up = new CardinalDir(0);
+    public static readonly CardinalDir Down = new CardinalDir(1);
+    public static readonly CardinalDir Left = new CardinalDir(2);
+    public static readonly CardinalDir Right = new CardinalDir(3);
+
+    private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? UpλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(0, 1));
+    private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? DownλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(0, -1));
+    private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? LeftλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(-1, 0));
+    private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? RightλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(1, 0));
+
+    public Vec2 Value => numberλ switch
+    {
+        1 => Snippet.CardinalDir.DownλHeld!.Value,
+        2 => Snippet.CardinalDir.LeftλHeld!.Value,
+        3 => Snippet.CardinalDir.RightλHeld!.Value,
+        _ => Snippet.CardinalDir.UpλHeld!.Value,
+    };
 
     public static implicit operator Vec2(CardinalDir e) => e.Value;
 
     public static explicit operator CardinalDir?(Vec2 value)
     {
-        if(Equals(value, CardinalDir.Up.Value)) return CardinalDir.Up;
-        if(Equals(value, CardinalDir.Down.Value)) return CardinalDir.Down;
-        if(Equals(value, CardinalDir.Left.Value)) return CardinalDir.Left;
-        if(Equals(value, CardinalDir.Right.Value)) return CardinalDir.Right;
+        if(Equals(value, Snippet.CardinalDir.UpλHeld!.Value)) return Snippet.CardinalDir.Up;
+        if(Equals(value, Snippet.CardinalDir.DownλHeld!.Value)) return Snippet.CardinalDir.Down;
+        if(Equals(value, Snippet.CardinalDir.LeftλHeld!.Value)) return Snippet.CardinalDir.Left;
+        if(Equals(value, Snippet.CardinalDir.RightλHeld!.Value)) return Snippet.CardinalDir.Right;
         return null;
     }
 
-    public override string ToString()
+    public bool Equals(CardinalDir other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Vec2>.Default.Equals(Value, other.Value);
+
+    public override bool Equals(object? other) => other is CardinalDir variant && Equals(variant);
+
+    public override int GetHashCode() => Value is { } value ? System.Collections.Generic.EqualityComparer<Vec2>.Default.GetHashCode(value) : 0;
+
+    public static bool operator ==(CardinalDir left, CardinalDir right) => left.Equals(right);
+
+    public static bool operator !=(CardinalDir left, CardinalDir right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
     {
-        if(ReferenceEquals(this, CardinalDir.Up)) return "Up";
-        if(ReferenceEquals(this, CardinalDir.Down)) return "Down";
-        if(ReferenceEquals(this, CardinalDir.Left)) return "Left";
-        if(ReferenceEquals(this, CardinalDir.Right)) return "Right";
-        return Value.ToString()!;
-    }
+        1 => "Down",
+        2 => "Left",
+        3 => "Right",
+        _ => "Up",
+    };
 }

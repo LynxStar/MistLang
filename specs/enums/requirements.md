@@ -109,17 +109,18 @@ This document specifies the requirements for adding enum declarations to the Mis
 2. WHEN the value of `x` equals the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to true.
 3. WHEN the value of `x` does not equal the enum member's value, THE Pattern_Matcher SHALL evaluate the `is` expression to false.
 
-### Requirement 9: C# Emission as Record Class
+### Requirement 9: C# Emission as a Struct
 
-**User Story:** As a language developer, I want enums to emit as C# record classes, so that the generated code has value equality semantics and static member access.
+**User Story:** As a language developer, I want enums to emit as small C# structs, so that a value is stored in place, all bits 0 is a value of the enum, and the generated code keeps value equality and static member access.
 
 #### Acceptance Criteria
 
-1. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `record class` with a primary constructor accepting the underlying type as `Value`.
-2. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `public static readonly` field for each enum member initialized with the member's value.
+1. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `readonly struct` that holds one whole number saying which member it is, and SHALL NOT generate a class for any enum, whatever its underlying type. The number SHALL be the smallest of `byte`, `ushort` and `uint` that numbers every member. All bits 0 SHALL be the `default` member, or the first member where none is marked. The struct SHALL have a `Value` property of the underlying type that returns the member's value.
+2. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate a `public static readonly` field for each enum member. A member's value SHALL be kept once, in static storage, and not in each value of the enum.
 3. WHEN an enum is emitted, THE CSharp_Emitter SHALL generate an implicit conversion operator from the enum type to the underlying type that returns the `Value` property.
-4. WHEN the enum has access modifiers, THE CSharp_Emitter SHALL apply the corresponding C# access modifier to the generated record class.
-5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the `Value` type in the record class.
+4. WHEN the enum has access modifiers, THE CSharp_Emitter SHALL apply the corresponding C# access modifier to the generated struct.
+5. WHEN the underlying type is a union type, THE CSharp_Emitter SHALL use the existing union helper struct name as the type of `Value`.
+6. TWO values of an enum SHALL be equal when they are the same member, or when their members' values are equal.
 
 ### Requirement 10: Enum Visibility
 
@@ -127,9 +128,9 @@ This document specifies the requirements for adding enum declarations to the Mis
 
 #### Acceptance Criteria
 
-1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the record class with `public` access.
-2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the record class with `private` access.
-3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the record class with `internal` access (matching the default for other Mist types).
+1. WHEN an enum is declared with the `public` modifier, THE CSharp_Emitter SHALL emit the struct with `public` access.
+2. WHEN an enum is declared with the `private` modifier, THE CSharp_Emitter SHALL emit the struct with `private` access.
+3. WHEN an enum is declared without an access modifier, THE CSharp_Emitter SHALL emit the struct with `internal` access (matching the default for other Mist types).
 4. THE Semantic_Model SHALL treat all enum members as publicly accessible regardless of the enum's own visibility modifier.
 
 ### Requirement 11: Enum Keyword Registration

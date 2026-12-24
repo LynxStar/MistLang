@@ -89,6 +89,22 @@ public sealed class TypeParameterDomainTests : ProgramModelProbe
         _ = Assert.Single(Errors(diagnostics, "MIST0407"));
     }
 
+    [Theory]
+    [InlineData("int >= 0 and < 8", 0)]
+    [InlineData("int >= 1", 1)]
+    [InlineData("Mode >= Mode.Idle", 0)]
+    [InlineData("Mode >= Mode.Paused", 1)]
+    public void AReadonlyStructHoldingARangeIsAdmittedWhenTheRangeHoldsItsDefault(string range, int refusals)
+    {
+        _ = BuildModel(
+            statement: "",
+            extraTypes: $"public enum Mode {{ Active, default Idle, Paused }} public class Run<V:Setting> {{ }} "
+                + $"public readonly struct Setting {{ public readonly Level Level; }} public type Level = {range};",
+            extraPreamble: "", out var diagnostics);
+
+        Assert.Equal(refusals, Errors(diagnostics, "MIST0407").Count());
+    }
+
     [Fact]
     public void FixedSizePack_PinsTheArityInItsDomain()
     {

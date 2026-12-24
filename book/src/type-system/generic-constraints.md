@@ -33,6 +33,8 @@ The `class` constraint restricts a type parameter to reference types only. Value
 
 With this constraint, `RefOnly<string>` is valid (strings are reference types) but `RefOnly<int>` would be a compile error.
 
+A Mist enum meets both this constraint and `struct`. It is [stored in place](../object-model/enums.md#how-an-enum-is-stored), as a struct is, and `class` accepts it as well. A .NET type that asks for a class, such as `WeakReference<T>`, does not accept an enum.
+
 ## Struct Constraint (Value Type)
 
 The `struct` constraint restricts a type parameter to value types only. Reference types like classes and strings cannot be used as the type argument.
@@ -264,9 +266,9 @@ The same `where` clause syntax works uniformly across classes, structs, and abst
 
 | Constraint | Meaning |
 |---|---|
-| `class` | Must be a reference type |
+| `class` | Must be a reference type, or a Mist enum |
 | `struct` | Must be a value type |
-| `stampable` | Must have recursively stampable instance storage |
+| `stampable` | Must have a default that can be copied into every element, see [Stampable Types](./stampability.md) |
 | `default` | Must have a Mist default value; enables `default(T)` |
 | `AbstractTypeName` | Must implement the abstract type |
 | `BaseClassName` | Must extend the base class |

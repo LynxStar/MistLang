@@ -167,4 +167,10 @@ Enum values support pattern matching with the `is` keyword.
 {{#endtab }}
 {{#endtabs }}
 
-`d is Direction.North` checks equality — it's the same as `d == Direction.North`. Because the enum's underlying type is always readonly, reference-type members are the same instance, so `==` works correctly for both value types and class types.
+`d is Direction.North` checks equality — it's the same as `d == Direction.North`. Two values are equal when they are the same member or their members hold equal values, whatever the underlying type is.
+
+## How an Enum Is Stored
+
+A value of an enum is a small number that says which member it is. It takes 1 byte for an enum of up to 256 members, whatever the underlying type is: a `string` enum takes no more than one of numbers. What each member holds is kept once for the whole program.
+
+An enum that marks a [`default` member](../advanced/default-keyword.md#enum-default-variant-designation) is [stampable](../type-system/stampability.md#enums-ranges-and-newtypes), so `new Mode[100]` is allowed and every element holds that default.

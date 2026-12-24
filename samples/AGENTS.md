@@ -15,7 +15,7 @@ the record of which samples run.
 | `NestedBlockNamespaces` | Classic could not resolve the nested namespace paths. |
 | `QualifiedArrayStorage` | The standard pipeline supplies projected storage, retained loans, dependent growth and ownership-aware exchange. |
 | `NamedAllocationElements` | Classic refused the relative qualified element types and aliases. |
-| `StampableTypes` | The stampable modifier and constraint were implemented only in v2. |
+| `StampableTypes` | The stampable modifier and constraint were implemented only in v2. The six lines from `enum.Items` to `genericStack.Enum` were added 2026-12-24 for packed-types Requirement 2.4: arrays of an enum, a range, a newtype and a struct of the three, and the same types under `where T : stampable`; captured from v2 and checked against the program by hand. |
 | `Purity` | Classic lacked Standard's `List<T>` and local-function binding. |
 | `DependentTypes`, sections 16–19 | Added 2026-10-03 and 2026-10-11; classic lacked projected value properties, the upper `ulong` range, widening forwarding and an alias's own dependent projection. |
 | `ClrRefReadonly` | Classic hid CLR members returning `ref readonly`. |

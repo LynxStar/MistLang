@@ -369,8 +369,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic StackallocElementNotStampable = new(
         DiagnosticNumber.Mint("MIST0226"),
         Title: "Stackalloc element not stampable",
-        Template: "Cannot use '{element}' as a stackalloc element type because {reason}. Only primitives and structs whose fields are all stampable can be stack-allocated.",
-        Description: "Stack allocation lays elements out as raw bytes, so the element type must be a primitive or a struct whose fields are all stampable. Use such a type, or allocate on the heap.",
+        Template: "Cannot use '{element}' as a stackalloc element type because {reason}. Only a type whose default can be copied into every element can be stack-allocated.",
+        Description: "Stack allocation lays elements out as raw bytes, so the element type must be stampable: a primitive, an enum with a 'default' member, a newtype of a stampable type, a refinement whose values include the default, or a tuple or struct of stampable fields. Use such a type, or allocate on the heap.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

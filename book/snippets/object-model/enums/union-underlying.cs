@@ -2,24 +2,46 @@ using Standard;
 
 namespace Snippet;
 
-public sealed record class MixedResult(Union_Int32_String Value)
+public readonly struct MixedResult : System.IEquatable<MixedResult>
 {
+    private readonly byte numberλ;
+
+    private MixedResult(byte number) => numberλ = number;
+
     public static readonly MixedResult Success = new MixedResult(0);
-    public static readonly MixedResult ErrorMsg = new MixedResult("error");
+    public static readonly MixedResult ErrorMsg = new MixedResult(1);
+
+    private static readonly Union_Int32_String SuccessλHeld = 0;
+    private static readonly Union_Int32_String ErrorMsgλHeld = "error";
+
+    public Union_Int32_String Value => numberλ switch
+    {
+        1 => Snippet.MixedResult.ErrorMsgλHeld,
+        _ => Snippet.MixedResult.SuccessλHeld,
+    };
 
     public static implicit operator Union_Int32_String(MixedResult e) => e.Value;
 
     public static explicit operator MixedResult?(Union_Int32_String value)
     {
-        if(Equals(value, MixedResult.Success.Value)) return MixedResult.Success;
-        if(Equals(value, MixedResult.ErrorMsg.Value)) return MixedResult.ErrorMsg;
+        if(Equals(value, Snippet.MixedResult.SuccessλHeld)) return Snippet.MixedResult.Success;
+        if(Equals(value, Snippet.MixedResult.ErrorMsgλHeld)) return Snippet.MixedResult.ErrorMsg;
         return null;
     }
 
-    public override string ToString()
+    public bool Equals(MixedResult other) => numberλ == other.numberλ;
+
+    public override bool Equals(object? other) => other is MixedResult variant && Equals(variant);
+
+    public override int GetHashCode() => numberλ.GetHashCode();
+
+    public static bool operator ==(MixedResult left, MixedResult right) => left.Equals(right);
+
+    public static bool operator !=(MixedResult left, MixedResult right) => !left.Equals(right);
+
+    public override string ToString() => numberλ switch
     {
-        if(ReferenceEquals(this, MixedResult.Success)) return "Success";
-        if(ReferenceEquals(this, MixedResult.ErrorMsg)) return "ErrorMsg";
-        return Value.ToString()!;
-    }
+        1 => "ErrorMsg",
+        _ => "Success",
+    };
 }

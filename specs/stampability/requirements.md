@@ -18,7 +18,7 @@ This specification supersedes the blanket prohibition on type-parameter fields i
 
 - Changing defaults, constructor inference, synthetic default injection, or the `default` constraint.
 - Treating all value types, CLR `unmanaged` types, or `readonly` types as stampable.
-- Admitting reference types, ref structs, refinements, newtypes, or enums that the existing classifier excludes.
+- Admitting reference types or ref structs, or a type that has no default to copy: an enum with no `default` member, a .NET enum that is not marked `[Flags]`, or a refinement that leaves out the default of the type it narrows.
 - Changing unrelated generic constraint semantics, allocation grammar, or stack lifetimes. Indirect bounds such as `where U : T` do not gain stampability entailment from this feature; open allocation requires a directly declared `stampable` bound.
 - Inferring complete imported storage from public members alone. Imported layouts without complete metadata proof remain conservatively non-stampable.
 - Reading, porting, or extending the classic semantic implementation to implement v2.
@@ -46,7 +46,12 @@ This specification supersedes the blanket prohibition on type-parameter fields i
 3. THE substitution SHALL include enclosing generic arguments and SHALL preserve aliases as transparent names for the same underlying proof.
 4. THE classifier SHALL inspect inherited instance fields, automatic-property backing storage, and backing storage introduced by explicit `field` use in custom accessors, and SHALL ignore static fields and computed properties without backing storage.
 5. THE classifier SHALL accept intrinsic primitive types and supported tuples whose components are all stampable, subject to the existing category gates.
-6. THE classifier SHALL reject reference-bearing storage, reference types, ref structs, and the existing excluded refinement, newtype, enum, and other non-stampable categories.
+6. THE classifier SHALL reject reference-bearing storage, reference types, ref structs, and other non-stampable categories. As [packed-types](../packed-types/requirements.md) Requirement 2.4 says, it SHALL judge these three by their default:
+   - an enum SHALL be stampable when it has a `default` member. An enum without one SHALL be refused, and so SHALL a .NET enum that is not marked `[Flags]`, because .NET marks no default;
+   - a refinement SHALL be stampable when the type it narrows is, and that type's default is one of its values. A default that the compiler cannot show to be one of its values SHALL be refused;
+   - a newtype SHALL be stampable when its source is.
+
+   The reason for a refusal SHALL say which of these failed. Every element of a bare array of an admitted type SHALL hold the type's default.
 7. THE classifier SHALL treat mutability and readonly status independently from stampability. A mutable struct containing only stampable instance storage may qualify.
 8. A generic parameter that is not stored SHALL NOT require a `stampable` constraint merely because it appears in the type parameter list.
 9. An unmarked `Box<T>` with a stored field of type `T` SHALL be a valid declaration. `Box<int>` SHALL be stampable; `Box<string>` SHALL be non-stampable and SHALL remain usable through ordinary explicit initialization.
@@ -95,9 +100,9 @@ This specification supersedes the blanket prohibition on type-parameter fields i
 
 ## Requirement 7: Evidence and Documentation
 
-1. Model coverage SHALL exercise substituted own, enclosing, inherited, aliased, tuple, automatic-property storage, and explicit `field` accessor storage; finite nesting; recursion termination; ignored static storage; and existing excluded categories.
+1. Model coverage SHALL exercise substituted own, enclosing, inherited, aliased, tuple, automatic-property storage, and explicit `field` accessor storage; finite nesting; recursion termination; ignored static storage; enums, refinements and newtypes on both sides of criterion 2.6; and existing excluded categories.
 2. Analyzer coverage SHALL exercise unused invalid marked declarations, valid marked open declarations, invalid constraint arguments, invalid forwarding, and the existing allocation gates.
-3. End-to-end coverage in `samples/StampableTypes` SHALL demonstrate inferred closed arrays and spans, declaration guarantees, open constrained allocation, aliases, and unchanged computed-size evaluation. The sample SHALL be banked as v2-only because classic does not implement the new modifier and constraint.
+3. End-to-end coverage in `samples/StampableTypes` SHALL demonstrate inferred closed arrays and spans, declaration guarantees, open constrained allocation, aliases, unchanged computed-size evaluation, and the defaults of an enum, a range and a newtype. The sample SHALL be banked as v2-only because classic does not implement the new modifier and constraint.
 4. The language book SHALL explain inference, declaration guarantees, and constraints as three uses of the same property, with generated C# tabs for compiling positive snippets and prose or diagnostics for rejected declarations.
 5. Book syntax-highlighting definitions SHALL recognize the keyword consistently.
 6. The implementation SHALL complete the required build, test-ledger, formatter, sample, snippet-generation, and register checks with zero compiler warnings.

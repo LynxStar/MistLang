@@ -21,16 +21,17 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
 
     private readonly Dictionary<object, string> names = [];
     private readonly List<IReadOnlyList<string>> declarations = [];
-    private readonly Dictionary<(MemberType Declaring, string? Target), Holding> holders = [];
+    private readonly Dictionary<(MemberType Declaring, string? Target, string Widths), Holding> holders = [];
 
     public IReadOnlyList<IReadOnlyList<string>> Declarations => declarations;
 
     public IEnumerable<AccessorHolder> Holders => holders.Select(
         holder => new AccessorHolder(
-            HolderName(holder.Key.Declaring, holder.Value.Target),
-            [.. AccessorTarget.Parameters(holder.Key.Declaring, holder.Value.Target)],
+            HolderName(holder.Key.Declaring, holder.Value.Target, holder.Value.Widths),
+            AccessorTarget.Parameters(holder.Key.Declaring, holder.Value.Target, holder.Value.Widths),
             [.. holder.Value.Members.SelectMany(member => member.Lines)],
-            holder.Value.Target));
+            holder.Value.Target,
+            holder.Value.Widths));
 
     public string Field(Field field, IMistType owner, bool isReadonly = false)
     {
@@ -198,9 +199,11 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         owner = TypeNameEmitter.Closed(owner);
         var declaring = Holder(declared, owner);
         var target = AccessorTarget.WithinSpecialized(declaring, owner);
+        var widths = owner is ConstructedType closed && UnionSpecialization.NameOf(closed) is not null ? [] : AccessorTarget.Widths(declaring, owner);
         member = ReferenceEquals(declaring, declared) ? member : (member, declaring);
+        member = widths.Count == 0 ? member : (member, AccessorTarget.Suffix(widths));
 
-        if(!AccessorTarget.Parameters(declaring, target: null).Any())
+        if(AccessorTarget.Parameters(declaring, target: null, widths).Count == 0)
         {
             return Declare(member, $"{AccessorHolder.Flat(declaring)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
@@ -213,15 +216,15 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
 
         member = target is null ? member : (member, target.FullyQualifiedName);
 
-        if(target is not null && !AccessorTarget.Parameters(declaring, target).Any())
+        if(target is not null && AccessorTarget.Parameters(declaring, target, widths).Count == 0)
         {
             return Declare(member, $"{AccessorHolder.Flat(target)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
 
-        if(!holders.TryGetValue((declaring, target?.FullyQualifiedName), out var held))
+        if(!holders.TryGetValue((declaring, target?.FullyQualifiedName, AccessorTarget.Suffix(widths)), out var held))
         {
-            held = new Holding([], target);
-            holders[(declaring, target?.FullyQualifiedName)] = held;
+            held = new Holding([], target, widths);
+            holders[(declaring, target?.FullyQualifiedName, AccessorTarget.Suffix(widths))] = held;
         }
 
         if(!names.TryGetValue(member, out var known))
@@ -238,11 +241,12 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             held.Members.Add((known, declare("public", known)));
         }
 
-        return $"{HolderName(declaring, target)}<{string.Join(", ", AccessorTarget.Arguments(declaring, owner as ConstructedType, target))}>.{known}";
+        return $"{HolderName(declaring, target, widths)}<{string.Join(", ", AccessorTarget.Arguments(declaring, owner as ConstructedType, target))}>.{known}";
 
         string[] declare(string accessibility, string name)
         {
             using var closing = target is null ? null : TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(target));
+            using var specialized = AccessorTarget.Enter(widths);
             return Inherited(declared, declaring, () => declaration(declaring, accessibility, name));
         }
     }
@@ -267,11 +271,11 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return name;
     }
 
-    private string HolderName(MemberType declaring, ConstructedType? target)
+    private string HolderName(MemberType declaring, ConstructedType? target, IReadOnlyList<(MemberType Type, IReadOnlyList<int> Widths)> widths)
     {
-        var stem = $"__{prefix}_{AccessorHolder.Flat(target ?? (IMistType)declaring)}_Access";
+        var stem = $"__{prefix}_{AccessorHolder.Flat(target ?? (IMistType)declaring)}_Access{AccessorTarget.Suffix(widths)}";
         return home is null ? stem : AccessorHolder.NameFor(home, stem);
     }
 
-    private sealed record Holding(List<(string Name, string[] Lines)> Members, ConstructedType? Target);
+    private sealed record Holding(List<(string Name, string[] Lines)> Members, ConstructedType? Target, IReadOnlyList<(MemberType Type, IReadOnlyList<int> Widths)> Widths);
 }

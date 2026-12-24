@@ -121,6 +121,11 @@ internal sealed class DefaultClosings
             .Where(closings.IsAdmitted);
     }
 
+    public static Func<IMistType, bool> Admission(ProgramModelClass model)
+    {
+        return new DefaultClosings([], Array.Empty<ClosingFill>().ToLookup(fill => fill.Owner), model.Clones).IsAdmitted;
+    }
+
     private static bool IsFollowed(IMistType type)
     {
         return Parameters(type) is { Count: > 0 } parameters

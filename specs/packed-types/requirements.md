@@ -65,6 +65,8 @@ if(mine is Permission.Read and not Permission.Delete)
 - Every packed struct has `==` and `!=`.
 - "packed can be used on an enum is the solution" for flags, tested with `is`. .NET flags "are
   projected/exposed to mist as though they were packed enums", and the bracket form is removed.
+- A packed enum may have a backing type, `packed enum Permission : ushort`, and "the number conversion routines
+  with ushort are now supported."
 
 ### Details this draft fills in
 
@@ -75,8 +77,10 @@ None of these is a ruling. Each can change.
    no widths.
 2. `x is None` is true when nothing is on (Requirement 9.2).
 3. `~` on a Mist packed enum flips only the bits its members own (Requirement 10.3).
-4. A number with a bit that no member owns is not a value of a Mist packed enum (Requirement 11.2).
+4. A number with a bit that no member owns is not a value of a Mist packed enum (Requirement 11.4).
 5. A `switch` that has an arm for each flag and one for nothing on needs no `_` (Requirement 9.6).
+6. A packed enum with no backing type does not convert to a number at all (Requirement 11.5), and an enum takes a
+   backing type and never a length (Requirement 11.6).
 
 ## Glossary
 
@@ -85,10 +89,12 @@ None of these is a ruling. Each can change.
 - **Packed_Region**: the storage of a Packed_Struct or a Packed_Group.
 - **Component**: a field stored in a Packed_Region, or any field reached through one, as `Where` and `Where.X`
   in `marker.Where.X`.
-- **Length**: the N of `packed(N)`, in bytes.
+- **Length**: the N of `packed(N)` on a struct or a group, in bytes.
 - **Needed_Bits**: how many bits a type's values need (Requirement 3).
 - **Skip**: an entry `_ : N;`, which takes N bits and names nothing.
 - **Packed_Enum**: an enum declared with `packed`.
+- **Backing_Type**: the whole number type written after a Packed_Enum's name, as `ushort` in
+  `packed enum Permission : ushort`.
 - **Flag**: one bit of a Packed_Enum or a .NET flags enum. A flag is **on** in a value or it is not.
 - **Flags_Type**: a Packed_Enum or a .NET enum marked `[Flags]`.
 - **Compiler**: the Mist compiler, from source text to emitted code.
@@ -182,7 +188,7 @@ one.
    | a range over a whole number type | the fewest that hold its lowest and highest value |
    | an enum whose members are whole numbers | the fewest that hold its lowest and highest member |
    | any other enum | the fewest that number its members in order, from 0 |
-   | a Packed_Enum | one for each bit up to its highest flag, or 8 for each byte of its Length |
+   | a Packed_Enum | all the bits of its Backing_Type; one for each bit up to its highest flag when it has none |
    | a Packed_Struct | the sum of its entries, or 8 for each byte of its Length |
    | a struct declared in Mist, or a tuple | the sum of its fields |
    | a struct declared in .NET | 8 for each byte it takes |
@@ -363,7 +369,7 @@ string text = mine switch
 home beside the flags it is made of.
 
 ```mist
-public packed(1) enum Access
+public packed enum Access : byte
 {
     default None,
     Read,
@@ -379,7 +385,7 @@ a &= ~Access.Read;
 
 #### Acceptance Criteria
 
-1. THE Compiler SHALL accept `packed` and `packed(N)` before `enum`. The members' values SHALL be found in the
+1. THE Compiler SHALL accept `packed` before `enum`. The members' values SHALL be found in the
    order written:
    - a `default` member with no value SHALL have nothing on;
    - any other member with no value SHALL have one flag on, the lowest bit above every bit used so far;
@@ -395,17 +401,47 @@ a &= ~Access.Read;
    visited.
 6. THE text of a value SHALL be the name of the member with exactly its flags; otherwise the names of its
    flags, lowest first, joined by a comma and a space; otherwise `0`.
-7. A Packed_Enum SHALL have at most 64 bits. A Length SHALL be judged as Requirement 4.6 judges it, and leaves
-   room for flags added later: a struct that holds an `Access` does not move when it gains a flag.
+7. A Packed_Enum SHALL have at most 64 bits.
 8. An enum without `packed` SHALL stay as it is: one of its members at a time.
 
-### Requirement 11: A Packed Enum and Numbers
+### Requirement 11: Backing Types and Numbers
+
+**User Story:** As a Mist developer, I want to say which number a set of flags is, so that I can save it, send
+it, and leave room for flags I add later.
+
+```mist
+public packed enum Permission : ushort
+{
+    default None,
+    Read,
+    Write,
+    Execute,
+}
+
+ushort stored = Permission.Read | Permission.Write;
+Permission? loaded = (Permission)stored;
+```
+
+`stored` is 3, and `loaded` is `Read` and `Write`.
 
 #### Acceptance Criteria
 
-1. A value of a Packed_Enum SHALL convert to a whole number type as a value of any Mist enum does.
-2. `(E)number` SHALL have the type `E?`. For a Packed_Enum declared in Mist it SHALL be absent when the number
-   has a bit on that no member owns. A bit skipped with `_` SHALL be ignored.
+1. A Packed_Enum MAY have a Backing_Type, written as it is for any enum. It SHALL be a whole number type. IF it
+   is not, THEN THE Compiler SHALL report an error at it.
+2. A Packed_Enum with a Backing_Type SHALL take all of that type's bits, in packed storage and out of it. IF a
+   member needs a bit the Backing_Type does not have, THEN THE Compiler SHALL report an error at the member.
+   Adding a flag that fits SHALL move nothing in a struct that holds the enum.
+3. A Packed_Enum with a Backing_Type SHALL convert to and from numbers as any Mist enum with that type does
+   ([enums](../enums/requirements.md), Requirements 7 and 15): implicitly to the Backing_Type and to what that
+   type widens to, and back with the cast `(E)number`, whose type is `E?`.
+4. `(E)number` SHALL be absent when the number has a bit on that no member owns. A bit skipped with `_` SHALL be
+   ignored. Every combination of owned bits SHALL be present, whether or not a member names it.
+5. A Packed_Enum with no Backing_Type SHALL NOT convert to or from a number. IF a program converts one, THEN THE
+   Compiler SHALL report an error that says to write a Backing_Type.
+6. IF `packed(N)` is written on an enum, THEN THE Compiler SHALL report an error that says to write a
+   Backing_Type.
+7. WHERE the Backing_Type is signed, its highest bit MAY be a flag, and a value with that flag on is a number
+   below 0.
 
 ### Requirement 12: .NET Flags Enums
 
@@ -430,14 +466,14 @@ public class MarkAttribute : Attribute
 #### Acceptance Criteria
 
 1. A .NET enum marked `[Flags]` SHALL follow Requirements 9 and 10 wherever a value of it is used, with the
-   differences below. Its members and their numbers SHALL be the ones .NET declares.
+   differences below. Its members, their numbers and its Backing_Type SHALL be the ones .NET declares.
 2. A value .NET returns MAY have a flag on that no member names. THE program SHALL keep that flag when it
    stores, copies, combines or converts the value, or passes it back. `~x` SHALL therefore flip every bit of
    the number, so that `f &= ~m` changes only the flags of `m`.
 3. `(E)number` SHALL always be present, as it is today, and the text of a value SHALL be .NET's.
    Its default SHALL be nothing on, whether or not a member names that, so `default` replaces `[]`.
 4. A `switch` over one SHALL be complete only when it has an arm for everything else, because of criterion 2.
-5. In packed storage it SHALL take all the bits of its underlying type.
+5. In packed storage it SHALL take all the bits of its Backing_Type, as Requirement 11.2 says.
 6. THE bracket form SHALL be removed: `x[m]`, `x[m] = value`, and an array literal as a value of a flags enum.
    Each SHALL be an error that shows the new form.
 7. An attribute argument SHALL accept members joined with `|`.

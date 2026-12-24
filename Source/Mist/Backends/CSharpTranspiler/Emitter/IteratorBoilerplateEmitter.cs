@@ -36,7 +36,7 @@ internal static class IteratorBoilerplateEmitter
             else if(Is(definition, WellKnownTypes.IEnumerable) && emitted.Add("enumerable"))
             {
                 var element = reached is ConstructedType { TypeArguments.Count: > 0 } constructed
-                    ? TypeNameEmitter.Emit(constructed.TypeArguments[0])
+                    ? TypeNameEmitter.EmitNominal(constructed.TypeArguments[0])
                     : "object";
 
                 EmitEnumerable(element, writer, ref anyEmitted);

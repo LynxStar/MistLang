@@ -69,12 +69,15 @@ internal sealed partial class UnionSpecialization
 
         private readonly CarriedParameters carried;
 
+        private readonly HashSet<Method> refused;
+
         private readonly ConvertedViews views;
 
         private readonly HashSet<Method> reached = [];
 
-        public BlockMethods(ProgramModelClass model, CarriedParameters carried, ConvertedViews views)
+        public BlockMethods(ProgramModelClass model, CarriedParameters carried, HashSet<Method> refused, ConvertedViews views)
         {
+            this.refused = refused;
             this.carried = carried;
             this.views = views;
             foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block is { TypeParametersList.Count: > 0, DeclarationNode: not null }))
@@ -91,7 +94,7 @@ internal sealed partial class UnionSpecialization
         /// </summary>
         public static List<Method> TestingParameters(ProgramModelClass model)
         {
-            return new BlockMethods(model, new CarriedParameters(), new ConvertedViews(model)).candidates.FindAll(candidate => candidate.TestsParameter).ConvertAll(candidate => candidate.Method);
+            return new BlockMethods(model, new CarriedParameters(), [], new ConvertedViews(model)).candidates.FindAll(candidate => candidate.TestsParameter).ConvertAll(candidate => candidate.Method);
         }
 
         public int Count => copied.Count;
@@ -159,7 +162,7 @@ internal sealed partial class UnionSpecialization
             Reach(candidates.Where(candidate => copied.ContainsKey(candidate.Method) && views.AsksFrom(candidate.Method)).SelectMany(candidate => candidate.Calls), _ => true);
             foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
             {
-                if(candidate.ProducesAbsence || views.Asks(candidate.Method) || reached.Contains(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
+                if(refused.Contains(candidate.Method) || candidate.ProducesAbsence || views.Asks(candidate.Method) || reached.Contains(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
                 {
                     copied.Add(candidate.Method, [.. candidate.Block.TypeParametersList, .. candidate.Method.TypeParametersList]);
                     _ = requiredMethods.Add(candidate.Method);

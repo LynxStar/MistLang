@@ -537,6 +537,12 @@ internal static partial class BodyEmitter
             return SlotBases.Entering(converted);
         }
 
+        if(slot is not null && Unaliased(TypeNameEmitter.Closed(slot)) is ConstructedType { Definition: StructType definition } view && DynamicOperands.Spells(view)
+            && SlotBases.Inherited(from, definition) is { } ancestor)
+        {
+            return ($"(({TypeNameEmitter.EmitNamed(ancestor)})(", "))");
+        }
+
         if(ClrEnumNumber.Cast(from, slot) is { } number)
         {
             return ($"(({number})", ")");

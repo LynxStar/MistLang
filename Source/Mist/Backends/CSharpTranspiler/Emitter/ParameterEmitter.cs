@@ -104,7 +104,7 @@ internal static class ParameterEmitter
         {
             if(TypeNameEmitter.IsReferenceKind(closed))
             {
-                return TypeNameEmitter.EmitOptional(closed);
+                return TypeNameEmitter.EmitOptionalSlot(parameter.Type);
             }
 
             if(closed is TypeParameter && !TypeNameEmitter.IsValueKind(closed) && !TypeNameEmitter.IsOblivious())

@@ -34,12 +34,13 @@ internal static class TupleNameBridgeEmitter
                     || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
                     || ConformanceAnswers.Mapped(type, reached, slot, answer) is not null
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
-                    || !(Differ([(slot.Type, answer.Type)], closing, filled.Source) || MemberAccessibility.Confines(answer, type)))
+                    || !(Differ([(slot.Type, answer.Type)], closing, filled.Source) || MemberAccessibility.Confines(answer, type)
+                        || IsNominal(definition, [(slot.Type, answer.Type)], filled.Source)))
                 {
                     continue;
                 }
 
-                using var closed = TypeNameEmitter.Substituting(closing);
+                using var closed = TypeNameEmitter.Substituting(closing, abstractSignature: IsNominal(definition, [(slot.Type, answer.Type)], filled.Source));
                 var name = $"{TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached)}.{IdentifierSpelling.Of(slot.Name)}";
                 Write(name, $"this.{IdentifierSpelling.Of(answer.Name)}", slot.Type, slot.Modifiers, slot.Getter, slot.Setter, written, writer, ref anyEmitted);
             }
@@ -49,13 +50,13 @@ internal static class TupleNameBridgeEmitter
                 if(ConformanceAnswers.Indexer(slot, substitution, fillers, interner: null) is not { } answer
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
                     || OverloadNames.Marker(slot) is not null || OverloadNames.Marker(answer) is not null
-                    || !(Differ([(slot.Type, answer.Type), .. Paired(slot.ParametersList, answer.ParametersList)], closing, ConformanceAnswers.SourceClosing(answer, fillers))
-                        || MemberAccessibility.Confines(answer, type)))
+                    || !(Differ(Positions(slot, answer), closing, ConformanceAnswers.SourceClosing(answer, fillers)) || MemberAccessibility.Confines(answer, type)
+                        || IsNominal(definition, Positions(slot, answer), ConformanceAnswers.SourceClosing(answer, fillers))))
                 {
                     continue;
                 }
 
-                using var closed = TypeNameEmitter.Substituting(closing);
+                using var closed = TypeNameEmitter.Substituting(closing, abstractSignature: IsNominal(definition, Positions(slot, answer), ConformanceAnswers.SourceClosing(answer, fillers)));
                 var name = $"{TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached)}.this[{ParameterEmitter.Emit(slot.ParametersList, diagnostics, isIndexer: true)}]";
                 var arguments = string.Join(", ", slot.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
                 Write(name, $"this[{arguments}]", slot.Type, slot.Modifiers, slot.Getter, slot.Setter, written, writer, ref anyEmitted);
@@ -117,7 +118,17 @@ internal static class TupleNameBridgeEmitter
     private static (string Named, string Unnamed) Spelled(IMistType type, TypeSubstitution substitution)
     {
         using var closed = TypeNameEmitter.Substituting(substitution);
-        return (TypeNameEmitter.Emit(type), TypeNameEmitter.EmitContextKey(type));
+        return (TypeNameEmitter.Emit(type), TypeNameEmitter.EmitKeyed(type));
+    }
+
+    private static bool IsNominal(AbstractType contract, IReadOnlyList<(IMistType Declared, IMistType Supplied)> positions, TypeSubstitution inherited)
+    {
+        return positions.Any(position => ConstraintSlotBridgeEmitter.IsProjectedNominally(contract, position.Declared, position.Supplied, inherited));
+    }
+
+    private static List<(IMistType Declared, IMistType Supplied)> Positions(Indexer slot, Indexer answer)
+    {
+        return [(slot.Type, answer.Type), .. Paired(slot.ParametersList, answer.ParametersList)];
     }
 
     private static IEnumerable<(IMistType Declared, IMistType Supplied)> Paired(IReadOnlyList<Parameter> slot, IReadOnlyList<Parameter> answer)

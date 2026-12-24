@@ -141,6 +141,11 @@ internal static class MethodEmitter
             EmitCompletedForm(completer, method, awaited, hidden!, copy, declared.Accessibility, receiver is null && emitReadonly, writer, diagnostics);
         }
 
+        if(self is ConcreteType holding)
+        {
+            ConfinedDefaultRelays.EmitQualified(holding, method, writer, diagnostics);
+        }
+
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
             && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {

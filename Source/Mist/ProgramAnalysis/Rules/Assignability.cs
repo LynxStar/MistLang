@@ -25,6 +25,22 @@ internal static class Assignability
             : Judge(target.From, target.To, interner) ?? Boxing(target.From, target.To, interner);
     }
 
+    public static MistDiagnostic? JudgeSlot(ValueTarget target, TypeInterner interner)
+    {
+        var diagnostic = Judge(target, interner);
+
+        return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
+            && Judge(target.From, target.To, interner) == diagnostic
+            && WidensRefinement(target.Value ?? new ElementReadExpression(target.At!, target.From), target.To, interner)
+                ? null
+                : diagnostic;
+    }
+
+    public static bool WidensRefinement(Expression value, IMistType target, TypeInterner interner)
+    {
+        return ConversionClassifier.WidensRefinement(value.Type, target, interner) && TupleRefinementSites.Enters(value, target, interner);
+    }
+
     public static MistDiagnostic? Judge(Expression value, IMistType target, TypeInterner interner)
     {
         var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));

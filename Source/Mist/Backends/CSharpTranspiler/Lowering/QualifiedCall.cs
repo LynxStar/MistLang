@@ -76,7 +76,8 @@ internal static class QualifiedCall
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
-                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
+                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing)
+                ?? OvertakenDefaults.Name(receiver, selected, selectedClosing);
         }
 
         if(AbstractDispatch.RouteName(selected as Method, target) is not null)

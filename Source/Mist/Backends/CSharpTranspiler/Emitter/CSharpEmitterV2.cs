@@ -203,6 +203,7 @@ internal sealed partial class CSharpEmitterV2
         using var chainGuards = ChainGuards.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var overtaken = OvertakenDefaults.Enter(model);
 
         if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
         {

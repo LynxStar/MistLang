@@ -31,6 +31,11 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             JudgeSlots(context, type);
         }
 
+        if(context.Program.Types.Any(RefStructMembers.HasBase))
+        {
+            JudgeInherited(context);
+        }
+
         foreach(var closing in context.Model.ConstructorConstraintClosures.Closings)
         {
             if(RefStructs.Is(closing.Argument) && context.IsInSource(closing.Node))
@@ -99,15 +104,17 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression call:
                     JudgeDefault(context, call, call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
+                    JudgeExtended(context, call, Operands.ReceiverOf(call), RefStructPositions.Extended(call.Method));
                     JudgeExtension(context, call, Operands.ReceiverOf(call));
                     break;
 
                 case ExtensionPropertyAccessExpression access:
+                    JudgeExtended(context, access, access.Receiver, RefStructPositions.Extended(access));
                     JudgeReceiver(context, access, access.Receiver, access.Block ?? access.Property.DeclaringBlock, access.BlockClosing);
                     break;
 
                 case FunctionReferenceExpression reference:
-                    JudgeDefault(context, reference, reference.Method, reference.Receiver, reference.DefaultClosing);
+                    JudgeGroup(context, reference);
                     break;
 
                 case SwitchExpression switched when RefStructs.Is(switched.Scrutinee.Type):
@@ -123,13 +130,80 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeDefault(AnalysisContext context, Expression use, Method? selected, Expression? receiver, IMistType? closing)
     {
-        var held = receiver is null or ThisExpression ? context.OwnerOf(use) ?? receiver?.Type : receiver.Type;
+        var held = Held(context, use, receiver);
 
         if(RefStructDefaults.BoxedBy(selected, held, closing) is { } boxed)
         {
-            context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
-                [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
-                DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Abstract));
+            ReportBoxed(context, use.Node, receiver, held!, boxed);
+        }
+    }
+
+    private static void ReportBoxed(AnalysisContext context, SyntaxNode at, Expression? receiver, IMistType held, RefStructDefaults.Use boxed)
+    {
+        context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, at, receiver is null ? [] : [receiver],
+            [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
+            DiagnosticSnapshot.Type(held), DiagnosticSnapshot.Type(boxed.Target));
+    }
+
+    private static void JudgeInherited(AnalysisContext context)
+    {
+        foreach(var type in context.Types.OfType<StructType>().Where(RefStructMembers.HasBase))
+        {
+            var unnamed = ConformanceAnalyzer.ReceiverChain(type).SelectMany(link => link.Type.MethodsList)
+                .Where(method => method is { Name: "Drop" or "Clone", ParametersList.Count: 0 }).Select(method => RefStructMembers.Boxed(type, method));
+            foreach(var boxed in unnamed.Append(type.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) ? null : RefStructMembers.Chained(type, type)))
+            {
+                if(boxed is not null && type.DeclarationNode is { } at)
+                {
+                    ReportBoxed(context, at, null, type, boxed);
+                }
+            }
+
+            foreach(var constructor in type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic))
+            {
+                if(RefStructMembers.Chained(type, constructor) is { } boxed && (constructor.DeclarationNode ?? type.DeclarationNode) is { } at)
+                {
+                    ReportBoxed(context, at, null, type, boxed);
+                }
+            }
+        }
+
+        foreach(var use in RefStructMembers.Uses(context.Nodes))
+        {
+            var held = use.On ?? (use.Receiver is null or ThisExpression ? context.OwnerOf(use.Node) ?? use.Receiver?.Type : use.Receiver.Type);
+            if(held is null || !RefStructMembers.HasBase(held)
+                || (use.Node is InvocationExpression call && RefStructDefaults.BoxedBy(call.Method, held, call.DefaultClosing) is not null))
+            {
+                continue;
+            }
+
+            if((RefStructMembers.Boxed(held, use.Member, use.Accessor) ?? RefStructMembers.Answered(held, use)) is { } boxed)
+            {
+                ReportBoxed(context, use.At, use.Receiver, held, boxed);
+            }
+        }
+    }
+
+    private static void JudgeGroup(AnalysisContext context, FunctionReferenceExpression group)
+    {
+        if(RefStructPositions.HoldsReceiver(group) && Held(context, group, group.Receiver) is { } held && RefStructs.Is(held))
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructBoxed, group.Node, group.Receiver is { } receiver ? [receiver] : [],
+                DiagnosticSnapshot.Type(held), DiagnosticSnapshot.Type(group.Type));
+        }
+    }
+
+    private static IMistType? Held(AnalysisContext context, Expression use, Expression? receiver)
+    {
+        return receiver is null or ThisExpression ? context.OwnerOf(use) ?? receiver?.Type : receiver.Type;
+    }
+
+    private static void JudgeExtended(AnalysisContext context, Expression use, Expression? receiver, IMistType? extended)
+    {
+        if(receiver is not null && extended is not null && RefStructs.Is(receiver.Type) && RefStructPositions.Boxes(extended)
+            && Assignability.Boxing(receiver.Type, extended, context.Model.TypeInterner) is { } boxed)
+        {
+            context.Report(boxed, use.Node, [receiver], Assignability.Reported(boxed, receiver.Type, extended, context.Model.TypeInterner));
         }
     }
 

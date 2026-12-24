@@ -56,7 +56,10 @@ public sealed partial class ConvertedViewCopyTests
     [InlineData("names its parameter", false)]
     [InlineData("holds static storage", false)]
     [InlineData("constrains its parameter", false)]
-    [InlineData("derives from another generic over its parameter", false)]
+    [InlineData("derives from another generic over its parameter", true)]
+    [InlineData("derives from another generic over a class of its parameter", false)]
+    [InlineData("derives from another generic that names its parameter", false)]
+    [InlineData("derives from a library generic over its parameter", false)]
     public void ABaseIsOpenedOnlyWhereItsBodiesNeverAskWhatItsParameterIs(string body, bool opened)
     {
         var derived = Unshared();
@@ -71,8 +74,15 @@ public sealed partial class ConvertedViewCopyTests
             case "constrains its parameter":
                 element.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("Bound")));
                 break;
-            case "derives from another generic over its parameter":
-                parent.BaseType = slots.Closed(Generic("Root<>"), element);
+            case "derives from another generic over its parameter" or "derives from another generic over a class of its parameter" or "derives from another generic that names its parameter" or "derives from a library generic over its parameter":
+                var root = Generic("Root<>");
+                root.Assembly = body.Contains("library", StringComparison.Ordinal) ? new MistAssembly("System.Runtime", MistAssemblyKind.Ambient) : root.Assembly;
+                parent.BaseType = slots.Closed(root, body.Contains("class", StringComparison.Ordinal) ? slots.Closed(box, element) : element);
+                if(body.Contains("names", StringComparison.Ordinal))
+                {
+                    Runs(root, new TypeLiteralExpression(HandBuiltModel.Node(), root.TypeParametersList[0], slots.Int));
+                }
+
                 break;
             default:
                 Runs(parent, body switch
@@ -88,6 +98,25 @@ public sealed partial class ConvertedViewCopyTests
         }
 
         Assert.Equal(opened ? Opened : Nominal, Bases(derived));
+    }
+
+    [Fact]
+    public void AnOpenedBaseOpensTheGenericItDerivesFromForEveryClassButPassesItsOtherParametersOnAsTheyAre()
+    {
+        var derived = Unshared();
+        var root = Generic("Root<>");
+        parent.BaseType = slots.Closed(root, parent.TypeParametersList[0]);
+        var beside = Named("M", slots.Closed(root, view));
+
+        Assert.Equal((Opened, " : Probe.Root<dynamic>", " : Probe.Root<T>"), (Bases(derived), Bases(beside), Bases(parent)));
+
+        var second = new TypeParameter("V", 1, parent.Scope, parent);
+        parent.TypeParametersList.Add(second);
+        parent.BaseType = slots.Closed(root, second);
+        derived.BaseType = slots.Closed(parent, view, slots.Int);
+        _ = slots.Closed(parent, Filler("a named pair"), slots.Int);
+
+        Assert.Equal((" : Probe.Base<dynamic, int>", " : Probe.Root<Probe.Box<object>>"), (Bases(derived), Bases(beside)));
     }
 
     [Theory]

@@ -69,7 +69,7 @@ internal sealed partial class UnionSpecialization
 
         private IEnumerable<(TypeSubstitution Closing, bool BearsUnknown)> Closings(SourceRoot root)
         {
-            var owners = Copy(root.Owner, plan.types) is { } owner
+            var owners = (Copy(root.Owner, plan.types) ?? Copy(root.Owner, copied)) is { } owner
                 ? (copied.GetValueOrDefault(owner) ?? plan.types[owner]).Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
                 : [(TypeSubstitution.Empty, false)];
             return root.Member is Method member && plan.methods.TryGetValue(member, out var copies)

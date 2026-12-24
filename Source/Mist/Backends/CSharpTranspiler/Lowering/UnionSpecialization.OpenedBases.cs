@@ -37,10 +37,39 @@ internal sealed partial class UnionSpecialization
     {
         public static Dictionary<MemberType, List<ConstructedType>> Added(UnionSpecialization plan, UnionSpecialization generic, bool opens)
         {
-            var added = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key));
-            return opens
-                ? added.Select(entry => (entry.Key, Value: entry.Value.FindAll(TypeParameterOccurrences.BearsUnknown))).Where(entry => entry.Value.Count > 0).ToDictionary(entry => entry.Key, entry => entry.Value)
-                : added.ToDictionary();
+            var added = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToDictionary();
+            if(!opens)
+            {
+                return added;
+            }
+
+            var viewed = new Dictionary<MemberType, List<ConstructedType>>();
+            foreach(var (type, closings) in added)
+            {
+                AddWithBases(type, closings.FindAll(TypeParameterOccurrences.BearsUnknown), viewed);
+            }
+
+            return viewed;
+        }
+
+        private static void AddWithBases(MemberType type, List<ConstructedType> closings, Dictionary<MemberType, List<ConstructedType>> viewed)
+        {
+            if(closings.Count == 0)
+            {
+                return;
+            }
+
+            viewed[type] = [.. viewed.GetValueOrDefault(type) ?? [], .. closings];
+            if(type is ConcreteType { BaseType: { } written } && BodyEmitter.Unaliased(written) is ConstructedType { Definition: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient } parent } clause
+                && clause.TypeArguments.All(argument => argument is TypeParameter || TypeParameterReach.Carried(argument).Count == 0))
+            {
+                AddWithBases(parent, ClosingsOf(clause, closings), viewed);
+            }
+        }
+
+        private static List<ConstructedType> ClosingsOf(IMistType clause, List<ConstructedType> closings)
+        {
+            return [.. closings.Select(closing => TypeSubstitution.ForReceiver(closing).Apply(clause, interner: null)).OfType<ConstructedType>().Where(TypeParameterOccurrences.BearsUnknown)];
         }
 
         private bool IsRespelledCopy(IMistType type)
@@ -61,7 +90,8 @@ internal sealed partial class UnionSpecialization
         {
             return type is ConcreteType { BaseType: var written } concrete
                 && !type.TypeParametersList.Exists(parameter => parameter.ConstraintsList.Count > 0)
-                && (written is null || TypeParameterReach.Carried(written).Count == 0 || IsCopied(Definition(written)))
+                && (written is null || TypeParameterReach.Carried(written).Count == 0 || IsCopied(Definition(written))
+                    || (copied.TryGetValue(type, out var closings) && ClosingsOf(BodyEmitter.Unaliased(written), closings).Count == 0))
                 && !concrete.FieldsList.Exists(field => field.Modifiers.IsStatic) && !type.PropertiesList.Exists(property => property.Modifiers.IsStatic)
                 && !concrete.ConstructorsList.Exists(constructor => constructor.Modifiers.IsStatic);
         }

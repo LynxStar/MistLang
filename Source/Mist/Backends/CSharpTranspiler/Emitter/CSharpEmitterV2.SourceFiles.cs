@@ -20,8 +20,10 @@ internal sealed partial class CSharpEmitterV2
     private void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
     {
         var held = UnionSpecialization.InheritedInto(unit);
-        var sources = held.Count == 0 ? []
-            : programModel.Assemblies.SelectMany(from => from.CompilationUnits.Where(source => source.Types.Any(held.Contains)).Select(source => usings.Directives(source, from)));
+        var blocks = UnionSpecialization.BlocksHeldIn(unit);
+        var sources = held.Count + blocks.Count == 0 ? []
+            : programModel.Assemblies.SelectMany(from => from.CompilationUnits.Where(source => source.Types.Any(held.Contains) || source.Extensions.Exists(blocks.Contains))
+                .Select(source => usings.Directives(source, from)));
         foreach(var ns in sources.Append(usings.Directives(unit, assembly)).SelectMany(directives => directives).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");

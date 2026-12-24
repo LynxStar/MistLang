@@ -25,8 +25,10 @@ internal sealed partial class UnionSpecialization
     /// a value, test its type or read a class's stored member through it, and an operation not known to mean the same keeps the
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
+    /// A plan that <paramref name="widens"/> relies on the emitter to write what is read from a copy in its declared type, so it keeps the base
+    /// generic where no such type can be written. A copy that stands without relying on that is not refused for it: the program runs only with the copy.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, IReadOnlySet<Method>? superseded = null)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, bool widens = false, IReadOnlySet<Method>? superseded = null)
     {
         private readonly Dictionary<MemberType, List<ConstructedType>> copied = Added(plan, generic, opens);
 
@@ -87,7 +89,7 @@ internal sealed partial class UnionSpecialization
         {
             var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
             var views = new BoundViews(IsCopied, [root.Root]);
-            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !RedeclaresFor(node, views) && !Rebinds(node, value => IsReadFromCopy(value) && !IsCalledAlike(node, value)));
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !(widens && (views.OpensUnion(node) || RedeclaresFor(node, views))) && !Rebinds(node, value => IsReadFromCopy(value) && !(widens && IsCalledAlike(node, value))));
         }
 
         /// <summary>
@@ -224,7 +226,7 @@ internal sealed partial class UnionSpecialization
                 UnaryExpression unary => OperatorAdmissibility.IsNumeric(unary.Operand.Type),
                 CastExpression cast => cast is { Operator: null, AmbiguousOperators: [], Captures: [] },
                 IsPatternExpression test => IsTypeTest(test.Pattern),
-                SwitchExpression choice => Present(choice.Scrutinee.Type) is not UnionType && choice.Arms.All(arm => IsTypeTest(arm.Pattern)),
+                SwitchExpression choice => choice.Arms.All(arm => IsTypeTest(arm.Pattern)),
                 LocalDeclarationStatement declaration => !declaration.Local.IsRef,
                 ReturnStatement returned => !returned.IsRef,
                 ImplicitConversionExpression { Operator: null } or TupleLiteralExpression or CoalesceExpression or LambdaExpression or SwitchArm or InterpolatedStringHole or ObjectInitializerAssignment
@@ -252,7 +254,7 @@ internal sealed partial class UnionSpecialization
         {
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
                 && rival.ParametersList.Zip(arguments).Index().Any(each => isBound(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
-                    && !(IsText(each.Item.Second.Type) && each.Index < selected.ParametersList.Count && IsText(selected.ParametersList[each.Index].Type))
+                    && !(widens && IsText(each.Item.Second.Type) && each.Index < selected.ParametersList.Count && IsText(selected.ParametersList[each.Index].Type))
                     && (each.Index >= selected.ParametersList.Count || !ConversionRelation.IsIdentity(each.Item.First.Type, selected.ParametersList[each.Index].Type))));
         }
 

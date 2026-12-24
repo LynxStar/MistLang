@@ -340,7 +340,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static IMistType? PatternConstituent(Pattern pattern)
+    internal static IMistType? PatternConstituent(Pattern pattern)
     {
         return pattern switch
         {

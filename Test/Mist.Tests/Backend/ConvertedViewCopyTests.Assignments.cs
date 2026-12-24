@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -100,17 +101,32 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData("a number", true)]
-    [InlineData("a union", false)]
-    public void AChoiceOverAFieldOfAValueReadFromACopyKeepsTheBaseGenericForAUnion(string chosen, bool copied)
+    [InlineData("a constructor", "a number", true)]
+    [InlineData("a constructor", "a union", true)]
+    [InlineData("a constructor", "a union with unknown", true)]
+    [InlineData("a method", "a union", true)]
+    [InlineData("a method", "a union in a tuple", true)]
+    [InlineData("a method that needs the written types", "a union with unknown", false)]
+    [InlineData("a field", "a number", true)]
+    [InlineData("a field", "a union", true)]
+    [InlineData("a field", "a union with unknown", false)]
+    [InlineData("a field", "a union in a tuple", false)]
+    public void AChoiceOverAUnionReadFromACopyKeepsTheBaseGenericOnlyWhereTheCopyNeedsATypeCSharpCannotName(string handed, string chosen, bool copied)
     {
-        var derived = Chain(parent, "tuple");
-        HoldAnother(true);
-        var type = chosen == "a union" ? new UnionType([slots.Int, slots.Refinements.String]) : slots.Int;
+        var derived = Handed(handed);
+        IMistType type = chosen == "a number" ? slots.Int : new UnionType([chosen == "a union with unknown" ? UnknownType.Instance : slots.Int, slots.Refinements.String]);
         var one = HandBuiltModel.Literal(slots.Int, 1L);
-        var scrutinee = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
+        Expression scrutinee = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
+        Pattern tested = PatternFragments.Test(slots.Refinements.String);
 
-        Runs(derived, PatternFragments.Switch(scrutinee, slots.Int, PatternFragments.Arm(PatternFragments.Test(slots.Int), one), PatternFragments.Arm(PatternFragments.Any(type), one)));
+        if(chosen == "a union in a tuple")
+        {
+            var pair = new TupleType([type, slots.Int]);
+            scrutinee = new TupleLiteralExpression(HandBuiltModel.Node(), [scrutinee, one], [null, null], pair);
+            tested = new TuplePattern(HandBuiltModel.Node(), [tested, PatternFragments.Any(slots.Int)], pair, null, null);
+        }
+
+        Runs(derived, PatternFragments.Switch(scrutinee, slots.Int, PatternFragments.Arm(tested, one), PatternFragments.Arm(PatternFragments.Any(scrutinee.Type), one)));
 
         Assert.Equal(copied, Copied(parent));
     }
@@ -197,12 +213,15 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void ABaseStaysGenericWhereAnObjectMayRedeclareTheOperatorAppliedToAViewAPatternBinds(bool redeclares, bool copied)
+    [InlineData("a constructor", true, true)]
+    [InlineData("a method", true, true)]
+    [InlineData("a method that needs the written types", true, false)]
+    [InlineData("a method that needs the written types", false, true)]
+    [InlineData("a field", true, false)]
+    [InlineData("a field", false, true)]
+    public void ABaseCopiedOnlyWithTheWrittenTypesStaysGenericWhereAnObjectMayRedeclareTheOperatorAppliedToABoundView(string handed, bool redeclares, bool copied)
     {
-        var derived = Chain(parent, "tuple");
-        HoldAnother(true);
+        var derived = Handed(handed);
         var own = Named("Y", view);
         var negate = new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", box)], default) { DeclaringType = box };
         own.OperatorsList.AddRange(redeclares ? [new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", own)], default) { DeclaringType = own }] : []);
@@ -258,6 +277,30 @@ public sealed partial class ConvertedViewCopyTests
         _ = slots.Closed(parent, other);
 
         Assert.True(Copied(parent));
+    }
+
+    private ClassType Handed(string handed)
+    {
+        HoldAnother(true);
+
+        if(handed == "a constructor")
+        {
+            return Chain(parent, "tuple");
+        }
+
+        var derived = Derived(parent);
+        var element = parent.TypeParametersList[0];
+        var held = HandBuiltRefinements.Local(view, "k");
+        Runs(derived, handed == "a field"
+            ? HandBuiltRefinements.Assign(new FieldReferenceExpression(HandBuiltModel.Node(), new Field("K", element, default, default) { DeclaringType = parent }, view), held)
+            : Call(null, Method(parent, "Look", element), held));
+
+        if(handed == "a method that needs the written types")
+        {
+            Runs(derived, Call(Held(element), Calling(box, slots.Refinements.String, Accessibility.Public)));
+        }
+
+        return derived;
     }
 
     private FieldReferenceExpression Held(IMistType type)

@@ -382,6 +382,25 @@ public sealed class SelfCallRouteTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
+    public void ARestatedDefaultNamesAStaticAroundItsAbstractThroughTheTypeDeclaringIt(bool structure, bool group)
+    {
+        var around = HandBuiltModel.Class("Around");
+        var secret = Declare(around, "Secret", HandBuiltModel.Literal(slots.Int, 7L), isStatic: true);
+        var nest = new AbstractType("INest", "Probe", new Scope(around.Scope), around, null) { Modifiers = Public };
+        _ = Declare(nest, "Run", group ? Raising(secret, receiver: null) : Call(secret, [], [], []));
+        ConcreteType taking = structure ? HandBuiltModel.Struct("Taking") : HandBuiltModel.Class("Taking");
+        taking.Modifiers = Public;
+        taking.BaseAbstractTypes.Add(nest);
+        _ = Declare(taking, "Secret", HandBuiltModel.Literal(slots.Int, 3L), isStatic: true);
+
+        Assert.Contains($"return Around.Secret{(group ? "" : "()")};", Body(taking));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
     public void AStaticQualifiedInAnInheritedBodyIsPassedACopyOfTheInheritingStructsSlot(bool call, bool constructor)
     {
         var box = Box(out var capacity);

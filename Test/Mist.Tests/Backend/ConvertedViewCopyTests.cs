@@ -56,6 +56,10 @@ public sealed partial class ConvertedViewCopyTests
     [InlineData("group through a view", true)]
     [InlineData("group taking it", false)]
     [InlineData("group answering a parameter", false)]
+    [InlineData("function answering a fixed view", false)]
+    [InlineData("group answering a fixed view", false)]
+    [InlineData("function that is void", false)]
+    [InlineData("function that is a default", false)]
     public void ABaseConstructorHandedADelegateIsCopiedWhereCSharpHasNoConversionToTheClosing(string handed, bool copied)
     {
         _ = Chain(parent, handed);
@@ -671,12 +675,18 @@ public sealed partial class ConvertedViewCopyTests
             "function answering a tuple of it" => new FunctionType([], new TupleType([over, slots.Int])),
             "function taking one that takes it" => new FunctionType([new FunctionType([over], slots.Int)], slots.Int),
             "function taking it" or "group taking it" => new FunctionType([over], slots.Int),
+            "function answering a fixed view" or "group answering a fixed view" => new FunctionType([over], view),
             _ => new FunctionType([], over),
         };
     }
 
     private Expression Handed(string handed, FunctionType type)
     {
+        if(handed is "function that is void" or "function that is a default")
+        {
+            return handed == "function that is void" ? new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, type) : new DefaultExpression(HandBuiltModel.Node(), type);
+        }
+
         var tool = Generic("Tool<>");
         var own = handed is "group through a view" or "group answering a parameter" ? tool.TypeParametersList[0] : type.ReturnType;
         var method = new Method("Make", own, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))],

@@ -78,10 +78,31 @@ internal static class DynamicOperands
         return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
     }
 
+    public static bool NamesOwner(IMistType declared)
+    {
+        return TypeParameterReach.Carried(declared).Any(parameter => TypeParameterReach.Source(parameter).DeclaringMethod is null);
+    }
+
+    public static bool TakesNominal(IMistType declared)
+    {
+        using var open = TypeNameEmitter.Unsubstituted();
+        return NamesOwner(declared) && !Spells(declared);
+    }
+
     public static bool Respells(IMistType type)
     {
+        return Respells(type, TypeNameEmitter.EmitNominal);
+    }
+
+    public static bool Respells(IMistType declared, IMistType closed)
+    {
+        return Respells(closed, type => TypeNameEmitter.EmitDeclared(declared, type));
+    }
+
+    private static bool Respells(IMistType type, Func<IMistType, string> spell)
+    {
         using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
-        return rooted(TypeNameEmitter.Emit(type)) != rooted(TypeNameEmitter.EmitNominal(type));
+        return rooted(TypeNameEmitter.Emit(type)) != rooted(spell(type));
 
         static string rooted(string spelled)
         {

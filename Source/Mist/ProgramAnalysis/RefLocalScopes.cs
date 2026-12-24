@@ -29,6 +29,8 @@ internal sealed class RefLocalScopes
     private readonly int getterRead;
     private readonly bool forStores;
     private RefLocalScopes? byRefIndexes;
+    private HashSet<Expression> lentReads = [];
+    private HashSet<Expression>? storedSlots;
 
     private RefLocalScopes(bool forStores = false)
     {
@@ -68,6 +70,8 @@ internal sealed class RefLocalScopes
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
         settled.Settle(rebinds);
+        settled.lentReads = BodyWalker.DescendantsAndSelf(root).OfType<IndexExpression>().Where(LendsGetterRead)
+            .Select(index => Operands.Unwrapped(index.Index)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         return settled;
     }
 
@@ -80,6 +84,39 @@ internal sealed class RefLocalScopes
         var scopes = new RefLocalScopes(forStores: true);
         scopes.Read(body);
         return scopes;
+    }
+
+    /// <summary>
+    /// The class slot reads that a stored ref struct of <paramref name="root"/> outlives the block of. The analysis
+    /// lets them last as long as the object does, so the backend has to write each one as storage that does.
+    /// </summary>
+    public static IReadOnlySet<Expression> StoredSlots(object root)
+    {
+        var slots = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var scopes = new RefLocalScopes(forStores: true) { storedSlots = slots };
+        scopes.Read(root);
+        var outlives = false;
+        foreach(var (target, value) in BodyWalker.DescendantsAndSelf(root).SelectMany(Stores))
+        {
+            outlives |= scopes.OutlivesValue(target, value);
+        }
+
+        return outlives ? slots : new HashSet<Expression>();
+    }
+
+    private static IEnumerable<(Expression Target, Expression Value)> Stores(object node)
+    {
+        return node switch
+        {
+            AssignmentExpression { IsCoalescing: false } assignment => [(assignment.Target, assignment.Value)],
+            CompoundAssignmentExpression compound => Stores(CompoundAssignments.LongForm(compound)),
+            _ => Exchanges.Stores(node),
+        };
+    }
+
+    public bool LendsRead(Expression read)
+    {
+        return lentReads.Contains(read);
     }
 
     public bool OutlivesValue(Expression target, Expression value)
@@ -280,6 +317,16 @@ internal sealed class RefLocalScopes
             && ReferenceReceivers.IsGetterRead(index.Index, type);
     }
 
+    private static Expression? LentSlot(IndexExpression index)
+    {
+        return LendsGetterRead(index) ? ReferenceReceivers.ClassSlot(index.Index, index.ParameterType!) : null;
+    }
+
+    private int SlotDepth(Expression argument, Expression slot)
+    {
+        return storedSlots?.Add(slot) is null ? 0 : evaluations.GetValueOrDefault(argument);
+    }
+
     private int GetterDepth(Expression read)
     {
         return Operands.Unwrapped(read) switch
@@ -311,7 +358,7 @@ internal sealed class RefLocalScopes
 
     /// <summary>
     /// C# lets what a getter returns outlive the block and ends every other value with it. The emitter writes some getter
-    /// reads as such a value, such as a dependent parameter read through an abstract, and nothing here tells them apart.
+    /// reads as such a value, such as an enum variant it inlines, and nothing here tells them apart.
     /// So every getter read lasts no longer than what the getter was given, nor than <see cref="getterRead"/>: the depth
     /// <see cref="receiverBound"/> gives the whole source, where a struct's ref-returning member lends for as long as its
     /// receiver lives and a class's indexer lends forever.
@@ -320,6 +367,11 @@ internal sealed class RefLocalScopes
     {
         if(receiverBound is null)
         {
+            if(forStores && LentSlot(index) is { } slot)
+            {
+                return SlotDepth(index.Index, slot);
+            }
+
             return !forStores && LendsGetterRead(index) ? GetterDepth(index.Index) : LentDepth([index.Index], index.Indexer?.ParametersList);
         }
 

@@ -103,6 +103,7 @@ public sealed partial class UnknownClosingCopyTests
     public void ATypeACopiedMethodCreatesIsCopiedWhereItsParameterIsBoundedByAViewClosing(string element, bool copied)
     {
         Sighted("parameter", hasBody: false);
+        sight.MethodsList.Clear();
         var holder = Generic("Holder<>");
         var held = new TypeParameter("S", 1, holder.Scope, holder);
         held.ConstraintsList.Add(new TypeConstraint(slots.Closed(sight, holder.TypeParametersList[0])));
@@ -110,6 +111,7 @@ public sealed partial class UnknownClosingCopyTests
         var via = Bounded(Conformer(answers: false, Named(element)), Named(element));
         var created = slots.Closed(holder, via.TypeParametersList[1], via.TypeParametersList[0]);
         via.Body!.Statements = [HandBuiltRefinements.Evaluate(new NewExpression(HandBuiltModel.Node(), created, [], null, [], null))];
+        slots.Refinements.Built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit { SourcePath = "hand-built.mist", Types = { via.DeclaringType! } });
 
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
 

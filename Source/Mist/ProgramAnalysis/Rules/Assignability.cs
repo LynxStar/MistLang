@@ -31,7 +31,7 @@ internal static class Assignability
 
         return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
             && Judge(target.From, target.To, interner) == diagnostic
-            && WidensRefinement(target.Value ?? new ElementReadExpression(target.About[0].Node, target.From), target.To, interner)
+            && WidensRefinement(target.Value ?? new ElementReadExpression(target.At!, target.From), target.To, interner)
                 ? null
                 : diagnostic;
     }

@@ -188,12 +188,18 @@ internal static class TypeSlots
     /// <paramref name="type"/>, written in the abstract <paramref name="closing"/> names, with every slot in it closed as
     /// <paramref name="conformer"/> fills it. Unlike <see cref="Closing"/> it closes a slot that has type parameters, at any depth.
     /// </summary>
-    public static IMistType Applied(IMistType type, IMistType closing, ConcreteType conformer)
+    public static IMistType Applied(IMistType type, IMistType closing, IMistType conformer)
     {
-        var self = new TypeParameter("Self", 0, conformer.Scope, conformer);
+        var definition = (MemberType)((conformer as ConstructedType)?.Definition ?? conformer);
+        var self = new TypeParameter("Self", 0, definition.Scope, definition);
         self.ConstraintsList.Add(new TypeConstraint(closing));
         var projected = TypeSubstitution.Empty.WithAssociatedTypes(self, interner: null).Apply(type, interner: null);
         return TypeSubstitution.ForParameters([self], [conformer]).Apply(projected, interner: null);
+    }
+
+    public static bool IsApplied(IMistType type)
+    {
+        return type is ConstructedType { Definition: TypeSlot };
     }
 
     public static TypeConstraint? BoundConstraint(TypeSlot slot)

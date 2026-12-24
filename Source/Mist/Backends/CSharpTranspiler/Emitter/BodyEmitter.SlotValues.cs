@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
 
     private static IDisposable EntrySubject(IMistType constituent, UnionType union)
     {
-        return new PatternSubject(patternSubject, constituent, copiedOptional: false,
+        return UnionStorage.AsksObject(union, constituent) ? Subject(UnknownType.Instance) : new PatternSubject(patternSubject, constituent, copiedOptional: false,
             UnionCarrierEmitter.AnswersForEveryEntry(union, constituent) ? union : null);
     }
 
@@ -166,8 +166,8 @@ internal static partial class BodyEmitter
         {
             var argument = WitnessArgument(constructed, parameter);
             values.Add(receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && ClosingWitnesses.IsWitnessed(carried)
-                ? $"{receiver}.{ClosingWitnesses.Name(carried)}"
-                : Witness(argument, diagnostics, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
+                ? ClosingWitnesses.Passed($"{receiver}.{ClosingWitnesses.Name(carried)}", carried, parameter)
+                : Witness(argument, diagnostics, slot: parameter, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
         }
 
         return values;
@@ -264,11 +264,11 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
             hidden.Add(Witness(argument, diagnostics, captured => invocation.Captures.Contains(captured.Capture)
                 ? null
-                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture)));
+                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -329,9 +329,9 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
-            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture)));
+            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;

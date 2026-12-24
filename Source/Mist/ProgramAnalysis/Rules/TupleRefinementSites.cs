@@ -28,14 +28,7 @@ internal sealed record TupleRefinementSites(
             .Concat(context.Types.SelectMany(type => ValueTargets.Declared(type, interner)))
             .Concat(context.Extensions.SelectMany(ValueTargets.Getters));
 
-        var conversions = context.Nodes.SelectMany(node => (IEnumerable<(Expression? Value, IMistType To)>)(node switch
-        {
-            CastExpression cast when CastAnalyzer.Converts(context, cast) => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
-            AsExpression { Kind: AsConversionKind.Widening } converted => [(converted.Operand, converted.TargetType)],
-            ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
-            ResultConstructionExpression { Payload: { } payload } result when ResultTypes.Of(result.Type) is { } cases => [(payload, cases.PayloadType(result.Case))],
-            _ => [],
-        }));
+        var conversions = context.Nodes.SelectMany(node => Converted(context, node));
 
         var deconstructed = context.Nodes.OfType<TupleDeconstructionStatement>()
             .Where(deconstruction => deconstruction.Initializer is TupleLiteralExpression literal && literal.Elements.Count == deconstruction.Targets.Count)
@@ -57,6 +50,38 @@ internal sealed record TupleRefinementSites(
                 .Concat(context.Nodes.SelectMany(node => Read(node, interner)))
                 .SelectMany(site => Elements(site.Value, site.To, interner).Select(part => (site.At, Part: part)))
                 .ToLookup(site => site.At, site => site.Part, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance));
+    }
+
+    public static IEnumerable<(Expression? Value, IMistType To)> Converted(AnalysisContext context, object node)
+    {
+        return node switch
+        {
+            CastExpression cast when CastAnalyzer.Converts(context, cast) => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
+            AsExpression { Kind: AsConversionKind.Widening } converted => [(converted.Operand, converted.TargetType)],
+            ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
+            ResultConstructionExpression { Payload: { } payload } result when ResultTypes.Of(result.Type) is { } cases => [(payload, cases.PayloadType(result.Case))],
+            _ => [],
+        };
+    }
+
+    public static IEnumerable<(Expression Value, IMistType Target, IReadOnlyList<IMistType> Tuples)> Ambiguous(
+        Expression value, IMistType target, TypeInterner interner, bool byBase = false)
+    {
+        var (entering, slot) = Present(value, target, interner);
+        return TupleEntry.Rivals(entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
+            : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner, byBase));
+    }
+
+    /// <summary>
+    /// Whether each part of a value enters its slot by itself. C# converts an <c>int</c> to neither constituent of
+    /// <c>float | decimal</c>, though both take one, so such a part needs another type before it can enter.
+    /// </summary>
+    public static bool Enters(Expression value, IMistType target, TypeInterner? interner)
+    {
+        var (entering, slot) = Present(value, target, interner);
+        return TupleEntry.Elements(entering, slot) is { Count: > 0 } parts
+            ? parts.All(part => Enters(part.Element, part.Slot, interner))
+            : ConversionClassifier.Normalized(slot, interner) is not UnionType union || PlainConstituent.EntersAlone(entering, union);
     }
 
     public bool Judges(Expression element)
@@ -134,7 +159,7 @@ internal sealed record TupleRefinementSites(
         return new MemberAccessExpression(tuple.Node, tuple, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType ?? tuple.Type, []));
     }
 
-    private static (Expression Value, IMistType Slot) Present(Expression value, IMistType target, TypeInterner interner)
+    private static (Expression Value, IMistType Slot) Present(Expression value, IMistType target, TypeInterner? interner)
     {
         var slot = ConversionClassifier.Normalized(target, interner);
         var wanted = OptionalUnion.InnerType(slot);

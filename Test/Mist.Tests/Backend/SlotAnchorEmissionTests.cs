@@ -123,7 +123,7 @@ public sealed class SlotAnchorEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ATestHoldingAnUnknownArgumentBindsACopyOfTheStructsOwnType(bool conjoined)
+    public void ATestHoldingAnUnknownArgumentBindsAReencodedCopyOfWhatItAsked(bool conjoined)
     {
         var grid = Grid(out var slot, "T");
         var asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
@@ -137,8 +137,23 @@ public sealed class SlotAnchorEmissionTests
 
         var emitted = Asked(pattern);
 
-        Assert.Matches(@"^\(x is Probe\.Gridǀ<object> (__e\d+) && \(\1\.ǀAs<Anchor_Integral_Min_Max>\(\) is var ", emitted);
-        Assert.DoesNotContain("(dynamic)", emitted);
+        Assert.Matches(@"^\(x is object (__e\d+)( and var (__e\d+))? && MistǀUnknownClosing\.Is\(\1, typeof\(Probe\.Grid<object, MistǀUnknownClosing\.AnyIntegral>\)\)"
+            + @" && \(\(dynamic\)(__e\d+)\)\.ǀAs<Anchor_Integral_Min_Max>\(\) is var c\)$", emitted);
+    }
+
+    [Fact]
+    public void ABindingTestedAgainstALiteralSlotOfAValueHeldAsUnknownFollowsOnlyBooleanTests()
+    {
+        var grid = Grid(out var slot, "T");
+        var held = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        var asked = slots.Closed(grid, UnknownType.Instance, slots.Literal(3));
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Matches(
+            @"is object (__e\d+) && MistǀUnknownClosing\.Is\(\1, [^&]*\) && \(bool\)\(\(\(dynamic\)\1\)\.__M == 3\) && \(\(dynamic\)\1\)\.ǀAs<Const_3>\(\) is var d\)$",
+            PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(held, "o"),
+                new TypeTestPattern(HandBuiltModel.Node(), asked, new LocalVariable("d", asked)), slots.Refinements.Bool)));
     }
 
     [Fact]

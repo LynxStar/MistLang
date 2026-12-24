@@ -27,19 +27,21 @@ internal static class StructConversionEmitter
         // type parameters. The ancestor is named as it was inherited rather than by its definition,
         // which is the difference between `Container<T>` and a bare `Container`.
         var derivedName = TypeEmitter.EmitTypeName(derived);
-        var ancestorName = TypeNameEmitter.Emit(ancestor.Reference);
 
-        writer.WriteLine($"public static implicit operator {ancestorName}({derivedName} value)");
-        using(writer.Block())
+        foreach(var ancestorName in new[] { TypeNameEmitter.EmitNamed(ancestor.Reference), TypeNameEmitter.EmitNominal(ancestor.Reference) }.Distinct(StringComparer.Ordinal))
         {
-            using var operand = SlotReach.OfConverted(derived, "value");
-            var arguments = BodyEmitter.SlotValues(ancestor.Reference, diagnostics, "value");
-            arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value") ?? []);
-            arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value"));
-            arguments.AddRange(members.Select(member => $"value.{IdentifierSpelling.Of(member.Carried)}"));
-            arguments.Add("default");
+            writer.WriteLine($"public static implicit operator {ancestorName}({derivedName} value)");
+            using(writer.Block())
+            {
+                using var operand = SlotReach.OfConverted(derived, "value");
+                var arguments = BodyEmitter.SlotValues(ancestor.Reference, diagnostics, "value");
+                arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value") ?? []);
+                arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value"));
+                arguments.AddRange(members.Select(member => $"value.{IdentifierSpelling.Of(member.Carried)}"));
+                arguments.Add(members.Any(member => member.TypeName.TrimEnd('?') == TypeNameEmitter.Dynamic) ? $"default({StructAncestorFactory.MarkerType})" : "default");
 
-            writer.WriteLine($"return {ancestorName}.{factory}({string.Join(", ", arguments)});");
+                writer.WriteLine($"return {ancestorName}.{factory}({string.Join(", ", arguments)});");
+            }
         }
     }
 }

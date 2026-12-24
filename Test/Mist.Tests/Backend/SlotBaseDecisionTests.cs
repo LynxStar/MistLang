@@ -407,6 +407,24 @@ public sealed class SlotBaseDecisionTests
     }
 
     [Fact]
+    public void AValueEntersAnAncestorClosedWithAViewThroughItsConversionAndAnyOtherAncestorAsItIs()
+    {
+        var root = HandBuiltModel.Struct("Root<>");
+        root.TypeParametersList.Add(new TypeParameter("T", 0, root.Scope, root));
+        var bag = HandBuiltModel.Class("Bag<>");
+        bag.TypeParametersList.Add(new TypeParameter("T", 0, bag.Scope, bag));
+        var low = HandBuiltModel.Struct("Low");
+        var view = slots.Closed(root, slots.Closed(bag, UnknownType.Instance));
+        low.BaseType = view;
+        var known = HandBuiltModel.Struct("Known");
+        known.BaseType = slots.Closed(root, slots.Int);
+
+        Assert.Equal(("((Probe.Root<dynamic>)(", "))"), BodyEmitter.EnteringBase(low, view));
+        Assert.Null(BodyEmitter.EnteringBase(view, view));
+        Assert.Null(BodyEmitter.EnteringBase(known, slots.Closed(root, slots.Int)));
+    }
+
+    [Fact]
     public void AncestorsOfOneNameInDifferentNamespacesTakeDistinctStructConversions()
     {
         var first = (StructType)HandBuiltSlots.Generic(new StructType("S<>", "NA", new Scope(null), null, null), "N", slots.Int);

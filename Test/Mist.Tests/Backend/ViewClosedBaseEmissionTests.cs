@@ -105,6 +105,27 @@ public sealed class ViewClosedBaseEmissionTests
         Assert.DoesNotContain("dynamic", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "Probe.Root<dynamic>", "Probe.Root<Probe.Bag<object>>")]
+    [InlineData(false, "Probe.Root<int>")]
+    public void AStructConvertsToEachNameItsBaseIsSpelledWithAndNeverToDynamic(bool unknown, params string[] targets)
+    {
+        var root = HandBuiltModel.Struct("Root<>");
+        root.TypeParametersList.Add(new TypeParameter("T", 0, root.Scope, root));
+        root.FieldsList.Add(new Field("Kept", root.TypeParametersList[0], default, Public) { DeclaringType = root });
+        var low = HandBuiltModel.Struct("Low");
+        var closed = new ConstructedType(root, [unknown ? View() : built.Type("Int32")]);
+        low.BaseType = closed;
+        var writer = new CSharpWriter();
+
+        StructConversionEmitter.Emit(low, Assert.Single(StructFlattener.CollectAncestors(low)), writer, new DiagnosticBag());
+
+        var lines = writer.ToString().Split('\n').Select(line => line.Trim()).ToList();
+        Assert.Equal(targets.Select(target => $"public static implicit operator {target}(Low value)"), lines.Where(line => line.StartsWith("public", StringComparison.Ordinal)));
+        Assert.All(lines.Where(line => line.StartsWith("return", StringComparison.Ordinal)),
+            line => Assert.EndsWith(unknown ? $"(value.Kept, default({StructAncestorFactory.MarkerType}));" : "(value.Kept, default);", line, StringComparison.Ordinal));
+    }
+
     private Method Take(MemberType owner, bool hasBody)
     {
         return new Method("Take", built.Type("Int32"), [new Parameter("k", owner.TypeParametersList[0])], Public) { DeclaringType = owner, Body = hasBody ? HandBuiltModel.Block() : null };

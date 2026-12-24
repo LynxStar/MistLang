@@ -286,6 +286,38 @@ public sealed class UnknownLocationRelayTests
         Assert.Contains($"{{ item.Value = {held}.Value; }}", written, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("a deriving class", "Go", 1, true)]
+    [InlineData("a deriving class", "Other", 1, false)]
+    [InlineData("a deriving class", "Go", 2, false)]
+    [InlineData("an unrelated class", "Go", 1, false)]
+    [InlineData("the viewed class", "Go", 1, false)]
+    public void ACallAnOverloadOfADerivingClassCouldAnswerNamesTheMemberItSelects(string declaring, string name, int taken, bool relayed)
+    {
+        var box = Box(out _, out _);
+        var go = Taking(box, "Go", UnknownType.Instance);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = View(box);
+        var rival = declaring switch
+        {
+            "a deriving class" => derived,
+            "the viewed class" => box,
+            _ => shape.Fragment.Class("Other"),
+        };
+        _ = Taking(rival, name, [.. Enumerable.Repeat(shape.Integer, taken)]);
+        var bounded = DeclarationFragments.Parameter(derived, derived.Scope, "K");
+        bounded.ConstraintsList.Add(new TypeConstraint(View(box)));
+        var calls = new[] { View(box), (IMistType)bounded }.Select(receiver => Call(receiver, go, [HandBuiltModel.Literal(shape.Integer, 5L)])).ToList();
+        using var relays = UnknownLocationRelays.Enter(calls, [box, derived, rival]);
+
+        var written = calls.ConvertAll(call => BodyEmitter.Render(call, new DiagnosticBag()));
+        var called = UnknownLocationRelays.Of(calls[0])?.Name;
+
+        Assert.Equal(relayed, called is not null);
+        Assert.All(written, call => Assert.Equal($"view.{called ?? "Go"}(5)", call));
+        Assert.Equal(relayed ? $"public {TypeNameEmitter.Emit(shape.Integer)} {called}(object item0) => this.Go(item0);" : "", Emit(box));
+    }
+
     private string Carrier()
     {
         var writer = new CSharpWriter();
@@ -330,6 +362,13 @@ public sealed class UnknownLocationRelayTests
     private static LocalReferenceExpression Local(string name, IMistType type)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, type));
+    }
+
+    private Method Taking(ClassType declaring, string name, params IMistType[] types)
+    {
+        var method = DeclarationFragments.Method(declaring, name, shape.Integer);
+        method.ParametersList.AddRange(types.Select((type, i) => new Parameter($"item{i}", type)));
+        return method;
     }
 
     private InvocationExpression Call(IMistType receiver, Method method)

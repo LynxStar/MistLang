@@ -21,6 +21,8 @@ internal sealed class AsyncLentLocations
     private readonly HashSet<LocalVariable> lenders = [];
     private readonly HashSet<Parameter> incoming = [];
     private readonly HashSet<Parameter> ownedParameters = [];
+    private readonly HashSet<LocalVariable> boundVariables = [];
+    private readonly HashSet<LocalVariable> ownedBoundVariables = [];
     private readonly Dictionary<LocalVariable, Expression> patternSources = [];
     private readonly Dictionary<LocalVariable, Expression> loanSources = [];
 
@@ -167,6 +169,9 @@ internal sealed class AsyncLentLocations
                 case SwitchExpression test:
                     registerPatterns(test.Scrutinee, test.Arms.SelectMany(arm => BodyEmitter.WholeBindings(arm.Pattern)));
                     break;
+                case LambdaExpression or ForEachStatement:
+                    locations.boundVariables.UnionWith(CapturedReceivers.Bindings(node).Where(variable => !variable.IsRef));
+                    break;
             }
         }
 
@@ -177,7 +182,7 @@ internal sealed class AsyncLentLocations
                 case InvocationExpression call:
                     locations.RegisterCall(QualifiedCall.Callee(call), call.Arguments,
                         call.Receiver is MemberAccessExpression { IsConditional: true } ? null : Operands.ReceiverOf(call), call.ParameterTypes);
-                    if(AsyncSlotReceiver.RunsWritingDefault(call))
+                    if(AsyncSlotReceiver.RunsWritingAnswer(call))
                     {
                         locations.RegisterConstrainedReceiver(Operands.ReceiverOf(call)!);
                     }
@@ -431,6 +436,10 @@ internal sealed class AsyncLentLocations
         {
             _ = ownedParameters.Add(parameter);
         }
+        else if(Lender(receiver) is { } local && boundVariables.Contains(local))
+        {
+            _ = ownedBoundVariables.Add(local);
+        }
         else
         {
             RegisterReceiver(receiver);
@@ -449,7 +458,12 @@ internal sealed class AsyncLentLocations
 
     public bool Contains(LocalVariable local)
     {
-        return local.Parameter is { } parameter ? incoming.Contains(parameter) || OwnsCell(parameter) : lenders.Contains(local);
+        return local.Parameter is { } parameter ? incoming.Contains(parameter) || OwnsCell(parameter) : lenders.Contains(local) || OwnsBoundCell(local);
+    }
+
+    public bool OwnsBoundCell(LocalVariable variable)
+    {
+        return ownedBoundVariables.Contains(variable) && CapturedReceivers.Box(variable) is null;
     }
 
     public bool OwnsCell(Parameter parameter)

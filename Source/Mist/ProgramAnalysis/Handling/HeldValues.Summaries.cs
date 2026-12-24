@@ -23,6 +23,7 @@ internal sealed partial class HeldValues
 {
     private const int DepthFollowed = 32;
     private const int StatesFollowed = 256;
+    private const int SureFollowed = 16;
 
     private static readonly LocalVariable Pending = new("", ErrorType.Instance);
     private static readonly Holdings Awaited = Holdings.Empty.Add(Pending, Held.Nothing);
@@ -39,20 +40,24 @@ internal sealed partial class HeldValues
     private int round;
     private int depth;
     private int extraStates;
+    private int sureStates;
+    private int sureVariants;
 
     private void SolveInRounds(FlowGraph graph)
     {
-        var settled = judged;
+        var (settled, settledSurely) = (judged, judgedSurely);
         Body? outermostBody;
 
         do
         {
             isSettling = isAwaited && !grew;
             (grew, isAwaited, isLive) = (false, false, true);
-            judged = new Reads(settled);
+            (judged, judgedSurely) = (new Reads(settled), new Reads(settledSurely));
+            ranSurely.Clear();
             starts.Clear();
             enteredThisRound.ForEach(call => entering.Remove(call));
             enteredThisRound.Clear();
+            ranKept.Clear();
             round++;
             outermostBody = Solve(graph, entered, Leave);
             SolveDeferred();
@@ -107,7 +112,7 @@ internal sealed partial class HeldValues
         var isWhole = calls.Exists(called => called.RunsOnInstance && called.Receiver is null)
             || inside.Exists(node => (node is ThisExpression && !receivers.Contains(node)) || node is BackingFieldReferenceExpression or FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false });
 
-        reachOf[function] = new Reach(names, own, calls.Select(called => called.LocalFunction).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance), isWhole ? null : [.. places.Select(PlaceOf)]);
+        reachOf[function] = new Reach(names, own, calls.Select(called => called.LocalFunction).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance), isWhole ? null : [.. places.Select(PlaceOf)], [.. inside.SelectMany(LocalsWrittenAt).Where(name => !own.Contains(name))]);
     }
 
     private Holdings SeenBy(object function, Holdings entry)
@@ -144,7 +149,7 @@ internal sealed partial class HeldValues
         }
 
         return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver)
-            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name) : names.Contains(NameOf(local)))));
+            && !(local is FieldSlot place ? isWhole || place.Name is Unsure || places.Contains(place.Name.TrimEnd(OfSure)) : names.Contains(NameOf(local)))));
 
         IEnumerable<object> heldBy(object name)
         {
@@ -173,14 +178,21 @@ internal sealed partial class HeldValues
             return new Outcome(state, null);
         }
 
-        if(!isRunningOthers)
+        if(!isRunningOthers && !isSure)
         {
             grew |= followedRuns.Add(function) && starts.ContainsKey(function);
         }
 
-        var isLiveRun = isLive && !isRunningOthers && (run is not null || function is AsyncBlockExpression);
+        var isLiveRun = isLive && !isRunningOthers && (run is not null || isSure || function is AsyncBlockExpression);
+        var asked = new FunctionRun(function, isLiveRun, isRunningOthers, run, isSure);
+        entry = Known(WithoutRenewed(function, entry));
 
-        if(SolvedBy(new FunctionRun(function, isLiveRun, isRunningOthers, run), Known(entry)) is not { } summary)
+        if(isSure && sureStates == RunsFollowed && !solvedFrom.ContainsKey((asked, entry)))
+        {
+            return new Outcome(MadeUnsure(state), null);
+        }
+
+        if(SolvedBy(asked, entry) is not { } summary)
         {
             return new Outcome(Awaited, null);
         }
@@ -195,15 +207,19 @@ internal sealed partial class HeldValues
             }
         }
 
-        foreach(var (local, held) in summary.Exit ?? Holdings.Empty)
+        var before = state;
+        state = WithoutLeft(state);
+
+        foreach(var (local, held) in (summary.Exit ?? Holdings.Empty).OrderBy(entry => IsBeside(entry.Key)))
         {
             state = ReferenceEquals(local, HandedOver) ? LetGoOf(state, held)
+                : IsBeside(local) ? state.SetItem(local, BroughtSurely(called, before, held))
                 : HeldBy(state, local).SetEquals(held) ? local is FieldSlot ? state.SetItem(local, held) : state
                 : local is FieldSlot ? state.SetItem(local, Brought(called, held))
                 : Set(state, local, Brought(called, held), mayKeep: false);
         }
 
-        return new Outcome(state, Brought(called, summary.Returned));
+        return new Outcome(IsUnsure(summary.Entry) ? MadeUnsure(state) : state, Brought(called, summary.Returned));
     }
 
     private ImmutableHashSet<Held> Brought(CalledMember called, ImmutableHashSet<Held> held)
@@ -251,13 +267,13 @@ internal sealed partial class HeldValues
             return;
         }
 
-        var outer = (here, isLive, isRunningOthers, isUnfollowed);
-        (here, isLive, isRunningOthers, isUnfollowed) = (summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers, false);
+        var outer = (here, isLive, isRunningOthers, isUnfollowed, isSure);
+        (here, isLive, isRunningOthers, isUnfollowed, isSure) = (summary.Of.Run, summary.Of.IsLive, summary.Of.IsRunningOthers, false, summary.Of.IsSure);
         (summary.Round, summary.IsRunning) = (round, true);
         depth++;
         summary.Body = Solve(written[summary.Of.Function], summary.Entry, solution => Settle(summary, solution));
         depth--;
-        (here, isLive, isRunningOthers, isUnfollowed) = outer;
+        (here, isLive, isRunningOthers, isUnfollowed, isSure) = outer;
     }
 
     private void Settle(Summary summary, FlowSolution<Holdings> solution)
@@ -267,7 +283,7 @@ internal sealed partial class HeldValues
         if(!IsAwaited(exit))
         {
             var own = reachOf[summary.Of.Function].Own;
-            exit = exit.RemoveRange(exit.Keys.Where(local => local is FunctionSlot || (IsValue(local) && own.Contains(Named(local)))));
+            exit = exit.RemoveRange(exit.Keys.Where(local => local is FunctionSlot or LeftSlot || ((IsValue(local) || local is SureSlot) && own.Contains(NameOf(local)))));
             var joined = summary.Exit is { } known ? Join(known, exit) : exit;
             var returned = summary.Returned.Union(ReturnedFrom(summary.Of.Function));
 
@@ -313,17 +329,43 @@ internal sealed partial class HeldValues
     {
         var known = summaries.TryGetValue(run, out var found) ? found : summaries[run] = [];
 
-        if(known.Count == 0 || (known.Count < RunsFollowed && extraStates < StatesFollowed))
+        if(run.IsSure)
         {
-            extraStates += known.Count == 0 ? 0 : 1;
-            known.Add(new Summary(run, entry));
+            sureStates++;
+            known.Add(new Summary(run, entry, entry));
             return known[^1];
         }
 
-        var joined = Join(known[^1].Entry, entry);
-        grew |= !Same(known[^1].Entry, joined);
-        known[^1].Entry = joined;
-        return known[^1];
+        var bare = Known(Bare(entry));
+
+        if(known.Exists(solved => ReferenceEquals(solved.Bare, bare)))
+        {
+            entry = sureVariants < SureFollowed ? entry : Known(MadeUnsure(bare));
+
+            if(known.Find(solved => ReferenceEquals(solved.Entry, entry)) is { } alike)
+            {
+                return alike;
+            }
+
+            sureVariants++;
+            known.Add(new Summary(run, entry, bare) { IsVariant = true });
+            return known[^1];
+        }
+
+        var distinct = known.Count(solved => !solved.IsVariant);
+
+        if(distinct == 0 || (distinct < RunsFollowed && extraStates < StatesFollowed))
+        {
+            extraStates += distinct == 0 ? 0 : 1;
+            known.Add(new Summary(run, entry, bare));
+            return known[^1];
+        }
+
+        var last = known.FindLast(solved => !solved.IsVariant)!;
+        var joined = MadeUnsure(Join(last.Bare, bare));
+        grew |= !Same(last.Entry, joined);
+        (last.Entry, last.Bare) = (joined, Known(Bare(joined)));
+        return last;
     }
 
     private sealed class SameHoldings : IEqualityComparer<Holdings>
@@ -339,17 +381,21 @@ internal sealed partial class HeldValues
         }
     }
 
-    private sealed record FunctionRun(object Function, bool IsLive, bool IsRunningOthers, RunAt? Run);
+    private sealed record FunctionRun(object Function, bool IsLive, bool IsRunningOthers, RunAt? Run, bool IsSure = false);
 
-    private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places);
+    private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places, HashSet<object> Written);
 
     private sealed record Leaving(Moves Moves, ImmutableHashSet<Held> LetGo);
 
-    private sealed class Summary(FunctionRun of, Holdings entry)
+    private sealed class Summary(FunctionRun of, Holdings entry, Holdings bare)
     {
         public FunctionRun Of { get; } = of;
 
         public Holdings Entry { get; set; } = entry;
+
+        public Holdings Bare { get; set; } = bare;
+
+        public bool IsVariant { get; init; }
 
         public Holdings? Exit { get; set; }
 

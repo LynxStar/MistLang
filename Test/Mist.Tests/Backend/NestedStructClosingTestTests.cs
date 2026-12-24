@@ -95,6 +95,25 @@ public sealed class NestedStructClosingTestTests
     }
 
     [Fact]
+    public void ATupleHoldingAStructWhoseSlotIsNotALiteralAsksTheObjectForItsOwnType()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var open = new TupleType([slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.Outer\.Ring<MistǀUnknownClosing\.AnyIntegral>, MistǀUnknownClosing\.Exactly<int>>\)\)"
+            + @" \? \(\(Probe\.Outer\.Ring<Anchor_Integral_Min_Max>, int\)\?\)\(.*Ringǀ\).*\1\)\[0\]\)\.ǀAs<Anchor_Integral_Min_Max>\(\), .*\1\)\[1\]\)\) : null\) is ";
+
+        Assert.Matches(asks + @"\(Probe\.Outer\.Ring<Anchor_Integral_Min_Max>, int\)", Emit(Elements(open), UnknownType.Instance));
+        Assert.Matches(@"!\(.*" + asks, Emit(new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Elements(open)), UnknownType.Instance));
+        Assert.Matches(asks + @"\{ \} t", Emit(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), UnknownType.Instance));
+        Assert.Matches(asks + @"\{ \} __as\d+", PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), open, AsConversionKind.Narrowing, null, open)));
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int])), UnknownType.Instance), StringComparison.Ordinal);
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(open), open), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {
         var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
@@ -132,6 +151,11 @@ public sealed class NestedStructClosingTestTests
     private StructType Ring(Scope scope, MistType? outer)
     {
         return (StructType)HandBuiltSlots.Generic(new StructType("Ring<>", "Probe", scope, outer, null), "N", slots.Int);
+    }
+
+    private static TuplePattern Elements(TupleType tested)
+    {
+        return new TuplePattern(HandBuiltModel.Node(), [.. tested.ElementTypes.Select(element => new TypeTestPattern(HandBuiltModel.Node(), element, null))], tested, tested, binding: null);
     }
 
     private ConjunctionPattern Conjoined(StructType ring, Field read, IMistType? constituent)

@@ -2598,7 +2598,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
+        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics) || EmitOpenedTupleTest(typeTest, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
             || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {

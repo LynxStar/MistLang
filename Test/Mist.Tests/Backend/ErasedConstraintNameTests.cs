@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -59,6 +61,58 @@ public sealed class ErasedConstraintNameTests
     }
 
     [Theory]
+    [InlineData(3, true, true)]
+    [InlineData(3, false, true)]
+    [InlineData(2, true, false)]
+    [InlineData(null, true, false)]
+    public void ASlotApartOnlyInArrayLength_IsRenamedWhereACallReachesBoth(int? length, bool throughParameter, bool renamed)
+    {
+        var chosen = Go("IA", Sized(2));
+        var rival = Go("IB", length is { } own ? Sized(own) : built.Type("Int32"));
+        Call(chosen, throughParameter ? Bounded(chosen, rival) : Holding(chosen, rival));
+
+        using var names = OverloadNames.Enter(built.Model);
+
+        Assert.Equal(renamed ? "Go\u01C0int_a3_z\u01C0Probe_dIB" : null, OverloadNames.Of(rival));
+        Assert.Null(OverloadNames.Of(chosen));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void ASlotCSharpTellsApartByAClassBesideAnArray_KeepsItsName(bool structure, bool choosesArray, bool renamed)
+    {
+        IMistType type = structure ? Declare(new StructType("View", "Probe", new Scope(null), null, null)) : word;
+        var chosen = Go("IA", choosesArray ? Sized(2) : type);
+        var rival = Go("IB", choosesArray ? type : Sized(2));
+        Call(chosen, Bounded(chosen, rival));
+
+        using var names = OverloadNames.Enter(built.Model);
+
+        Assert.Equal(renamed, OverloadNames.Of(rival) is not null || OverloadNames.Of(chosen) is not null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyForOneType_ReachesARenamedSlotThroughThatTypesOwnAnswer(bool structure)
+    {
+        var slot = Go("IA", Sized(2));
+        ConcreteType type = structure ? Declare(new StructType("Own", "Probe", new Scope(null), null, null)) : word;
+        type.BaseAbstractTypes.Add(slot.DeclaringType!);
+        _ = DeclarationFragments.Method(type, "Go", text, Sized(2));
+        var parameter = Bounded(slot);
+
+        using var names = OverloadNames.Enter([], rechosen: [slot]);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [type]));
+
+        Assert.Equal(structure ? "Go" : null, QualifiedCall.Name(parameter, slot));
+        Assert.Same(structure ? null : slot.DeclaringType, QualifiedCall.Through(parameter, slot));
+    }
+
+    [Theory]
     [InlineData(true, "Take\u01C0U\u01C0Probe_dIB")]
     [InlineData(false, "Take")]
     public void AQualifiedMemberImplementsTheSlotByTheNameItIsEmittedUnder(bool renamed, string expected)
@@ -96,6 +150,16 @@ public sealed class ErasedConstraintNameTests
         var type = Declare(new AbstractType("IBoth", "Probe", new Scope(null), null, null));
         type.BaseAbstractTypes.AddRange(slots.Select(slot => slot.DeclaringType!));
         return type;
+    }
+
+    private Method Go(string owner, IMistType parameter)
+    {
+        return DeclarationFragments.Method(Declare(new AbstractType(owner, "Probe", new Scope(null), null, null)), "Go", text, parameter);
+    }
+
+    private IMistType Sized(long length)
+    {
+        return SizedSequenceTypes.ArrayOf(built.Type("Int32"), length);
     }
 
     private Method Take(string owner, TypeParameterConstraintKind? constraint)

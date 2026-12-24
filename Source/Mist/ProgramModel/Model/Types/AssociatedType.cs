@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -15,21 +16,66 @@ internal sealed class AssociatedType(
 
     public IReadOnlyList<IMistType> Arguments { get; } = arguments;
 
+    /// <summary>
+    /// One type fills the slot at every closing the receiver reaches it through, so the constraints of the others follow
+    /// those of <see cref="Closing"/>, which keep the order the slot declares them in.
+    /// </summary>
     public override List<TypeParameterConstraint> ConstraintsList
     {
         get
         {
-            var substitution = TypeSubstitution.ForReceiver(Closing as ConstructedType)
-                .Extend(TypeSubstitution.ForParameters(Slot.TypeParametersList, Arguments)).Extend(Siblings());
-
-            return [.. Slot.ConstraintsList.Select(constraint => constraint switch
+            var own = Closed();
+            foreach(var constraint in AtOtherClosings())
             {
-                TypeConstraint type => new TypeConstraint(substitution.Apply(type.ConstraintType, interner: null)),
-                ConstructorConstraint constructor => new ConstructorConstraint(
-                    [.. constructor.ParameterTypes.Select(type => substitution.Apply(type, interner: null))]),
-                _ => constraint,
-            })];
+                if(!own.Exists(each => IsSame(each, constraint)))
+                {
+                    own.Add(constraint);
+                }
+            }
+
+            return own;
         }
+    }
+
+    private List<TypeParameterConstraint> Closed()
+    {
+        var substitution = TypeSubstitution.ForReceiver(Closing as ConstructedType)
+            .Extend(TypeSubstitution.ForParameters(Slot.TypeParametersList, Arguments)).Extend(Siblings());
+
+        return [.. Slot.ConstraintsList.Select(constraint => constraint switch
+        {
+            TypeConstraint type => new TypeConstraint(substitution.Apply(type.ConstraintType, interner: null)),
+            ConstructorConstraint constructor => new ConstructorConstraint(
+                [.. constructor.ParameterTypes.Select(type => substitution.Apply(type, interner: null))]),
+            _ => constraint,
+        })];
+    }
+
+    private IEnumerable<TypeParameterConstraint> AtOtherClosings()
+    {
+        if(Arguments.Count > 0 || Closing is not ConstructedType
+            || !Slot.ConstraintsList.Exists(constraint => constraint is TypeConstraint or ConstructorConstraint { ParameterTypes.Count: > 0 }))
+        {
+            return [];
+        }
+
+        var closings = TypeSlots.Through(Receiver, interner: null).Where(reached => ReferenceEquals(reached.Slot, Slot)).Select(reached => reached.Closing).ToList();
+        return closings.Count > 1 && closings.Exists(closing => ConversionRelation.IsIdentity(closing, Closing))
+            ? closings.Where(closing => !ConversionRelation.IsIdentity(closing, Closing))
+                .SelectMany(closing => new AssociatedType(Receiver, Slot, closing, []).Closed())
+            : [];
+    }
+
+    private static bool IsSame(TypeParameterConstraint left, TypeParameterConstraint right)
+    {
+        return (left, right) switch
+        {
+            (TypeConstraint first, TypeConstraint second) => ReferenceEquals(first.ConstraintType, second.ConstraintType)
+                || ConversionRelation.IsIdentity(first.ConstraintType, second.ConstraintType),
+            (ConstructorConstraint first, ConstructorConstraint second) => first.ParameterTypes.Count == second.ParameterTypes.Count
+                && first.ParameterTypes.Zip(second.ParameterTypes).All(pair => ReferenceEquals(pair.First, pair.Second) || ConversionRelation.IsIdentity(pair.First, pair.Second)),
+            _ => left.Kind == right.Kind && left is not (TypeConstraint or ConstructorConstraint) && right is not (TypeConstraint or ConstructorConstraint),
+        };
     }
 
     private TypeSubstitution Siblings()

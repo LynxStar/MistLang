@@ -56,6 +56,24 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AViewGivenToADeclaredOperatorIsWithheldWhereTheOperandIsOverTheClassParameter(bool converts, bool open)
+    {
+        var node = HandBuiltModel.Node();
+        var operand = HandBuiltRefinements.Local(view, "b");
+        var parameter = new Parameter("a", open ? slots.Closed(box, box.TypeParametersList[0]) : view);
+        Expression operation = converts
+            ? new CastExpression(node, operand, slots.Int, [new ConversionFunction(new CastOperator(slots.Int, parameter, false, default) { DeclaringType = box }, view, slots.Int)], slots.Int)
+            : new UnaryExpression(node, UnaryOperatorKind.Negate, operand, slots.Int) { Operator = new Operator(OperatorKind.Minus, slots.Int, [parameter], default) { DeclaringType = box } };
+        Runs(parent, operation);
+
+        Assert.Equal(open, SlotBases.Relayed(slots.Refinements.Built.Model).Contains(box));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AViewReadThroughAReceiverTheBinderAnswersIsWithheld(bool throughBinder)

@@ -302,11 +302,13 @@ internal sealed partial class SlotBases
             FunctionReferenceExpression reference => (reference.Receiver, []),
             AssignmentExpression { Target: MemberAccessExpression or IndexExpression } assignment => (assignment.Target, [assignment.Value.Type]),
             ForEachStatement walk => (walk.Collection, [walk.Variable.Type]),
+            Expression operation when Operated(node) is { Operands: { } taken, Declared: not null } => (null, taken.Select(operand => operand.Type).Append(operation.Type)),
             _ => (null, []),
         };
         var binds = (receiver is not null and not TypeReferenceExpression && DynamicOperands.Is(receiver))
             || (node is InvocationExpression dispatched && dispatched.Arguments.Any(DynamicOperands.Is))
-            || (node is NewExpression created && created.Arguments.Any(DynamicOperands.Is));
+            || (node is NewExpression created && created.Arguments.Any(DynamicOperands.Is))
+            || (Operated(node) is { Declared: not null } operated && operated.Operands.Any(DynamicOperands.Is));
 
         return binds
             ? operands.SelectMany(SlotSensitivity.Constructed).Select(Answered).OfType<ConstructedType>().Select(closing => (MemberType)closing.Definition).Where(Erases)
@@ -322,6 +324,7 @@ internal sealed partial class SlotBases
             IndexExpression { Indexer: { } indexer } index => ([index.Index], indexer.ParametersList, null, null, indexer.DeclaringType),
             FunctionReferenceExpression reference => ([], null, reference.Receiver, reference.Method.DeclaringBlock, null),
             ExtensionPropertyAccessExpression access => ([], null, access.Receiver, access.Block, null),
+            _ when Operated(node) is { Operands: { } operands, Declared: { } declared } => (operands, declared.ParametersList, null, null, null),
             _ => ([], null, null, null, null),
         };
 
@@ -334,6 +337,19 @@ internal sealed partial class SlotBases
         {
             yield return (arguments[i], parameters[Math.Min(i, parameters.Count - 1)].Type, owner);
         }
+    }
+
+    private static (IReadOnlyList<Expression> Operands, Method? Declared) Operated(object node)
+    {
+        return node switch
+        {
+            BinaryExpression binary => ([binary.Left, binary.Right], binary.Operator),
+            UnaryExpression unary => ([unary.Operand], unary.Operator),
+            CompoundAssignmentExpression compound => ([compound.TargetRead, compound.Value], compound.Operator),
+            CastExpression cast => ([cast.Operand], cast.Operator),
+            ImplicitConversionExpression converted => ([converted.Operand], converted.Operator),
+            _ => ([], null),
+        };
     }
 
     private static IEnumerable<MemberType> ViewsIn(Expression handed)

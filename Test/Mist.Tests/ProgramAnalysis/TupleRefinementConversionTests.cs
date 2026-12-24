@@ -83,6 +83,36 @@ public sealed class TupleRefinementConversionTests
     }
 
     [Fact]
+    public void AStoredTupleIsRefusedWhereAnyElementEntersNoSingleConstituent()
+    {
+        var stored = Tuple(small, h.String);
+        var single = h.Built.Type("Single");
+        var fixedPoint = h.Built.Type("Decimal");
+        var real = Union(single, fixedPoint);
+        var tiny = h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 10L, "Tiny");
+
+        Assert.Equal("MIST0157", Entering(stored, Tuple(real, h.String)));
+        Assert.Equal("MIST0157", Entering(stored, Tuple(Union(big, single, fixedPoint), h.String)));
+        Assert.Equal("MIST0157", Entering(stored, Union(Tuple(real, h.String), h.Built.Type("Void"))));
+        Assert.Equal("MIST0157", Entering(Tuple(stored, h.Int), Tuple(Tuple(real, h.String), h.Int)));
+        Assert.Equal("MIST0157", Entering(Tuple(small, h.Int), Tuple(h.Int, real)));
+        Assert.Equal("MIST0157", Entering(Tuple(tiny, h.String), Tuple(Union(h.Built.Type("Int16"), h.Built.Type("UInt16")), h.String)));
+
+        Assert.Null(Entering(stored, Tuple(Union(h.Int, single, fixedPoint), h.String)));
+        Assert.Null(Entering(stored, Tuple(Union(single, h.Double), h.String)));
+        Assert.Null(Entering(Tuple(Union(h.Int, h.String), small), Tuple(Union(h.Int, h.String, h.Bool), h.Int)));
+    }
+
+    [Fact]
+    public void ACastIsRefusedWhereAnElementEntersNoSingleConstituent()
+    {
+        var target = Tuple(Union(h.Built.Type("Single"), h.Built.Type("Decimal")), h.String);
+        var cast = new CastExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(Tuple(small, h.String)), target, [], target);
+
+        Assert.Equal("MIST0149", CastAnalyzer.Judge(cast, h.Built.Interner, new Dictionary<CastOperator, ConversionRefusal>())?.Number.Value);
+    }
+
+    [Fact]
     public void TheConversionToABaseIsNoReasonToChooseAnOverloadOrAnOperator()
     {
         Assert.False(Converts(Tuple(small, h.String), Tuple(h.Int, h.String)));

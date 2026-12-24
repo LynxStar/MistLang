@@ -30,9 +30,15 @@ internal static class Assignability
         var diagnostic = Judge(target, interner);
 
         return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
-            && Judge(target.From, target.To, interner) == diagnostic && ConversionClassifier.WidensRefinement(target.From, target.To, interner)
+            && Judge(target.From, target.To, interner) == diagnostic
+            && WidensRefinement(target.Value ?? new ElementReadExpression(target.About[0].Node, target.From), target.To, interner)
                 ? null
                 : diagnostic;
+    }
+
+    public static bool WidensRefinement(Expression value, IMistType target, TypeInterner interner)
+    {
+        return ConversionClassifier.WidensRefinement(value.Type, target, interner) && TupleRefinementSites.Enters(value, target, interner);
     }
 
     public static MistDiagnostic? Judge(Expression value, IMistType target, TypeInterner interner)

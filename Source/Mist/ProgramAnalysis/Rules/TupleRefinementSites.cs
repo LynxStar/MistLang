@@ -72,6 +72,18 @@ internal sealed record TupleRefinementSites(
             : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner));
     }
 
+    /// <summary>
+    /// Whether each part of a value enters its slot by itself. C# converts an <c>int</c> to neither constituent of
+    /// <c>float | decimal</c>, though both take one, so such a part needs another type before it can enter.
+    /// </summary>
+    public static bool Enters(Expression value, IMistType target, TypeInterner? interner)
+    {
+        var (entering, slot) = Present(value, target, interner);
+        return TupleEntry.Elements(entering, slot) is { Count: > 0 } parts
+            ? parts.All(part => Enters(part.Element, part.Slot, interner))
+            : ConversionClassifier.Normalized(slot, interner) is not UnionType union || PlainConstituent.EntersAlone(entering, union);
+    }
+
     public bool Judges(Expression element)
     {
         return Owed.Contains(element) || Contested.Contains(element) || Stored.Contains(element);
@@ -147,7 +159,7 @@ internal sealed record TupleRefinementSites(
         return new MemberAccessExpression(tuple.Node, tuple, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType ?? tuple.Type, []));
     }
 
-    private static (Expression Value, IMistType Slot) Present(Expression value, IMistType target, TypeInterner interner)
+    private static (Expression Value, IMistType Slot) Present(Expression value, IMistType target, TypeInterner? interner)
     {
         var slot = ConversionClassifier.Normalized(target, interner);
         var wanted = OptionalUnion.InnerType(slot);

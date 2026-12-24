@@ -21,13 +21,15 @@ internal sealed partial class UnionSpecialization
         return active is { unnamedCopies.Count: > 0 };
     }
 
-    public static TypeSubstitution Shared(AbstractType definition, TypeSubstitution closing)
+    public static TypeSubstitution Shared(TypeSubstitution closing)
     {
-        if(!SharesTupleSpellings() || definition.TypeParametersList.Count == 0)
-        {
-            return closing;
-        }
+        return !SharesTupleSpellings() ? closing
+            : closing.Bindings.Keys.Select(parameter => parameter.DeclaringType).OfType<AbstractType>().Distinct().ToList()
+                .Aggregate(closing, (each, definition) => Shared(definition, each));
+    }
 
+    private static TypeSubstitution Shared(AbstractType definition, TypeSubstitution closing)
+    {
         var named = new ConstructedType(definition, definition.TypeParametersList.ConvertAll(parameter => TypeNameEmitter.Closed(closing.Apply(parameter, interner: null))));
         return Shared(named) is var unnamed && ReferenceEquals(unnamed, named) ? closing
             : closing.Extend(TypeSubstitution.ForParameters(definition.TypeParametersList, unnamed.TypeArguments));

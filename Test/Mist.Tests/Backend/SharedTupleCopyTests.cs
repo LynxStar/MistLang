@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -124,6 +125,54 @@ public sealed class SharedTupleCopyTests
         using var copy = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(HandBuiltModel.Class("Pairs"), restated));
 
         Assert.Equal(expected, TypeNameEmitter.Emit(echo.ReturnType));
+    }
+
+    [Theory]
+    [InlineData("x", "(int, int)")]
+    [InlineData("a", "(int a, int b)")]
+    public void AnAbstractsParameterIsSpelledAsItsCopyDeclaresIt(string spelled, string expected)
+    {
+        var contract = new AbstractType("IHold<>", "Probe", new Scope(null), null, null);
+        Declare(contract);
+        contract.MethodsList.Add(new Method("Read", Optional(contract), [], Public) { DeclaringType = contract });
+        var closing = Close(contract, Pair("a", "b"));
+        _ = Close(contract, Pair(spelled, "b"));
+
+        using var specialization = Enter();
+        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+
+        Assert.Equal(expected, TypeNameEmitter.Emit(contract.TypeParametersList[0]));
+    }
+
+    [Theory]
+    [InlineData("x", "(int, int) Probe.IHold___Int32__Int32_.Size { get => this.Dim; }")]
+    [InlineData("a", "(int a, int b) Probe.IHold___Int32_a__Int32_b_.Size { get => this.Dim; }")]
+    public void AMappedPropertyIsWrittenAsTheCopyDeclaresIt(string spelled, string expected)
+    {
+        var contract = new AbstractType("IHold<>", "Probe", new Scope(null), null, null);
+        Declare(contract);
+        contract.MethodsList.Add(new Method("Read", Optional(contract), [], Public) { DeclaringType = contract });
+        contract.PropertiesList.Add(Size("Size", contract.TypeParametersList[0], contract));
+        var closing = Close(contract, Pair("a", "b"));
+        _ = Close(contract, Pair(spelled, "b"));
+        var conformer = HandBuiltModel.Class("Pairs");
+        var source = Size("Dim", Pair("a", "b"), conformer);
+        conformer.PropertiesList.Add(source);
+        conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, closing, "Probe",
+            [new PropertyMapping(source, Size("Size", Pair("a", "b"), contract), closing)], [], HandBuiltModel.Node()));
+        Register(conformer);
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        using var specialization = Enter();
+        ConformanceEmitter.Emit(conformer, writer, new DiagnosticBag(), ref anyEmitted);
+
+        Assert.Equal(expected, writer.ToString().Trim());
+    }
+
+    private static Property Size(string name, IMistType type, MemberType declaring)
+    {
+        return new Property(name, type, Public) { DeclaringType = declaring, Getter = new PropertyAccessor() };
     }
 
     private IDisposable Enter()

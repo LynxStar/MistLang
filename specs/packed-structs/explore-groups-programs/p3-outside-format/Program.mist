@@ -1,0 +1,65 @@
+using Standard;
+
+namespace P3;
+
+public enum Kind { Data, Ack, Ping, Pong, Close }
+
+public type Version = int >= 0 and < 16;
+
+public struct Header
+{
+    packed(ushort) Word
+    {
+        public Version Version : 4;
+        reserved 1;
+        public Kind Kind : 3;
+        public byte Length at 8;
+    }
+}
+
+public class Program
+{
+    private static void Read(string label, ushort number)
+    {
+        Header? read = Header.FromWord(number);
+        if (read is Header h)
+        {
+            Console.WriteLine($"{label}: {number} is version {h.Version}, kind {h.Kind}, length {h.Length}");
+        }
+        else
+        {
+            Console.WriteLine($"{label}: {number} is not a header");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        ushort wire = 0x2A43;
+        Read("from the wire", wire);
+
+        Header? read = Header.FromWord(wire);
+        if (read is Header h)
+        {
+            h.Length = 200;
+            Console.WriteLine($"length changed: word {h.Word}, version {h.Version}, kind {h.Kind}, length {h.Length}");
+            Read("written back", h.Word);
+        }
+
+        Read("kind 7", 0x2AE3);
+        Read("kind 5", 0x2AA3);
+        Read("reserved bit set", 0x2A53);
+
+        Header? carried = Header.FromWord(0x2A53);
+        if (carried is Header c)
+        {
+            c.Length = 1;
+            c.Kind = Kind.Close;
+            Console.WriteLine($"reserved bit after two changes: word {c.Word}");
+        }
+
+        var made = new Header { Version = 15, Kind = Kind.Pong, Length = 255 };
+        Console.WriteLine($"highest values: word {made.Word}");
+        made.Kind = Kind.Data;
+        Console.WriteLine($"kind cleared: word {made.Word}, version {made.Version}, length {made.Length}");
+    }
+}

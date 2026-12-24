@@ -21,6 +21,12 @@ internal static class MethodEmitter
         DiagnosticBag diagnostics,
         MemberType? owner = null)
     {
+        if(method.PackedSource is { } packed)
+        {
+            PackedEmitter.EmitFromNumber(method, packed, writer);
+            return;
+        }
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         if(IntrinsicCloneEmitter.Forwards(method.Modifiers, method.DeclaringType))
         {

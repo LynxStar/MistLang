@@ -1,0 +1,37 @@
+using Standard;
+
+namespace P6c;
+
+public type Priority = int >= 0 and < 8;
+
+public struct DeviceState
+{
+    packed(ushort)
+    {
+        public bool Enabled;
+        public Priority Level;
+    }
+
+    public int ErrorCount;
+}
+
+public class Program
+{
+    private static void Raise(ref int count)
+    {
+        count = count + 1;
+    }
+
+    private static void Flip(ref bool flag)
+    {
+        flag = !flag;
+    }
+
+    public static void Main(string[] args)
+    {
+        var d = new DeviceState();
+        Raise(ref d.ErrorCount);
+        Flip(ref d.Enabled);
+        Console.WriteLine($"{d.Enabled} {d.ErrorCount}");
+    }
+}

@@ -1,0 +1,28 @@
+using Standard;
+
+namespace P6a;
+
+public enum Mode { Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct Crowded
+{
+    packed(byte)
+    {
+        public bool Enabled;
+        public bool Ready;
+        public Priority Level;
+        public Mode State;
+        public byte Channel;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var c = new Crowded();
+        Console.WriteLine($"{c.Enabled}");
+    }
+}

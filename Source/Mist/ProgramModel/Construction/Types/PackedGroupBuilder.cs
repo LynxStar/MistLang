@@ -75,6 +75,15 @@ internal static class PackedGroupBuilder
                 PackedRaw = group,
                 Getter = new PropertyAccessor { HasNativeBody = true },
             });
+
+            var absent = scopeResolver.LookupWellKnown(WellKnownTypes.Void);
+            var optional = scopeResolver.Interner.GetOrCreateUnionType([typeDef, absent]);
+            typeDef.MethodsList.Add(new Method($"From{rawName}", optional, [new Parameter("number", storageType.Type)], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true })
+            {
+                DeclaringType = typeDef,
+                Scope = new MethodScope(typeDef.Scope),
+                PackedSource = group,
+            });
         }
     }
 

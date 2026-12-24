@@ -1,0 +1,29 @@
+using Standard;
+
+namespace P6b;
+
+public enum Colour : string { Red = "red", Green = "green" }
+
+public type Positive = int >= 1 and <= 4;
+
+public struct Loose
+{
+    packed(uint)
+    {
+        public string Name;
+        public int Count;
+        public double Ratio;
+        public Colour Paint;
+        public Positive Slot;
+        public int[] Items;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var l = new Loose();
+        Console.WriteLine($"{l.Count}");
+    }
+}

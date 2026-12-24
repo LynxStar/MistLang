@@ -51,6 +51,30 @@ internal static class PackedEmitter
         writer.WriteLine("}");
     }
 
+    public static void EmitFromNumber(Method method, PackedGroup group, CSharpWriter writer)
+    {
+        var layout = PackedLayout.Of(group);
+        var owner = TypeNameEmitter.Emit(method.DeclaringType!);
+        writer.WriteLine($"public static {owner}? {IdentifierSpelling.Of(method.Name)}({TypeNameEmitter.Emit(group.Storage.Type)} number)");
+        writer.WriteLine("{");
+        writer.Indent();
+        writer.WriteLine($"ulong bits = unchecked(({Unsigned(layout.StorageBits)})number);");
+        foreach(var slot in layout.Slots.Values.Where(slot => !slot.EveryPatternIsValid))
+        {
+            var field = $"((bits >> {slot.Offset}) & {Hex(slot.Mask)})";
+            var valid = slot.Kind == PackedKind.Variant
+                ? string.Join(" || ", slot.Values.Select(value => $"{field} == {value.ToString(CultureInfo.InvariantCulture)}UL"))
+                : $"{field} >= {slot.Low.ToString(CultureInfo.InvariantCulture)}UL && {field} <= {slot.High.ToString(CultureInfo.InvariantCulture)}UL";
+            writer.WriteLine($"if(!({valid})) {{ return null; }}");
+        }
+
+        writer.WriteLine($"var made = new {owner}();");
+        writer.WriteLine($"made.{IdentifierSpelling.Of(group.Storage.Name)} = number;");
+        writer.WriteLine("return made;");
+        writer.Dedent();
+        writer.WriteLine("}");
+    }
+
     public static string Unsigned(int bits)
     {
         return bits switch

@@ -1,0 +1,44 @@
+using Standard;
+
+namespace P6d;
+
+public enum Mode { Idle, Active, Paused, Failed, Retired }
+
+public struct Fixed
+{
+    packed(ushort) Word
+    {
+        public bool Enabled;
+        public Mode State : 2;
+        public bool Ready;
+    }
+}
+
+public struct Unwritten
+{
+    packed(ushort) Word
+    {
+        public bool Enabled;
+        public Mode State;
+        public bool Ready;
+    }
+}
+
+public struct Private
+{
+    packed(ushort)
+    {
+        public bool Enabled;
+        public Mode State;
+        public bool Ready;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var p = new Private { Ready = true };
+        Console.WriteLine($"{p.Ready}");
+    }
+}

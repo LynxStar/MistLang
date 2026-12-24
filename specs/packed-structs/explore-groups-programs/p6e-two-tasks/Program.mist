@@ -1,0 +1,75 @@
+using Standard;
+using System.Threading.Tasks;
+
+namespace P6e;
+
+public type Count = int >= 0 and < 32768;
+
+public struct Packed
+{
+    packed(uint)
+    {
+        public Count Left;
+        public Count Right;
+    }
+}
+
+public struct Plain
+{
+    public int Left;
+    public int Right;
+}
+
+public class Device
+{
+    public Packed Packed;
+    public Plain Plain;
+}
+
+public class Program
+{
+    private static void Left(Device device)
+    {
+        var packedLost = 0;
+        var plainLost = 0;
+        for (int round = 0; round < 300; round = round + 1)
+        {
+            for (int i = 0; i < 30000; i = i + 1)
+            {
+                device.Packed.Left = i;
+                device.Plain.Left = i;
+                if (device.Packed.Left != i)
+                {
+                    packedLost = packedLost + 1;
+                }
+
+                if (device.Plain.Left != i)
+                {
+                    plainLost = plainLost + 1;
+                }
+            }
+        }
+
+        Console.WriteLine($"plain field: every write was read back: {plainLost == 0}");
+        Console.WriteLine($"packed field: some writes were lost to the neighbour: {packedLost > 0}");
+    }
+
+    private static void Right(Device device)
+    {
+        for (int round = 0; round < 300; round = round + 1)
+        {
+            for (int i = 0; i < 30000; i = i + 1)
+            {
+                device.Packed.Right = i;
+                device.Plain.Right = i;
+            }
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        var device = new Device();
+        Parallel.Invoke(() => Left(device), () => Right(device));
+        Console.WriteLine("both tasks finished");
+    }
+}

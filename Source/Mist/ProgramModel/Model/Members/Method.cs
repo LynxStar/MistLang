@@ -48,6 +48,8 @@ internal class Method(
 
     public bool IsSynthesizedDrop { get; init; }
 
+    public PackedGroup? PackedSource { get; init; }
+
     /// <summary>
     /// The closing a qualified member such as <c>int ISized.Size()</c> implements. Such a member stays in
     /// the type's member lists, so every rule over bodies still sees it, but name lookup never finds it:

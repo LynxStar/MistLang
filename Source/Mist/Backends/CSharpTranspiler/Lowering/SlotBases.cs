@@ -38,6 +38,9 @@ internal sealed partial class SlotBases : IDisposable
     [ThreadStatic]
     private static SlotBases? current;
 
+    [ThreadStatic]
+    private static HashSet<MemberType>? withheld;
+
     private readonly HashSet<MemberType> based;
     private readonly HashSet<MemberType> answering;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> aggregates;
@@ -377,9 +380,23 @@ internal sealed partial class SlotBases : IDisposable
             && SlotLift.Lifted(definition).Count == 0
             && SlotLift.Synthesized(definition).Count == 0
             && definition.TypeParametersList.Count > 0
-            && (!Erases(definition) || definition.Assembly.Kind is not MistAssemblyKind.Ambient)
+            && (!Erases(definition) || (definition.Assembly.Kind is not MistAssemblyKind.Ambient && withheld?.Contains(definition) != true))
             && definition.TypeParametersList.TrueForAll(parameter => !parameter.IsPack
                 && (!parameter.IsDependent || (parameter.Domain is { } domain && DependentCarrierNames.Keyword(domain) is not null)));
+    }
+
+    public static IDisposable Withholding(IEnumerable<MemberType> copied)
+    {
+        withheld = new HashSet<MemberType>(copied, ReferenceEqualityComparer.Instance);
+        return new WithheldCopies();
+    }
+
+    private sealed class WithheldCopies : IDisposable
+    {
+        public void Dispose()
+        {
+            withheld = null;
+        }
     }
 
     public static bool Erases(MemberType definition)

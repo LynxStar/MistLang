@@ -51,6 +51,32 @@ public sealed class ErasedSlotBaseDecisionTests
     }
 
     [Fact]
+    public void ADeclarationCopiedPerClosingIsNotAskedWhileItIsWithheld()
+    {
+        var view = slots.Closed(box, UnknownType.Instance);
+
+        using(SlotBases.Withholding([box]))
+        {
+            Assert.Null(SlotBases.Asked(view));
+            Assert.NotNull(SlotBases.Asked(slots.Closed(shape, UnknownType.Instance)));
+        }
+
+        Assert.NotNull(SlotBases.Asked(view));
+    }
+
+    [Fact]
+    public void AViewEntersAnAbstractViewThatKeepsItsOwnSpellingThroughACast()
+    {
+        var view = slots.Closed(box, UnknownType.Instance);
+        var shown = slots.Closed(shape, UnknownType.Instance);
+
+        using(SlotBases.Enter([box], []))
+        {
+            Assert.Equal("Probe.IShape<object>", BodyEmitter.BaseEntering(view, shown));
+        }
+    }
+
+    [Fact]
     public void TheBaseOfADeclarationWithoutDependentSlotsTakesNoTypeArguments()
     {
         using(SlotBases.Enter([box, pair], []))

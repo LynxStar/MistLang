@@ -47,6 +47,18 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal(another, Copied(parent));
     }
 
+    [Fact]
+    public void ABaseCopiedPerClosingIsListedForWithholdingAndTheClassItIsClosedOverIsNot()
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(another: true);
+
+        var copied = UnionSpecialization.Copied(slots.Refinements.Built.Model);
+
+        Assert.Contains(parent, copied);
+        Assert.DoesNotContain(box, copied);
+    }
+
     [Theory]
     [InlineData("own", "view", true, true)]
     [InlineData("own", "view", false, false)]

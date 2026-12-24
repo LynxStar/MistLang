@@ -159,11 +159,22 @@ internal sealed class UnionCarriers
 
     private static bool IsPrivatelyExposed(IMistType type, Carrier carrier, List<ClassType> hierarchy)
     {
-        var owner = Inside(type).Owner;
+        var owner = (ClassType)Inside(type).Owner;
+        return !IsDerivedFrom(owner, hierarchy)
+            && Naming(type, ProtectedTypes(owner, hierarchy), carrier) == Naming(type, NestedUnionPlacement.SignatureTypes(owner, exposedOnly: true), carrier);
+    }
+
+    private static bool IsDerivedFrom(ClassType owner, List<ClassType> hierarchy)
+    {
+        return hierarchy.Exists(member => !ReferenceEquals(member, owner) && UnsafeReach.DerivesFrom(member, owner));
+    }
+
+    private static IEnumerable<IMistType> ProtectedTypes(ClassType owner, List<ClassType> hierarchy)
+    {
         IEnumerable<object> members = [.. owner.EnumerateDelegates().Where(method => isProtected(method.Modifiers)), .. owner.PropertiesList.Where(property => isProtected(property.Modifiers)),
-            .. owner.IndexersList.Where(indexer => isProtected(indexer.Modifiers)), .. ((ClassType)owner).FieldsList.Where(field => isProtected(field.Modifiers))];
-        return !hierarchy.Exists(member => !ReferenceEquals(member, owner) && UnsafeReach.DerivesFrom(member, owner))
-            && Naming(type, members.SelectMany(NestedUnionDependencies.Written), carrier) == Naming(type, NestedUnionPlacement.SignatureTypes(owner, exposedOnly: true), carrier);
+            .. owner.IndexersList.Where(indexer => isProtected(indexer.Modifiers)), .. owner.FieldsList.Where(field => isProtected(field.Modifiers))];
+        return members.SelectMany(NestedUnionDependencies.Written).Concat(owner.NestedTypes.OfType<ClassType>()
+            .Where(nested => nested.Modifiers.Accessibility != Accessibility.Private && !IsDerivedFrom(nested, hierarchy)).SelectMany(nested => ProtectedTypes(nested, hierarchy)));
 
         static bool isProtected(MemberModifiers modifiers)
         {

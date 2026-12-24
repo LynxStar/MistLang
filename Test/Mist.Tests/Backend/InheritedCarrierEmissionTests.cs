@@ -117,7 +117,9 @@ public sealed class InheritedCarrierEmissionTests
     [InlineData(Accessibility.Public, "a protected field", true)]
     [InlineData(Accessibility.Public, "a protected field of a derived class", false, "private")]
     [InlineData(Accessibility.Public, "a protected field of a class nothing derives from", false, "private")]
-    [InlineData(Accessibility.Public, "a protected field of a protected class nested in one nothing derives from", true)]
+    [InlineData(Accessibility.Public, "a protected field of a protected class nested in one nothing derives from", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a class nested in one nothing derives from", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a nested class another derives from", true)]
     [InlineData(Accessibility.Protected, "a protected field", false)]
     [InlineData(Accessibility.Protected, "a protected field of a class nothing derives from", false)]
     public void AClassNestedInAnotherHolderDeclaresItsOwnCarrierOnlyWhereItExposesIt(Accessibility access, string exposing, bool declares, string spelled = "protected")
@@ -126,8 +128,9 @@ public sealed class InheritedCarrierEmissionTests
         var entry = Declare("Entry");
         var (inner, derived) = (Declare("Inner", entry), Declare("Derived", entry));
         var within = Declare("Within", inner);
-        within.Modifiers = Public with { Accessibility = Accessibility.Protected };
-        (entry.BaseType, inner.BaseType, derived.BaseType) = (native, native, exposing.EndsWith("nothing derives from", StringComparison.Ordinal) ? native : inner);
+        within.Modifiers = Public with { Accessibility = exposing.Contains("a protected class", StringComparison.Ordinal) ? Accessibility.Protected : Accessibility.Public };
+        (entry.BaseType, inner.BaseType, within.BaseType, derived.BaseType) = (native, native, native, exposing.EndsWith("nothing derives from", StringComparison.Ordinal) ? native
+            : exposing.EndsWith("another derives from", StringComparison.Ordinal) ? within : inner);
         inner.Modifiers = Public with { Accessibility = access };
         IMistType[] parts = [part, built.Type("String")];
         if(exposing != "nothing")
@@ -137,7 +140,7 @@ public sealed class InheritedCarrierEmissionTests
             holder.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType(parts), OwnershipKind.Unrestricted, level) { DeclaringType = holder });
         }
 
-        var emitted = EmitCarriers([parts], [entry, inner, derived], entry);
+        var emitted = EmitCarriers([parts], [entry, inner, within, derived], entry);
 
         Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
         Assert.Equal(declares, emitted.Contains("\n        protected readonly struct Union_Part_String", StringComparison.Ordinal));

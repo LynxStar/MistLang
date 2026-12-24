@@ -57,8 +57,8 @@ public sealed class AbsorbedSelfEmissionTests
     [InlineData("typed members", true, "((Root)this) is Root { }")]
     [InlineData("switch", false, "((Root)this) switch")]
     [InlineData("switch", true, "((Root)this) switch")]
-    [InlineData("switch naming an abstract", true, "return this switch")]
-    [InlineData("catch-all", true, "return this switch")]
+    [InlineData("switch on an abstract", false, "return this switch")]
+    [InlineData("catch-all", false, "return this switch")]
     public void ThisIsMatchedAsItsBaseWhereThePatternNamesTheBase(string pattern, bool isRef, string expected)
     {
         var contract = new AbstractType("IThing", "Probe", null, null, null);
@@ -70,7 +70,7 @@ public sealed class AbsorbedSelfEmissionTests
             "bare" => Is(new TypeTestPattern(HandBuiltModel.Node(), root, null)),
             "typed members" => Is(new PropertyPattern(HandBuiltModel.Node(), root, [], new LocalVariable("p", root), new TypeTestPattern(HandBuiltModel.Node(), root, null))),
             "switch" => Choice(bound),
-            "switch naming an abstract" => Choice(Test(contract, "a"), bound),
+            "switch on an abstract" => Choice(Test(contract, "a")),
             _ => Choice(new CatchAllPattern(HandBuiltModel.Node(), root, new LocalVariable("v", root))),
         };
 

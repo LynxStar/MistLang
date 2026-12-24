@@ -217,7 +217,7 @@ internal static partial class BodyEmitter
         return CallTypeArguments(method, written);
     }
 
-    private static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method) CallTypeArguments(
+    internal static (IReadOnlyList<IMistType> Arguments, IReadOnlyList<TypeParameter> Parameters, Method Method) CallTypeArguments(
         Method method, IReadOnlyList<IMistType> written)
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, written);

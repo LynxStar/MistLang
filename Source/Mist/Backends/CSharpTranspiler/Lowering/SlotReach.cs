@@ -44,6 +44,7 @@ internal sealed class SlotReach : IDisposable
     private readonly bool every;
     private readonly string site;
     private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, List<TypeParameter>> foreign = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
@@ -238,6 +239,21 @@ internal sealed class SlotReach : IDisposable
         var leaving = new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a type passed to a copy");
         leaving.left.UnionWith(types);
         return leaving;
+    }
+
+    public static IDisposable? OfTested(IMistType written)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            var slots = reach.foreign.Count == 0 ? []
+                : TypeParameterReach.Collect(written).SelectMany(parameter => reach.foreign.GetValueOrDefault(parameter) ?? []).ToHashSet(ReferenceEqualityComparer.Instance);
+            if(slots.Count > 0)
+            {
+                return new SlotReach(slots.ToDictionary(slot => (TypeParameter)slot!, string? (_) => null, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance), every: false, reach.site);
+            }
+        }
+
+        return null;
     }
 
     public static IDisposable? OfKey(IEnumerable<TypeParameter> witnesses)
@@ -641,6 +657,7 @@ internal sealed class SlotReach : IDisposable
         var renamed = TypeSubstitution.Empty;
         var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
         var captured = arguments.SelectMany(Captured).ToList();
+        var foreign = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -675,6 +692,16 @@ internal sealed class SlotReach : IDisposable
                 }
             }
 
+            var apart = PassedClosings.Foreign(own[ordinal], argument).Where(bodySlots.Contains).ToList();
+            if(apart.Count > 0)
+            {
+                foreign.Add((own[ordinal], apart));
+                if(ordinal < answering?.Count)
+                {
+                    foreign.Add((answering[ordinal], apart));
+                }
+            }
+
             var marked = renamed.Apply(argument, interner: null);
             if(!ReferenceEquals(marked, argument))
             {
@@ -682,7 +709,7 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        if(sources.Count == 0 && passed.Count == 0 && captured.Count == 0)
+        if(sources.Count == 0 && passed.Count == 0 && foreign.Count == 0 && captured.Count == 0)
         {
             return (substitution, null);
         }
@@ -696,6 +723,11 @@ internal sealed class SlotReach : IDisposable
         foreach(var (slot, capture) in captured)
         {
             copy.outside[capture] = slot;
+        }
+
+        foreach(var (parameter, slots) in foreign)
+        {
+            copy.foreign[parameter] = slots;
         }
 
         return (substitution, copy);

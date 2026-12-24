@@ -300,6 +300,11 @@ internal static class StaticHolders
         return ReferenceEquals(building, type);
     }
 
+    public static bool IsBuilding()
+    {
+        return building is not null;
+    }
+
     public static string KeyType(IReadOnlyList<TypeParameter> slots)
     {
         return slots.Count == 1 ? KeyPart(slots[0]) : $"({string.Join(", ", slots.Select(KeyPart))})";

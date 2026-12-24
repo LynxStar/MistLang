@@ -281,7 +281,8 @@ internal static partial class ConstructorWitnesses
 
     public static string? InStaticStorage(ConstructorFactoryWitness witness)
     {
-        return InNativeScope && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
+        return InNativeScope && witness.Parameter.DeclaringMethod is null && SlotReach.Factory(witness) is null
+            && !(StaticHolders.IsBuilding() && ClosingWitnesses.IsFactored(witness.Parameter))
             ? FromConstraint(witness) : null;
     }
 
@@ -299,19 +300,24 @@ internal static partial class ConstructorWitnesses
     {
         var supplied = ZeroedFactories.SuppliesStatic(witness.Parameter)
             ? ZeroedFactories.ReadStatic(DelegateType(witness.Parameter, witness.Signature)) : "";
-        var built = $"({Native(witness.Parameter, witness.Signature, 0)})";
+        var built = $"({(ClosingWitnesses.IsFactored(witness.Parameter) ? Reflected(witness.Parameter, witness.Signature, 0) : Native(witness.Parameter, witness.Signature, 0))})";
         return supplied.Length == 0 ? built : $"({supplied}{built})";
     }
 
     public static IEnumerable<FactorySupply> Supplies(IMistType holder)
     {
+        return Supplies(holder, RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)));
+    }
+
+    private static IEnumerable<FactorySupply> Supplies(IMistType holder, IEnumerable<ConstructorFactoryWitness> witnesses)
+    {
         var closing = TypeSubstitution.ForReceiver(ClosedProduct(holder) as ConstructedType);
 
-        foreach(var witness in RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)))
+        foreach(var witness in witnesses)
         {
             var (product, signature, _) = Bind(witness, closing);
 
-            if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
+            if(ClosingWitnesses.IsFactored(witness.Parameter) ? Offers(product, signature) : NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
                 var refusal = Refusal(product, signature);
                 string render()
@@ -328,7 +334,16 @@ internal static partial class ConstructorWitnesses
 
     public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
     {
-        return Supplies(holder).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
+        var isHeld = StaticHolders.Keeps(Defaultability.DeclarationOf(ClosedProduct(holder)));
+        var witnesses = RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)
+            || (!isHeld && !UnionSpecialization.Specializes(witness.Parameter.DeclaringType!)));
+        return Supplies(holder, witnesses).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
+    }
+
+    private static bool Offers(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        return signature.Count == 0 || Defaultability.DeclarationOf(product) is not { } declaration || Filled(product, signature) is not null
+            || ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null) is not null;
     }
 
     private static bool NeedsSupply(IMistType product, HashSet<string> visiting)
@@ -508,8 +523,7 @@ internal static partial class ConstructorWitnesses
     {
         if(product is TypeParameter built && ClosingWitnesses.ClrBuilds(built))
         {
-            var spelled = TypeNameEmitter.Emit(product);
-            return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), [{string.Join(", ", ArgumentNames(signature, depth))}])!";
+            return Reflected(product, signature, depth);
         }
 
         if(product is TypeParameter factored && ClosingWitnesses.IsFactored(factored))
@@ -522,6 +536,12 @@ internal static partial class ConstructorWitnesses
             ? $"{TypeNameEmitter.Emit(product)}.{ConstructorConstraintInterfaces.MemberName}"
             : $"new {TypeNameEmitter.Emit(product)}";
         return $"({LambdaParameters(signature, depth)}) => {target}({arguments})";
+    }
+
+    private static string Reflected(IMistType product, IReadOnlyList<IMistType> signature, int depth)
+    {
+        var spelled = TypeNameEmitter.Emit(product);
+        return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), [{string.Join(", ", ArgumentNames(signature, depth))}])!";
     }
 
     private static IEnumerable<string> ArgumentNames(IReadOnlyList<IMistType> signature, int depth)

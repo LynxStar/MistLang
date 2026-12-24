@@ -18,7 +18,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// generic type has no hidden field to read at all, so it builds or defaults a <c>T</c> from what C# supplies and
 /// asks a registry of its own first. That one is keyed by the type holding the storage too where delegates alone would
 /// collide, and where two closings share that type only those the program reads count
-/// (<see cref="StaticStorageReach"/>); products still not told apart are left to C#.
+/// (<see cref="StaticStorageReach"/>); products still not told apart are left to C#,
+/// and reflection builds them where C# is given no constraint (<see cref="ClosingWitnesses.IsFactored"/>).
 /// </summary>
 internal sealed class ZeroedFactories : IDisposable
 {

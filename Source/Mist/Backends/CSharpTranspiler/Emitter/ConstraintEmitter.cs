@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -59,10 +60,10 @@ internal static class ConstraintEmitter
             // that a fill promises no more than its slot is NativeSlotFills' to decide.
             var parts = overriding
                 ? [.. Parts(parameter, liftSlots).Where(part => part is "class" or "struct")]
-                : parameter is TypeSlot slot && inheriting is not null && !ReferenceEquals(slot.DeclaringType, inheriting)
-                    ? InheritedParts(slot, inheriting, liftSlots)
+                : parameter is TypeSlot slot && inheriting is not null && SlotLift.Sharing(inheriting, slot).ToList() is [_, ..] shared
+                    ? SharedParts(shared, liftSlots)
                     : parameter is AssociatedType associated && SlotLift.AtEachClosing(associated) is { Count: > 1 } closings
-                        ? Joined(closings.SelectMany(closing => Parts(closing, liftSlots, released)))
+                        ? Joined(closings.SelectMany(closing => Parts(closing, liftSlots, released)), closings.SelectMany(closing => Types([closing])))
                         : Parts(parameter, liftSlots, released);
 
             // The witness is what makes a dependent parameter carry a value at all, so it is added
@@ -92,22 +93,42 @@ internal static class ConstraintEmitter
             .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
     }
 
-    private static List<string> InheritedParts(TypeSlot slot, AbstractType inheriting, bool liftSlots)
+    private static List<string> SharedParts(List<(TypeSlot Slot, TypeSubstitution Closing)> shared, bool liftSlots)
     {
         var parts = new List<string>();
 
-        foreach(var closing in SlotLift.InheritedClosings(inheriting, slot))
+        foreach(var (slot, closing) in shared)
         {
             using var closed = TypeNameEmitter.Substituting(closing);
             parts.AddRange(Parts(slot, liftSlots));
         }
 
-        return Joined(parts);
+        return shared.Count == 1 ? parts : Joined(parts, shared.SelectMany(each => Types([each.Slot]).Select(type => each.Closing.Apply(type, interner: null))));
     }
 
-    private static List<string> Joined(IEnumerable<string> parts)
+    private static List<string> Joined(IEnumerable<string> parts, IEnumerable<IMistType> types)
     {
-        return [.. parts.Distinct(StringComparer.Ordinal).OrderBy(part => part == "new()")];
+        // C# takes one class in a clause, and no keyword that class or another keyword already implies.
+        var classes = types.Where(type => SlotLift.Definition(type) is ClassType).ToList();
+        var bases = classes.Where(type => classes.Exists(other => !ConversionRelation.IsIdentity(other, type) && ConversionRelation.IsWithin(other, type)))
+            .Select(TypeNameEmitter.EmitNominal).ToHashSet(StringComparer.Ordinal);
+        var named = classes.Select(TypeNameEmitter.EmitNominal).ToHashSet(StringComparer.Ordinal);
+        var joined = parts.Distinct(StringComparer.Ordinal).Where(part => !bases.Contains(part)).ToList();
+        var isValue = joined.Contains("struct") || joined.Contains("unmanaged");
+
+        return [.. joined.Where(part => part switch
+            {
+                "class" => named.Count == 0,
+                "struct" => !joined.Contains("unmanaged"),
+                "new()" => !isValue,
+                _ => true,
+            })
+            .OrderBy(part => part switch
+            {
+                "class" or "struct" or "unmanaged" => 0,
+                "new()" => 3,
+                _ => named.Contains(part) ? 1 : 2,
+            })];
     }
 
     public static List<string> Parts(TypeParameter parameter, bool liftSlots, ISet<TypeParameter>? released = null)

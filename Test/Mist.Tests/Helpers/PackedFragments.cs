@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -58,7 +59,7 @@ internal sealed class PackedFragments
 
     public static PackedGroup Group(ConcreteType owner, IMistType storage, int offset = 10)
     {
-        var field = new Field($"__packed{owner.PackedGroups.Count}_{owner.Name}", storage, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = owner };
+        var field = new Field(PackedGroupBuilder.StorageName(owner, owner.PackedGroups.Count), storage, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private }) { DeclaringType = owner };
         var group = new PackedGroup(field, HandBuiltModel.Node(offset), HandBuiltModel.Node(offset + 7));
         owner.FieldsList.Add(field);
         owner.PackedGroups.Add(group);

@@ -173,10 +173,18 @@ internal static class PackedEmitter
             : $">= {Hex(low)} and <= {Hex(high)}";
     }
 
-    private static bool DeclaresComparison(MistType type)
+    public static bool DeclaresComparison(MistType type)
     {
         return type is MemberType { OperatorsList: var declared } && declared.Exists(op => op.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual
-            && op.ParametersList.TrueForAll(parameter => ReferenceEquals(PackedGroups.OnlyGroup(parameter.Type), PackedGroups.OnlyGroup(type))));
+            && op.ParametersList.TrueForAll(parameter => IsItself(Requirement.Unrefined(parameter.Type), type)));
+    }
+
+    private static bool IsItself(IMistType written, MistType? owner)
+    {
+        return ReferenceEquals(written, owner)
+            || (written is ConstructedType closed && owner is MemberType definition && ReferenceEquals(closed.Definition, definition)
+                && closed.TypeArguments.SequenceEqual<object>(definition.TypeParametersList, ReferenceEqualityComparer.Instance)
+                && (closed.Enclosing is null || IsItself(closed.Enclosing, definition.DeclaringType)));
     }
 
     private static string Differing(string bits, PackedSlot slot)

@@ -63,6 +63,17 @@ public sealed class PackedGroupParsingTests
         Assert.Equal([first, second], members.Select(member => member.GetType()));
     }
 
+    [Fact]
+    public void ReservedBeforeANameIsAFieldOfATypeNamedReserved()
+    {
+        var body = PackedGroupSyntax.Struct("struct S { packed(byte) { reserved Count; reserved 2; } }").TypeBody;
+
+        var group = Assert.IsType<PackedGroupMemberMemberDeclarationNode>(body.Members[0]).PackedGroup;
+
+        Assert.Equal("Count", Assert.IsType<PackedFieldPackedEntryNode>(group.Entries[0]).Name.Lexeme);
+        Assert.Equal("2", Assert.IsType<PackedGapPackedEntryNode>(group.Entries[1]).Count.Lexeme);
+    }
+
     [Theory]
     [InlineData("struct S { packed(ushort) { bool A : ; } }")]
     [InlineData("struct S { packed(ushort) { reserved; } }")]

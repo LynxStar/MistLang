@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -186,13 +187,92 @@ public sealed class PackedLayoutTests
     public void ARefinedSixtyFourBitNumberKeepsItsRange()
     {
         var group = f.Group(PackedFragments.Holder(), "UInt64");
-        _ = PackedFragments.Add(group, "Big", f.H.Refine(f.Of("UInt64"), ProgramModel.Model.Patterns.ComparisonKind.GreaterThanOrEqual, 0L), 64);
+        _ = PackedFragments.Add(group, "Big", f.H.Refine(f.Of("UInt64"), ComparisonKind.GreaterThanOrEqual, 0L), 64);
 
         var field = Assert.Single(PackedLayout.Of(group).Fields);
 
         Assert.Empty(PackedLayout.Of(group).Refusals);
         Assert.Equal([new PackedRange(0, ulong.MaxValue)], field.Admitted.AsEnumerable());
         Assert.True(field.EveryPatternIsAValue);
+    }
+
+    [Theory]
+    [InlineData("<=", 9223372036854775807UL, 0UL, 9223372036854775807UL)]
+    [InlineData("<", 9223372036854775807UL, 0UL, 9223372036854775806UL)]
+    [InlineData(">", 9223372036854775807UL, 9223372036854775808UL, ulong.MaxValue)]
+    [InlineData(">=", 9223372036854775807UL, 9223372036854775807UL, ulong.MaxValue)]
+    [InlineData("<=", 10000000000000000000UL, 0UL, 10000000000000000000UL)]
+    [InlineData(">=", 10000000000000000000UL, 10000000000000000000UL, ulong.MaxValue)]
+    [InlineData("<", ulong.MaxValue, 0UL, ulong.MaxValue - 1)]
+    [InlineData("<=", ulong.MaxValue, 0UL, ulong.MaxValue)]
+    [InlineData("==", 9223372036854775808UL, 9223372036854775808UL, 9223372036854775808UL)]
+    [InlineData("<=", 0UL, 0UL, 0UL)]
+    public void AnUnsignedSixtyFourBitRangeEndsWhereItSaysOnEitherSideOfTheLargestSignedNumber(string written, ulong bound, ulong low, ulong high)
+    {
+        var whole = f.Of("UInt64");
+        var kind = written switch
+        {
+            "<=" => ComparisonKind.LessThanOrEqual,
+            "<" => ComparisonKind.LessThan,
+            ">=" => ComparisonKind.GreaterThanOrEqual,
+            ">" => ComparisonKind.GreaterThan,
+            _ => ComparisonKind.Equal,
+        };
+        var group = f.Group(PackedFragments.Holder(), "UInt64");
+        _ = PackedFragments.Add(group, "Big", f.H.Refine(whole, kind, f.H.Literal(bound, whole)), 64, low == 0 ? null : f.H.Literal(low, whole));
+
+        var layout = PackedLayout.Of(group);
+        var field = Assert.Single(layout.Fields);
+
+        Assert.Empty(layout.Refusals);
+        Assert.Equal([new PackedRange(low, high)], field.Admitted.AsEnumerable());
+        Assert.Equal(low, field.Slot.DefaultBits);
+        Assert.True(layout.Admits(low));
+        Assert.True(layout.Admits(high));
+        Assert.Equal(low == 0, layout.Admits(0));
+        Assert.Equal(high == ulong.MaxValue, layout.Admits(ulong.MaxValue));
+        if(low > 0)
+        {
+            Assert.False(layout.Admits(low - 1));
+        }
+
+        if(high < ulong.MaxValue)
+        {
+            Assert.False(layout.Admits(high + 1));
+        }
+    }
+
+    [Fact]
+    public void AnUnsignedSixtyFourBitRangeIsReadThroughEveryRefinementBeneathIt()
+    {
+        var whole = f.Of("UInt64");
+        var most = f.H.Refine(whole, ComparisonKind.LessThanOrEqual, f.H.Literal(10000000000000000000UL, whole), "Most");
+        var upper = f.H.Refine(most, ComparisonKind.GreaterThan, f.H.Literal(9223372036854775807UL, whole), "Upper");
+        var holed = HandBuiltRefinements.RefinePattern(upper, new NegatedPattern(HandBuiltModel.Node(), whole, f.H.Compare(whole, ComparisonKind.Equal, f.H.Literal(9300000000000000000UL, whole))), "Holed");
+        var group = f.Group(PackedFragments.Holder(), "UInt64");
+        _ = PackedFragments.Add(group, "Big", holed, 64, f.H.Literal(9223372036854775808UL, whole));
+
+        var layout = PackedLayout.Of(group);
+        var field = Assert.Single(layout.Fields);
+
+        Assert.Empty(layout.Refusals);
+        Assert.Equal(
+            [new PackedRange(9223372036854775808UL, 9299999999999999999UL), new PackedRange(9300000000000000001UL, 10000000000000000000UL)],
+            field.Admitted.AsEnumerable());
+        Assert.False(layout.Admits(9223372036854775807UL));
+        Assert.False(layout.Admits(9300000000000000000UL));
+        Assert.False(layout.Admits(10000000000000000001UL));
+        Assert.True(layout.Admits(9300000000000000001UL));
+    }
+
+    [Fact]
+    public void AnUnsignedSixtyFourBitRangeWithABoundThatIsNoConstantHasNoWidth()
+    {
+        var whole = f.Of("UInt64");
+        var group = f.Group(PackedFragments.Holder(), "UInt64");
+        _ = PackedFragments.Add(group, "Big", f.H.Refine(whole, ComparisonKind.LessThan, HandBuiltRefinements.Local(whole, "limit")), 64);
+
+        Assert.Equal([ProgramAnalysisDiagnostics.PackedFieldNoFixedWidth], PackedLayout.Of(group).Refusals.Select(refusal => refusal.Descriptor));
     }
 
     [Theory]
@@ -227,7 +307,7 @@ public sealed class PackedLayoutTests
         _ = PackedFragments.Add(group, "Inner", HandBuiltModel.Struct("Inner"));
         _ = PackedFragments.Add(group, "Open", new TypeParameter("T", 0, owner.Scope, owner));
         _ = PackedFragments.Add(group, "Foreign", foreign, 1);
-        _ = PackedFragments.Add(group, "Truth", HandBuiltRefinements.RefinePattern(f.Bool, f.H.Compare(f.Bool, ProgramModel.Model.Patterns.ComparisonKind.Equal, true)), 1);
+        _ = PackedFragments.Add(group, "Truth", HandBuiltRefinements.RefinePattern(f.Bool, f.H.Compare(f.Bool, ComparisonKind.Equal, true)), 1);
         _ = PackedFragments.Add(group, "Vague", HandBuiltModel.Refined(f.Int, "Vague"), 3);
         _ = PackedFragments.Add(group, "Text", textual, 1);
         _ = PackedFragments.Add(group, "None", f.Enum("None"), 1);

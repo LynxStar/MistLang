@@ -14,13 +14,16 @@ namespace Mist.ProgramModel.Construction.Types;
 /// <summary>
 /// Turns a <c>packed(T) { ... }</c> member into one hidden storage field and one property for each packed field.
 /// Only the two words are judged here, since the grammar reads them as names; where the fields sit and what a group
-/// may hold is Stage 5's to say, from <c>PackedLayout</c>.
+/// may hold is Stage 5's to say, from <c>PackedLayout</c>. The storage is named by <see cref="Mark"/>, a letter no
+/// source name holds, and by its owner's whole name, since a derived struct holds its base's storage beside its own.
 /// </summary>
 internal static class PackedGroupBuilder
 {
     public const string Word = "packed";
 
     public const string GapWord = "reserved";
+
+    public const string Mark = "ǀ";
 
     public static void Resolve(PackedGroupDeclarationNode node, ConcreteType typeDef, BuilderContext context, ScopeResolver scopeResolver)
     {
@@ -64,7 +67,10 @@ internal static class PackedGroupBuilder
 
     public static string StorageName(ConcreteType owner, int index)
     {
-        return $"__packed{index.ToString(CultureInfo.InvariantCulture)}_{string.Concat(owner.Name.TakeWhile(character => character == '_' || char.IsAsciiLetterOrDigit(character)))}";
+        var path = string.Concat(owner.FullyQualifiedName.Select(character => character == '_' || char.IsAsciiLetterOrDigit(character)
+            ? character.ToString()
+            : Mark + ((int)character).ToString("X4", CultureInfo.InvariantCulture)));
+        return $"{Mark}packed{index.ToString(CultureInfo.InvariantCulture)}{Mark}{path}";
     }
 
     private static void ResolveField(PackedFieldPackedEntryNode node, PackedGroup group, ConcreteType typeDef, BuilderContext context, ScopeResolver scopeResolver)

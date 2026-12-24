@@ -260,11 +260,12 @@ internal sealed class PackedLayout
         return null;
     }
 
-    private static long? Constant(Expression initializer)
+    private static Int128? Constant(Expression initializer)
     {
         return initializer switch
         {
             ImplicitConversionExpression { Operator: null } conversion => Constant(conversion.Operand),
+            LiteralExpression { Value: var written } when IntegralConstant.Of(written) is { } whole => whole,
             LiteralExpression or UnaryExpression { Operand: LiteralExpression } or MemberAccessExpression { Member: EnumMemberResult } => Requirement.Constant(initializer),
             _ => null,
         };
@@ -293,13 +294,16 @@ internal sealed class PackedLayout
                 return (PackedKind.Number, [whole], null);
             }
 
-            if(Requirement.ValuesOf(type) is not { } values)
+            var stated = bare.FullyQualifiedName == WellKnownTypes.UInt64.FullyQualifiedName
+                ? PackedUnsigned.Ranges(type)
+                : Requirement.ValuesOf(type)?.Intervals.Select(interval => new PackedRange(interval.Low, interval.High)).ToImmutableArray();
+            if(stated is not { } values)
             {
                 return null;
             }
 
-            var ranges = Merged(values.Intervals
-                .Select(interval => new PackedRange(Int128.Max(interval.Low, whole.Low), interval.High == long.MaxValue ? whole.High : Int128.Min(interval.High, whole.High)))
+            var ranges = Merged(values
+                .Select(range => new PackedRange(Int128.Max(range.Low, whole.Low), Int128.Min(range.High, whole.High)))
                 .Where(range => range.Low <= range.High));
             return ranges.IsEmpty ? null : (PackedKind.Number, ranges, null);
         }

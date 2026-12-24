@@ -2,7 +2,10 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
@@ -140,7 +143,7 @@ public sealed class PackedEmitterTests
         Assert.False(ConstructionLowering.TracksPropertyStorage(packed));
         Assert.False(packed.HasBackingStorage);
         Assert.True(plain.HasBackingStorage);
-        Assert.Equal("this.__packed0_Holder", PackedEmitter.Storage(group));
+        Assert.Equal($"this.{group.Storage.Name}", PackedEmitter.Storage(group));
         Assert.True(PackedGroups.IsStorage(group.Storage));
     }
 
@@ -237,7 +240,66 @@ public sealed class PackedEmitterTests
         Assert.Equal("Header.__PackedFrom(unchecked((ushort)(n)))", PackedEmitter.Convert(PackedConversion.FromNumber, owner, "n"));
     }
 
-    private PackedGroup Header(out ProgramModel.Model.Types.StructType owner)
+    [Fact]
+    public void AStructThatDeclaresEqualityOverItselfGetsNoSecondOne()
+    {
+        var plain = Flag("Plain");
+        var generic = Generic(out var itself, out _);
+
+        Compares(plain, plain, plain);
+        Compares(generic, itself, itself);
+
+        Assert.True(PackedEmitter.DeclaresComparison(plain));
+        Assert.True(PackedEmitter.DeclaresComparison(generic));
+    }
+
+    [Fact]
+    public void EqualityDeclaredOverAnotherClosingOrAnotherTypeLeavesTheStructsOwnToBeWritten()
+    {
+        var bare = Flag("Bare");
+        var number = Flag("Number");
+        var closed = Generic(out _, out var overInt);
+        var mixed = Generic(out var itself, out var other);
+        var unary = Flag("Unary");
+
+        Compares(number, number, f.Int);
+        Compares(closed, overInt, overInt);
+        Compares(mixed, itself, other);
+        unary.OperatorsList.Add(new Operator(OperatorKind.Exclamation, f.Bool, [new Parameter("value", unary)], new MemberModifiers { IsStatic = true }));
+
+        Assert.False(PackedEmitter.DeclaresComparison(bare));
+        Assert.False(PackedEmitter.DeclaresComparison(number));
+        Assert.False(PackedEmitter.DeclaresComparison(closed));
+        Assert.False(PackedEmitter.DeclaresComparison(mixed));
+        Assert.False(PackedEmitter.DeclaresComparison(unary));
+    }
+
+    private StructType Generic(out ConstructedType itself, out ConstructedType overInt)
+    {
+        var owner = Flag("Bits<>");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, owner));
+        itself = new ConstructedType(owner, owner.TypeParametersList);
+        overInt = new ConstructedType(owner, [f.Int]);
+        return owner;
+    }
+
+    private StructType Flag(string name)
+    {
+        var owner = PackedFragments.Holder(name);
+        _ = PackedFragments.Add(f.Group(owner, "Byte"), "A", f.Bool);
+        Assert.NotNull(PackedGroups.OnlyGroup(owner));
+        return owner;
+    }
+
+    private void Compares(StructType owner, IMistType left, IMistType right)
+    {
+        foreach(var kind in new[] { OperatorKind.EqualEqual, OperatorKind.NotEqual })
+        {
+            owner.OperatorsList.Add(new Operator(kind, f.Bool, [new Parameter("left", left), new Parameter("right", right)], new MemberModifiers { IsStatic = true }));
+        }
+    }
+
+    private PackedGroup Header(out StructType owner)
     {
         owner = PackedFragments.Holder("Header");
         var group = f.Group(owner, "UInt16");
@@ -249,7 +311,7 @@ public sealed class PackedEmitterTests
         return group;
     }
 
-    private (PackedLayout Layout, PackedField Field) Second(string storage, ProgramModel.Contracts.Types.IMistType type, int? width = null, ProgramModel.Model.Expressions.Expression? initializer = null)
+    private (PackedLayout Layout, PackedField Field) Second(string storage, IMistType type, int? width = null, ProgramModel.Model.Expressions.Expression? initializer = null)
     {
         var group = f.Group(PackedFragments.Holder(), storage);
         _ = group.Reserve(3);

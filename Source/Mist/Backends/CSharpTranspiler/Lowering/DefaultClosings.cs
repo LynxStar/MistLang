@@ -129,7 +129,7 @@ internal sealed class DefaultClosings
     private static bool IsFollowed(IMistType type)
     {
         return Parameters(type) is { Count: > 0 } parameters
-            && (parameters.Any(parameter => !StampInstantiations.IsStamped(parameter)) || parameters.Count > 1)
+            && (parameters.Any(parameter => !StampInstantiations.IsStamped(parameter)) || parameters.Count > 1 || EnclosingWitnesses.Stored(type).Any())
             && DeclaresDefault(type);
     }
 

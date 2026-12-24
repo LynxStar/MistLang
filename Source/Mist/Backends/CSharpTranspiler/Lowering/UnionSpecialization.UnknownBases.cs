@@ -66,31 +66,41 @@ internal sealed partial class UnionSpecialization
 
         return arguments.Index().Any(passed =>
         {
-            var (index, target) = collected is var (slot, element) && passed.Index >= slot ? (slot, element)
-                : (passed.Index, passed.Index < targets.Count ? targets[passed.Index] : null);
+            var (declared, target) = collected is var (slot, element) && passed.Index >= slot ? (ParamsCollection.ElementOf(parameters[slot].Type), element)
+                : (parameters[passed.Index].Type, passed.Index < targets.Count ? targets[passed.Index] : null);
 
-            return target is not null && TypeParameterReach.Carried(parameters[index].Type).Count > 0 && HandsView(passed.Item, target, closing, views);
+            return target is not null && declared is not null && TypeParameterReach.Carried(declared).Count > 0 && HandsView(passed.Item, declared, target, closing, views);
         });
     }
 
-    private static bool HandsView(Expression argument, IMistType target, TypeSubstitution closing, ConvertedViews? views)
+    private static bool HandsView(Expression argument, IMistType? declared, IMistType target, TypeSubstitution closing, ConvertedViews? views)
     {
         var taken = Present(closing.Apply(target, interner: null));
+        var written = declared is null ? null : Present(declared);
 
         return Operands.Selected(argument).Any(value => value switch
         {
             TupleLiteralExpression literal when taken is ITupleType tuple && literal.Elements.Count == tuple.ElementTypes.Count
-                => literal.Elements.Zip(tuple.ElementTypes).Any(element => (views is not null || !DynamicOperands.Is(element.First))
-                    && HandsView(element.First, element.Second, closing, views)),
-            LambdaExpression lambda when views is not null && taken is IFunctionType function => Results(lambda).Any(result => HandsView(result, function.ReturnType, closing, views)),
+                => literal.Elements.Zip(tuple.ElementTypes).Index().Any(element => (views is not null || !DynamicOperands.Is(element.Item.First))
+                    && HandsView(element.Item.First, (written as ITupleType)?.ElementTypes.ElementAtOrDefault(element.Index), element.Item.Second, closing, views)),
+            LambdaExpression lambda when views is not null && taken is IFunctionType function => Results(lambda).Any(result => HandsView(result, (written as IFunctionType)?.ReturnType, function.ReturnType, closing, views)),
+            LambdaExpression => false,
+            VoidLiteralExpression or DefaultExpression when taken is IFunctionType => false,
+            FunctionReferenceExpression group => NominalDelegates.Lacks(declared, taken, NominalDelegates.Handed(group)),
             ArrayLiteralExpression => DynamicOperands.Respells(taken),
+            _ when taken is IFunctionType => !DynamicOperands.Is(value) && NominalDelegates.Lacks(declared, taken, closing.Apply(value.Type, interner: null)),
             _ => IsView(closing.Apply(value.Type, interner: null), taken, views),
         });
     }
 
-    private static IEnumerable<Expression> Results(LambdaExpression lambda)
+    internal static IEnumerable<Expression> Results(LambdaExpression lambda)
     {
         return lambda.Result is { } result ? [result] : lambda.Body is { } body ? BodyWalker.Returned(body, byReference: false) : [];
+    }
+
+    internal static bool IsView(IMistType held, IMistType target)
+    {
+        return IsView(held, target, views: null);
     }
 
     private static bool IsView(IMistType held, IMistType target, ConvertedViews? views)
@@ -105,7 +115,7 @@ internal sealed partial class UnionSpecialization
         };
     }
 
-    private static IMistType Present(IMistType type)
+    internal static IMistType Present(IMistType type)
     {
         var unaliased = BodyEmitter.Unaliased(type);
         return OptionalUnion.InnerType(unaliased) is { } present ? BodyEmitter.Unaliased(present) : unaliased;

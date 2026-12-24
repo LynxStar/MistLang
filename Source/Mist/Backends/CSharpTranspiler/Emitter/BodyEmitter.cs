@@ -3028,6 +3028,8 @@ internal static partial class BodyEmitter
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
         bool initialize = true, string? constructionAccessor = null)
     {
+        using var recording = MadeClosings.Recording(newExpression, writer);
+
         if(AsyncConstruction.Applies(newExpression.Constructor))
         {
             if(newExpression.Initializer.Count > 0)

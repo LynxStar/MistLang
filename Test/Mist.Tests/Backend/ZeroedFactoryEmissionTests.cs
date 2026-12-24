@@ -252,7 +252,7 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.Contains($"private readonly System.Func<T> {factory} => {factory}ǀ.Read;", emitted, StringComparison.Ordinal);
         Assert.Contains($"this.{factory}ǀ = new MistHeldFactory<System.Func<T>>({factory});", emitted, StringComparison.Ordinal);
         Assert.True(emitted.IndexOf("int Z", StringComparison.Ordinal) < emitted.IndexOf("private readonly MistHeldFactory", StringComparison.Ordinal));
-        Assert.Contains("private T Compared => MistHeldFactory.Marks(Read) ? null : Read;", runtime, StringComparison.Ordinal);
+        Assert.Contains("private object Compared => MistHeldFactory.Standing(Read);", runtime, StringComparison.Ordinal);
         Assert.Contains("held && object.Equals(Compared, held.Compared);", runtime, StringComparison.Ordinal);
         Assert.Contains("GetHashCode() => Compared?.GetHashCode() ?? 0;", runtime, StringComparison.Ordinal);
     }
@@ -562,6 +562,72 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.True(DefaultWitnesses.DefaultsInStaticStorage(passing));
         Assert.False(DefaultWitnesses.DefaultsInStaticStorage(derived));
         Assert.False(DefaultWitnesses.DefaultsInStaticStorage(root));
+    }
+
+    [Fact]
+    public void ArrayOfAStructBuildingATypeSplitByItsClosings_HoldsAMarkedFactoryCarryingTheWitness()
+    {
+        var (maker, split, plain) = Splitting();
+        var element = Construct(maker, Construct(split, shapes.String));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = plain();
+
+        var (emitted, _) = EmitWithRuntime(Array(element));
+
+        Assert.StartsWith("MistArray.Stamp(new Probe.Maker<Probe.Split<string>>[2], Probe.Maker<Probe.Split<string>>.__FromParts("
+            + "MistHeldFactory.Of<System.Func<Probe.Split<string>>>(() => new Probe.Split<string>(MistClosing<string>.Plain))", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FactoryThatCapturesOnlyTheWitnessOfASplitType_IsComparedByThePlaceThatWritesIt(bool splits)
+    {
+        var (maker, split, plain) = Splitting();
+        var caller = Parameter(shapes.Type("Caller"), "C");
+        var closing = Construct(maker, Construct(split, caller));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = splits ? plain() : ClosingWitnesses.Enter([]);
+
+        var (emitted, _) = EmitWithRuntime(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], []));
+
+        Assert.Contains(splits
+            ? "(MistHeldFactory.As<System.Func<Probe.Split<C>>>(static () => { }, () => new Probe.Split<C>(__closing_C)))"
+            : "(() => new Probe.Split<C>())", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FactoryWrittenInAStructsBody_CopiesTheWitnessItsLambdaCannotReadFromThis()
+    {
+        var (maker, split, plain) = Splitting();
+        var body = shapes.Type("Body", isStruct: true);
+        var closing = Construct(maker, Construct(split, Parameter(body, "B")));
+        _ = model.TypeInterner.GetOrCreateConstructedType(body, [shapes.String]);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = plain();
+        using var emitting = FieldReceiver.Holding(body, "Body<B>", []);
+
+        var emitted = new Expression[] { Array(closing), new NewExpression(HandBuiltModel.Node(), closing, [], null, [], []) }
+            .Select(expression => EmitWithRuntime(expression).Emitted).ToList();
+
+        Assert.All(emitted, text => Assert.Contains("__closing_B switch { var __closing_Bǀheld => MistHeldFactory.", text, StringComparison.Ordinal));
+        Assert.All(emitted, text => Assert.Contains("() => new Probe.Split<B>(__closing_Bǀheld)", text, StringComparison.Ordinal));
+    }
+
+    private (ConcreteType Maker, ConcreteType Split, Func<IDisposable> Plain) Splitting()
+    {
+        var built = Maker();
+        var split = shapes.Type("Split");
+        _ = Parameter(split, "S");
+        _ = Close(built, Construct(split, shapes.String));
+        _ = Close(built, Construct(split, Optional(shapes.String)));
+        return ((ConcreteType)built.DeclaringType!, split, plain);
+
+        IDisposable plain()
+        {
+            var witnessed = shapes.Types.OfType<ConcreteType>().SelectMany(type => type.TypeParametersList).Where(parameter => parameter != built).ToList();
+            return ClosingWitnesses.Enter(witnessed, [built], witnessed, witnessed, [built], placedParameters: witnessed);
+        }
     }
 
     private static string Supplying(string owner, string value)

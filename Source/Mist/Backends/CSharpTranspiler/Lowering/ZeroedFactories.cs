@@ -88,6 +88,8 @@ internal sealed class ZeroedFactories : IDisposable
 
     public static bool AnyRefused => current is { } entered && (entered.defaults?.RefusesAny == true || entered.factories?.RefusesAny == true);
 
+    public static bool AnyApart => ClosingWitnesses.HoldsLengths && (current?.factories?.Holds == true || current?.defaults?.Holds == true);
+
     public static IEnumerable<FactorySupply> Refused(IMistType holder)
     {
         return (current?.defaults?.Refused(holder) ?? []).Concat(current?.factories?.Refused(holder) ?? []);
@@ -199,6 +201,8 @@ internal sealed class ZeroedFactories : IDisposable
         }
 
         public bool RefusesAny => refusesAny.Value;
+
+        public bool Holds => holders.Count > 0;
 
         public bool Used { get; private set; }
 

@@ -70,13 +70,19 @@ internal static class StructStamp
         }
 
         return Needed(closed) ? Build(closed, diagnostics, KeepsZero(closed, use) ? use == Use.Static ? Use.Zero : Use.Held : use)
-            : use == Use.Element && HoldsRefused(closed) ? Build(closed, diagnostics, Use.Held) : null;
+            : use == Use.Element && HoldsRefused(closed) ? Build(closed, diagnostics, Use.Held)
+            : use == Use.Static && ZeroedFactories.AnyApart && Refusing(closed, declaresZero: false).Count > 0 ? Build(closed, diagnostics, Use.Zero) : null;
     }
 
     private static bool KeepsZero(IMistType type, Use use)
     {
-        return ClosingWitnesses.HoldsAbsences && (use == Use.Static || DeclaredZero.Holds(type)) && HeldByValue(type) is null
-            && !HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true, onlyPlaced: false);
+        return ClosingWitnesses.HoldsLengths && HeldByValue(type) is null && (DeclaredZero.Holds(type) ? keeps(ClosingWitnesses.IsPlain)
+            : use == Use.Static && ClosingWitnesses.HoldsAbsences && keeps(ClosingWitnesses.OnlyPlaces));
+
+        bool keeps(Func<TypeParameter, bool> uncounted)
+        {
+            return !HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true, uncounted);
+        }
     }
 
     /// <summary>
@@ -116,12 +122,12 @@ internal static class StructStamp
         return [.. Refusing(element).SelectMany(ZeroedFactories.Refused)];
     }
 
-    private static List<IMistType> Refusing(IMistType element)
+    private static List<IMistType> Refusing(IMistType element, bool declaresZero = true)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
         var holders = new List<IMistType>();
 
-        if(!Needed(closed) && DeclaredZero.Holds(closed))
+        if(!Needed(closed) && (!declaresZero || DeclaredZero.Holds(closed)))
         {
             _ = StampRepresentation.Holds(closed, held =>
             {
@@ -176,7 +182,7 @@ internal static class StructStamp
             .Concat(Members(definition, closing).SelectMany(member => PartFactoryInputs(member, seen)));
     }
 
-    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen, bool includeFactories = false, bool onlyPlaced = true)
+    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen, bool includeFactories = false, Func<TypeParameter, bool>? uncounted = null)
     {
         if(!seen.Add(type))
         {
@@ -187,18 +193,18 @@ internal static class StructStamp
         {
             TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter) && counts(parameter),
             ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition).Any(counts)
-                || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter)))
-                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories, onlyPlaced)),
+                || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter) && (uncounted is null || !ClosingWitnesses.ClrBuilds(factory.Parameter))))
+                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories, uncounted)),
             StructType definition when includeFactories => ClosingWitnesses.LendsTo(definition) || Members(definition, TypeSubstitution.Empty)
-                .Any(member => HoldsWitnessed(member, seen, includeFactories, onlyPlaced)),
-            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories, onlyPlaced)),
-            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories, onlyPlaced)),
+                .Any(member => HoldsWitnessed(member, seen, includeFactories, uncounted)),
+            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories, uncounted)),
+            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories, uncounted)),
             _ => false,
         };
 
         bool counts(TypeParameter parameter)
         {
-            return onlyPlaced || !ClosingWitnesses.OnlyPlaces(parameter);
+            return uncounted?.Invoke(parameter) != true;
         }
     }
 
@@ -331,7 +337,7 @@ internal static class StructStamp
         var flattened = new StructFlattener(diagnostics).Flatten(definition);
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = BodyEmitter.SlotValues(type, diagnostics);
-        arguments.AddRange(use is Use.Held or Use.Zero ? HiddenFields(definition, type, use) : DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
+        arguments.AddRange(use is Use.Held or Use.Zero ? HiddenFields(definition, type) : DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
         arguments.AddRange(use is Use.Held or Use.Zero ? [] : ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
@@ -344,9 +350,9 @@ internal static class StructStamp
         return $"{TypeNameEmitter.Emit(type)}.{StructAncestorFactory.Name(flattened)}({string.Join(", ", arguments)})";
     }
 
-    private static IEnumerable<string> HiddenFields(StructType definition, IMistType type, Use use)
+    private static IEnumerable<string> HiddenFields(StructType definition, IMistType type)
     {
-        var refused = (use == Use.Zero ? [] : ZeroedFactories.Refused(type)).ToDictionary(supply => supply.Field, StringComparer.Ordinal);
+        var refused = ZeroedFactories.Refused(type).ToDictionary(supply => supply.Field, StringComparer.Ordinal);
         return DefaultWitnesses.Stored(definition).Select(DefaultConstraintWitness.Name)
             .Concat(ConstructorWitnesses.Names(ConstructorWitnesses.RequiredBy(type)))
             .Select(field => refused.TryGetValue(field, out var supply) ? HeldFactories.Of(supply) : "null!");

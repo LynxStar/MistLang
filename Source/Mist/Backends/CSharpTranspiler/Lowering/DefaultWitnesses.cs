@@ -453,7 +453,7 @@ internal static partial class DefaultWitnesses
         }
 
         return NestedFactories.Of(type, () => RestatedSource(type)
-            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type))));
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? HeldFactories.Apart(type, DefaultConstraintWitness.DelegateType(type), $"() => {value}") : StructStamp.Supplied(TypeNameEmitter.Closed(type))));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

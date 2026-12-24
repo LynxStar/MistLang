@@ -275,7 +275,7 @@ internal static partial class ConstructorWitnesses
 
     public static string Callable(ConstructorFactoryWitness witness, string factory)
     {
-        return ClosingWitnesses.IsFactored(witness.Parameter) || !ZeroedFactories.Possible || InStaticStorage(witness) is not null ? factory
+        return (ClosingWitnesses.IsFactored(witness.Parameter) && !ClosingWitnesses.ClrBuilds(witness.Parameter)) || !ZeroedFactories.Possible || InStaticStorage(witness) is not null ? factory
             : $"({factory} ?? {ZeroedFactories.Read(DelegateType(witness.Parameter, witness.Signature))}({Native(witness.Parameter, witness.Signature, 0)}))";
     }
 
@@ -307,7 +307,7 @@ internal static partial class ConstructorWitnesses
     {
         var closing = TypeSubstitution.ForReceiver(ClosedProduct(holder) as ConstructedType);
 
-        foreach(var witness in RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)))
+        foreach(var witness in RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter) || ClosingWitnesses.ClrBuilds(witness.Parameter)))
         {
             var (product, signature, forwarded) = Bind(witness, closing);
 
@@ -412,10 +412,11 @@ internal static partial class ConstructorWitnesses
     {
         string build()
         {
-            return Factory(product, signature, visiting, depth, witnessReceiver);
+            return HeldFactories.Apart(product, DelegateType(product, signature), Factory(product, signature, visiting, depth, witnessReceiver));
         }
 
-        return Defaultability.DeclarationOf(product) is { } declaration && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || RequiredBy(product).Count > 0)
+        return Defaultability.DeclarationOf(product) is { } declaration && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || RequiredBy(product).Count > 0
+            || ClosingWitnesses.Stored(declaration).Count > 0)
             ? SlotReach.Held(product, FieldReceiver.Emitting, build)! : build();
     }
 

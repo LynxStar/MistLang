@@ -19,7 +19,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// THE MEMBER IS ONE OVERLOADED NAME rather than one name per signature, so a parameter carrying
 /// both <c>new(int)</c> and <c>new(bool)</c> leaves C# to pick between them by argument type at each
 /// <c>new T(...)</c>. Naming them apart would put that matching in this emitter, where two
-/// constraints of equal arity cannot be told apart without reimplementing overload resolution.
+/// constraints of equal arity cannot be told apart without reimplementing overload resolution. Only what a signature
+/// holds and C# cannot spell, as the length of <c>new(int[3])</c>, is added to it (<see cref="ErasedSlots.Dropped"/>).
 /// </para>
 /// </summary>
 internal static class ConstructorConstraintInterfaces
@@ -60,14 +61,24 @@ internal static class ConstructorConstraintInterfaces
             writer.WriteLine($"public interface {name}<{TypeParameters(signature)}>");
             using(writer.Block())
             {
-                writer.WriteLine($"static abstract T {MemberName}({DeclaredParameters(signature)});");
+                writer.WriteLine($"static abstract T {Member(signature)}({DeclaredParameters(signature)});");
             }
         }
     }
 
     public static string InterfaceName(IReadOnlyList<IMistType> signature)
     {
-        return $"__IConstruct_{Suffix(signature)}";
+        return $"__IConstruct_{Suffix(signature)}{Dropped(signature)}";
+    }
+
+    public static string Member(IReadOnlyList<IMistType> signature)
+    {
+        return $"{MemberName}{Dropped(signature)}";
+    }
+
+    private static string Dropped(IReadOnlyList<IMistType> signature)
+    {
+        return ErasedSlots.Placed(signature.Select(ErasedSlots.Dropped)) is { Length: > 0 } dropped ? $"ǀ{OverloadNames.Encoded(dropped)}" : "";
     }
 
     /// <summary>

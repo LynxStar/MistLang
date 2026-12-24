@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -13,20 +14,52 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
+    private HashSet<object> copiedForViews = [];
+
+    private BoundViews? boundViews;
+
+    public static bool IsRespelledForView(Expression value)
+    {
+        return active is { copiedForViews.Count: > 0 } plan && DynamicOperands.Is(value)
+            && ((current is { } copy && TypeParameterOccurrences.BearsUnknown(copy) && plan.IsCopiedForView(copy.Definition as MistType))
+                || (currentMethod is { } method && method.Arguments.Any(TypeParameterOccurrences.BearsUnknown) && plan.copiedForViews.Contains(method.Method))
+                || plan.boundViews!.Read(value));
+    }
+
+    private bool IsCopiedForView(MistType? type)
+    {
+        return type is not null && (copiedForViews.Contains(type) || IsCopiedForView(type.DeclaringType));
+    }
+
     private static (UnionSpecialization Plan, Withheld Reported) Plan(
         ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained)
     {
         var views = new ConvertedViews(model);
         var (plan, reported) = Attempt(model, diagnostics, respelled, constrained, views);
+        var generic = plan;
         var refused = new HashSet<MemberType>();
         var opened = new HashSet<MemberType>();
         var together = true;
+        var assigns = false;
 
-        while(!plan.unbounded && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
+        while(!plan.unbounded)
         {
+            var asking = (assigns ? views.Found.Union(views.Assigned) : views.Found).Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList();
+            if(asking.Count == 0)
+            {
+                if(assigns || views.Assigned.All(plan.types.ContainsKey))
+                {
+                    break;
+                }
+
+                (assigns, together) = (true, true);
+                refused.Clear();
+                continue;
+            }
+
             var asked = together ? asking : asking.GetRange(0, 1);
             var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(asked));
-            if(widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            if(((!assigns && widened.StandsInFor(plan, model)) || widened.StandsInFor(plan, model, widens: true)) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
                 refused.UnionWith(asked.Where(each => !plan.types.ContainsKey(each)));
@@ -35,10 +68,11 @@ internal sealed partial class UnionSpecialization
 
             views.Withdraw(asked);
             refused.UnionWith(asked.Count == 1 ? asked : []);
-            opened.UnionWith(asked.Count == 1 ? widened.OpenedBeyond(plan, model) : []);
+            opened.UnionWith(asked.Count == 1 ? widened.OpenedBeyond(plan, model, assigns) : []);
             together = false;
         }
 
+        HashSet<object> forViews = [.. plan.types.Keys.Except(generic.types.Keys), .. plan.methods.Keys.Except(generic.methods.Keys)];
         views.CopiedOtherwise = [.. plan.methods.Keys];
         foreach(var tested in plan.unbounded ? [] : views.TestedExtensions().Where(method => !plan.methods.ContainsKey(method)))
         {
@@ -54,6 +88,9 @@ internal sealed partial class UnionSpecialization
         }
 
         plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
+        forViews.UnionWith(plan.opened);
+        plan.copiedForViews = forViews;
+        plan.boundViews = new BoundViews(plan.IsCopiedForView, forViews.Count == 0 ? [] : SourceBodies.Of(model).Select(root => root.Root));
         return (plan, reported);
     }
 
@@ -70,13 +107,13 @@ internal sealed partial class UnionSpecialization
         return (plan!, reported);
     }
 
-    private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model)
+    private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model, bool widens = false)
     {
         var added = types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToList();
         return !unbounded
             && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
             && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model))
-            && new CopiedBodies(model, this, generic).KeepMeaning();
+            && new CopiedBodies(model, this, generic, widens: widens).KeepMeaning();
     }
 
     private static bool IsExtended(MemberType type, ProgramModelClass model)
@@ -123,7 +160,7 @@ internal sealed partial class UnionSpecialization
 
     /// <summary>
     /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal,
-    /// from a lambda, or to an inherited method. The conversion takes an object that is nominally of the base's own closing,
+    /// from a lambda, to an inherited method, or into an inherited field or property. The conversion takes an object that is nominally of the base's own closing,
     /// so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
     /// A class whose statics two closings would share is found too (see <see cref="ClosingStatics"/>).
     /// </summary>
@@ -133,11 +170,13 @@ internal sealed partial class UnionSpecialization
 
         private readonly HashSet<Method> askedMethods = [];
 
-        private ILookup<MistType?, InvocationExpression>? inherited;
+        private ILookup<MistType?, Handing>? inherited;
 
         private List<MemberType>? sharing;
 
         public HashSet<MemberType> Found { get; } = [];
+
+        public HashSet<MemberType> Assigned { get; } = [];
 
         public ConvertedViews Asking(IEnumerable<MemberType> bases)
         {
@@ -180,7 +219,7 @@ internal sealed partial class UnionSpecialization
 
         public IEnumerable<MemberType> Admitted(IReadOnlyList<MemberType> read)
         {
-            inherited ??= (read.OfType<ClassType>().Any(type => type.BaseType is { } written && IsCopiable(written)) ? InheritedCalls() : []).ToLookup(entry => entry.Owner, entry => entry.Call);
+            inherited ??= (read.OfType<ClassType>().Any(type => type.BaseType is { } written && IsCopiable(written)) ? InheritedMembers() : []).ToLookup(entry => entry.Owner, entry => entry.Handing);
             sharing ??= [.. SharingStatics().Distinct()];
             Found.UnionWith(sharing);
             return read.Prepend(null).SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).Concat(sharing.Where(asked.Contains)).ToList();
@@ -205,9 +244,10 @@ internal sealed partial class UnionSpecialization
         public IEnumerable<MemberType> Admitted(MemberType? type, TypeSubstitution closing)
         {
             var chained = type is null ? null : BaseTakingView(type, closing, views: this);
-            var bases = inherited![type].Select(call => BaseCalledWithView(call, type, closing)).Append(chained).OfType<MemberType>().ToList();
-            Found.UnionWith(bases);
-            return bases.Where(asked.Contains);
+            var handed = inherited![type].ToLookup(handing => handing.IsAssigned, handing => BaseHandedView(handing, type, closing));
+            Found.UnionWith(handed[false].Append(chained).OfType<MemberType>());
+            Assigned.UnionWith(handed[true].OfType<MemberType>());
+            return handed.SelectMany(each => each).Append(chained).OfType<MemberType>().Where(asked.Contains).ToList();
         }
 
         public bool HoldsAnother(ConstructedType view, Func<ConstructedType, bool>? isCounted = null)
@@ -218,25 +258,47 @@ internal sealed partial class UnionSpecialization
                 && TypeParameterReach.Carried(constructed).All(parameter => !ReferenceEquals(TypeParameterReach.Declared(parameter).DeclaringType, view.Definition)));
         }
 
-        private IEnumerable<(MistType? Owner, InvocationExpression Call)> InheritedCalls()
+        private IEnumerable<(MistType? Owner, Handing Handing)> InheritedMembers()
         {
             return SourceBodies.Of(model)
-                .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root).OfType<InvocationExpression>().Select(call => (root.Owner, Call: call)))
-                .Where(entry => entry.Call is { Method.DeclaringType: ClassType { TypeParametersList.Count: > 0, Assembly.Kind: not MistAssemblyKind.Ambient }, Arguments.Count: > 0 });
+                .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root).SelectMany(Handings).Select(handing => (root.Owner, Handing: handing)))
+                .Where(entry => entry.Handing.Declaring is ClassType { TypeParametersList.Count: > 0, Assembly.Kind: not MistAssemblyKind.Ambient });
         }
 
-        private MemberType? BaseCalledWithView(InvocationExpression call, MistType? owner, TypeSubstitution closing)
+        private IEnumerable<Handing> Handings(object node)
+        {
+            return node switch
+            {
+                InvocationExpression { Method: { } method, Arguments.Count: > 0 } call => [new Handing(method.DeclaringType, Operands.ReceiverOf(call)?.Type, (reached, closing) =>
+                    HandsView(call.Arguments, method.ParametersList, method.ParametersList.ConvertAll(parameter => reached.Apply(parameter.Type, interner: null)), closing, views: this), IsAssigned: false)],
+                AssignmentExpression { Target: not IndexExpression } assignment when CopiedBodies.Member(assignment.Target) is var (declaring, written)
+                    => [Stored(declaring, (assignment.Target as MemberAccessExpression)?.Receiver.Type, written, assignment.Value)],
+                NewExpression creation => creation.Initializer.SelectMany(entry => entry.Member switch
+                {
+                    FieldResult { Field: { } field } => [Stored(field.DeclaringType, creation.Type, field.Type, entry.Value)],
+                    PropertyResult { Property: { } property } => [Stored(property.DeclaringType, creation.Type, property.Type, entry.Value)],
+                    _ => Enumerable.Empty<Handing>(),
+                }),
+                _ => [],
+            };
+        }
+
+        private Handing Stored(MistType? declaring, IMistType? held, IMistType written, Expression value)
+        {
+            return new Handing(declaring, held, (reached, closing) => TypeParameterReach.Carried(written).Count > 0 && HandsView(value, written, reached.Apply(written, interner: null), closing, views: this), IsAssigned: true);
+        }
+
+        private static MemberType? BaseHandedView(Handing handing, MistType? owner, TypeSubstitution closing)
         {
             using var closed = TypeNameEmitter.Substituting(closing);
 
-            return call.Method is { DeclaringType: ClassType declaring } method
-                && (Operands.ReceiverOf(call)?.Type ?? owner) is { } held
+            return handing.Declaring is ClassType declaring
+                && (handing.Held ?? owner) is { } held
                 && !ReferenceEquals((Present(held) as ConstructedType)?.Definition ?? Present(held), declaring)
                 && DeclaringConstruction(held, declaring) is { } written
                 && closing.Apply(written, interner: null) is ConstructedType reached
                 && IsCopiable(reached)
-                && method.ParametersList.ConvertAll(parameter => TypeSubstitution.ForReceiver(reached).Apply(parameter.Type, interner: null)) is var targets
-                && HandsView(call.Arguments, method.ParametersList, targets, closing, views: this)
+                && handing.HandsView(TypeSubstitution.ForReceiver(reached), closing)
                     ? declaring
                     : null;
         }
@@ -245,5 +307,7 @@ internal sealed partial class UnionSpecialization
         {
             return BodyEmitter.Unaliased(written) is ConstructedType { Definition: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient } } reached && TypeParameterOccurrences.BearsUnknown(reached);
         }
+
+        private sealed record Handing(MistType? Declaring, IMistType? Held, Func<TypeSubstitution, TypeSubstitution, bool> HandsView, bool IsAssigned);
     }
 }

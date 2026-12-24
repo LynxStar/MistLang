@@ -45,18 +45,21 @@ internal sealed class HeldUnions : IDisposable
     [ThreadStatic]
     private static HashSet<TypeParameter>? viewed;
 
-    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable, HashSet<TypeParameter>? Viewed, bool Splits) previous;
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable, HashSet<TypeParameter>? Viewed, bool Splits, bool IsViewed) previous;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent, HashSet<TypeParameter> seen, bool splitting = false)
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent, HashSet<TypeParameter> seen, bool splitting = false, bool views = false)
     {
-        previous = (opened, bound, filled, voidable, viewed, SplitsClosings);
-        (opened, bound, filled, voidable, viewed, SplitsClosings) = (parameters, rebound, closed, absent, seen, splitting);
+        previous = (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed);
+        (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed) = (parameters, rebound, closed, absent, seen, splitting, views);
     }
 
     [field: ThreadStatic]
     public static bool SplitsClosings { get; private set; }
 
-    public static bool Used => opened is { Count: > 0 } || Enters;
+    [field: ThreadStatic]
+    public static bool IsViewed { get; private set; }
+
+    public static bool Used => opened is { Count: > 0 } || Enters || IsViewed;
 
     public static bool Reenters => bound is { Count: > 0 };
 
@@ -89,13 +92,14 @@ internal sealed class HeldUnions : IDisposable
         var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
             .Where(parameter => (filled.Contains(parameter) || seen.Contains(parameter)) && ClosingWitnesses.IsWitnessed(parameter));
 
-        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent, seen, nodes.OfType<TypeTestPattern>().Any(test => Splits(test, filled)));
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent, seen, nodes.OfType<TypeTestPattern>().Any(test => Splits(test, filled)),
+            model.TypeInterner.ConstructedTypes.Any(closing => Views(closing, filled)));
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, bool splitting = false, IEnumerable<TypeParameter>? seen = null)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, bool splitting = false, bool views = false, IEnumerable<TypeParameter>? seen = null)
     {
         var closed = Set(parameters);
-        return new HeldUnions(closed, Set(rebound ?? []), closed, closed, Set(seen ?? []), splitting);
+        return new HeldUnions(closed, Set(rebound ?? []), closed, closed, Set(seen ?? []), splitting, views);
     }
 
     public static bool AdmitsVoid(TypeParameter parameter)
@@ -252,12 +256,18 @@ internal sealed class HeldUnions : IDisposable
 
     public void Dispose()
     {
-        (opened, bound, filled, voidable, viewed, SplitsClosings) = previous;
+        (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed) = previous;
     }
 
     internal static bool Splits(TypeTestPattern test, HashSet<TypeParameter> filled)
     {
         return test.Constituent is { } entry && Parameter(BodyEmitter.Unaliased(entry)) is { } parameter && filled.Contains(parameter);
+    }
+
+    internal static bool Views(ConstructedType closing, HashSet<TypeParameter> filled)
+    {
+        return closing.Definition is IHasTypeParameters generic
+            && generic.TypeParametersList.Zip(closing.TypeArguments).Any(pair => UnknownUnions.HoldsUnknown(pair.Second) && filled.Contains(pair.First));
     }
 
     private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)

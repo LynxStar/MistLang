@@ -498,6 +498,103 @@ public sealed class HeldUnionTests
         Assert.Contains("(Values, test, stamp, enter) { Lengths = lengths };", writer.ToString());
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AClosingWithUnknownIsAView_WhereAnotherClosingFillsItsParameterWithAUnion(bool unknown, bool filled, bool expected)
+    {
+        var box = Box();
+        var closing = new ConstructedType(box, [unknown ? UnknownType.Instance : model.Type("Int32")]);
+
+        Assert.Equal(expected, HeldUnions.Views(closing, filled ? [box.TypeParametersList[0]] : []));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AValueReadThroughAView_EntersUnknownAsTheObjectItsUnionHolds(bool views)
+    {
+        using var held = HeldUnions.Enter([open], views: views);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitEntering(ReadThroughView(UnknownType.Instance), UnknownType.Instance, writer, new DiagnosticBag());
+
+        Assert.Equal(views ? "MistUnion.Held((object)(view.V))" : "view.V", writer.ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false, "view.V ?? 5")]
+    [InlineData(true, false, "(MistUnion.Held((object)(view.V)) is var __e1 && __e1 is Standard.Void ? null : __e1) ?? 5")]
+    [InlineData(false, true, "if (view.V is { } __e2)")]
+    [InlineData(true, true, "if ((MistUnion.Held((object)(view.V)) is var __e3 && __e3 is Standard.Void ? null : __e3) is { } __e2)")]
+    public void AnOptionalReadThroughAView_IsAbsentWhereItsUnionHoldsVoid(bool views, bool lowered, string expected)
+    {
+        var read = ReadThroughView(new UnionType([UnknownType.Instance, model.Type("Void")]));
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), read, HandBuiltModel.Literal(model.Type("Int32"), 5), UnknownType.Instance);
+        using var held = HeldUnions.Enter([open], views: views);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        if(lowered)
+        {
+            _ = ConditionalLowering.Emit(coalesce, valued: true, writer, new DiagnosticBag(), location: false, readOnly: false, out _, out _);
+        }
+
+        Assert.Contains(expected, lowered ? writer.ToString() : Emit(coalesce), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AValueReadThroughAView_IsTestedAsTheObjectItsUnionHolds()
+    {
+        var node = HandBuiltModel.Node();
+        var integer = model.Type("Int32");
+        var read = ReadThroughView(UnknownType.Instance);
+        var choice = new SwitchExpression(node, read, [new SwitchArm(node, new CatchAllPattern(node, UnknownType.Instance, null), null, HandBuiltModel.Literal(integer, 0))], integer);
+        using var held = HeldUnions.Enter([open], views: true);
+
+        Assert.Equal("MistUnion.Held((object)(view.V)) is int j", Emit(new IsPatternExpression(node, read, TypeTest("Int32", "j"), model.Type("Boolean"))));
+        Assert.StartsWith("MistUnion.Held((object)(view.V)) switch", Emit(choice), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATupleReadThroughAView_IsRebuiltOnlyForAPatternThatReadsItsElements(bool positional)
+    {
+        var pair = new TupleType([UnknownType.Instance, model.Type("Int32")]);
+        Pattern pattern = positional ? Positional(pair, TypeTest("Int32", null)) : new TypeTestPattern(HandBuiltModel.Node(), new TupleType([model.Type("Int32"), model.Type("Int32")]), null);
+        using var held = HeldUnions.Enter([open], views: true);
+
+        var test = Emit(new IsPatternExpression(HandBuiltModel.Node(), ReadThroughView(pair), pattern, model.Type("Boolean")));
+
+        Assert.Equal(positional, test.StartsWith("((dynamic)MistUnknown.Enter<dynamic, (object, int)>((object)view.V, __part0 => (MistUnion.Held((object)(__part0.Item1)), (int)__part0.Item2)))", StringComparison.Ordinal));
+        Assert.Equal(!positional, test.StartsWith("view.V is", StringComparison.Ordinal));
+    }
+
+    private static TuplePattern Positional(TupleType pair, Pattern first)
+    {
+        return new TuplePattern(HandBuiltModel.Node(), [first, new CatchAllPattern(HandBuiltModel.Node(), pair.ElementTypes[1], null)], pair, null, null);
+    }
+
+    private static ClassType Box()
+    {
+        var box = HandBuiltModel.Class("Box");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        return box;
+    }
+
+    private static MemberAccessExpression ReadThroughView(IMistType type)
+    {
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(Box(), [UnknownType.Instance])));
+        return new MemberAccessExpression(HandBuiltModel.Node(), view, "V", type);
+    }
+
     private static ImplicitConversionExpression ToUnknown(IMistType from)
     {
         var node = HandBuiltModel.Node();

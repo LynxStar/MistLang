@@ -276,7 +276,7 @@ internal static partial class BodyEmitter
             }
 
             var element = LocatedElement(list, location, size, i);
-            var read = shared(i, dispatched && !DynamicOperands.Spells(type) && !TypeParameterOccurrences.BearsUnknown(type) ? $"({TypeNameEmitter.Emit(type)}){element}" : element);
+            var read = shared(i, dispatched && !DynamicOperands.Spells(type) && !TypeParameterOccurrences.BearsUnknown(type) ? $"({TypeNameEmitter.Emit(type)}){element}" : dispatched ? OpenedRead(element, type, part) : element);
             tests.Add(read.InPlace ? read.Test(RenderLocatedPattern(part, read.Text, type, diagnostics)) : RenderLocatedMember(part, read.Text, type, diagnostics));
         }
 

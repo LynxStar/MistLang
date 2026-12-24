@@ -46,14 +46,35 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
+        if(!EmitCoalescedView(coalesce.Left, writer, diagnostics))
+        {
+            EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
+        }
+
         writer.Append(" ?? ");
         EmitFallback(coalesce, writer, diagnostics);
     }
 
+    private static bool EmitCoalescedView(Expression left, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnknownUnions.ReadingView(left) is not var (opening, closing))
+        {
+            return false;
+        }
+
+        writer.Append(opening);
+        EmitSubExpression(left, PrefixPrecedence, writer, diagnostics);
+        writer.Append(closing);
+        return true;
+    }
+
     internal static void EmitCoalesceTest(Expression left, string? present, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        EmitLiftedCarrier(left, RelationalPrecedence, writer, diagnostics);
+        if(!EmitCoalescedView(left, writer, diagnostics))
+        {
+            EmitLiftedCarrier(left, RelationalPrecedence, writer, diagnostics);
+        }
+
         if(TaggedOptional.VoidArm(left.Type) is { } tag)
         {
             writer.Append(present is null ? $" is {{ Is{tag}: true }}" : $" is {{ Is{tag}: false }} {present}");

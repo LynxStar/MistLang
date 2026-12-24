@@ -32,6 +32,25 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal((Opened, written), (Bases(derived), Bases(beside)));
     }
 
+    [Theory]
+    [InlineData("a constructor")]
+    [InlineData("a field")]
+    public void AValueReadFromAnOpenedBaseIsWrittenInItsTypeWhereCSharpTakesTheTypeFromTheValue(string handed)
+    {
+        var gem = HandBuiltModel.Class("Gem");
+        var derived = Handed(handed);
+        _ = Named("K", slots.Closed(parent, Filler("a named pair")));
+        var read = Read(Held(parent.TypeParametersList[0]), new Field("N", gem, default, default) { DeclaringType = box });
+        var test = new IsPatternExpression(HandBuiltModel.Node(), read, PatternFragments.Any(gem, new LocalVariable("x", gem)), slots.Int);
+        Runs(derived, test);
+
+        Assert.Equal(Opened, Bases(derived));
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal("(Gem)this.V.N is var x", BodyEmitter.Render(test, new DiagnosticBag()));
+    }
+
     [Fact]
     public void ABaseIsNotOpenedWhereItIsCopiedOrTheProgramHoldsNoOtherClosingOfTheView()
     {

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -69,5 +70,42 @@ internal static partial class BodyEmitter
         hoisted.Add(new HoistedTest($"{(parameter is null ? $"({held})" : $"{SlotReach.Read(parameter)}.Enter({held})")} is {entered}"));
         hoisted.AddRange(tests);
         return true;
+    }
+
+    private static string OpenedRead(string read, IMistType type, params IEnumerable<Pattern> patterns)
+    {
+        return UnknownUnions.ReadingView(type) is var (opening, closing) ? $"{opening}{read}{closing}"
+            : patterns.Any(NamesElement) ? $"({UnknownEntries.Read(read, type)})"
+            : OpensElements(type, patterns) ? $"(({TypeNameEmitter.Dynamic}){UnknownEntries.Read(read, type)})"
+            : read;
+    }
+
+    private static bool OpensRead(IMistType type, IEnumerable<Pattern> patterns)
+    {
+        return UnknownUnions.ReadingView(type) is not null || patterns.Any(NamesElement) || OpensElements(type, patterns);
+    }
+
+    private static bool OpensElements(IMistType type, IEnumerable<Pattern> patterns)
+    {
+        return HeldUnions.IsViewed && UnknownEntries.IsTuple(type) && patterns.All(IsPositional);
+    }
+
+    private static bool NamesElement(Pattern pattern)
+    {
+        return pattern is PropertyPattern property
+            ? property is { TypeTest: null, Subpatterns.Count: > 0 } && TypeNameEmitter.TupleSlots(property.NarrowedType) is not null
+            : pattern is NegatedPattern or ConjunctionPattern or DisjunctionPattern && Parts(pattern).Any(NamesElement);
+    }
+
+    private static bool IsPositional(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TuplePattern tuple => tuple is { TestedType: null, Binding: null } && tuple.Elements.Zip(TypeNameEmitter.TupleSlots(tuple.NarrowedType) ?? [])
+                .All(each => TypeNameEmitter.TupleSlots(each.Second) is null || IsPositional(each.First)),
+            CatchAllPattern => true,
+            NegatedPattern or ConjunctionPattern or DisjunctionPattern => Parts(pattern).All(IsPositional),
+            _ => false,
+        };
     }
 }

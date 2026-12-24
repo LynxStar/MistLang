@@ -24,12 +24,12 @@ internal sealed partial class UnionSpecialization
         return active is { opened.Count: > 0 } plan && CopiedBodies.Definition(TypeNameEmitter.Closed(type)) is { } declared && plan.opened.Contains(declared);
     }
 
-    private IEnumerable<MemberType> OpenedBeyond(UnionSpecialization generic, ProgramModelClass model)
+    private IEnumerable<MemberType> OpenedBeyond(UnionSpecialization generic, ProgramModelClass model, bool assigns)
     {
         var added = CopiedBodies.Added(this, generic, opens: true);
         return !unbounded && added.Count > 0
             && !added.Any(entry => IsExtended(entry.Key, model) || AnswersClosedAbstract(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && new CopiedBodies(model, this, generic, opens: true).KeepMeaning()
+            && ((!assigns && new CopiedBodies(model, this, generic, opens: true).KeepMeaning()) || new CopiedBodies(model, this, generic, opens: true, widens: true).KeepMeaning())
                 ? added.Keys : [];
     }
 

@@ -121,11 +121,14 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
+        var view = UnknownUnions.ReadingView(asExpression.Operand);
+        writer.Append(view?.Opening ?? "");
         EmitSubExpression(
             asExpression.Operand,
             accessor is null ? RelationalPrecedence : PrefixPrecedence,
             writer,
             diagnostics);
+        writer.Append(view?.Closing ?? "");
 
         if(accessor is not null && owned.Count == 0)
         {
@@ -709,7 +712,8 @@ internal static partial class BodyEmitter
             using var viewed = ThroughElement(element, slot);
             using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
             var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null)
-                ?? (slot is not null && RefStructs.Is(element.Type) && UnionEntry.CopiesBase(element.Type, OptionalUnion.InnerType(slot) ?? slot)
+                ?? (DynamicOperands.TypeInGeneric(element) is { } typed ? ($"({typed})(", ")")
+                    : slot is not null && RefStructs.Is(element.Type) && UnionEntry.CopiesBase(element.Type, OptionalUnion.InnerType(slot) ?? slot)
                     ? ($"(({TypeNameEmitter.Emit(slot)})", ")") : null);
             writer.Append(cast?.Opening ?? "");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);

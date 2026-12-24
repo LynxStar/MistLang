@@ -34,9 +34,9 @@ internal sealed partial class UnionSpecialization
                 && (type is not ConcreteType concrete || (HasItsDefaults(concrete) && concrete.ConstructorsList.TrueForAll(KeepsChain)));
         }
 
-        private static bool HasItsDefaults(ConcreteType type)
+        private bool HasItsDefaults(ConcreteType type)
         {
-            return DefaultWitnesses.Of(type).All(parameter => DefaultSynthesis.StorageZero(parameter) is not null);
+            return (widens ? DefaultWitnesses.ConstructionOf(type) : DefaultWitnesses.Of(type)).All(parameter => DefaultSynthesis.StorageZero(parameter) is not null);
         }
 
         private bool KeepsChain(Constructor constructor)

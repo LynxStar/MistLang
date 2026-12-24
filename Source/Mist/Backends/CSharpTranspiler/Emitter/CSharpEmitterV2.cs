@@ -144,6 +144,7 @@ internal sealed partial class CSharpEmitterV2
         ClrExceptionKeys.Reset();
         ExchangeLowering.Reset();
         FlagChanges.Reset();
+        ClrOutEnums.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
         UnknownClosings.Reset();
@@ -157,6 +158,8 @@ internal sealed partial class CSharpEmitterV2
         using var properties = ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var predicates = SlotPredicates.Enter(refinements);
         var model = (ProgramModel.Model.ProgramModel)programModel;
+        using var enumAttributes = EnumAttributes.Enter(model);
+        using var classBounds = ClassBounds.Enter(model);
         var constructionCount = model.TypeInterner.ConstructedTypes.Count;
 
         // A growing width can keep union specialization from finishing its own instance discovery.

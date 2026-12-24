@@ -9,7 +9,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The cast a .NET enum needs where Mist takes it for its number. A Mist enum is emitted as a class that declares
+/// The cast a .NET enum needs where Mist takes it for its number. A Mist enum is emitted as a struct that declares
 /// the conversion; C# converts an enum of its own to a number only when told to. Arithmetic gets no cast: C# answers
 /// <c>DayOfWeek.Monday + 1</c> with a <c>DayOfWeek</c>, and a cast operand would change what the program prints. Mist
 /// types that sum as a number, so a comparison casts the number's side too, whose C# type may still be the enum.

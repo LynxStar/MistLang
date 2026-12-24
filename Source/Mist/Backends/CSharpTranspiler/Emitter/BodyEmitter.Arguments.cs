@@ -297,6 +297,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter is not null && ClrOutEnums.Fills(parameter, argument))
+        {
+            writer.Append(ClrOutEnums.Location(argument, RenderLocation(argument, diagnostics)));
+            return;
+        }
+
         if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee, closedTarget))
         {
             if(GenericReadonlyLoan.Applies(parameter, callee))

@@ -56,9 +56,9 @@ internal sealed partial class UnionSpecialization
 
     private static bool HasKindConstraint(TypeParameter parameter)
     {
-        return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+        return ClassBounds.Holds(parameter) || parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
         {
-            Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Stampable,
+            Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable,
         });
     }
 }

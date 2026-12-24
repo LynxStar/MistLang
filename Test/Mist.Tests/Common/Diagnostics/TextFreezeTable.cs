@@ -319,7 +319,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.RefinementOverMutableMember"] = "The refinement predicate on 'arg0' reads 'arg1', which can answer differently after a value was proven. A predicate reads only a readonly field, or a property with no 'set' accessor whose getter is pure.",
         ["ProgramAnalysisDiagnostics.DuplicateSignature"] = "Type 'arg0' already declares arg1 with parameter types (arg2); neither the return type nor a parameter's name tells two declarations apart.",
         ["ProgramAnalysisDiagnostics.MemberRedeclaration"] = "'arg0' cannot redeclare member 'arg1' already defined in 'arg2'.",
-        ["ProgramAnalysisDiagnostics.ConstraintNotSatisfied"] = "Type argument 'arg0' does not satisfy the 'arg1' constraint on type parameter 'arg2'.",
+        ["ProgramAnalysisDiagnostics.ConstraintNotSatisfied"] = "Type argument 'arg0' does not satisfy the 'arg1' constraint on type parameter 'arg2'arg3.",
         ["ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied"] = "Type 'arg0' must have a public constructor with parameters '(arg1)' to satisfy the 'new(arg1)' constraint on type parameter 'arg2'.",
         ["ProgramAnalysisDiagnostics.NotDefaultable"] = "Type 'arg0' has no default. Construct it explicitly, or use a type that has a default.",
         ["ProgramAnalysisDiagnostics.FieldHasNoDefault"] = "Field 'arg0' of 'arg1' has no default, which 'arg1' needs because it declares arg2: its type 'arg3' has none. Give the field an initializer or a default block entry, or give 'arg1' a constructor that assigns it and no default block.",

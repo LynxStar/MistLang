@@ -386,12 +386,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic ConstraintNotSatisfied = new(
         DiagnosticNumber.Mint("MIST0178"),
         Title: "Constraint not satisfied",
-        Template: "Type argument '{argument}' does not satisfy the '{constraint}{constraintDescription}' constraint on type parameter '{parameter}'.",
+        Template: "Type argument '{argument}' does not satisfy the '{constraint}{constraintDescription}' constraint on type parameter '{parameter}'{reason}.",
         Description: "The type argument supplied for a generic parameter lacks a conformance or discipline the parameter's constraint demands. Supply a type that meets the constraint, or relax the constraint on the declaration.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("argument", SlotKind.Type), new Slot("constraint", SlotKind.Optional, SlotKind.Type), new Slot("constraintDescription", SlotKind.Optional, SlotKind.Name), new Slot("parameter", SlotKind.Name)]);
+        Slots: [new Slot("argument", SlotKind.Type), new Slot("constraint", SlotKind.Optional, SlotKind.Type), new Slot("constraintDescription", SlotKind.Optional, SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("reason", SlotKind.Optional, SlotKind.Name)]);
 
     public static readonly MistDiagnostic ConstructorConstraintNotSatisfied = new(
         DiagnosticNumber.Mint("MIST0179"),

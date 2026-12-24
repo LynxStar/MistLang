@@ -1024,6 +1024,13 @@ internal static partial class BodyEmitter
         return handed.ToString();
     }
 
+    private static string RenderUnmarked(Expression expression, DiagnosticBag diagnostics)
+    {
+        var scratch = new CSharpWriter();
+        EmitUnmarked(expression, scratch, diagnostics);
+        return scratch.ToString();
+    }
+
     private static void EmitUnmarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(UnitHoisting.Substitution(expression) is { } substituted)
@@ -1229,6 +1236,10 @@ internal static partial class BodyEmitter
                 EmitClone(clone, writer, diagnostics);
                 break;
 
+            case InvocationExpression filling when ClrOutEnums.Unsettled(filling) is { Count: > 0 } filled:
+                writer.Append(ClrOutEnums.Settling(filled, () => RenderUnmarked(filling, diagnostics)));
+                break;
+
             case InvocationExpression when TaskResult.Dropped(expression) is { } task:
                 EmitTaskDrop(task, writer, diagnostics);
                 break;
@@ -1311,21 +1322,13 @@ internal static partial class BodyEmitter
                 break;
 
             case MemberAccessExpression read when InlinedVariant(read) is { Value: { } inlined }:
-                writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
+                writer.Append($"(({TypeNameEmitter.Emit(EnumClosings.Underlying(read.Type)!)})(");
                 EmitUnderlying(inlined, EnumClosings.Underlying(read.Type), writer, diagnostics);
-                writer.Append(")");
+                writer.Append("))");
                 break;
 
-            case MemberAccessExpression read when DemandedVariant(read) is { } demanded:
-                writer.Append("(");
-                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
-                writer.Append($" ?? {demanded})");
-                break;
-
-            case MemberAccessExpression read when AwaitedVariant(read) is { } awaited:
-                writer.Append("(");
-                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
-                writer.Append($" ?? {RenderAt(read.Receiver, PostfixPrecedence, diagnostics)}.{awaited})");
+            case MemberAccessExpression read when(DemandedVariant(read) ?? AwaitedVariant(read)) is { } made:
+                writer.Append(made);
                 break;
 
             case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
@@ -2331,7 +2334,7 @@ internal static partial class BodyEmitter
     private static bool ComparesOpen(ComparisonPattern comparison)
     {
         var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
-        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter;
+        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter or UnknownType;
     }
 
     private static bool ComparesOnlyPresent(ComparisonPattern comparison)

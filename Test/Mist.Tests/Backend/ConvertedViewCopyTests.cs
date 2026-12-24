@@ -521,7 +521,7 @@ public sealed partial class ConvertedViewCopyTests
 
         var name = InTheCopy(() => EnumEmitter.Emit(kind, writer, new DiagnosticBag()));
 
-        Assert.Contains($"ReferenceEquals(this, Probe.{name}.Kind.A)", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains($"return Probe.{name}.Kind.A;", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

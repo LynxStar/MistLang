@@ -150,7 +150,11 @@ internal static class ConstraintEmitter
             switch(constraint)
             {
                 case KeywordConstraint { Kind: TypeParameterConstraintKind.Class }:
-                    kinds.Add("class");
+                    if(ClassBounds.Holds(parameter))
+                    {
+                        kinds.Add("class");
+                    }
+
                     break;
 
                 case KeywordConstraint { Kind: TypeParameterConstraintKind.Struct }:

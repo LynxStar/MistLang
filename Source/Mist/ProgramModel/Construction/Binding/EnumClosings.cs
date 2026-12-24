@@ -21,4 +21,10 @@ internal static class EnumClosings
             ? TypeSubstitution.ForReceiver(type as ConstructedType).Apply(underlying, interner: null)
             : null;
     }
+
+    public static bool IsStoredInPlace(IMistType argument)
+    {
+        var present = ConversionRelation.Unrefined(argument);
+        return Declared(OptionalUnion.InnerType(present) is { } inner ? ConversionRelation.Unrefined(inner) : present) is { Assembly.HasMistSource: true };
+    }
 }

@@ -170,8 +170,7 @@ internal static partial class TypeNameEmitter
             RefinedType refined => IsReferenceKind(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => IsReferenceKind(aliased),
             ConstructedType constructed => IsReferenceKind(constructed.Definition),
-            TypeParameter parameter => parameter.ConstraintsList.Exists(
-                constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
+            TypeParameter parameter => ClassBounds.Holds(parameter),
             _ => false,
         };
     }

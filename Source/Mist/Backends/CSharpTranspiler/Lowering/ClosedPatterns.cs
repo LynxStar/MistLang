@@ -42,7 +42,7 @@ internal static class ClosedPatterns
         return (!ReferenceEquals(closedInput, input) || !ReferenceEquals(closedLater, later) || !closedEarlier.SequenceEqual(earlier, ReferenceEqualityComparer.Instance))
             && ((MatchedValues.Covered(closedEarlier, closedLater, closedInput) && CoveredAsTyped(earlier, later, closedInput))
                 || MatchedValues.Covered(earlier.Select(pattern => Closed(pattern, Constants.Typed)), Closed(later, Constants.Guarded), closedInput)
-                || ((AsksPresent(closedLater) || IsNeverNull(closedInput)) && closedEarlier.Exists(pattern => HoldsPresent(pattern, closedInput))));
+                || ((AsksPresent(closedLater) || TypeNameEmitter.IsValueKind(closedInput)) && closedEarlier.Exists(pattern => HoldsPresent(pattern, closedInput))));
     }
 
     private static bool CoveredAsTyped(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input)
@@ -83,11 +83,6 @@ internal static class ClosedPatterns
             || (pattern is TypeTestPattern { Refinement: null, TestsAbsence: false, IsFailed: false, Constituent: null, NarrowedType: var tested }
             && (OptionalUnion.InnerType(input) ?? input) is var present
             && (ConversionRelation.IsIdentity(present, tested) || ConversionRelation.Inherits(present, tested)));
-    }
-
-    private static bool IsNeverNull(IMistType input)
-    {
-        return EnumClosings.Declared(input) is not { Assembly.HasMistSource: true } && TypeNameEmitter.IsValueKind(input);
     }
 
     private static bool AsksPresent(Pattern pattern)

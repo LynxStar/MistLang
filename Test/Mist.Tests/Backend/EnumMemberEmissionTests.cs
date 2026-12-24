@@ -14,6 +14,8 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "1")]
 public sealed class EnumMemberEmissionTests
 {
+    private const string Box = "System.Runtime.CompilerServices.StrongBox<int>";
+
     private readonly ClassType integer = new HandBuiltModel().Type("Int32");
 
     [Fact]
@@ -26,7 +28,7 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(type);
 
-        Assert.True(Position(emitted, "Words B = new") < Position(emitted, "Words A = new"), emitted);
+        Assert.True(Position(emitted, "B\u03bbHeld = 3") < Position(emitted, "A\u03bbHeld = "), emitted);
         Assert.True(Position(emitted, "return Probe.Words.A;") < Position(emitted, "return Probe.Words.B;"), emitted);
     }
 
@@ -43,8 +45,8 @@ public sealed class EnumMemberEmissionTests
         var emitted = Emit(words);
 
         Assert.DoesNotContain("Other.Q", emitted, StringComparison.Ordinal);
-        Assert.Contains("Words P = new Words(new Probe.Other(Probe.Words.R));", emitted, StringComparison.Ordinal);
-        Assert.True(Position(emitted, "Words R = new") < Position(emitted, "Words P = new"), emitted);
+        Assert.Contains("P\u03bbHeld = ((int)(Probe.Words.R));", emitted, StringComparison.Ordinal);
+        Assert.True(Position(emitted, "R\u03bbHeld = 5") < Position(emitted, "P\u03bbHeld = "), emitted);
     }
 
     [Fact]
@@ -60,8 +62,8 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(words);
 
-        Assert.Contains("Words P = new Words(new Probe.Other(((int)Probe.Foreign.Two)));", emitted, StringComparison.Ordinal);
-        Assert.Contains("Words R = new Words(((int)Probe.Foreign.One));", emitted, StringComparison.Ordinal);
+        Assert.Contains("P\u03bbHeld = ((int)(((int)Probe.Foreign.Two)));", emitted, StringComparison.Ordinal);
+        Assert.Contains("R\u03bbHeld = ((int)Probe.Foreign.One);", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -74,7 +76,7 @@ public sealed class EnumMemberEmissionTests
         words.UnderlyingType = new UnionType([integer, new HandBuiltModel().Type("String")]);
         words.MembersList.Add(new EnumMember("P", false, Read(other, named)));
 
-        Assert.Contains("Words P = new Words(((int)Probe.Other.Q));", Emit(words), StringComparison.Ordinal);
+        Assert.Contains("P\u03bbHeld = ((int)Probe.Other.Q);", Emit(words), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -84,9 +86,9 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(words);
 
-        Assert.Contains("public static readonly Words P = Probe.Words.P\u03bbMade();", emitted, StringComparison.Ordinal);
-        Assert.Contains("new Words((Probe.Other.Q ?? Probe.Other.Q\u03bbMade(true)))", emitted, StringComparison.Ordinal);
-        Assert.Contains("new Other((Probe.Words.R ?? Probe.Words.R\u03bbMade(true)))", Emit(other), StringComparison.Ordinal);
+        Assert.Contains("P\u03bbHeld = Probe.Words.P\u03bbMade();", emitted, StringComparison.Ordinal);
+        Assert.Contains("(Probe.Other.Q\u03bbTaken())", emitted, StringComparison.Ordinal);
+        Assert.Contains("(Probe.Words.R\u03bbTaken())", Emit(other), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -108,7 +110,7 @@ public sealed class EnumMemberEmissionTests
         var made = Emit(words);
         var released = Emit(other);
 
-        Assert.Contains("if((Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb) && Probe.Other.Q is null))", made, StringComparison.Ordinal);
+        Assert.Contains("if((Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb) && Probe.Other.Q\u03bbHeld is null))", made, StringComparison.Ordinal);
         Assert.Contains("Probe.Words.\u03bbDemand.P\u03bbWaits = true;", made, StringComparison.Ordinal);
         Assert.Contains("[System.ThreadStatic] internal static bool P\u03bbWaits;", made, StringComparison.Ordinal);
         Assert.True(
@@ -127,9 +129,9 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(other);
 
-        Assert.Contains("Probe.Other.\u03bbDemand.S\u03bbBlocks(walked\u03bb) && Probe.Other.S is null", Emit(words), StringComparison.Ordinal);
-        Assert.Contains("if(S\u03bbBusy) return Probe.Other.S is null;", emitted, StringComparison.Ordinal);
-        Assert.Contains("return walked\u03bb.Add(\"Probe.Other.S\") && (Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb));", emitted, StringComparison.Ordinal);
+        Assert.Contains("Probe.Other.\u03bbDemand.S\u03bbBlocks(walked\u03bb) && Probe.Other.S\u03bbHeld is null", Emit(words), StringComparison.Ordinal);
+        Assert.Contains("if(S\u03bbBusy) return Probe.Other.S\u03bbHeld is null;", emitted, StringComparison.Ordinal);
+        Assert.Contains("return walked\u03bb.Add(\"Probe.Other.S\u03bbHeld\") && (Probe.Other.\u03bbDemand.Q\u03bbBlocks(walked\u03bb));", emitted, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -141,7 +143,7 @@ public sealed class EnumMemberEmissionTests
 
         var emitted = Emit(words);
 
-        Assert.Contains("if((Probe.Words.P is null && Probe.Words.\u03bbDemand.P\u03bbBlocks(walked\u03bb)))", Maker(emitted, "T"), StringComparison.Ordinal);
+        Assert.Contains("if((Probe.Words.P\u03bbHeld is null && Probe.Words.\u03bbDemand.P\u03bbBlocks(walked\u03bb)))", Maker(emitted, "T"), StringComparison.Ordinal);
         Assert.Contains("if(!reads\u03bb && Probe.Other.\u03bbDemand.Waited\u03bb)", Maker(emitted, "U"), StringComparison.Ordinal);
     }
 
@@ -172,7 +174,7 @@ public sealed class EnumMemberEmissionTests
     {
         var (words, other) = EnumsThatNeedEachOther();
 
-        Assert.Equal("(Probe.Words.P ?? Probe.Words.P\u03bbRead())", BodyEmitter.Render(Read(words, words.MembersList[0]), new DiagnosticBag()));
+        Assert.Equal("Probe.Words.P\u03bbRead()", BodyEmitter.Render(Read(words, words.MembersList[0]), new DiagnosticBag()));
         Assert.Equal("Probe.Words.R", BodyEmitter.Render(Read(words, words.MembersList[1]), new DiagnosticBag()));
         Assert.Equal("Probe.Other.Q", BodyEmitter.Render(Read(other, other.MembersList[0]), new DiagnosticBag()));
     }
@@ -187,7 +189,7 @@ public sealed class EnumMemberEmissionTests
 
         Assert.Contains("internal static volatile System.Action? P\u03bbLeft;", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("R\u03bbRead", emitted, StringComparison.Ordinal);
-        Assert.True(Position(read, "if(Probe.Words.\u03bbDemand.P\u03bbLeft is null || Probe.Words.\u03bbDemand.P\u03bbWaits) return Probe.Words.P!;")
+        Assert.True(Position(read, "if(Probe.Words.\u03bbDemand.P\u03bbLeft is null || Probe.Words.\u03bbDemand.P\u03bbWaits) return Probe.Words.P\u03bbHeld!;")
             < Position(read, "Probe.Words.\u03bbDemand.P\u03bbLeft();"));
         Assert.True(Position(read, "Probe.Words.\u03bbDemand.P\u03bbLeft();") < Position(read, "return Probe.Words.P\u03bbMade();"));
     }
@@ -228,7 +230,7 @@ public sealed class EnumMemberEmissionTests
         var emitted = Emit(words);
         var released = Emit(other);
 
-        Assert.Contains("when(!Probe.Words.\u03bbDemand.P\u03bbReleased || Probe.Words.P is not null)", Reader(emitted, "P"), StringComparison.Ordinal);
+        Assert.Contains("when(!Probe.Words.\u03bbDemand.P\u03bbReleased || Probe.Words.P\u03bbHeld is not null)", Reader(emitted, "P"), StringComparison.Ordinal);
         Assert.Contains("Probe.Words.\u03bbDemand.P\u03bbReleased = false;", Maker(emitted, "P"), StringComparison.Ordinal);
         Assert.True(Position(released, "Probe.Words.\u03bbDemand.P\u03bbReleased = true;") < Position(released, "_ = Probe.Words.P\u03bbMade();"));
     }
@@ -239,7 +241,7 @@ public sealed class EnumMemberEmissionTests
         var (words, _) = EnumsThatNeedEachOther();
         words.MembersList[0] = new EnumMember("P", true, words.MembersList[0].Value);
 
-        Assert.Contains("__CreateDefault() => Probe.Words.P ?? P\u03bbRead();", Emit(words), StringComparison.Ordinal);
+        Assert.Contains("__CreateDefault() => Probe.Words.P\u03bbRead();", Emit(words), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -257,11 +259,11 @@ public sealed class EnumMemberEmissionTests
     }
 
     [Fact]
-    public void AVariantIsPutInItsFieldWhenItIsMade()
+    public void AValueIsPutInItsFieldWhenItIsMade()
     {
         var (words, _) = EnumsThatNeedEachOther();
 
-        Assert.Contains("CompareExchange(ref System.Runtime.CompilerServices.Unsafe.AsRef(in Probe.Words.P), ", Emit(words), StringComparison.Ordinal);
+        Assert.Contains("CompareExchange(ref System.Runtime.CompilerServices.Unsafe.AsRef(in Probe.Words.P\u03bbHeld), ", Emit(words), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -269,8 +271,6 @@ public sealed class EnumMemberEmissionTests
     [InlineData("Equals")]
     [InlineData("ToString")]
     [InlineData("GetHashCode")]
-    [InlineData("Clone")]
-    [InlineData("PrintMembers")]
     [InlineData("op_Implicit")]
     [InlineData("__CreateDefault")]
     [InlineData("Words")]
@@ -287,12 +287,13 @@ public sealed class EnumMemberEmissionTests
 
         Assert.DoesNotContain($"Words {name} = ", emitted, StringComparison.Ordinal);
         Assert.Contains($"Words {read.Split('.')[^1]} = new", emitted, StringComparison.Ordinal);
-        Assert.Contains($"return \"{name}\";", emitted, StringComparison.Ordinal);
+        Assert.Contains($"_ => \"{name}\",", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("Self", "Plain", "Plain")]
     [InlineData("Self", "event", "@event")]
+    [InlineData("Self", "Clone", "Clone")]
     [InlineData("Ambient", "Value", "Value")]
     public void AnyOtherMemberKeepsItsSpelling(string declaredIn, string name, string spelled)
     {
@@ -326,13 +327,13 @@ public sealed class EnumMemberEmissionTests
 
     private static string Maker(string emitted, string member)
     {
-        var from = emitted[Position(emitted, $"internal static Words {member}\u03bbMade(")..];
-        return from[..Position(from, "new Words(")];
+        var from = emitted[Position(emitted, $"internal static {Box} {member}\u03bbMade(")..];
+        return from[..Position(from, $"new {Box}(")];
     }
 
     private static string Reader(string emitted, string member)
     {
-        var from = emitted[Position(emitted, $"internal static Words {member}\u03bbRead()")..];
+        var from = emitted[Position(emitted, $"internal static {Box} {member}\u03bbAwaited()")..];
         return from[..Position(from, $"{member}\u03bbMade(bool")];
     }
 

@@ -39,7 +39,7 @@ public sealed class EnumTypeNameEmissionTests
     [Theory]
     [InlineData(false, "value.value.A")]
     [InlineData(true, "value.Outer.value.A")]
-    public void SingletonReferencesAreRootedEvenWhenTheEnumMatchesTheConversionParameter(bool nested, string member)
+    public void VariantReferencesAreRootedEvenWhenTheEnumMatchesTheConversionParameter(bool nested, string member)
     {
         var declaring = nested ? new ClassType("Outer", "value", null, null, null) { Assembly = Source } : null;
         var underlying = new HandBuiltModel().Type("Int32");
@@ -50,8 +50,7 @@ public sealed class EnumTypeNameEmissionTests
         EnumEmitter.Emit(type, writer, new DiagnosticBag());
 
         var text = writer.ToString();
-        Assert.Contains($"if(Equals(value, {member}.Value)) return {member};", text, StringComparison.Ordinal);
-        Assert.Contains($"if(ReferenceEquals(this, {member})) return \"A\";", text, StringComparison.Ordinal);
+        Assert.Contains($"if(Equals(value, {member}\u03bbHeld)) return {member};", text, StringComparison.Ordinal);
         Assert.Contains($"() => {member};", text, StringComparison.Ordinal);
     }
 

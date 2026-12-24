@@ -95,7 +95,7 @@ internal static class BooleanPatternConditions
     }
 
     /// <summary>
-    /// A Mist enum is a record around its value, which no C# constant or relational pattern reaches, so a constant
+    /// A Mist enum is a struct that looks its value up, which no C# constant or relational pattern reaches, so a constant
     /// is compared with the value the enum converts to. A bare variant is the equality the callers write, and
     /// an underlying union is left to the refusal a constant over any union gets.
     /// </summary>
@@ -103,7 +103,7 @@ internal static class BooleanPatternConditions
     {
         return MistEnum(comparison.NarrowedType) is not null
             && (comparison.Kind != ComparisonKind.Equal || EnumClosings.Declared(comparison.Bound.Type) is null)
-            && (EnumValue(comparison.NarrowedType, "", "").Type is not UnionType union || OptionalUnion.IsOptional(union));
+            && (EnumValue(comparison.NarrowedType, "").Type is not UnionType union || OptionalUnion.IsOptional(union));
     }
 
     public static EnumType? MistEnum(IMistType type)
@@ -112,11 +112,11 @@ internal static class BooleanPatternConditions
         return EnumClosings.Declared(Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined)) is { Assembly.HasMistSource: true } declared ? declared : null;
     }
 
-    private static (string Text, IMistType Type) EnumValue(IMistType type, string text, string access)
+    private static (string Text, IMistType Type) EnumValue(IMistType type, string text)
     {
         while(MistEnum(type) is { UnderlyingType: { } underlying })
         {
-            text += $"{access}Value";
+            text += OptionalUnion.IsOptional(Unrefined(type)) ? "?.Value" : ".Value";
             type = Unrefined(underlying);
         }
 
@@ -125,8 +125,8 @@ internal static class BooleanPatternConditions
 
     private static string ComparedValue(ComparisonPattern comparison, string value, string bound)
     {
-        var (held, type) = EnumValue(comparison.NarrowedType, value, "?.");
-        var (constant, family) = EnumValue(comparison.Bound.Type, bound, ".");
+        var (held, type) = EnumValue(comparison.NarrowedType, value);
+        var (constant, family) = EnumValue(comparison.Bound.Type, bound);
         var number = ClrEnumNumber.Has(type) && !ClrEnumNumber.Has(family) ? $"({ClrEnumNumber.Compared(type)}?)" : "";
 
         return $"({number}{held} {Symbol(comparison.Kind)} {constant})";

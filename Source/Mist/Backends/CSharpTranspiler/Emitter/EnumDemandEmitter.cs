@@ -8,9 +8,9 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// The method that makes one variant of an enum in an <see cref="EnumMemberDemand"/> group. It puts the variant
-/// in the readonly field itself, before that field's initializer runs, so any code that reads the field while the
-/// initializers are unfinished sees the variant it was handed. The exchange keeps one variant when the target
+/// The method that makes the value of one variant of an enum in an <see cref="EnumMemberDemand"/> group. It puts the
+/// value in the readonly field itself, before that field's initializer runs, so any code that reads the field while the
+/// initializers are unfinished sees the value it was handed. The exchange keeps one value when the target
 /// lets a second thread past an unfinished initializer, or when making it asked for it again.
 /// </summary>
 internal static class EnumDemandEmitter
@@ -22,6 +22,11 @@ internal static class EnumDemandEmitter
 
     public static string? Read(EnumMember member, EnumMemberDemand demand)
     {
+        return Making(member, demand) is null ? null : $"{TypeNameEmitter.EmitNamed(demand.DeclaringOf(member))}.{Taking(member)}()";
+    }
+
+    public static string? Making(EnumMember member, EnumMemberDemand demand)
+    {
         return demand.Declares(member) && demand.Waits is not null ? $"{TypeNameEmitter.EmitNamed(demand.DeclaringOf(member))}.{Maker(member)}(true)"
             : demand.IsMadeWhereRead(member) ? Call(demand.DeclaringOf(member), member)
             : null;
@@ -29,7 +34,12 @@ internal static class EnumDemandEmitter
 
     public static string? AwaitedRead(EnumType type, EnumMember member)
     {
-        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{AwaitingRead(member)}()" : null;
+        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Reading(member)}()" : null;
+    }
+
+    public static string? AwaitedHeld(EnumType type, EnumMember member)
+    {
+        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{TypeNameEmitter.EmitNamed(type)}.{Awaiting(member)}()" : null;
     }
 
     public static void EmitState(EnumType type, EnumMemberDemand demand, CSharpWriter writer)
@@ -128,7 +138,7 @@ internal static class EnumDemandEmitter
     public static void Emit(
         EnumType type, EnumMember member, IReadOnlySet<MemberAccessExpression> inlined, EnumMemberDemand demand, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var name = IdentifierSpelling.Of(type.Name);
+        var name = EnumEmitter.HeldType(type);
         var field = Field(type, member);
         var busy = Flag(type, member, "Busy");
         var isRepeatable = demand.IsRepeatable(member);
@@ -140,9 +150,15 @@ internal static class EnumDemandEmitter
         var kept = IdentifierSpelling.Generated("kept", "");
         var left = waits?.CanWait(member) == true ? Flag(type, member, "Left") : null;
 
+        if(Making(member, demand) is { } making)
+        {
+            EmitVariant(type, member, Taking(member), making, writer);
+        }
+
         if(left is not null)
         {
-            writer.WriteLine($"internal static {name} {AwaitingRead(member)}()");
+            EmitVariant(type, member, Reading(member), $"{Awaiting(member)}()", writer);
+            writer.WriteLine($"internal static {name} {Awaiting(member)}()");
             using(writer.Block())
             {
                 writer.WriteLine($"if({left} is null || {Flag(type, member, "Waits")}) return {field}!;");
@@ -333,6 +349,19 @@ internal static class EnumDemandEmitter
         }
     }
 
+    // The variant is known without its value, which is made first all the same: reading one initializes its enum.
+    private static void EmitVariant(EnumType type, EnumMember member, string reader, string made, CSharpWriter writer)
+    {
+        writer.WriteLine($"internal static {IdentifierSpelling.Of(type.Name)} {reader}()");
+        using(writer.Block())
+        {
+            writer.WriteLine($"if({Field(type, member)} is null) _ = {made};");
+            writer.WriteLine($"return {EnumMemberSpelling.Of(type, member.Name)};");
+        }
+
+        writer.WriteBlankLine();
+    }
+
     private static void EmitReleased(IReadOnlyList<EnumMember> waiting, EnumMemberDemand demand, CSharpWriter writer)
     {
         foreach(var waits in waiting)
@@ -416,7 +445,7 @@ internal static class EnumDemandEmitter
 
     private static string Field(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.EmitNamed(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
+        return $"{TypeNameEmitter.EmitNamed(type)}.{EnumEmitter.HeldName(member)}";
     }
 
     private static string Maker(EnumMember member)
@@ -424,9 +453,19 @@ internal static class EnumDemandEmitter
         return IdentifierSpelling.Generated(member.Name, "Made");
     }
 
-    private static string AwaitingRead(EnumMember member)
+    private static string Taking(EnumMember member)
+    {
+        return IdentifierSpelling.Generated(member.Name, "Taken");
+    }
+
+    private static string Reading(EnumMember member)
     {
         return IdentifierSpelling.Generated(member.Name, "Read");
+    }
+
+    private static string Awaiting(EnumMember member)
+    {
+        return IdentifierSpelling.Generated(member.Name, "Awaited");
     }
 
     private static readonly string Walk = $"{TypeNames.Of("System.Collections.Generic.HashSet")}<string>";

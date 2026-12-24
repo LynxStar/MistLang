@@ -69,6 +69,21 @@ public sealed class SharedTupleCopyTests
         Assert.Contains(pattern, Emitted(test), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AClosingSpelledOneWayKeepsItsNamesWhenTheProgramIsPlannedAgain()
+    {
+        var closing = Close(holder, Pair("a", "b"));
+
+        using(Enter())
+        {
+        }
+
+        using var specialization = Enter();
+
+        Assert.False(UnionSpecialization.SharesTupleSpellings());
+        Assert.Same(closing, Assert.Single(UnionSpecialization.InstancesOf(holder)));
+    }
+
     [Theory]
     [InlineData("x", "Probe.IHold___Int32__Int32_.Read() => this.Read();")]
     [InlineData("a", "")]

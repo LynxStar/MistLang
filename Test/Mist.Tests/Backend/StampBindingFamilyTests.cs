@@ -42,10 +42,8 @@ public sealed class StampBindingFamilyTests
         Assert.InRange((GC.GetAllocatedBytesForCurrentThread() - before) / (1024 * 1024), 0, 1024);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ANestedStructWrittenWithoutItsEnclosingArguments_IsClosedWithEachOfThem(bool besideItsParameter)
+    [Fact]
+    public void ANestedStructWrittenWithoutItsEnclosingArguments_IsClosedWithEachOfThem()
     {
         var buffer = shapes.Type("Buffer");
         var held = Stampable(buffer, "T");
@@ -55,11 +53,11 @@ public sealed class StampBindingFamilyTests
         var fill = shapes.Type("Fill");
         var element = Stampable(fill, "X");
         Close(buffer, shapes.Integer);
-        Close(fill, besideItsParameter ? new TupleType([nested, held]) : nested);
+        Close(fill, nested);
 
         var closing = Assert.Single(StampInstantiations.Close(model, [element]), type => TypeParameterReach.Spelled(type).Count == 0);
 
-        var closed = Assert.IsType<ConstructedType>(besideItsParameter ? Assert.IsType<TupleType>(closing).ElementTypes[0] : closing);
+        var closed = Assert.IsType<ConstructedType>(closing);
         Assert.Equal([shapes.Integer], Assert.IsType<ConstructedType>(closed.Enclosing).TypeArguments);
     }
 

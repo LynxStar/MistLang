@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -582,13 +583,37 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
-    private InvocationExpression Projected(Expression receiver, string called, bool handsLambda, IMistType? answered = null)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyHandsASequenceExtensionTheElementsOfAListAsItHoldsThem(bool handsLambda)
+    {
+        var sequence = new AbstractType(WellKnownTypes.IEnumerable.Name, WellKnownTypes.IEnumerable.Namespace, new Scope(null), null, null);
+        sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence));
+        var block = new ExtensionBlock("self", "System.Linq", new Scope(null), null) { CarrierName = "Enumerable" };
+        var source = new TypeParameter("TSource", 0, block.Scope, null);
+        block.TypeParametersList.Add(source);
+        block.ResolvedReceiverType = slots.Closed(sequence, source);
+        var element = parent.TypeParametersList[0];
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var call = Projected(list, "an extension method", handsLambda, block: block, closing: TypeSubstitution.ForParameters([source], [element]));
+        var written = "";
+
+        _ = InTheCopy(() => written = BodyEmitter.Render(call, new DiagnosticBag()));
+
+        Assert.StartsWith("System.Linq.Enumerable.Same<dynamic>(System.Linq.Enumerable.Cast<dynamic>((System.Collections.IEnumerable)l)", written, StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Projected(Expression receiver, string called, bool handsLambda, IMistType? answered = null, ExtensionBlock? block = null, TypeSubstitution? closing = null)
     {
         var taken = new FunctionType([], slots.Int);
         var method = new Method("Same", answered ?? slots.Int, handsLambda ? [new Parameter("f", taken)] : [], new MemberModifiers { IsClrProjected = true })
         {
             DeclaringType = HandBuiltModel.Class("Tool"),
             ClrReceiver = called == "a method" ? null : default(ParameterModifier),
+            DeclaringBlock = block,
+            ClosedBlock = block,
+            BlockClosing = closing ?? TypeSubstitution.Empty,
         };
         return Call(receiver, method, handsLambda ? [Lambda(HandBuiltModel.Literal(slots.Int, 1L), null)] : []);
     }

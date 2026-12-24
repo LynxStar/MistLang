@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
         }
 
         var receiver = RenderAt(callee.Receiver, PrefixPrecedence, diagnostics);
-        var entered = UnknownEntries.EnterExtended(receiver, taken);
+        var entered = UnknownEntries.EnterExtended(receiver, TypeNameEmitter.Closed(taken));
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, callee.TypeArguments);
         writer.Append($"{TypeNames.Of(block.NamespaceName, block.CarrierName)}.{IdentifierSpelling.Of(method.Name)}{(entered is null ? "" : EmitTypeArguments(arguments, parameters))}");
         return entered ?? receiver;

@@ -24,13 +24,13 @@ internal sealed partial class UnionSpecialization
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false)
     {
-        private readonly Dictionary<MemberType, List<ConstructedType>> copied = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToDictionary();
+        private readonly Dictionary<MemberType, List<ConstructedType>> copied = Added(plan, generic, opens);
 
         public bool KeepMeaning()
         {
-            return ClosesApart() && !NamesCopy()
+            return (opens ? KeepsOpened() : ClosesApart()) && !NamesCopy()
                 && copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
                     .All(type => KeepsDeclaredTypes(type) && (!TypeParameterOccurrences.BearsUnknown(closing) || KeepsMeaning(type))))))
                 && plan.methods.Keys.Where(IsCopied).All(KeepsMeaning)
@@ -70,7 +70,7 @@ internal sealed partial class UnionSpecialization
         private IEnumerable<(TypeSubstitution Closing, bool BearsUnknown)> Closings(SourceRoot root)
         {
             var owners = Copy(root.Owner, plan.types) is { } owner
-                ? plan.types[owner].Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
+                ? (copied.GetValueOrDefault(owner) ?? plan.types[owner]).Select(closing => (Closing: TypeSubstitution.ForReceiver(closing), BearsUnknown: TypeParameterOccurrences.BearsUnknown(closing)))
                 : [(TypeSubstitution.Empty, false)];
             return root.Member is Method member && plan.methods.TryGetValue(member, out var copies)
                 ? owners.SelectMany(each => copies.Select(arguments => (each.Closing.Extend(TypeSubstitution.ForParameters(plan.blocks.ParametersOf(member), arguments)),
@@ -195,7 +195,7 @@ internal sealed partial class UnionSpecialization
             return related.SelectMany(type => type.MethodsList).Where(each => each.Name == selected.Name);
         }
 
-        private static MemberType? Definition(IMistType? type)
+        public static MemberType? Definition(IMistType? type)
         {
             return type is null ? null : BodyEmitter.Unaliased(type) switch
             {

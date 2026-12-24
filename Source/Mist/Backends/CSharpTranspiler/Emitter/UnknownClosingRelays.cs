@@ -153,6 +153,9 @@ internal static class UnknownClosingRelays
     internal static void EmitInferred(UnknownLocationRelay relay, IReadOnlyList<TypeParameter> stated, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (method, member) = (relay.Method, OverloadNames.Spelled(relay.Method));
+        using var renamed = relay.Behind is null ? null : DependentCarrierNames.RenamingParameters(relay.Behind.Definition.TypeParametersList.ToDictionary(parameter => parameter,
+            parameter => IdentifierSpelling.Generated("__viewed", parameter.Name)));
+        using var closed = relay.Behind is null ? null : TypeNameEmitter.Substituting(relay.Behind.Closing);
         EmitRelay(method, relay.Name, method.Modifiers.IsStatic || relay.Block is not null ? member : $"this.{member}", relay.Lent, relay.Returned, writer, diagnostics, stated, inferred: relay);
     }
 
@@ -160,7 +163,7 @@ internal static class UnknownClosingRelays
         Method method, string name, string target, IReadOnlyList<LentParameter> entering, UnknownReturn returned, CSharpWriter writer, DiagnosticBag diagnostics,
         IReadOnlyList<TypeParameter>? stated = null, string? construction = null, UnknownLocationRelay? inferred = null)
     {
-        var (block, extended) = (inferred?.Block, ExtensionBlockEmitter.Receiver(inferred?.Block, method));
+        var (block, extended) = (inferred?.Block, ExtensionBlockEmitter.Receiver(inferred?.Block, method, inferred?.Behind?.Definition));
         var access = block is not null ? Accessibility.Internal : stated is not null ? method.Modifiers.Accessibility
             : construction is null && MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
         var lent = entering.ToDictionary(each => each.Parameter);
@@ -173,9 +176,10 @@ internal static class UnknownClosingRelays
         {
             Hidden = [.. inferred?.Opened.Select(SlotRoutes.Hidden) ?? []],
         };
-        var enclosing = block?.TypeParametersList ?? [];
+        var enclosing = inferred?.Behind?.Definition.TypeParametersList ?? block?.TypeParametersList ?? [];
         var leading = construction is not null ? $"{ConstructionLowering.Runtime()}.Call {construction}"
-            : string.Join(", ", SlotRoutes.HiddenParameters(SlotRoutes.Carried([.. enclosing.Where(parameter => !inferred!.Opened.Contains(parameter))]))
+            : string.Join(", ", SlotRoutes.Carried([.. (block?.TypeParametersList ?? []).Where(parameter => !inferred!.Opened.Contains(parameter))])
+                .Select(parameter => $"{(parameter.IsDependent ? SlotRoutes.Keyword(parameter) : ClosingWitnesses.Of(TypeNameEmitter.Emit(parameter)))} {SlotRoutes.Hidden(parameter)}")
                 .Prepend(extended?.Declared).Prepend(UnknownLocationRelays.StatedParameters(stated ?? [])).OfType<string>());
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: leading.Length == 0 ? null : leading, trackConstruction: construction is not null,
             leadingTypeParameter: enclosing.Count == 0 ? null : string.Join(", ", enclosing.Select(TypeNameEmitter.Emit)), erasure: erasure);

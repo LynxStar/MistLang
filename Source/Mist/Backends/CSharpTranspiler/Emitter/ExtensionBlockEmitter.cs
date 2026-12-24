@@ -229,11 +229,12 @@ internal static class ExtensionBlockEmitter
         return $"{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}";
     }
 
-    internal static (string Declared, string Forwarded)? Receiver(ExtensionBlock? block, Method method)
+    internal static (string Declared, string Forwarded)? Receiver(ExtensionBlock? block, Method method, ClassType? viewed = null)
     {
         var located = StructReceivers.ByLocation(method);
         return method.Modifiers.IsStatic || block?.ResolvedReceiverType is not { } receiver ? null
-            : (Receiver(block, receiver, located), $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            : (Receiver(block, viewed is null ? receiver : new ConstructedType(viewed, [.. viewed.TypeParametersList]), located),
+                $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}");
     }
 
     internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method method, ExtensionBlock block)

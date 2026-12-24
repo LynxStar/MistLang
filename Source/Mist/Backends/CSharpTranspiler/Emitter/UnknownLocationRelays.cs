@@ -19,6 +19,8 @@ internal sealed record UnknownLocationRelay(ConcreteType? Owner, Method Method, 
 
     public IReadOnlyList<TypeParameter> Opened { get; init; } = [];
 
+    public ViewedClass? Behind { get; init; }
+
     public ExtensionBlock? Block => Method.DeclaringBlock;
 
     public bool Lends(Parameter parameter)
@@ -26,6 +28,8 @@ internal sealed record UnknownLocationRelay(ConcreteType? Owner, Method Method, 
         return Lent.Any(each => ReferenceEquals(each.Parameter, parameter));
     }
 }
+
+internal sealed record ViewedClass(ClassType Definition, TypeSubstitution Closing);
 
 /// <param name="Viewed">
 /// The parameter's type in the class's own parameters, except that each one the receiver closes with <c>unknown</c> is closed so.
@@ -251,7 +255,8 @@ internal static partial class UnknownLocationRelays
 
     private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, UnknownLocationRelay lending)
     {
-        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && relay.Method.Equals(lending.Method) && relay.Returned == lending.Returned
+        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Behind?.Definition, lending.Behind?.Definition)
+            && relay.Method.Equals(lending.Method) && relay.Returned == lending.Returned
             && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated) && relay.Opened.SequenceEqual(lending.Opened))
             && (lending.Closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, lending.Closing)) && relay.Lent.Count == lending.Lent.Count
             && relay.Lent.Zip(lending.Lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)

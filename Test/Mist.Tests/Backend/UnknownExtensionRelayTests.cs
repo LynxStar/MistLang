@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
@@ -85,6 +86,51 @@ public sealed class UnknownExtensionRelayTests
         using var relays = UnknownLocationRelays.Enter([call]);
 
         Assert.Equal(inferred, UnknownLocationRelays.Of(call) is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbstractIsClosedByTheClassOfTheViewBecauseTheObjectMayCloseItTwice(bool nested)
+    {
+        var own = box.TypeParametersList[0];
+        box.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [nested ? new ConstructedType(box, [own]) : own]));
+        block.ResolvedReceiverType = new ConstructedType(shape.Contract, [element]);
+        var call = Call(Declare("Two"));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        const string closed = "Refusal.Box<__viewedλV>";
+        Assert.NotNull(name);
+        Assert.Equal($"internal static {Integer} {name}<__viewedλV>({closed} self) => Two<{(nested ? closed : "__viewedλV")}>(self);", Emit());
+    }
+
+    [Fact]
+    public void AnAbstractClosedByAViewReadsTheWitnessTheClassKeeps()
+    {
+        box.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [box.TypeParametersList[0]]));
+        block.ResolvedReceiverType = new ConstructedType(shape.Contract, [element]);
+        var call = Call(Declare("Two"));
+        using var witnesses = ClosingWitnesses.Enter([element, box.TypeParametersList[0]]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith("=> Two<__viewedλV>(self, self.__closing_V);", Emit(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EachViewedClassThatClosesTheAbstractHasARelayOfItsOwn()
+    {
+        var other = shape.Fragment.Class("Other");
+        _ = DeclarationFragments.Parameter(other, other.Scope, "W");
+        box.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [box.TypeParametersList[0]]));
+        other.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [other.TypeParametersList[0]]));
+        block.ResolvedReceiverType = new ConstructedType(shape.Contract, [element]);
+        var method = Declare("Two");
+        InvocationExpression[] calls = [Call(method), Call(method, receiver: new ConstructedType(other, [UnknownType.Instance]))];
+        using var relays = UnknownLocationRelays.Enter(calls);
+
+        Assert.Equal(2, calls.Select(call => UnknownLocationRelays.Of(call)?.Name).OfType<string>().Distinct().Count());
     }
 
     [Fact]

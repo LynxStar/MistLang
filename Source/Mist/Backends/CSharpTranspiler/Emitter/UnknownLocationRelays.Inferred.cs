@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -35,8 +36,9 @@ internal static partial class UnknownLocationRelays
 
         var viewing = TypeSubstitution.ForParameters(declared, arguments);
         var extended = ViewedReceiver(call, method);
+        var behind = extended is null ? null : ClosingAbstract(extended, call, method.DeclaringBlock!);
         var opened = declared.Where((parameter, i) => TypeParameterOccurrences.BearsUnknown(arguments[i])
-            && ((extended is not null && (Closes(extended, parameter) || ClosesAbstract(extended, parameter, call)))
+            && ((extended is not null && (Closes(extended, parameter) || behind?.Closing.Bindings.ContainsKey(parameter) == true))
                 || method.ParametersList.Exists(taken => taken is { IsFlattened: false, Modifier.IsRef: false } && Closes(taken.Type, parameter)
                     && DynamicOperands.Spells(viewing.Apply(taken.Type, interner: null))))).ToList();
         if(opened.Count == 0 || HidesBeyondWitness(method, opened))
@@ -53,6 +55,7 @@ internal static partial class UnknownLocationRelays
         {
             Stated = [.. declared.Where(parameter => !opened.Contains(parameter))],
             Opened = opened,
+            Behind = behind,
         };
     }
 
@@ -64,6 +67,7 @@ internal static partial class UnknownLocationRelays
 
     public static string? StoredWitness(UnknownLocationRelay relay, TypeParameter parameter)
     {
+        using var declared = DependentCarrierNames.RenamingParameters(new Dictionary<TypeParameter, string>());
         return Holders(relay, parameter).Where(holder => holder.IsDirect && ClosingWitnesses.IsWitnessed(holder.Stored) && !relay.Lent.Any(lent => lent.Parameter.Name == holder.Name))
             .Select(holder => $"{IdentifierSpelling.Of(holder.Name)}.{SlotRoutes.Hidden(holder.Stored)}").FirstOrDefault();
     }
@@ -72,7 +76,7 @@ internal static partial class UnknownLocationRelays
     {
         var enclosing = SlotRoutes.HiddenNames(SlotRoutes.Carried(relay.Block?.TypeParametersList ?? []));
         var read = relay.Opened.Where(ClosingWitnesses.IsWitnessed).ToDictionary(SlotRoutes.Hidden, parameter =>
-            StoredWitness(relay, parameter) ?? $"{ClosingWitnesses.Type(parameter)}.Hidden", StringComparer.Ordinal);
+            StoredWitness(relay, parameter) ?? $"{ClosingWitnesses.Of(TypeNameEmitter.Emit(parameter))}.Hidden", StringComparer.Ordinal);
         return enclosing.Concat(MethodEmitter.HiddenParameters(relay.Method).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]))
             .Select(name => read.GetValueOrDefault(name, name));
     }
@@ -97,8 +101,9 @@ internal static partial class UnknownLocationRelays
             taken = taken.Prepend((block.ReceiverParameterName, receiver));
         }
 
-        return taken.SelectMany(each => Filled(each.Type, parameter).Select(filled => (each.Name, filled, BodyEmitter.Unaliased(each.Type) is ConstructedType { Definition: ClassType direct } closed
-            && direct.TypeParametersList.IndexOf(filled) is >= 0 and var place && ReferenceEquals(closed.TypeArguments[place], parameter))));
+        var kept = relay.Behind is { } behind && behind.Closing.Apply(parameter, interner: null) is TypeParameter own ? new[] { (relay.Block!.ReceiverParameterName, own, true) } : [];
+        return kept.Concat(taken.SelectMany(each => Filled(each.Type, parameter).Select(filled => (each.Name, filled, BodyEmitter.Unaliased(each.Type) is ConstructedType { Definition: ClassType direct } closed
+            && direct.TypeParametersList.IndexOf(filled) is >= 0 and var place && ReferenceEquals(closed.TypeArguments[place], parameter)))));
     }
 
     private static IEnumerable<TypeParameter> Filled(IMistType type, TypeParameter parameter)
@@ -120,12 +125,36 @@ internal static partial class UnknownLocationRelays
             && (access.IsConditional || OptionalUnion.InnerType(type) is null) && DynamicOperands.Spells(type) ? OptionalUnion.InnerType(extended) ?? extended : null;
     }
 
-    private static bool ClosesAbstract(IMistType extended, TypeParameter parameter, InvocationExpression call)
+    /// <summary>
+    /// An object may close an abstract the view's class closes a second time, and then C# infers nothing from the abstract. The relay
+    /// takes the class instead, which every object closes once, and reads the abstract's closing in the class's own parameters.
+    /// </summary>
+    private static ViewedClass? ClosingAbstract(IMistType extended, InvocationExpression call, ExtensionBlock block)
     {
-        return BodyEmitter.Unaliased(extended) is ConstructedType { Definition: AbstractType contract } closed
-            && contract.TypeParametersList.Zip(closed.TypeArguments).Any(pair => pair.First is { ClrDeclaresOut: false, ClrDeclaresIn: false } && ReferenceEquals(pair.Second, parameter))
-            && DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type) is ConstructedType { Definition: ClassType viewed }
-            && QualifiedAnswers.Reached(viewed).Count(each => ReferenceEquals(each.Abstract, contract)) == 1;
+        if(BodyEmitter.Unaliased(extended) is not ConstructedType { Definition: AbstractType contract } closed
+            || contract.TypeParametersList.Exists(parameter => parameter.ClrDeclaresOut || parameter.ClrDeclaresIn)
+            || DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type) is not ConstructedType { Definition: ClassType viewed }
+            || QualifiedAnswers.Reached(viewed).Where(each => ReferenceEquals(each.Abstract, contract)).ToList() is not [{ Closing: ConstructedType reached }]
+            || !IsNamedByCarrier(viewed))
+        {
+            return null;
+        }
+
+        var parameters = TypeParameterOccurrences.In(closed).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance).ToList();
+        var places = parameters.ConvertAll(parameter => closed.TypeArguments.ToList().FindIndex(argument => ReferenceEquals(argument, parameter)));
+        if(places.Contains(-1) || block.TypeParametersList.Count != parameters.Count)
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForParameters(parameters, places.ConvertAll(place => reached.TypeArguments[place]));
+        return ContextKeys.Same(closing.Apply(closed, interner: null), reached) ? new ViewedClass(viewed, closing) : null;
+    }
+
+    private static bool IsNamedByCarrier(ClassType viewed)
+    {
+        return !viewed.TypeParametersList.Exists(parameter => parameter.IsDependent || parameter.IsPack) && SlotLift.Synthesized(viewed).Count == 0
+            && TypeParameterReach.Around(viewed.DeclaringType).Count == 0 && !UnionSpecialization.Specializes(viewed) && !UnknownClosingRelays.Restricted(viewed);
     }
 
     private static (List<TypeParameter> Declared, IReadOnlyList<IMistType> Arguments) Closing(InvocationExpression call, Method method)

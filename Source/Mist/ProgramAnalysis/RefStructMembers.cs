@@ -127,7 +127,7 @@ internal static class RefStructMembers
         var named = Named(nodes);
 
         return nodes.SelectMany(node => At(node, stored, receivers, matched.GetValueOrDefault(node)))
-            .Select(use => use.Receiver is LocalReferenceExpression { Local: var local } && named.TryGetValue(local, out var self) ? use with { Receiver = self } : use);
+            .Select(use => Self(use.Receiver, named) is { } self ? use with { Receiver = self } : use);
     }
 
     /// <summary>
@@ -137,16 +137,38 @@ internal static class RefStructMembers
     public static Dictionary<LocalVariable, ThisExpression> Named(IReadOnlyList<object> nodes)
     {
         var named = new Dictionary<LocalVariable, ThisExpression>(ReferenceEqualityComparer.Instance);
-        foreach(var (tested, value) in nodes.SelectMany(Matches))
+        var bound = Bound(nodes).ToList();
+        int known;
+        do
         {
-            var self = value is LocalReferenceExpression { Local: var source } ? named.GetValueOrDefault(source) : value as ThisExpression;
-            if(tested is LocalVariable local && self is not null && IsAbstract(self.Type))
+            known = named.Count;
+            foreach(var (local, value) in bound)
             {
-                named[local] = self;
+                if(Self(value, named) is { } self && IsAbstract(self.Type))
+                {
+                    named[local] = self;
+                }
             }
         }
+        while(named.Count > known);
 
         return named;
+    }
+
+    public static IEnumerable<(LocalVariable Local, Expression Value)> Bound(IEnumerable<object> nodes)
+    {
+        return nodes.SelectMany(Matches).Where(match => match.Node is LocalVariable).Select(match => ((LocalVariable)match.Node, match.Value));
+    }
+
+    public static ThisExpression? Self(object? value, Dictionary<LocalVariable, ThisExpression> named)
+    {
+        return value switch
+        {
+            ThisExpression self => self,
+            LocalReferenceExpression { Local: var local } => named.GetValueOrDefault(local),
+            SwitchExpression choice when choice.Arms.Select(arm => arm.Result is ThisExpression ? null : Self(arm.Result, named)).ToList() is var chosen && !chosen.Contains(null) => chosen.FirstOrDefault(),
+            _ => null,
+        };
     }
 
     private static IEnumerable<Use> At(object node, HashSet<object?> stored, UseReceivers receivers, Expression? matched)

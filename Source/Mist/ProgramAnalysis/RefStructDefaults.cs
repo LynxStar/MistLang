@@ -45,8 +45,9 @@ internal static class RefStructDefaults
 
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
         var named = RefStructMembers.Named(nodes);
-        var captured = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement).SelectMany(BodyWalker.DescendantsAndSelf).Where(isNamed).ToHashSet(ReferenceEqualityComparer.Instance);
-        var confined = nodes.Select(Confined).OfType<Expression>().Where(isSelf).Except(captured, ReferenceEqualityComparer.Instance).ToHashSet(ReferenceEqualityComparer.Instance);
+        var captured = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement).SelectMany(Captured).ToHashSet(ReferenceEqualityComparer.Instance);
+        var chosen = nodes.OfType<SwitchExpression>().Where(isSelf).SelectMany(choice => choice.Arms).Select(arm => arm.Result);
+        var confined = nodes.Select(Confined).OfType<Expression>().Where(isSelf).Concat(chosen).Except(captured, ReferenceEqualityComparer.Instance).ToHashSet(ReferenceEqualityComparer.Instance);
 
         var boxed = nodes.Where(node => isSelf(Extended(node)) && !RunsOwn(receiver, closing, node, visited)).Select(Extended).FirstOrDefault()
             ?? nodes.OfType<Expression>().FirstOrDefault(self => isSelf(self) && !confined.Contains(self));
@@ -61,15 +62,18 @@ internal static class RefStructDefaults
                 .Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null)
                 ?? RefStructMembers.Answering(receiver, nodes, visited);
 
-        bool isNamed(object? value)
-        {
-            return value is LocalReferenceExpression { Local: var local } && named.ContainsKey(local);
-        }
-
         bool isSelf(object? value)
         {
-            return value is ThisExpression || isNamed(value);
+            return RefStructMembers.Self(value, named) is not null;
         }
+    }
+
+    private static IEnumerable<LocalReferenceExpression> Captured(object function)
+    {
+        var nodes = BodyWalker.DescendantsAndSelf(function).ToList();
+        var bound = RefStructMembers.Bound(nodes).Select(match => match.Local).ToHashSet();
+
+        return nodes.OfType<LocalReferenceExpression>().Where(name => !bound.Contains(name.Local));
     }
 
     internal static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<object> visited)

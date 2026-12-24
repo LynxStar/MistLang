@@ -277,6 +277,52 @@ public sealed class RefStructMembersTests
     }
 
     [Theory]
+    [InlineData("lambda", "Q", false)]
+    [InlineData("lambda", "P", true)]
+    [InlineData("local function", "Q", false)]
+    [InlineData("local function", "P", true)]
+    [InlineData("selection", "Q", false)]
+    [InlineData("selection", "P", true)]
+    [InlineData("name of a selection", "Q", false)]
+    [InlineData("name of a selection", "P", true)]
+    [InlineData("selection in a lambda", "Q", false)]
+    [InlineData("selection captured by a lambda", "Q", true)]
+    [InlineData("stored selection", "Q", true)]
+    [InlineData("selection with this", "Q", true)]
+    public void ADefaultBindingThisInAFunctionOrChoosingBoundNames_IsRefusedOnlyWhereThisCannotBeUsed(string shape, string slot, bool refused)
+    {
+        var node = HandBuiltModel.Node();
+        var boolean = fragment.Built.Type("Boolean");
+        var self = new ThisExpression(node, contract);
+        var (bound, second) = (new LocalVariable("r", contract), new LocalVariable("s", contract));
+        var (name, other) = (new LocalReferenceExpression(node, bound), new LocalReferenceExpression(node, second));
+        var read = new[] { "Q", "P" }.ToDictionary(each => each, Slot)[slot];
+        root.PropertiesList.Add(new Property("Q", Integer, DeclarationFragments.Public) { DeclaringType = root, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } });
+        _ = Boxing(root, "P");
+
+        var binding = LifetimeFragments.Run(new IsPatternExpression(node, self, Binding("var", bound), boolean));
+        var chosen = new SwitchExpression(node, self, [new SwitchArm(node, Binding("var", bound), null, name)], contract);
+        Statement[] body = shape switch
+        {
+            "lambda" => [Lambda(new SwitchExpression(node, self, [new SwitchArm(node, Binding("var", bound), null, Read(read, name))], Integer))],
+            "local function" => [new LocalFunctionStatement(new Method("f", Integer, [], DeclarationFragments.Public) { Body = HandBuiltModel.Block(binding, LifetimeFragments.Run(Read(read, name))) }, [])],
+            "selection" => [LifetimeFragments.Run(Read(read, chosen))],
+            "name of a selection" => [LifetimeFragments.Run(new IsPatternExpression(node, chosen, Binding("var", second), boolean)), LifetimeFragments.Run(Read(read, other))],
+            "selection in a lambda" => [Lambda(Read(read, chosen))],
+            "selection captured by a lambda" => [binding, Lambda(Read(read, Chosen(name, name)))],
+            "stored selection" => [new LocalDeclarationStatement(new LocalVariable("t", contract), chosen)],
+            _ => [binding, LifetimeFragments.Run(Read(read, Chosen(name, self)))],
+        };
+
+        AssertRefused(Call(Member(contract, "D", HandBuiltModel.Block(body))), refused);
+
+        Statement Lambda(Expression result)
+        {
+            return LifetimeFragments.Run(new LambdaExpression(node, [], result, null, false, new FunctionType([], Integer)));
+        }
+    }
+
+    [Theory]
     [InlineData("Drop", true)]
     [InlineData("Clone", true)]
     [InlineData("Other", false)]

@@ -16,7 +16,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class UnknownClosingCopyTests
+public sealed partial class UnknownClosingCopyTests
 {
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType box;
@@ -497,6 +497,20 @@ public sealed class UnknownClosingCopyTests
         Assert.True(Copied(parent, diagnostics));
         Assert.Equal(copied, Copied(sight));
         Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("view")]
+    [InlineData("unknown")]
+    public void AViewOfACopiedGenericIsAContextKeyApartFromTheGenericsOtherViews(string closing)
+    {
+        Derived(Named("view"), Chained(parent, parent.TypeParametersList[0]), Named("view"), Named("known"));
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        var copy = UnionSpecialization.Name(Assert.Single(UnionSpecialization.InstancesOf(parent)));
+
+        var key = TypeNameEmitter.EmitContextKey(slots.Closed(parent, Named(closing)));
+
+        Assert.Equal(closing == "view" ? $"Probe.{copy}" : $"MistContext.Pure<(Probe.{copy}, object)>", key);
     }
 
     [Theory]

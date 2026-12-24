@@ -57,7 +57,7 @@ internal static class OperatorMethods
             && (distinct
                 || IsCopied(declaring)
                 || IsConfined(op)
-                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
+                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring) || ViewConversions.IsMethod(cast)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || LacksSlot(op, declaring));
     }
@@ -266,6 +266,7 @@ internal static class OperatorMethods
     {
         var name = op switch
         {
+            CastOperator conversion when ViewConversions.IsMethod(conversion) => ViewConversions.Name(conversion),
             CastOperator conversion => (conversion.IsImplicit ? "__Implicit" : "__Explicit") + TargetSuffix(Declared(conversion)),
             _ => $"__{IdentifierSpelling.Of(op.Name)}",
         };
@@ -308,6 +309,11 @@ internal static class OperatorMethods
 
     public static string Call(Method op, IMistType owner, IEnumerable<string> arguments, DiagnosticBag? diagnostics)
     {
+        if(op is CastOperator cast && ViewConversions.IsMethod(cast))
+        {
+            return ViewConversions.Enter(cast, owner, string.Concat(arguments));
+        }
+
         var values = BodyEmitter.SlotValues(owner, diagnostics);
 
         return $"{TypeNameEmitter.EmitNamed(owner)}.{Name(op, owner)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";

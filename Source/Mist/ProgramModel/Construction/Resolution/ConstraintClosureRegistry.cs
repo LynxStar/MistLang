@@ -32,6 +32,7 @@ internal sealed class ConstraintClosureRegistry
     private readonly List<MemberClosing> memberClosings = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
+    private readonly Dictionary<TypeAlias, SyntaxNode> namedAliases = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
@@ -88,6 +89,12 @@ internal sealed class ConstraintClosureRegistry
 
         if(definition is TypeAlias alias)
         {
+            // An alias no declaration names is never spelled in C#, so its target closes nothing there.
+            if(alias.TypeParametersList.Count == 0 && boundIn is not TypeScope { Type: TypeAlias })
+            {
+                _ = namedAliases.TryAdd(alias, node);
+            }
+
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArguments));
             RecordArguments(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
@@ -224,6 +231,11 @@ internal sealed class ConstraintClosureRegistry
             sites[node] = site;
         }
 
+        foreach(var (alias, node) in attempted.namedAliases)
+        {
+            _ = namedAliases.TryAdd(alias, node);
+        }
+
         typeClosings.AddRange(attempted.typeClosings);
         memberClosings.AddRange(attempted.memberClosings);
         closings.AddRange(attempted.closings);
@@ -286,9 +298,17 @@ internal sealed class ConstraintClosureRegistry
                 }
             }
         }
+
+        foreach(var (alias, node) in namedAliases)
+        {
+            foreach(var witness in alias.AliasedType is { } aliased ? TargetClosures(aliased, node) : [])
+            {
+                yield return witness;
+            }
+        }
     }
 
-    private static IEnumerable<ConstraintClosure> TargetClosures(IMistType type, SyntaxNode node)
+    internal static IEnumerable<ConstraintClosure> TargetClosures(IMistType type, SyntaxNode node)
     {
         return type switch
         {

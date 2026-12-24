@@ -216,11 +216,23 @@ internal static class ExtensionBlockEmitter
 
         if(!isStatic)
         {
-            var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
-            parts.Insert(0, $"this {(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            parts.Insert(0, $"this {Receiver(block, receiver, located)}");
         }
 
         return string.Join(", ", parts);
+    }
+
+    private static string Receiver(ExtensionBlock block, IMistType receiver, bool located)
+    {
+        var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
+        return $"{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}";
+    }
+
+    internal static (string Declared, string Forwarded)? Receiver(ExtensionBlock? block, Method method)
+    {
+        var located = StructReceivers.ByLocation(method);
+        return method.Modifiers.IsStatic || block?.ResolvedReceiverType is not { } receiver ? null
+            : (Receiver(block, receiver, located), $"{(located ? "ref " : "")}{IdentifierSpelling.Of(block.ReceiverParameterName)}");
     }
 
     internal static IReadOnlyList<TypeParameter> CarrierTypeParameters(Method method, ExtensionBlock block)

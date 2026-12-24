@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -259,7 +260,9 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        var witnessed = WitnessedCallSlots(typeArguments, parameters).ToList();
+        var opened = witnessed.Exists(slot => TypeParameterOccurrences.BearsUnknown(slot.Argument)) ? UnknownLocationRelays.Of(invocation)?.Opened : null;
+        foreach(var (_, argument) in witnessed.Where(slot => opened?.Contains(slot.Parameter) != true))
         {
             hidden.Add(Witness(argument, diagnostics, captured => invocation.Captures.Contains(captured.Capture)
                 ? null

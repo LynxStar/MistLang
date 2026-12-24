@@ -1,8 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -18,21 +21,24 @@ internal static partial class UnknownLocationRelays
 {
     private static UnknownLocationRelay? Inferring(InvocationExpression call)
     {
-        if(call is not { DefaultClosing: null, Method: { DeclaringType: ConcreteType owner, ClosedBlock: null, TypeParametersList: { Count: > 0 } declared } method }
+        if(call is not { DefaultClosing: null, Method: { } called } || AsyncPromotion.Declaration(called) is not { } method
+            || Closing(call, called) is not { Declared: { Count: > 0 } declared, Arguments: var arguments }
+            || arguments.Count != declared.Count || !arguments.Any(TypeParameterOccurrences.BearsUnknown)
+            || (method.DeclaringBlock is not null || method.DeclaringType is not ConcreteType owner || (owner is not ClassType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method)))
             || method.Modifiers is { IsIntrinsic: true } or { IsClrProjected: true } or { IsRef: true }
-            || (owner is not ClassType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method))
-            || TypeArguments(call) is not { } arguments || arguments.Count != declared.Count || !arguments.Any(TypeParameterOccurrences.BearsUnknown)
-            || UnionSpecialization.Specializes(method) || Monomorph.PacksIn(declared).Count > 0 || MethodEmitter.HidesParameters(method)
+            || UnionSpecialization.Specializes(method) || Monomorph.PacksIn(declared).Count > 0
             || SlotLift.Synthesized(declared).Count > 0 || ConstructionLowering.TracksCall(method) || GenericReadonlyLoan.ReturnsLoan(method))
         {
             return null;
         }
 
         var viewing = TypeSubstitution.ForParameters(declared, arguments);
+        var extended = ViewedReceiver(call, method);
         var opened = declared.Where((parameter, i) => TypeParameterOccurrences.BearsUnknown(arguments[i])
-            && method.ParametersList.Exists(taken => taken is { IsFlattened: false, Modifier.IsRef: false } && Closes(taken.Type, parameter)
-                && DynamicOperands.Spells(viewing.Apply(taken.Type, interner: null)))).ToList();
-        if(opened.Count == 0)
+            && ((extended is not null && (Closes(extended, parameter) || ClosesAbstract(extended, parameter, call)))
+                || method.ParametersList.Exists(taken => taken is { IsFlattened: false, Modifier.IsRef: false } && Closes(taken.Type, parameter)
+                    && DynamicOperands.Spells(viewing.Apply(taken.Type, interner: null))))).ToList();
+        if(opened.Count == 0 || HidesBeyondWitness(method, opened))
         {
             return null;
         }
@@ -42,15 +48,96 @@ internal static partial class UnknownLocationRelays
             .Where(each => each.Collected is not null || TypeParameterOccurrences.In(each.parameter.Type).Any(opened.Contains))
             .Select(each => new LentParameter(each.parameter, viewedBy.Apply(each.Collected ?? each.parameter.Type, interner: null), each.Collected is not null))
             .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing: null)).ToList();
-        return new UnknownLocationRelay(owner, method, Closing: null, lent, UnknownReturn.Declared, "") { Stated = declared.FindAll(parameter => !opened.Contains(parameter)) };
+        return new UnknownLocationRelay(method.DeclaringType as ConcreteType, method, Closing: null, lent, UnknownReturn.Declared, "")
+        {
+            Stated = [.. declared.Where(parameter => !opened.Contains(parameter))],
+            Opened = opened,
+        };
+    }
+
+    public static IEnumerable<(TypeParameter Taken, TypeParameter Stored)> Forwarded(IEnumerable<object> nodes)
+    {
+        return nodes.Select(Called).OfType<InvocationExpression>().Select(Inferring).OfType<UnknownLocationRelay>()
+            .SelectMany(relay => relay.Opened.SelectMany(parameter => Holders(relay, parameter).Select(holder => (parameter, holder.Stored))));
+    }
+
+    public static string? StoredWitness(UnknownLocationRelay relay, TypeParameter parameter)
+    {
+        return Holders(relay, parameter).Where(holder => holder.IsDirect && ClosingWitnesses.IsWitnessed(holder.Stored) && !relay.Lent.Any(lent => lent.Parameter.Name == holder.Name))
+            .Select(holder => $"{IdentifierSpelling.Of(holder.Name)}.{SlotRoutes.Hidden(holder.Stored)}").FirstOrDefault();
+    }
+
+    internal static IEnumerable<string> Hidden(UnknownLocationRelay relay)
+    {
+        var enclosing = SlotRoutes.HiddenNames(SlotRoutes.Carried(relay.Block?.TypeParametersList ?? []));
+        var read = relay.Opened.Where(ClosingWitnesses.IsWitnessed).ToDictionary(SlotRoutes.Hidden, parameter =>
+            StoredWitness(relay, parameter) ?? $"{ClosingWitnesses.Type(parameter)}.Zeroed", StringComparer.Ordinal);
+        return enclosing.Concat(MethodEmitter.HiddenParameters(relay.Method).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]))
+            .Select(name => read.GetValueOrDefault(name, name));
     }
 
     public static string? StatedArguments(UnknownLocationRelay? relay, InvocationExpression call)
     {
-        return relay is { Stated: { Count: > 0 } stated }
-            ? string.Join(", ", stated.Select(parameter =>
-                $"default({Statement(BodyEmitter.EmitTypeArguments([TypeArguments(call)![parameter.Ordinal]], [parameter]))})!"))
-            : null;
+        if(relay is not { Stated: { Count: > 0 } stated })
+        {
+            return null;
+        }
+
+        var (declared, arguments) = Closing(call, call.Method!);
+        return string.Join(", ", stated.Select(parameter =>
+            $"default({Statement(BodyEmitter.EmitTypeArguments([arguments[declared.IndexOf(parameter)]], [parameter]))})!"));
+    }
+
+    private static IEnumerable<(string Name, TypeParameter Stored, bool IsDirect)> Holders(UnknownLocationRelay relay, TypeParameter parameter)
+    {
+        var taken = relay.Method.ParametersList.Where(each => each is { IsFlattened: false, Modifier.IsRef: false }).Select(each => (each.Name, each.Type));
+        if(relay.Block is { ResolvedReceiverType: { } receiver } block && !relay.Method.Modifiers.IsStatic)
+        {
+            taken = taken.Prepend((block.ReceiverParameterName, receiver));
+        }
+
+        return taken.SelectMany(each => Filled(each.Type, parameter).Select(filled => (each.Name, filled, BodyEmitter.Unaliased(each.Type) is ConstructedType { Definition: ClassType direct } closed
+            && direct.TypeParametersList.IndexOf(filled) is >= 0 and var place && ReferenceEquals(closed.TypeArguments[place], parameter))));
+    }
+
+    private static IEnumerable<TypeParameter> Filled(IMistType type, TypeParameter parameter)
+    {
+        return BodyEmitter.Unaliased(type) is ConstructedType { Definition: MemberType definition } closed
+            ? definition.TypeParametersList.Zip(closed.TypeArguments).SelectMany(pair => ReferenceEquals(pair.Second, parameter) ? [pair.First] : Filled(pair.Second, parameter)) : [];
+    }
+
+    private static bool HidesBeyondWitness(Method method, List<TypeParameter> opened)
+    {
+        return MethodEmitter.HidesParameters(method) && (method.TypeParametersList.Exists(SlotRoutes.IsValueRouted) || AbstractDispatch.HiddenSlots(method).Count > 0
+            || opened.Exists(DefaultConstraintWitness.Constrains) || ConstructorWitnesses.Of(opened).Count > 0
+            || ContextKeyWitnesses.Keys(method).Any(key => TypeParameterOccurrences.In(key).Any(opened.Contains)));
+    }
+
+    private static IMistType? ViewedReceiver(InvocationExpression call, Method method)
+    {
+        return method is { Modifiers.IsStatic: false, DeclaringBlock.ResolvedReceiverType: { } extended } && call.Receiver is MemberAccessExpression { Receiver.Type: var type } access
+            && (access.IsConditional || OptionalUnion.InnerType(type) is null) && DynamicOperands.Spells(type) ? OptionalUnion.InnerType(extended) ?? extended : null;
+    }
+
+    private static bool ClosesAbstract(IMistType extended, TypeParameter parameter, InvocationExpression call)
+    {
+        return BodyEmitter.Unaliased(extended) is ConstructedType { Definition: AbstractType contract } closed
+            && contract.TypeParametersList.Zip(closed.TypeArguments).Any(pair => pair.First is { ClrDeclaresOut: false, ClrDeclaresIn: false } && ReferenceEquals(pair.Second, parameter))
+            && DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type) is ConstructedType { Definition: ClassType viewed }
+            && QualifiedAnswers.Reached(viewed).Count(each => ReferenceEquals(each.Abstract, contract)) == 1;
+    }
+
+    private static (List<TypeParameter> Declared, IReadOnlyList<IMistType> Arguments) Closing(InvocationExpression call, Method method)
+    {
+        var written = (call.Receiver as MemberAccessExpression)?.TypeArguments ?? (call.Receiver as MethodReferenceExpression)?.TypeArguments ?? [];
+
+        if(method is { ClosedBlock: null, DeclaringBlock.TypeParametersList: { Count: > 0 } enclosing })
+        {
+            return ([.. enclosing, .. method.TypeParametersList], [.. enclosing, .. written]);
+        }
+
+        var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, written);
+        return ([.. parameters ?? method.TypeParametersList], arguments);
     }
 
     internal static string? StatedParameters(IReadOnlyList<TypeParameter> stated)
@@ -62,16 +149,6 @@ internal static partial class UnknownLocationRelays
     private static string Statement(string closing)
     {
         return $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}{closing}";
-    }
-
-    private static IReadOnlyList<IMistType>? TypeArguments(InvocationExpression call)
-    {
-        return call.Receiver switch
-        {
-            MemberAccessExpression access => access.TypeArguments,
-            MethodReferenceExpression reference => reference.TypeArguments,
-            _ => null,
-        };
     }
 
     private static bool Closes(IMistType type, TypeParameter parameter)

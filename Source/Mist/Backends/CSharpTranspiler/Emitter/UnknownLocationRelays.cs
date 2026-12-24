@@ -3,18 +3,23 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record UnknownLocationRelay(ConcreteType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
+internal sealed record UnknownLocationRelay(ConcreteType? Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
 {
     public IReadOnlySet<int> Exact { get; } = Lent.Where(each => each.IsCollected || (!each.Parameter.Modifier.IsRef && !UnknownEntries.IsObject(each.Viewed)))
         .Select(each => Method.ParametersList.IndexOf(each.Parameter)).ToHashSet();
 
     public IReadOnlyList<TypeParameter>? Stated { get; init; }
+
+    public IReadOnlyList<TypeParameter> Opened { get; init; } = [];
+
+    public ExtensionBlock? Block => Method.DeclaringBlock;
 
     public bool Lends(Parameter parameter)
     {
@@ -53,14 +58,24 @@ internal static partial class UnknownLocationRelays
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Method: { } method } call && (Lending(call) ?? Inferring(call)) is { } lending && Find(relays, lending) is null)
+            if(Called(node) is { Method: { } method } call && (Lending(call) ?? Inferring(call)) is { } lending && Find(relays, lending) is null)
             {
                 relays.Add(lending with { Name = IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}") });
             }
         }
 
+        if(relays.Exists(relay => relay.Opened.Any(parameter => ClosingWitnesses.IsWitnessed(parameter) && StoredWitness(relay, parameter) is null)))
+        {
+            ClosingWitnesses.DescribeZeroed();
+        }
+
         current = relays;
         return new Scope(enclosing);
+    }
+
+    private static InvocationExpression? Called(object node)
+    {
+        return node is ExtensionPropertyAccessExpression property ? ExtensionPropertyCalls.Getter(property) : node as InvocationExpression;
     }
 
     public static UnknownLocationRelay? Of(InvocationExpression call)
@@ -163,13 +178,13 @@ internal static partial class UnknownLocationRelays
 
     private static IEnumerable<Expression> Arguments(InvocationExpression call, Parameter parameter)
     {
-        var parameters = call.Method!.ParametersList;
+        var parameters = AsyncPromotion.Declaration(call.Method!).ParametersList;
         return call.Arguments.Where((_, i) => ReferenceEquals(parameters.ElementAtOrDefault(ValuePack.SlotOf(parameters, call.Arguments.Count, i)), parameter));
     }
 
     private static bool IsCollected(InvocationExpression call, Parameter parameter)
     {
-        return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, call.Method!.ParametersList, call.ParameterTypes) is not null;
+        return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, AsyncPromotion.Declaration(call.Method!).ParametersList, call.ParameterTypes) is not null;
     }
 
     private static bool IsBuiltByRelay(InvocationExpression call, Parameter parameter)
@@ -226,8 +241,8 @@ internal static partial class UnknownLocationRelays
 
     private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, UnknownLocationRelay lending)
     {
-        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Method, lending.Method) && relay.Returned == lending.Returned
-            && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated))
+        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && relay.Method.Equals(lending.Method) && relay.Returned == lending.Returned
+            && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated) && relay.Opened.SequenceEqual(lending.Opened))
             && (lending.Closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, lending.Closing)) && relay.Lent.Count == lending.Lent.Count
             && relay.Lent.Zip(lending.Lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)
                 && pair.First.IsCollected == pair.Second.IsCollected && ContextKeys.Same(pair.First.Viewed, pair.Second.Viewed)));

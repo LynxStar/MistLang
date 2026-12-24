@@ -76,6 +76,20 @@ public sealed class StructuredContextKeyEmissionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void AClassClosedWithUnknownIsAKeyOfItsOwnThatTypeofAdmits()
+    {
+        var bag = HandBuiltModel.Class("Bag<>");
+        bag.TypeParametersList.Add(new TypeParameter("T", 0, bag.Scope, bag));
+        var view = model.Interner.GetOrCreateConstructedType(bag, [UnknownType.Instance]);
+
+        Assert.Equal("dynamic", TypeNameEmitter.Emit(view));
+        Assert.Equal("Probe.Bag<object>", TypeNameEmitter.EmitContextKey(view));
+        Assert.Equal("Probe.Bag<Probe.Bag<object>>", TypeNameEmitter.EmitContextKey(model.Interner.GetOrCreateConstructedType(bag, [view])));
+        Assert.Equal("MistContext.Optional<Probe.Bag<object>>", TypeNameEmitter.EmitContextKey(Optional(view)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void ClosedGenericKeysRetainOptionalIdentityInTheirArguments()
     {
         var holder = HandBuiltModel.Class("Holder<>");

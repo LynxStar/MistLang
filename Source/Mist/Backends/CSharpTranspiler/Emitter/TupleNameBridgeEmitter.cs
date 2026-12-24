@@ -117,7 +117,7 @@ internal static class TupleNameBridgeEmitter
     private static (string Named, string Unnamed) Spelled(IMistType type, TypeSubstitution substitution)
     {
         using var closed = TypeNameEmitter.Substituting(substitution);
-        return (TypeNameEmitter.Emit(type), TypeNameEmitter.EmitContextKey(type));
+        return (TypeNameEmitter.Emit(type), TypeNameEmitter.EmitKeyed(type));
     }
 
     private static IEnumerable<(IMistType Declared, IMistType Supplied)> Paired(IReadOnlyList<Parameter> slot, IReadOnlyList<Parameter> answer)

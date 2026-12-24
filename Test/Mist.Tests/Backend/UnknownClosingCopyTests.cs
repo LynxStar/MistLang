@@ -424,6 +424,20 @@ public sealed class UnknownClosingCopyTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Theory]
+    [InlineData("view")]
+    [InlineData("unknown")]
+    public void AViewOfACopiedGenericIsAContextKeyApartFromTheGenericsOtherViews(string closing)
+    {
+        Derived(Named("view"), Chained(parent, parent.TypeParametersList[0]), Named("view"), Named("known"));
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        var copy = UnionSpecialization.Name(Assert.Single(UnionSpecialization.InstancesOf(parent)));
+
+        var key = TypeNameEmitter.EmitContextKey(slots.Closed(parent, Named(closing)));
+
+        Assert.Equal(closing == "view" ? $"Probe.{copy}" : $"MistContext.Pure<(Probe.{copy}, object)>", key);
+    }
+
     private static Method Taking(MemberType type)
     {
         var element = new TypeParameter("U", 0, type.Scope, null);

@@ -30,6 +30,11 @@ internal static partial class TypeNameEmitter
             return Emit(erased);
         }
 
+        if(filing && EmitCopyKey(constructed) is { } key)
+        {
+            return key;
+        }
+
         if(constructed.Enclosing is { } enclosing)
         {
             return EmitNested(constructed, enclosing, named);
@@ -57,7 +62,7 @@ internal static partial class TypeNameEmitter
 
         if((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed))
         {
-            return Unspelled;
+            return filing ? "object" : Unspelled;
         }
 
         if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
@@ -81,6 +86,29 @@ internal static partial class TypeNameEmitter
         var args = Spelled(constructed);
 
         return Qualify(constructed.Definition, baseName, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+    }
+
+    /// <summary>
+    /// The context key of a view of a generic emitted once per closing, which has no class of its own: any copy of the
+    /// generic stands for the generic, beside the arguments the view is closed with.
+    /// </summary>
+    private static string? EmitCopyKey(ConstructedType view)
+    {
+        if(!ContainsUnknown(view) || view.Definition is not MemberType definition || !UnionSpecialization.Specializes(definition))
+        {
+            return view.Enclosing is { } enclosing && EmitCopyKey(enclosing) is not null ? "object" : null;
+        }
+
+        var copies = UnionSpecialization.InstancesOf(definition);
+
+        if(copies.Any(copy => UnionSpecialization.InstanceKey(copy) == UnionSpecialization.InstanceKey(view)))
+        {
+            return null;
+        }
+
+        return view.Enclosing is null && copies.FirstOrDefault(copy => !UnknownClosingRelays.Restricted(copy)) is { } standing
+            ? $"{TypeNames.Of("MistContext")}.Pure<({string.Join(", ", Spelled(view).Prepend(Emit(standing)))})>"
+            : "object";
     }
 
     /// <summary>

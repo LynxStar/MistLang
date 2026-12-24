@@ -33,8 +33,7 @@ internal static class LocalFunctionEmitter
         }
 
         var parameters = ParameterEmitter.Emit(function.ParametersList, diagnostics, spell, function);
-        var receiverType = owner is StructType structure && BodyEmitter.AccessorReceiverPassing is not null
-            ? RespelledGroups.OpenOwner(structure) : owner;
+        var receiverType = owner is StructType structure ? RespelledGroups.OpenOwner(structure) : owner;
         var receiver = passing is null ? "" : $"{passing} {TypeNameEmitter.Emit(receiverType!)} {ReceiverSpelling.Carrier}{(parameters.Length > 0 ? ", " : "")}";
 
         var name = LocalNames.Of(function);

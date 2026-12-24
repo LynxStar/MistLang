@@ -56,14 +56,15 @@ internal static class StampInstantiations
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
         Func<IMistType, bool>? follows = null)
     {
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory);
+        var admits = DefaultClosings.Admission(model);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.KeepsFactory, admits);
         var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null
             ? DefaultClosings.Of(model, allocated, Edges(model).Select(edge => edge.Argument))
             : [];
 
-        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null)).Concat(declared))
+        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null, admits)).Concat(declared))
         {
             _ = instances.TryAdd(TypeNameEmitter.Emit(instance) + Owners(instance, open), instance);
         }
@@ -88,11 +89,12 @@ internal static class StampInstantiations
     }
 
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows, Func<IMistType, bool> admits)
     {
         var edges = Edges(model).ToList();
         edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
+        var read = new Dictionary<(TypeParameter, IMistType), int>();
 
         for(var round = 0; round < Rounds; round++)
         {
@@ -100,9 +102,20 @@ internal static class StampInstantiations
 
             foreach(var (parameter, argument) in edges)
             {
-                foreach(var instance in Instantiate(argument, bindings, open is not null).ToList())
+                var sources = TypeParameterReach.Collect(argument).Distinct().Where(bindings.ContainsKey).ToList();
+                var known = sources.Sum(source => bindings[source].Count);
+                var isRead = read.TryGetValue((parameter, argument), out var before);
+
+                if((isRead && known == before) || (bindings.TryGetValue(parameter, out var bound) && bound.Count >= Limit))
                 {
-                    if(!bindings.TryGetValue(parameter, out var bound))
+                    continue;
+                }
+
+                read[(parameter, argument)] = known;
+
+                foreach(var instance in Instantiate(argument, bindings, open is not null, admits, sources.Count == 1 ? before : 0).ToList())
+                {
+                    if(bound is null)
                     {
                         bound = new Dictionary<string, IMistType>(StringComparer.Ordinal);
                         bindings[parameter] = bound;
@@ -229,7 +242,7 @@ internal static class StampInstantiations
     }
 
     private static IEnumerable<IMistType> Instantiate(
-        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, bool keepsOpen)
+        IMistType type, Dictionary<TypeParameter, Dictionary<string, IMistType>> bindings, bool keepsOpen, Func<IMistType, bool> admits, int read = 0)
     {
         IEnumerable<TypeSubstitution> substitutions = [TypeSubstitution.Empty];
 
@@ -249,6 +262,7 @@ internal static class StampInstantiations
                 .Concat(keepsOpen ? [substitution] : []));
         }
 
-        return substitutions.Take(Limit).Select(substitution => substitution.Apply(type, interner: null));
+        var instances = substitutions.Take(Limit).Skip(read).Select(substitution => substitution.Apply(type, interner: null));
+        return type is TypeParameter ? instances : instances.Where(instance => ReferenceEquals(instance, type) || admits(instance));
     }
 }

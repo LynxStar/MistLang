@@ -174,7 +174,7 @@ internal sealed class StampRepresentation : IDisposable
         return false;
     }
 
-    private static bool IsStructValue(IMistType type)
+    internal static bool IsStructValue(IMistType type)
     {
         return type is ITupleType or StructType { IsIntrinsic: false } or ConstructedType { Definition: StructType { IsIntrinsic: false } };
     }

@@ -69,11 +69,11 @@ public sealed class ValueRouteEmissionDecisionTests
         ValueRouteEmitter.EmitView(pair, "public ", writer);
 
         var lines = Lines(writer);
-        var view = lines.IndexOf("public interface Pairǀ");
+        var view = lines.IndexOf("public interface Pairǀ2");
         Assert.True(view >= 0, string.Join(Environment.NewLine, lines));
         Assert.Equal(
             [
-                "public interface Pairǀ",
+                "public interface Pairǀ2",
                 "{",
                 "int __A { get; }",
                 "int __B { get; }",

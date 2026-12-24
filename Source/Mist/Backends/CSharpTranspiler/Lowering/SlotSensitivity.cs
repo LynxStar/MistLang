@@ -196,7 +196,7 @@ internal sealed partial class SlotSensitivity
         return changed;
     }
 
-    private HashSet<TypeParameter> Reaching(Kind kind)
+    internal HashSet<TypeParameter> Reaching(Kind kind)
     {
         var reaching = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var changed = true;
@@ -480,7 +480,7 @@ internal sealed partial class SlotSensitivity
             || ClrProjection.Projects(constructed.Definition);
     }
 
-    private static bool HasHeldStatics(MemberType type)
+    internal static bool HasHeldStatics(MemberType type)
     {
         if(type is ConcreteType concrete)
         {

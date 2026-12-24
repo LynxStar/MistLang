@@ -75,6 +75,11 @@ internal static class DynamicOperands
         return closed is not null && (TakesNominalClosing(parameter, callee) || (Spells(closed) && ClosesParameter(parameter.Type))) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
     }
 
+    public static string? StaticType(Expression receiver, IMistType extended)
+    {
+        return Is(receiver) ? StaticType(extended) : null;
+    }
+
     /// <summary>
     /// The type an argument is written in where a copy made for a view spells <c>dynamic</c> what the one generic gives a type.
     /// The copy is made only where an object picks the overload its type would, but <c>null</c> has no class for the runtime binder to pick by.
@@ -121,7 +126,7 @@ internal static class DynamicOperands
 
     public static bool TakesNominalClosing(Parameter parameter, Method? callee)
     {
-        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
+        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring) && !UnionSpecialization.Opens(declaring)
             && TypeParameterReach.Carried(parameter.Type).Count > 0;
     }
 

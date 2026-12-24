@@ -223,8 +223,20 @@ internal static partial class DefaultWitnesses
     public static bool DefaultsInStaticStorage(ConcreteType declaration)
     {
         return ConstructorWitnesses.StaticStorage(declaration).Any(body => BodyEmitter.ReadsStoredDefaults(body, declaration))
-            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Select(ancestor => ancestor.Definition)
-                .Any(ancestor => ConstructorWitnesses.StaticStorage(ancestor).Any(body => BodyEmitter.ReadsStoredDefaults(body, ancestor))));
+            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Any(ancestor => ReadsAbsorbed(ancestor, absorbing)));
+    }
+
+    private static bool ReadsAbsorbed(AbsorbedAncestor ancestor, StructType absorbing)
+    {
+        var bodies = ConstructorWitnesses.StaticStorage(ancestor.Definition).ToList();
+
+        if(bodies.Exists(body => BodyEmitter.ReadsStoredDefaults(body, ancestor.Definition)))
+        {
+            return true;
+        }
+
+        using var closed = TypeEmitter.Substituting(ancestor.Path);
+        return bodies.Exists(body => BodyEmitter.ReadsStoredDefaults(body, absorbing));
     }
 
     public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
@@ -428,6 +440,11 @@ internal static partial class DefaultWitnesses
     private static string? Argument(IMistType type, string? witnessReceiver = null)
     {
         type = TypeNameEmitter.Closed(type);
+
+        if(type is TypeParameter lent && ClosingWitnesses.IsLent(lent) && SlotReach.Held(type, FieldReceiver.Emitting, () => StructStamp.Supplied(type)) is { } supplied)
+        {
+            return supplied;
+        }
 
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {

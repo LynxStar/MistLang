@@ -47,10 +47,10 @@ internal sealed partial class UnionSpecialization
         private bool KeepsTypes(object node)
         {
             return !ClosesHeld(node) && ValueTargets.Of(node, model.TypeInterner).All(KeepsType)
-                && BodyWalker.ChildrenOf(node).OfType<Expression>().All(value => !IsClosed(value) || IsHeld(node, value))
+                && BodyWalker.ChildrenOf(node).OfType<Expression>().All(value => !IsClosed(value) || RunsCopy(node) || IsHeld(node, value))
                 && node switch
                 {
-                    InvocationExpression call => !call.ContextTypes.Any(IsClosed) && (call.Method is not { } method || !IsRechosen(method, call.Arguments)),
+                    InvocationExpression call => !call.ContextTypes.Any(IsClosed) && (call.Method is not { } method || RunsCopy(call) || !IsRechosen(method, call.Arguments)),
                     NewExpression creation => !creation.ContextTypes.Any(IsClosed) && (creation.Constructor is not { } constructor || !IsRechosen(constructor, creation.Arguments)),
                     CastExpression cast => !IsClosed(cast.Type) || (cast.Operator is null && cast.Operand.Type is UnknownType),
                     ImplicitConversionExpression conversion => conversion.Operator is null || !IsClosed(conversion.Type),

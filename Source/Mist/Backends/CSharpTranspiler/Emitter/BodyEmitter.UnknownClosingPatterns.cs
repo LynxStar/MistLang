@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
             AddDynamicTest(refinement, closing, held, hoisted, diagnostics);
         }
 
-        var bound = ViewedStructs.Is(closing) ? ViewedStructs.Copy(held) : $"({TypeNameEmitter.Dynamic}){held}";
+        var bound = CopiedView(closing, held);
         hoisted.AddRange(bindings.Select(binding => new HoistedTest($"{bound} is var {LocalNames.Designation(binding)}", Binds: true)));
         if(property is not null)
         {
@@ -103,8 +103,14 @@ internal static partial class BodyEmitter
     private static void AddDynamicTest(Pattern pattern, IMistType tested, string held, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
     {
         var (text, nested) = RenderPattern(pattern, diagnostics);
-        var read = ViewedStructs.Is(tested) && WholeBindings(pattern).Any() ? ViewedStructs.Copy(held) : $"({TypeNameEmitter.Dynamic}){held}";
+        var read = WholeBindings(pattern).Any() ? CopiedView(UnknownClosings.Of(tested)!, held) : $"({TypeNameEmitter.Dynamic}){held}";
         hoisted.Add(new HoistedTest($"{read} is {text}"));
         hoisted.AddRange(nested);
+    }
+
+    private static string CopiedView(ConstructedType closing, string held)
+    {
+        return TypeNameEmitter.HasView(closing) ? Reencoding($"(({TypeNameEmitter.Dynamic}){held})", closing)
+            : ViewedStructs.Is(closing) ? ViewedStructs.Copy(held) : $"({TypeNameEmitter.Dynamic}){held}";
     }
 }

@@ -35,6 +35,7 @@ internal sealed partial class UnionSpecialization
         var (plan, reported) = Attempt(model, diagnostics, respelled, views);
         var generic = plan;
         var refused = new HashSet<MemberType>();
+        var opened = new HashSet<MemberType>();
         var together = true;
 
         while(!plan.unbounded && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
@@ -50,11 +51,33 @@ internal sealed partial class UnionSpecialization
 
             views.Withdraw(asked);
             refused.UnionWith(asked.Count == 1 ? asked : []);
+            opened.UnionWith(asked.Count == 1 ? widened.OpenedBeyond(plan, model) : []);
             together = false;
         }
 
-        plan.copiedForViews = [.. plan.types.Keys.Except(generic.types.Keys), .. plan.methods.Keys.Except(generic.methods.Keys)];
+        HashSet<object> forViews = [.. plan.types.Keys.Except(generic.types.Keys), .. plan.methods.Keys.Except(generic.methods.Keys)];
+        views.CopiedOtherwise = [.. plan.methods.Keys];
+        foreach(var tested in plan.unbounded ? [] : views.TestedExtensions().Where(method => !plan.methods.ContainsKey(method)))
+        {
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(tested));
+            if(widened.TakesView(tested) && widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            {
+                (plan, reported) = (widened, widenedReported);
+            }
+            else
+            {
+                views.Withdraw(tested);
+            }
+        }
+
+        plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
+        plan.copiedForViews = forViews;
         return (plan, reported);
+    }
+
+    private bool TakesView(Method method)
+    {
+        return methods.GetValueOrDefault(method)?.Exists(arguments => arguments.Any(argument => argument is not UnknownType && TypeParameterOccurrences.BearsUnknown(argument))) == true;
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Attempt(
@@ -125,6 +148,8 @@ internal sealed partial class UnionSpecialization
     {
         private readonly HashSet<MemberType> asked = [];
 
+        private readonly HashSet<Method> askedMethods = [];
+
         private ILookup<MistType?, Handing>? inherited;
 
         public HashSet<MemberType> Found { get; } = [];
@@ -133,6 +158,34 @@ internal sealed partial class UnionSpecialization
         {
             asked.UnionWith(bases);
             return this;
+        }
+
+        public HashSet<Method> CopiedOtherwise { get; set; } = [];
+
+        public bool AsksFrom(Method caller)
+        {
+            return askedMethods.Count > 0 && !CopiedOtherwise.Contains(caller);
+        }
+
+        public ConvertedViews Asking(Method extension)
+        {
+            _ = askedMethods.Add(extension);
+            return this;
+        }
+
+        public void Withdraw(Method extension)
+        {
+            _ = askedMethods.Remove(extension);
+        }
+
+        public bool Asks(Method extension)
+        {
+            return askedMethods.Contains(extension);
+        }
+
+        public List<Method> TestedExtensions()
+        {
+            return model.TypeInterner.ConstructedTypes.Any(TypeParameterOccurrences.BearsUnknown) ? BlockMethods.TestingParameters(model) : [];
         }
 
         public void Withdraw(IEnumerable<MemberType> bases)

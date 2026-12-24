@@ -74,7 +74,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitScrutinee(
         Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
-        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false, params IEnumerable<Pattern> patterns)
+        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false, IEnumerable<Pattern>? tested = null)
     {
         using var copied = CopyingView(scrutinee);
 
@@ -108,9 +108,14 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(scrutinee is not SwitchExpression && OpensRead(scrutinee.Type, patterns) && DynamicOperands.Is(scrutinee))
+        if(EmitStatically(scrutinee, precedence, tested ?? [], writer, diagnostics))
         {
-            writer.Append(OpenedRead(RenderAt(scrutinee, PrefixPrecedence, diagnostics), scrutinee.Type, patterns));
+            return;
+        }
+
+        if(scrutinee is not SwitchExpression && OpensRead(scrutinee.Type, tested ?? []) && DynamicOperands.Is(scrutinee))
+        {
+            writer.Append(OpenedRead(RenderAt(scrutinee, PrefixPrecedence, diagnostics), scrutinee.Type, tested ?? []));
             return;
         }
 

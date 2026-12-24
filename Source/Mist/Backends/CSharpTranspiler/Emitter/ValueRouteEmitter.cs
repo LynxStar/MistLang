@@ -83,10 +83,10 @@ internal static class ValueRouteEmitter
             foreach(var slot in SlotRoutes.Carried(closing.Definition).Except(AbstractClosingEmitter.Slots(closing.Definition)))
             {
                 var argument = SlotRoutes.Argument(closing, slot);
-                var value = argument is null ? null : slot.IsDependent ? BodyEmitter.SlotValue(argument, diagnostics) : BodyEmitter.Witness(argument, diagnostics);
+                var value = argument is null ? null : slot.IsDependent ? BodyEmitter.SlotValue(argument, diagnostics) : BodyEmitter.Witness(argument, diagnostics, slot: slot, nominal: argument);
 
                 writer.WriteLine(
-                    $"{(slot.IsDependent || argument is null ? SlotRoutes.Keyword(slot) : ClosingWitnesses.Of(TypeNameEmitter.Emit(argument)))} {TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)}.{SlotRoutes.Hidden(slot)} => "
+                    $"{(slot.IsDependent || argument is null ? SlotRoutes.Keyword(slot) : ClosingWitnesses.Of(TypeNameEmitter.EmitNominal(argument)))} {TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)}.{SlotRoutes.Hidden(slot)} => "
                     + $"{value ?? EmissionDiagnostics.Fallback("slot value", $"{TypeDisplay.Mist(closing)}.{slot.Name}", "default")};");
                 written = true;
             }

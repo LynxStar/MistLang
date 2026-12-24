@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,6 +20,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// every parameter one of those passes a length to. A closing <see cref="ClrConstruction"/> says CLR code may construct,
 /// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object. The
 /// constructor of a type derived from such a closing gives it one, so the base is the same only where CLR code may skip it.
+/// An absence is not held either where a struct stores the delegate that builds or defaults the closing: C# compares
+/// that delegate with the struct, and one site makes equal delegates only while they capture no witness.
 /// </summary>
 internal sealed class LengthClosings
 {
@@ -29,6 +32,8 @@ internal sealed class LengthClosings
     private readonly HashSet<TypeParameter> constructing = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<TypeParameter> skipping = new(ReferenceEqualityComparer.Instance);
+
+    private bool holdsAbsences;
 
     public LengthClosings(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
@@ -109,6 +114,11 @@ internal sealed class LengthClosings
         foreach(var closing in built.Concat(bases).Where(closing => !SlotSensitivity.IsContainer(closing) && Mentions(closing)))
         {
             leave(closing);
+        }
+
+        foreach(var product in holdsAbsences ? BuiltByStructs() : [])
+        {
+            leave(product);
         }
 
         Reach(unheld, (parameter, argument) => SlotSensitivity.Parameters(argument).Any(passed => unheld.Contains(passed) && Mentions(passed)) ? [parameter] : []);
@@ -207,17 +217,71 @@ internal sealed class LengthClosings
 
     public bool Mentions(IMistType type)
     {
-        return Mentions(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return Mentions(type, HoldsLength) || (holdsAbsences && MentionsAbsence(type));
     }
 
-    private bool Mentions(IMistType type, HashSet<IMistType> seen)
+    public bool MentionsAbsence(IMistType type)
     {
-        if(SlotSensitivity.Constructed(type).Any(LengthErasure.IsLengthIndexed))
-        {
-            return true;
-        }
+        return Mentions(type, AbsentClosings.Holds);
+    }
 
-        return SlotSensitivity.Parameters(type).Any(parameter => seen.Add(parameter) && Fills(parameter).Any(fill => Mentions(fill, seen)));
+    public void HoldAbsences()
+    {
+        holdsAbsences = true;
+    }
+
+    private static bool StoresDelegate(TypeParameter parameter)
+    {
+        return DefaultConstraintWitness.Constrains(parameter) || parameter.ConstraintsList.OfType<ConstructorConstraint>().Any();
+    }
+
+    private IEnumerable<ConstructedType> BuiltByStructs()
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<IMistType>(fills.Keys.Where(parameter => StoresDelegate(parameter)
+            && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && ClosingWitnesses.HoldsStruct(owner)));
+
+        while(pending.TryPop(out var next))
+        {
+            if(!seen.Add(next))
+            {
+                continue;
+            }
+
+            if(next is ConstructedType product)
+            {
+                yield return product;
+            }
+
+            foreach(var passed in next switch
+            {
+                TypeParameter parameter => Fills(parameter),
+                ITupleType tuple => tuple.ElementTypes,
+                UnionType union => OptionalUnion.InnerType(union) is { } inner ? [inner] : [],
+                ConstructedType { Definition: IHasTypeParameters generic } constructed => constructed.TypeArguments
+                    .Where((_, i) => i < generic.TypeParametersList.Count && StoresDelegate(generic.TypeParametersList[i])),
+                _ => [],
+            })
+            {
+                pending.Push(BodyEmitter.Unaliased(passed));
+            }
+        }
+    }
+
+    private bool Mentions(IMistType type, Func<IMistType, bool> holds)
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        return mentions(type);
+
+        bool mentions(IMistType mentioned)
+        {
+            return holds(mentioned) || SlotSensitivity.Parameters(mentioned).Any(parameter => seen.Add(parameter) && Fills(parameter).Any(mentions));
+        }
+    }
+
+    private static bool HoldsLength(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type).Any(LengthErasure.IsLengthIndexed);
     }
 
     private IReadOnlyCollection<IMistType> Fills(TypeParameter parameter)

@@ -34,7 +34,7 @@ public sealed class NestedStructClosingTestTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TheInterfaceIsDeclaredBesideANestedStructWithoutTheTypeATopLevelStructPrintsAs(bool isNested)
+    public void OnlyTheInterfaceIsDeclaredBesideAStruct(bool isNested)
     {
         var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);
@@ -44,7 +44,7 @@ public sealed class NestedStructClosingTestTests
         ValueRouteEmitter.EmitView(ring, "public ", writer);
 
         Assert.Contains("public interface Ringǀ", writer.ToString(), StringComparison.Ordinal);
-        Assert.Equal(!isNested, writer.ToString().Contains("internal readonly struct Ring", StringComparison.Ordinal));
+        Assert.DoesNotContain("struct", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -209,11 +209,13 @@ public sealed class NestedStructClosingTestTests
     }
 
     [Theory]
-    [InlineData(1, "Ringǀ")]
-    [InlineData(2, "Ringǀ2")]
-    public void TheInterfaceIsNamedForTheNumberOfSlotsSoStructsOfOneNameDeclareTheirOwn(int count, string expected)
+    [InlineData(1, true, "Ringǀ")]
+    [InlineData(2, true, "Ringǀ2")]
+    [InlineData(1, false, "Ringǀ")]
+    [InlineData(2, false, "Ringǀ2")]
+    public void TheInterfaceIsNamedForTheNumberOfSlotsSoStructsOfOneNameDeclareTheirOwn(int count, bool isNested, string expected)
     {
-        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
         if(count == 2)
         {
             ring.TypeParametersList.Add(new TypeParameter("M", 1, ring.Scope, ring) { IsDependent = true, Domain = (MistType)slots.Int });
@@ -224,7 +226,7 @@ public sealed class NestedStructClosingTestTests
         var closing = slots.Closed(ring, [.. ring.TypeParametersList.Select(_ => slots.Literal(3))]);
 
         Assert.Equal(expected, SlotAnchors.ViewDeclared(ring));
-        Assert.Equal($"Probe.Outer.{expected}", TypeNameEmitter.EmitView(closing));
+        Assert.Equal($"Probe.{(isNested ? "Outer." : "")}{expected}", TypeNameEmitter.EmitView(closing));
     }
 
     private StructType Ring(Scope scope, MistType? outer)

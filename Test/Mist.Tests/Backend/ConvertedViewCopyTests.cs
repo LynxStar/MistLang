@@ -592,6 +592,9 @@ public sealed partial class ConvertedViewCopyTests
     [InlineData("a sequence", true, "System.Collections.Generic.IEnumerable<Probe.Box<object>>")]
     [InlineData("a function that takes", false, null)]
     [InlineData("an array of functions that take", false, null)]
+    [InlineData("a function that takes a function that takes", true, "System.Func<System.Action<dynamic>, int>")]
+    [InlineData("a function that takes an array of functions that take", true, "System.Func<System.Action<dynamic>[], int>")]
+    [InlineData("a function that takes a function that answers", false, null)]
     public void ACopyHandsASequenceExtensionTheElementsOfAListAsItHoldsThem(string held, bool handsLambda, string? expected)
     {
         var sequence = new AbstractType(WellKnownTypes.IEnumerable.Name, WellKnownTypes.IEnumerable.Namespace, new Scope(null), null, null);
@@ -609,6 +612,9 @@ public sealed partial class ConvertedViewCopyTests
             "a sequence" => slots.Closed(sequence, parameter),
             "a function that takes" => new FunctionType([parameter], slots.Int),
             "an array of functions that take" => SizedSequenceTypes.ArrayOf(new FunctionType([parameter], slots.Int), null),
+            "a function that takes a function that takes" => new FunctionType([new FunctionType([parameter], SizedSequenceTypes.VoidType)], slots.Int),
+            "a function that takes an array of functions that take" => new FunctionType([SizedSequenceTypes.ArrayOf(new FunctionType([parameter], SizedSequenceTypes.VoidType), null)], slots.Int),
+            "a function that takes a function that answers" => new FunctionType([new FunctionType([], parameter)], slots.Int),
             _ => parameter,
         };
         var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");

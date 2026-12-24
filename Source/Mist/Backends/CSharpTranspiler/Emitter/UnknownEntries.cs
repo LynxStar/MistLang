@@ -120,7 +120,7 @@ internal static class UnknownEntries
 
         if(Present(taken) is not ConstructedType { TypeArguments: [var element] } sequence
             || sequence.Definition.FullyQualifiedName != WellKnownTypes.IEnumerable.FullyQualifiedName
-            || !(IsObject(element) || IsTuple(element) || (IsClosed(taken, closed) && ConvertsToSpelled(element))))
+            || !(IsObject(element) || IsTuple(element) || (IsClosed(taken, closed) && Converts(element, toSpelled: true))))
         {
             return null;
         }
@@ -131,16 +131,17 @@ internal static class UnknownEntries
     }
 
     /// <summary>
-    /// Whether C# converts an object of the nominal closing by reference to the type a copy spells, so one cast reads a value made in the copy and one made outside it.
+    /// Whether C# converts by reference between the nominal closing and the type a copy spells, so one cast reads a value made in the copy and one made outside it.
+    /// A function converts where each of its parameters converts the other way.
     /// </summary>
-    private static bool ConvertsToSpelled(IMistType type)
+    private static bool Converts(IMistType type, bool toSpelled)
     {
         var present = Present(type);
         return !DynamicOperands.Respells(present) || present switch
         {
-            IFunctionType called => ConvertsToSpelled(called.ReturnType) && !called.ParameterTypes.Any(DynamicOperands.Respells),
-            _ when Indexability.ArrayElement(present) is { } element => ConvertsToSpelled(element),
-            _ => DynamicOperands.Spells(present) && !TypeNameEmitter.IsValueKind(present),
+            IFunctionType called => Converts(called.ReturnType, toSpelled) && called.ParameterTypes.All(parameter => Converts(parameter, !toSpelled)),
+            _ when Indexability.ArrayElement(present) is { } element => Converts(element, toSpelled),
+            _ => toSpelled && DynamicOperands.Spells(present) && !TypeNameEmitter.IsValueKind(present),
         };
     }
 

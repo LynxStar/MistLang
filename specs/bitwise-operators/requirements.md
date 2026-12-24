@@ -17,9 +17,9 @@ int moved = 1 << 3;
 [Packed types](../packed-types/requirements.md) uses the same operators on flags. The two can be built
 separately, whole numbers first.
 
-> **Status: draft for the owner to read. Nothing here is implemented.** The owner's words, 2026-12-24: "I still
-> think having the full bitwise operators are useful for Mist for other types of math." The rules below are
-> this draft's.
+> **Status: being built on `capacity/packed-types`, at the owner's word of 2026-12-24. Not on `main`.** The owner's
+> words: "I still think having the full bitwise operators are useful for Mist for other types of math." The rules
+> below are this document's and not rulings. Build them as written; the owner can still change each.
 
 ### Details worth a look
 

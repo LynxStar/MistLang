@@ -45,8 +45,8 @@ if(mine is Permission.Read and not Permission.Delete)
 .NET's `[Flags]` enums are used as packed enums. That replaces the bracket form of
 [flags-enums](../flags-enums/requirements.md).
 
-> **Status: draft for the owner to read. Nothing here is implemented.** An earlier version of a different
-> design is on `capacity/packed-structs` and does not match this document.
+> **Status: being built on `capacity/packed-types`, at the owner's word of 2026-12-24. Not on `main`.** An earlier
+> version of a different design is on `capacity/packed-structs` and does not match this document.
 
 ### What the owner has ruled (2026-12-24)
 
@@ -75,7 +75,7 @@ if(mine is Permission.Read and not Permission.Delete)
 
 ### Details this draft fills in
 
-None of these is a ruling. Each can change.
+None of these is a ruling. Build them as written; the owner can still change each.
 
 1. A packed struct converts to and from a number only when its length is written and its fields and skipped
    bits fill it exactly (Requirement 7). A field that grows or shrinks is then an error, and no field needs a

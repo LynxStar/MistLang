@@ -102,6 +102,12 @@ internal sealed class HeldUnions : IDisposable
         return Parameter(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } parameter && filled?.Contains(parameter) == true;
     }
 
+    public static bool IsCopiedWithCarrier(IMistType type)
+    {
+        return Stored(BodyEmitter.Unaliased(type)) is { } parameter && filled?.Contains(parameter) == true
+            && UnknownUnions.Carrier(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is not null;
+    }
+
     public static HashSet<TypeParameter> Filled(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
     {

@@ -73,7 +73,7 @@ internal static class UnknownEntries
     public static string Cast(string value, IMistType written)
     {
         var type = TypeNameEmitter.Emit(written);
-        return HeldUnions.IsFilled(written) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({value})" : $"({type}){value}";
+        return HeldUnions.IsFilled(written) || HeldUnions.IsCopiedWithCarrier(written) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({value})" : $"({type}){value}";
     }
 
     public static bool IsTuple(IMistType type)

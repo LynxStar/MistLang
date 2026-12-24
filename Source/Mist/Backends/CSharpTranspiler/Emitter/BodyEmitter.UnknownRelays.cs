@@ -83,16 +83,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(UnknownReturns.Opening(relay.Returned, access.Type));
-        if(access is MemberAccessExpression property)
-        {
-            EmitMemberAccess(property, ([], null), writer, diagnostics, relay.Name);
-            writer.Append("(");
-        }
-        else if(access is IndexExpression element)
-        {
-            EmitRelayedIndex(element, relay, writer, diagnostics);
-        }
-
+        EmitRelayedTarget(access, relay, writer, diagnostics);
         writer.Append($"){(relay.Returned == UnknownReturn.Declared ? ".Value" : UnknownReturns.Closing(relay.Returned))}");
         writer.Append(access is IndexExpression copied && CopiesElement(copied) && !IsLocated(copied) ? $".{SlotBases.Copy}" : "");
         return true;
@@ -158,7 +149,20 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    internal static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitRelayedTarget(Expression access, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(access is MemberAccessExpression property)
+        {
+            EmitMemberAccess(property, ([], null), writer, diagnostics, relay.Name);
+            writer.Append("(");
+        }
+        else if(access is IndexExpression element)
+        {
+            EmitRelayedIndex(element, relay, writer, diagnostics);
+        }
+    }
+
+    private static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         ReportUnreachedSlice(element.Slice, element.Receiver.Type, element.Node, diagnostics);
         if(!EmitLentElementReceiver(element, writer, diagnostics))

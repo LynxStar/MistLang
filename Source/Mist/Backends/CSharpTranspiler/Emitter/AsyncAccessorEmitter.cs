@@ -198,12 +198,12 @@ internal static class AsyncAccessorEmitter
         var reached = asynchronous
             ? UnsafeReach.Suspending(target, AsyncAccessors.Called(expression)!, operand => BodyEmitter.RenderAt(operand, BodyEmitter.PostfixPrecedence, diagnostics))
             : null;
-        if(index is not null && reached is null && UnknownAccessorRelays.Of(index, asynchronous ? AsyncAccessors.Called(expression) : null) is { } relay)
+        if(reached is null && UnknownAccessorRelays.Of(target, asynchronous ? AsyncAccessors.Called(expression) : null) is { } relay)
         {
-            BodyEmitter.EmitRelayedIndex(index, relay, writer, diagnostics);
+            BodyEmitter.EmitRelayedTarget(target, relay, writer, diagnostics);
             if(assignment is not null)
             {
-                writer.Append(asynchronous ? ", " : ").Value = ");
+                writer.Append(!asynchronous ? ").Value = " : index is null ? "" : ", ");
                 BodyEmitter.EmitEntering(assignment.Value, target.Type, writer, diagnostics);
             }
 

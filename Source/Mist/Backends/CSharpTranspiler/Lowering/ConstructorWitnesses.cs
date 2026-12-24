@@ -289,7 +289,7 @@ internal static partial class ConstructorWitnesses
 
     public static string? InStaticStorage(ConstructorFactoryWitness witness)
     {
-        return InNativeScope && witness.Parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(witness.Parameter) && SlotReach.Factory(witness) is null
+        return InNativeScope && witness.Parameter.DeclaringMethod is null && !(StaticHolders.InHolder && ClosingWitnesses.IsFactored(witness.Parameter)) && SlotReach.Factory(witness) is null
             ? FromConstraint(witness) : null;
     }
 
@@ -313,22 +313,28 @@ internal static partial class ConstructorWitnesses
 
     public static IEnumerable<FactorySupply> Supplies(IMistType holder)
     {
+        return Supplies(holder, factored: false);
+    }
+
+    private static IEnumerable<FactorySupply> Supplies(IMistType holder, bool factored)
+    {
         var closing = TypeSubstitution.ForReceiver(ClosedProduct(holder) as ConstructedType);
 
-        foreach(var witness in RequiredBy(holder).Where(witness => !ClosingWitnesses.IsFactored(witness.Parameter)))
+        foreach(var witness in RequiredBy(holder).Where(witness => factored || !ClosingWitnesses.IsFactored(witness.Parameter)))
         {
             var (product, signature, _) = Bind(witness, closing);
+            var spelled = Spelled(witness, signature, type => closing.Apply(type, interner: null));
 
-            if(NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
+            if(ClosingWitnesses.IsFactored(witness.Parameter) || NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
                 var refusal = Refusal(product, signature);
                 string render()
                 {
-                    return Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0);
+                    return Taking(spelled, product, signature, Factory(product, signature, new HashSet<string>(StringComparer.Ordinal), 0), 0);
                 }
 
                 var (factory, captures) = BodyEmitter.OutsideBody(render);
-                yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, signature),
+                yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, spelled),
                     captures.All(StampVisibility.Readable) ? factory : refusal, refusal, Name(witness), render);
             }
         }
@@ -336,7 +342,7 @@ internal static partial class ConstructorWitnesses
 
     public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
     {
-        return Supplies(holder).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
+        return Supplies(holder, factored: !StaticHolders.Keeps(Defaultability.DeclarationOf(ClosedProduct(holder)))).Where(supply => !TypeParameterOccurrences.BearsCapture(supply.Named));
     }
 
     private static bool NeedsSupply(IMistType product, HashSet<string> visiting)

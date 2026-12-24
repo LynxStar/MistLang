@@ -61,7 +61,8 @@ internal static class AsyncAccessorEmitter
         var nameOf = AsyncAccessors.Name(name, setter, offset);
         var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType, owner);
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
-        var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
+        var prefix = MemberModifierEmitter.Emit(modifiers with { IsStatic = modifiers.IsStatic || receiver is not null }, false,
+            access: MemberAccessibility.Spell(visibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType, owner));
         var type = TypeNameEmitter.Emit(result);
         var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = string.Join(", ", Parameters(receiver, index, setter ? result : null, diagnostics));

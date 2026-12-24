@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -60,6 +61,36 @@ public sealed class InheritedCarrierEmissionTests
         var emitted = EmitCarriers([[part, held]], [entry], entry);
 
         Assert.Contains($"\n    {spelled} readonly struct Union_Held_Part", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, "protected")]
+    [InlineData(Accessibility.Internal, "private protected")]
+    public void AProtectedMemberIsNoWiderThanTheCarrierItNames(Accessibility other, string spelled)
+    {
+        var (native, part) = DeclareNative();
+        var (entry, leaf, held) = (Declare("Entry"), Declare("Leaf"), Declare("Held"));
+        (entry.BaseType, leaf.BaseType) = (native, entry);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Internal };
+        held.Modifiers = Public with { Accessibility = other };
+        var union = built.Interner.GetOrCreateUnionType([part, held]);
+        var level = Public with { Accessibility = Accessibility.Protected };
+        leaf.FieldsList.Add(new Field("Kept", union, OwnershipKind.Unrestricted, level) { DeclaringType = leaf });
+        leaf.PropertiesList.Add(new Property("Shown", union, level)
+        {
+            DeclaringType = leaf,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+        });
+        leaf.MethodsList.Add(new Method("Make", union, [new Parameter("taken", union)], level) { DeclaringType = leaf, Body = Returning(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("taken", union))) });
+        leaf.ConstructorsList.Add(new Constructor("Leaf", leaf, [new Parameter("taken", union)], level) { DeclaringType = leaf, Body = HandBuiltModel.Block() });
+
+        var emitted = EmitCarriers([[part, held]], [entry, leaf], leaf);
+
+        Assert.Contains($"\n    {spelled} Union_Held_Part Kept;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Union_Held_Part Shown {{ get; private set; }}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Union_Held_Part Make(Union_Held_Part taken)", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Leaf(Union_Held_Part taken)", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -112,6 +112,53 @@ internal sealed class UnionCarriers
         }
     }
 
+    /// <summary>
+    /// The level C# takes in place of <c>protected</c> for a member typed by a carrier that is less visible than the member, or
+    /// null. A carrier confined to the assembly takes a member that is too.
+    /// </summary>
+    public static string? Narrowed(object member, MemberType owner)
+    {
+        if(active is not { } plan || !plan.placed.Exists(carrier => carrier.Site is { Access: Accessibility.Protected, AssemblyAccess: false }) || NativeSlotFills.Fills(member))
+        {
+            return null;
+        }
+
+        var places = Around(UnionSpecialization.Place(owner)).ToList();
+        var sites = NestedUnionDependencies.Written(member).Select(TypeNameEmitter.Closed).SelectMany(NestedUnionDependencies.Unions)
+            .Select(UnionCarrierNames.CarrierName).Distinct(StringComparer.Ordinal).Select(name => plan.InReach(name, places))
+            .OfType<CarrierVisibility.Site>().Where(site => site is { Access: Accessibility.Protected, AssemblyAccess: false } && !IsSheltered(site, places)).ToList();
+        return sites.Exists(site => site.IsAssemblyOnly && IsHeldBy(places[0], site)) ? "private protected " : null;
+    }
+
+    private CarrierVisibility.Site? InReach(string name, List<IMistType> places)
+    {
+        var named = placed.FindAll(carrier => carrier.Name == name && carrier.Site is not null);
+        return places.Select(place => named.Find(carrier => IsHeldBy(place, carrier.Site!))?.Site).FirstOrDefault(site => site is not null);
+    }
+
+    private static bool IsHeldBy(IMistType place, CarrierVisibility.Site site)
+    {
+        return site.IsOwnedBy(Inside(place).Owner, place as ConstructedType) || site.IsInheritedBy(place);
+    }
+
+    private static bool IsSheltered(CarrierVisibility.Site site, List<IMistType> places)
+    {
+        return places.Where((place, i) => !UnionSpecialization.GrantsAssemblyAccess(place) && Inside(place).Owner.Modifiers.Accessibility switch
+        {
+            Accessibility.Private => places.Skip(i + 1).Any(outer => IsHeldBy(outer, site)),
+            Accessibility.Protected => !site.IsAssemblyOnly && places.Skip(i + 1).Take(1).Any(outer => IsHeldBy(outer, site)),
+            _ => false,
+        }).Any();
+    }
+
+    private static IEnumerable<IMistType> Around(IMistType innermost)
+    {
+        for(var place = innermost; place is not null; place = (IMistType?)(place as ConstructedType)?.Enclosing ?? Inside(place).Owner.DeclaringType)
+        {
+            yield return place;
+        }
+    }
+
     private static IEnumerable<ClassType> Leaving(IMistType type, IMistType outer, List<ClassType> hierarchy)
     {
         var (nested, container) = (Inside(type).Owner, Inside(outer).Owner);

@@ -70,7 +70,7 @@ internal static class ValueRouteEmitter
         {
             writer.WriteLine(slot.Slot.IsDependent
                 ? $"public {SlotRoutes.Keyword(slot.Slot)} {slot.Name} => {slot.Value};"
-                : $"internal readonly {StaticHolders.SlotTypeIn(slot.Slot, SlotRoutes.ClosingFrom(type, (MemberType)slot.Slot.DeclaringType!))} {slot.Name} => {slot.Value};");
+                : $"internal readonly {ClosingWitnesses.Of(TypeNameEmitter.Emit(slot.Witnessed!))} {slot.Name} => {slot.Value};");
             written = true;
         }
 
@@ -159,7 +159,7 @@ internal static class ValueRouteEmitter
 
         if(PrintsAsBase(type))
         {
-            writer.WriteLine($"public override string ToString() => default({Printed(type)}).ToString();");
+            writer.WriteLine($"public override string ToString() => {Printed(type)};");
             AbstractDispatch.EmitRenamedAnswers(type, writer, diagnostics);
         }
 
@@ -180,7 +180,8 @@ internal static class ValueRouteEmitter
     private static string Printed(MemberType type)
     {
         var ordinary = SlotAnchors.Ordinary(type);
-        return ordinary.Count == 0 ? TypeEmitter.CleanName(type) : $"{TypeEmitter.CleanName(type)}<{string.Join(", ", ordinary.Select(DependentCarrierNames.Parameter))}>";
+        var name = $"{(type.NamespaceName.Length == 0 ? "" : $"{IdentifierSpelling.Namespace(type.NamespaceName)}.")}{TypeEmitter.DeclaredName(type)}";
+        return ordinary.Count == 0 ? $"\"{name}\"" : $"$\"{name}`{ordinary.Count}[{string.Join(",", ordinary.Select(parameter => $"{{typeof({DependentCarrierNames.Parameter(parameter)})}}"))}]\"";
     }
 
     public static void EmitView(MemberType type, string accessibility, CSharpWriter writer)
@@ -191,14 +192,6 @@ internal static class ValueRouteEmitter
         }
 
         var own = SlotAnchors.Own(type);
-
-        if(PrintsAsBase(type))
-        {
-            writer.WriteBlankLine();
-            writer.WriteLine($"internal readonly struct {Printed(type)}");
-            writer.WriteLine("{");
-            writer.WriteLine("}");
-        }
 
         writer.WriteBlankLine();
         writer.WriteLine($"{accessibility}interface {SlotAnchors.ViewDeclared(type)}");

@@ -74,7 +74,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitScrutinee(
         Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
-        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false)
+        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false, IEnumerable<Pattern>? tested = null)
     {
         using var copied = CopyingView(scrutinee);
 
@@ -108,7 +108,10 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
+        if(!EmitStatically(scrutinee, precedence, tested ?? [], writer, diagnostics))
+        {
+            EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
+        }
     }
 
     private static LocalReferenceExpression? PatternReceiver(Expression scrutinee)

@@ -26,21 +26,25 @@ internal static class UnknownClosings
     [ThreadStatic]
     private static SortedSet<DependentKind>? standIns;
 
+    [ThreadStatic]
+    private static bool exact;
+
+    [ThreadStatic]
+    private static bool implementing;
+
     [field: ThreadStatic]
     public static bool Used { get; private set; }
 
     [ThreadStatic]
     private static bool records;
 
-    [ThreadStatic]
-    private static bool holdsTuples;
-
     public static void Reset()
     {
         Used = false;
         records = false;
-        holdsTuples = false;
         standIns = null;
+        exact = false;
+        implementing = false;
     }
 
     public static string? StandIn(TypeParameter slot, IMistType argument)
@@ -82,30 +86,63 @@ internal static class UnknownClosings
 
     public static string Test(ConstructedType closing, string value)
     {
+        return Test(Asked(closing), value);
+    }
+
+    /// <summary>
+    /// The same question of a tuple, whose C# type names the refinement of every struct it holds. Only the closings that
+    /// leave a slot to be asked admit more than the element's own C# type.
+    /// </summary>
+    public static string Test(ITupleType tuple, string value)
+    {
+        return Test(Asked(tuple), value);
+    }
+
+    private static string Test(IEnumerable<string> asked, string value)
+    {
         Used = true;
+        return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(asked.Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})"))})";
+    }
+
+    private static IEnumerable<string> Asked(ConstructedType closing)
+    {
         var asked = closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)
             ? UnionSpecialization.InstancesOf(definition).Where(instance => Admits(closing, instance))
             : [closing];
-        var types = asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
-        return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
+        return asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked);
     }
 
-    public static string HoldsTuple(ITupleType tuple, string value)
+    private static IEnumerable<string> Asked(ITupleType tuple)
     {
-        Used = true;
-        holdsTuples = true;
-        using var erased = TypeNameEmitter.Erasing();
-        return $"{TypeNames.Of(Runtime)}.Holds({value}, typeof({TypeNameEmitter.EmitAsked(Unanchored(tuple))}))";
-    }
+        IEnumerable<IReadOnlyList<string>> asked = [[]];
 
-    private static TupleType Unanchored(ITupleType tuple)
-    {
-        return new TupleType([.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)) switch
+        foreach(var element in TypeNameEmitter.Expand(tuple.ElementTypes))
         {
-            ITupleType nested => Unanchored(nested),
-            ConstructedType closing when TypeNameEmitter.HasView(closing) => Unanchored(closing),
-            _ => element,
-        })]);
+            var spelled = AskedElement(element).ToList();
+            asked = [.. asked.SelectMany(before => spelled.Select(next => (IReadOnlyList<string>)[.. before, next]))];
+        }
+
+        return asked.Select(ValueTupleNesting.Spelled);
+    }
+
+    private static IEnumerable<string> AskedElement(IMistType element)
+    {
+        switch(Unwrapped(element))
+        {
+            case ITupleType nested:
+                return Asked(nested);
+
+            case ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } based:
+                implementing = true;
+                return [$"{TypeNames.Of(Runtime)}.Implementing<{SlotBases.Spelled(based)}>"];
+
+            case ConstructedType closing when TypeNameEmitter.HasView(closing) || Of(closing) is not null:
+                return Asked(closing);
+
+            default:
+                exact = true;
+                return [$"{TypeNames.Of(Runtime)}.Exactly<{TypeNameEmitter.EmitErased(element)}>"];
+        }
     }
 
     public static (string Open, string Close)? Recorded(ConstructedType closing)
@@ -189,20 +226,20 @@ internal static class UnknownClosings
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+        var itself = exact ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Exactly<>) ? held == asked.GetGenericArguments()[0] : " : "";
+        itself += implementing ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held) : " : "";
+        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => {itself}asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
 
-        if(holdsTuples)
+        if(exact)
         {
             writer.WriteBlankLine();
-            writer.WriteLine($"public static bool Holds(object? value, {type} tuple) => value is not null && Opens(value.GetType(), tuple);");
+            writer.WriteLine("public readonly struct Exactly<T>;");
+        }
+
+        if(implementing)
+        {
             writer.WriteBlankLine();
-            writer.WriteLine($"private static bool Opens({type} held, {type} asked)");
-            using var opens = writer.Block();
-            writer.WriteLine($"if (held == asked || asked.DeclaringType == typeof({Runtime})) return true;");
-            writer.WriteLine("if (!held.IsGenericType || !asked.IsGenericType || held.GetGenericTypeDefinition() != asked.GetGenericTypeDefinition()) return false;");
-            writer.WriteLine("var (arguments, open) = (held.GetGenericArguments(), asked.GetGenericArguments());");
-            writer.WriteLine("for (var i = 0; i < open.Length; i++) { if (!Opens(arguments[i], open[i])) return false; }");
-            writer.WriteLine("return true;");
+            writer.WriteLine("public readonly struct Implementing<T>;");
         }
 
         foreach(var kind in standIns ?? [])

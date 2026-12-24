@@ -1,129 +1,102 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A test of an object against a tuple holding a struct closed with a literal. The box keeps the C# type of the refinement
-/// the struct was made with, so no C# type names every tuple that fits: the object is asked for its own tuple type with the
-/// struct's slots left open, the tuple is rebuilt at the tested type, and the pattern is matched against that, beside the
-/// literal slots it promises.
+/// A test of an object against a tuple holding a struct whose slot is written with <c>unknown</c>, a refinement or a
+/// name. The struct is a C# type per refinement and a tuple's C# type names it, while the interface that every refinement
+/// shares is no part of the tuple's type, so C# has no pattern for the question. The object's own type is asked instead
+/// (runtime-dependent-values Requirements 9.2 and 9.7), and what is bound or matched further is the tuple rebuilt with
+/// each struct re-encoded to the tested type.
 /// </summary>
 internal static partial class BodyEmitter
 {
-    internal static bool OpensTuple(Pattern pattern, IMistType? subject)
+    internal static ITupleType? OpenedTuple(IMistType? tested, IMistType? subject)
     {
-        return Opened(pattern, subject) is not null;
-    }
-
-    private static ITupleType? Opened(Pattern pattern, IMistType? subject)
-    {
-        return pattern switch
-        {
-            TuplePattern { TestedType: { } tested, Constituent: null, CorrelatedInput: null, OpenPack: null } => Opened(tested, nested: false),
-            TypeTestPattern { Constituent: null, Refinement: null, TestsAbsence: false, TupleSlotConstituents.Count: 0 } test when HoldsAnyObject(subject)
-                => Opened(test.NarrowedType, nested: true),
-            _ => null,
-        };
-    }
-
-    private static ITupleType? Opened(IMistType tested, bool nested)
-    {
-        return Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple
-            && Structs(tuple).ToList() is { Count: > 0 } structs && structs.TrueForAll(IsLiteral)
-            && (!nested || structs.Exists(closing => !TypeNameEmitter.IsWholeCase(closing)))
+        return subject is not null && HoldsObject(subject)
+            && tested is not null && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple && LeavesSlotOpen(tuple)
                 ? tuple
                 : null;
     }
 
-    private static bool HoldsAnyObject(IMistType? subject)
+    internal static bool HoldsObject(IMistType type)
     {
-        return subject is not null && Unaliased(TypeNameEmitter.Closed(OptionalPatternSubject(subject) ?? subject)) is UnknownType;
+        return Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(type) ?? type)) is UnknownType;
     }
 
-    private static IEnumerable<ConstructedType> Structs(ITupleType tuple)
+    private static bool LeavesSlotOpen(ITupleType tuple)
     {
-        return TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Unaliased(TypeNameEmitter.Closed(element))).SelectMany(element => element switch
+        return TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => ErasedShape.Unwrapped(element) switch
         {
-            ITupleType nested => Structs(nested),
-            ConstructedType closing when TypeNameEmitter.HasView(closing) => [closing],
-            _ => [],
+            ITupleType nested => LeavesSlotOpen(nested),
+            ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } => true,
+            ConstructedType { Definition: MemberType definition } closing => TypeNameEmitter.HasView(closing)
+                && closing.TypeArguments.Zip(definition.TypeParametersList)
+                    .Any(pair => pair.Second.IsDependent && pair.First is UnknownType or UnknownValueType or CapturedValue),
+            _ => false,
         });
     }
 
-    private static bool IsLiteral(ConstructedType closing)
+    private static string? EmitOpenedTuple(ITupleType? tuple, SyntaxNode node, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        return SlotAnchors.Own((MemberType)closing.Definition).All(slot => SlotRoutes.Argument(closing, slot) is LiftedType);
-    }
+        if(tuple is null)
+        {
+            return null;
+        }
 
-    private static bool EmitOpenedTuple(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
         if(hoisted is null)
         {
-            return false;
+            EmissionDiagnostics.Report(diagnostics, "opened tuple test", TypeDisplay.Mist(tuple), node);
+            return null;
         }
 
-        var operands = Conjuncts(pattern).ToList();
-        var subject = patternSubject ?? matchedSubject;
-        var at = operands.FindIndex(operand => OpensTuple(operand, subject));
-
-        if(at < 0)
-        {
-            return false;
-        }
-
-        var tuple = Opened(operands[at], subject)!;
         var held = TemporaryName();
-        var rebuilt = TemporaryName();
+        writer.Append($"{{ }} {held}");
+        // Conditional because C# leaves the fields of a variable bound to a tuple literal unassigned.
+        return $"({UnknownClosings.Test(tuple, held)} ? ({TypeNameEmitter.EmitUnannotated(tuple)}?){Rebuilt(tuple, held)} : null)";
+    }
 
-        foreach(var operand in operands.Take(at))
+    private static bool EmitOpenedTupleTest(TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(typeTest.Refinement is not null || EmitOpenedTuple(OpenedTuple(typeTest.NarrowedType, patternSubject ?? matchedSubject), typeTest.Node, hoisted, writer, diagnostics) is not { } rebuilt)
         {
-            EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics);
-            writer.Append(" and ");
+            return false;
         }
 
-        writer.Append($"{{ }} {held}");
-        hoisted.Add(new HoistedTest(UnknownClosings.HoldsTuple(tuple, held)));
-        hoisted.Add(new HoistedTest($"({RebuiltAt(tuple, held)} is {ErasedShape.Clause(ErasedShape.Members(tuple))} {rebuilt})"));
-
-        using var tested = Subject(tuple);
-        hoisted.AddRange(operands.Skip(at).Select(operand => new HoistedTest(RenderPatternCondition(Rebased(operand), rebuilt, diagnostics))));
+        ReportUnstatedElements(typeTest.NarrowedType, typeTest.Node, diagnostics);
+        var bound = typeTest.Binding is { } binding ? LocalNames.Of(binding) : TemporaryName();
+        hoisted!.Add(new HoistedTest($"{rebuilt} is {{ }} {bound}"));
+        hoisted.AddRange(SharedEntryComparisons(typeTest.NarrowedType, bound).Select(test => new HoistedTest(test)));
         return true;
     }
 
-    private static Pattern Rebased(Pattern pattern)
+    private static string Rebuilt(ITupleType tuple, string held)
     {
-        return pattern is TuplePattern tuple
-            ? new TuplePattern(tuple.Node, tuple.Elements, tuple.NarrowedType, testedType: null, tuple.Binding) { IsFailed = tuple.IsFailed, MovesScrutinee = tuple.MovesScrutinee }
-            : pattern;
+        var read = $"(({TypeNames.Of("System.Runtime.CompilerServices.ITuple")}){held})";
+        var elements = TypeNameEmitter.Expand(tuple.ElementTypes).Select((element, i) => RebuiltElement(element, $"{read}[{i}]")).ToList();
+        return elements.Count < 2 ? $"{TypeNames.Of("System.ValueTuple")}.Create({string.Concat(elements)})" : $"({string.Join(", ", elements)})";
     }
 
-    private static string RebuiltAt(ITupleType tuple, string held)
+    private static string RebuiltElement(IMistType element, string held)
     {
-        var elements = TypeNameEmitter.Expand(tuple.ElementTypes).Select((element, position) =>
+        switch(ErasedShape.Unwrapped(element))
         {
-            var read = $"(({TypeNames.Of("System.Runtime.CompilerServices.ITuple")})(object){held})[{position}]!";
-            return Unaliased(TypeNameEmitter.Closed(element)) switch
-            {
-                ITupleType nested => RebuiltAt(nested, $"({read})"),
-                ConstructedType closing when TypeNameEmitter.HasView(closing) => Unboxed(closing, read, erasing: false),
-                _ when Reencoded($"(({TypeNameEmitter.EmitErased(element)}){read})", element, erasing: false) is { } reencoded => reencoded,
-                _ => $"({TypeNameEmitter.Emit(element)}){read}",
-            };
-        }).ToList();
-        return elements.Count < 2 ? $"{TypeNames.Of("System.ValueTuple")}.Create({string.Join(", ", elements)})" : $"({string.Join(", ", elements)})";
-    }
+            case ITupleType nested:
+                return Rebuilt(nested, held);
 
-    private static string RenderOpenedAs(AsExpression asExpression, DiagnosticBag diagnostics)
-    {
-        var bound = new LocalVariable($"__as{asExpression.Node.Span.Start}", asExpression.TargetType);
-        var test = RenderPatternCondition(new TypeTestPattern(asExpression.Node, asExpression.TargetType, bound), Render(asExpression.Operand, diagnostics), diagnostics);
-        return $"({test} ? {bound.Name} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))";
+            case ConstructedType closing when TypeNameEmitter.HasView(closing):
+                return UnknownClosings.Of(closing) is { } unknown ? CopiedView(unknown, held) : Reencoding($"(({TypeNameEmitter.EmitView(closing)}){held})", closing);
+
+            default:
+                var read = $"(({TypeNameEmitter.EmitErased(element)}){held})";
+                return Reencoded(read, element, erasing: false) ?? read;
+        }
     }
 }

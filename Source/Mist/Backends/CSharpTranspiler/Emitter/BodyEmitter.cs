@@ -1298,6 +1298,12 @@ internal static partial class BodyEmitter
                 writer.Append($" ?? {demanded})");
                 break;
 
+            case MemberAccessExpression read when AwaitedVariant(read) is { } awaited:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {RenderAt(read.Receiver, PostfixPrecedence, diagnostics)}.{awaited})");
+                break;
+
             case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
                 break;
 
@@ -2163,7 +2169,7 @@ internal static partial class BodyEmitter
         if(owned.Count > 0)
         {
             writer.Append("(");
-            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
+            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional, tested: [pattern]);
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
@@ -2186,7 +2192,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional, [pattern]);
         writer.Append($" is {OptionalReceiverText(original, patternText)}");
 
         if(hoisted.Count > 0)
@@ -2483,7 +2489,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics) || EmitOpenedTuple(pattern, hoisted, writer, diagnostics))
+        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2608,7 +2614,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
+        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics) || EmitOpenedTupleTest(typeTest, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
             || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {

@@ -84,6 +84,117 @@ public sealed class NestedStructClosingTestTests
     }
 
     [Fact]
+    public void AnUnknownSlotTestedOnAUnionHoldingOneClosingNamesTheInterfaceOfItsEntry()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var union = new UnionType([slots.Closed(ring, slots.Literal(3)), slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("x.AsRing_1_Int32OrNull is Probe.Outer.Ringǀ", Asked(ring, UnknownType.Instance, null, union));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnknownSlotTestedOnAUnionHoldingTwoClosingsAsksTheObjectTheUnionHolds(bool isNested)
+    {
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
+        var (three, open) = (slots.Closed(ring, slots.Literal(3)), slots.Closed(ring, UnknownType.Instance));
+        var union = new UnionType([three, slots.Closed(ring, slots.Literal(4)), slots.Refinements.String]);
+        using var anchors = SlotAnchors.Enter([]);
+        using var routes = isNested ? SlotRoutes.Enter(ring.TypeParametersList) : null;
+
+        Assert.True(UnionStorage.AsksObject(union, open));
+        Assert.False(UnionStorage.AsksObject(union, three));
+        Assert.False(UnionStorage.AsksObject(new UnionType([three, slots.Refinements.String]), open));
+        Assert.StartsWith("x.Payload is ", Asked(ring, UnknownType.Instance, null, union), StringComparison.Ordinal);
+        Assert.StartsWith("(x.Payload is ", PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(union, "x"), open, AsConversionKind.UnionExtraction, three, open)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATupleHoldingAStructWhoseSlotIsNotALiteralAsksTheObjectForItsOwnType()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var open = new TupleType([slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.Outer\.Ring<MistǀUnknownClosing\.AnyIntegral>, MistǀUnknownClosing\.Exactly<int>>\)\)"
+            + @" \? \(\(Probe\.Outer\.Ring<Anchor_Integral_Min_Max>, int\)\?\)\(.*Ringǀ\).*\1\)\[0\]\)\.ǀAs<Anchor_Integral_Min_Max>\(\), .*\1\)\[1\]\)\) : null\) is ";
+
+        Assert.Matches(asks + @"\(Probe\.Outer\.Ring<Anchor_Integral_Min_Max>, int\)", Emit(Elements(open), UnknownType.Instance));
+        Assert.Matches(@"!\(.*" + asks, Emit(new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Elements(open)), UnknownType.Instance));
+        Assert.Matches(asks + @"\{ \} t", Emit(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), UnknownType.Instance));
+        Assert.Matches(asks + @"\{ \} __as\d+", PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), open, AsConversionKind.Narrowing, null, open)));
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int])), UnknownType.Instance), StringComparison.Ordinal);
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(open), open), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnElementHoldingOneClosingIsTestedThroughTheInterfaceOfItsStruct(bool isUnion)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var (three, open) = (slots.Closed(ring, slots.Literal(3)), slots.Closed(ring, UnknownType.Instance));
+        var union = isUnion ? new UnionType([three, slots.Refinements.String]) : null;
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        string asked(IMistType tested)
+        {
+            return Emit(Elements(new TypeTestPattern(HandBuiltModel.Node(), tested, null, union is null ? null : three) { UnionInput = union }, tested), new TupleType([union ?? (IMistType)three, slots.Int]));
+        }
+
+        Assert.Equal(isUnion ? "x is ({ AsRing_1_Int32OrNull: Probe.Outer.Ringǀ }, int)" : "x is (Probe.Outer.Ringǀ, int)", asked(open));
+        Assert.Contains("Probe.Outer.Ring<Const_3>", asked(three), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnObjectHeldInATupleOrAListIsAskedForItsOwnTupleType(bool isOptional)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var open = new TupleType([slots.Closed(ring, UnknownType.Instance), slots.Int]);
+        IMistType held = isOptional ? SizedSequenceTypes.OptionalOf(UnknownType.Instance) : UnknownType.Instance;
+        var pair = new TupleType([held, slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.Outer\.Ring<MistǀUnknownClosing\.AnyIntegral>";
+        Pattern whole = new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open));
+
+        foreach(var tested in new[] { whole, Elements(open) })
+        {
+            Assert.Matches(@"^\(x is \(\{ \} (__e\d+), int\) && .*" + asks, Emit(Elements(tested, held), pair));
+            Assert.Matches(@"^\(x is \[\{ \} (__e\d+)\] && .*" + asks,
+                Emit(new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(tested, IsSlice: false, held)], slots.Array), slots.Array));
+        }
+
+        Assert.Matches("!.*" + asks, Emit(new NegatedPattern(HandBuiltModel.Node(), pair, Elements(Elements(open), held)), pair));
+        Assert.Matches("!.*" + asks, Emit(Elements(new NegatedPattern(HandBuiltModel.Node(), held, Elements(open)), held), pair));
+    }
+
+    [Fact]
+    public void ATupleHoldingAStructReadThroughItsNominalBaseAsksForAnElementThatImplementsTheBase()
+    {
+        var top = Ring(new Scope(null), outer: null);
+        var open = new TupleType([slots.Closed(top, UnknownType.Instance), slots.Int]);
+        using var bases = SlotBases.Enter([top], []);
+
+        Assert.Matches(@"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<MistǀUnknownClosing\.Implementing<Probe\.Ringǀ1ǀAny>, MistǀUnknownClosing\.Exactly<int>>\)\)"
+            + @" \? \(\(Probe\.Ringǀ1ǀAny, int\)\?\)\(\(\(Probe\.Ringǀ1ǀAny\).*\1\)\[0\]\), ", Emit(Elements(open), UnknownType.Instance));
+
+        var runtime = new CSharpWriter();
+        UnknownClosings.Emit(runtime);
+
+        Assert.Contains("typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held)", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("public readonly struct Implementing<T>;", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {
         var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
@@ -180,39 +291,20 @@ public sealed class NestedStructClosingTestTests
         Assert.False(SlotAnchors.DeclaresView(ring));
     }
 
-    [Fact]
-    public void ATupleInABoxIsAskedForItsOwnTypeAndMatchedAtTheTestedOne()
-    {
-        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
-        var pair = new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int]);
-        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
-        using var anchors = SlotAnchors.Enter([]);
-
-        var emitted = Emit(new TypeTestPattern(HandBuiltModel.Node(), pair, new LocalVariable("t", pair)), UnknownType.Instance);
-
-        Assert.Contains("is { } ", emitted, StringComparison.Ordinal);
-        Assert.Matches(@"Holds\(__e\d+, typeof\(\(Probe\.Outer\.Ring<\w+\.AnyIntegral>, int\)\)\)", emitted);
-        Assert.Contains("is { Item1: { __N: 3 } } ", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("x is System.ValueTuple", emitted, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void OnlyABoxAskedForALiteralSlotOpensItsTuple(bool isLiteral, bool isBoxed, bool opens)
-    {
-        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
-        var pair = new TupleType([slots.Closed(ring, isLiteral ? slots.Literal(3) : slots.Int), slots.Int]);
-        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
-        using var anchors = SlotAnchors.Enter([]);
-
-        Assert.Equal(opens, BodyEmitter.OpensTuple(new TypeTestPattern(HandBuiltModel.Node(), pair, null), isBoxed ? UnknownType.Instance : pair));
-    }
-
     private StructType Ring(Scope scope, MistType? outer)
     {
         return (StructType)HandBuiltSlots.Generic(new StructType("Ring<>", "Probe", scope, outer, null), "N", slots.Int);
+    }
+
+    private static TuplePattern Elements(TupleType tested)
+    {
+        return new TuplePattern(HandBuiltModel.Node(), [.. tested.ElementTypes.Select(element => new TypeTestPattern(HandBuiltModel.Node(), element, null))], tested, tested, binding: null);
+    }
+
+    private TuplePattern Elements(Pattern first, IMistType held)
+    {
+        var pair = new TupleType([held, slots.Int]);
+        return new TuplePattern(HandBuiltModel.Node(), [first, new TypeTestPattern(HandBuiltModel.Node(), slots.Int, null)], pair, testedType: null, binding: null);
     }
 
     private ConjunctionPattern Conjoined(StructType ring, Field read, IMistType? constituent)
@@ -232,6 +324,6 @@ public sealed class NestedStructClosingTestTests
     {
         var asked = slots.Closed(ring, argument);
         var binding = bound is null ? null : new LocalVariable(bound, asked);
-        return Emit(new TypeTestPattern(HandBuiltModel.Node(), asked, binding, subject is null ? null : asked), subject ?? UnknownType.Instance);
+        return Emit(new TypeTestPattern(HandBuiltModel.Node(), asked, binding, subject is null ? null : asked) { UnionInput = subject as UnionType }, subject ?? UnknownType.Instance);
     }
 }

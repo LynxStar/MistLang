@@ -2038,7 +2038,8 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(hiddenCallee,
                 ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
+                writer, diagnostics,
+                QualifiedCall.PlainName(QualifiedCall.Receiver(hiddenCallee.Receiver), invocation.Method) ?? CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing

@@ -27,7 +27,14 @@ public sealed class DuplicateNameTests
     [InlineData("field", "qualified-property", false)]
     [InlineData("field", "qualified-method", false)]
     [InlineData("field", "synthesized-method", false)]
-    [InlineData("field", "nested-type", false)]
+    [InlineData("field", "nested-type", true)]
+    [InlineData("nested-type", "field", true)]
+    [InlineData("property", "nested-type", true)]
+    [InlineData("nested-type", "method", true)]
+    [InlineData("method", "nested-generic", true)]
+    [InlineData("nested-type", "nested-generic", false)]
+    [InlineData("nested-alias", "field", false)]
+    [InlineData("nested-type", "qualified-method", false)]
     public void OnlyMethodsShareANameInOneType(string first, string second, bool refused)
     {
         var type = fragment.Class("Der");
@@ -126,6 +133,71 @@ public sealed class DuplicateNameTests
         Assert.Equal(DiagnosticHelper.ResolveLocation(parameter).Location, finding.Location);
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void EachLaterParameterOfANameIsPairedWithTheFirst()
+    {
+        var first = Declared("n", 10);
+        var second = Declared("n", 20);
+        var third = Declared("n", 30);
+
+        var repeats = DuplicateNames.InParameters([first, Declared("N", 15), second, Declared("m", 25), third, new Parameter("m", fragment.Built.Type("Int32"))]);
+
+        Assert.Equal(
+            [("n", second.DeclarationNode!, first.DeclarationNode), ("n", third.DeclarationNode!, first.DeclarationNode)],
+            repeats.Select(repeat => (repeat.Name, repeat.Later, repeat.Earlier)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("method", false, true)]
+    [InlineData("indexer", false, true)]
+    [InlineData("method", true, false)]
+    [InlineData("indexer", true, false)]
+    public void ARepeatedParameterIsReportedOnlyWhereNoBodyDeclaresIt(string kind, bool hasBody, bool reported)
+    {
+        var type = fragment.Abstract("IA");
+        var later = Declared("n", 30);
+        List<Parameter> parameters = [Declared("n", 20), later];
+        var body = hasBody ? HandBuiltModel.Block() : null;
+
+        if(kind == "method")
+        {
+            type.MethodsList.Add(new Method("M", fragment.Built.Type("Int32"), parameters, DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(10), Body = body });
+        }
+        else
+        {
+            type.IndexersList.Add(new Indexer(fragment.Built.Type("Int32"), parameters, DeclarationFragments.Public)
+            {
+                DeclarationNode = HandBuiltModel.Node(10),
+                Getter = new PropertyAccessor { IsAuto = !hasBody, Body = body },
+            });
+        }
+
+        var findings = fragment.Run(new DeclarationShapeAnalyzer());
+
+        Assert.Equal(
+            reported ? [("MIST0367", DiagnosticHelper.ResolveLocation(later.DeclarationNode!).Location)] : [],
+            findings.Select(finding => (finding.Number.Value, finding.Location)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ANestedNewtypeIsPlacedAtItsOwnDeclaration()
+    {
+        var type = fragment.Class("Der");
+        var field = Declare(type, "field", "A", 30);
+        var newtype = DeclarationFragments.At<NewtypeDeclarationNode>(50);
+        type.NestedTypes.Add(new ClassType("A", "Refusal", type.Scope, type, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(10)) { NewtypeDeclaration = newtype });
+
+        Assert.Equal([(newtype, (SyntaxNode?)field)], DuplicateNames.InType(type).Select(repeat => (repeat.Later, repeat.Earlier)));
+    }
+
+    private Parameter Declared(string name, int offset)
+    {
+        return new Parameter(name, fragment.Built.Type("Int32")) { DeclarationNode = DeclarationFragments.At<ParameterNode>(offset) };
+    }
+
     private SyntaxNode Declare(MemberType type, string kind, string name, int offset)
     {
         var integer = fragment.Built.Type("Int32");
@@ -140,8 +212,12 @@ public sealed class DuplicateNameTests
             case "property" or "qualified-property":
                 type.PropertiesList.Add(new Property(name, integer, DeclarationFragments.Public) { DeclarationNode = node, ImplementedClosing = closing });
                 break;
-            case "nested-type":
-                _ = fragment.Class(name, type);
+            case "nested-type" or "nested-generic":
+                var declaration = DeclarationFragments.At<TypeBodyDeclarationNode>(offset);
+                type.NestedTypes.Add(new ClassType(kind == "nested-type" ? name : $"{name}<>", "Refusal", type.Scope, type, new BodyTypeTypeDeclarationNode { TypeBody = declaration }));
+                return declaration;
+            case "nested-alias":
+                _ = fragment.Alias(name, integer, type);
                 break;
             default:
                 type.MethodsList.Add(new Method(name, integer, [], DeclarationFragments.Public) { DeclarationNode = kind == "synthesized-method" ? null : node, ImplementedClosing = closing });

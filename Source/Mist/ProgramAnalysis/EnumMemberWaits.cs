@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -25,6 +26,8 @@ internal readonly record struct EnumBlocker(EnumMember Member, EnumReadKind Kind
 /// </summary>
 internal sealed class EnumMemberWaits
 {
+    private static readonly ConditionalWeakTable<EnumType, HashSet<EnumMember>> LeftUnset = [];
+
     private readonly Dictionary<EnumMember, List<EnumBlocker>> blockers = [];
     private readonly Dictionary<EnumMember, List<EnumType>> lookups = [];
     private readonly ILookup<object, EnumMember> readers;
@@ -75,6 +78,13 @@ internal sealed class EnumMemberWaits
     public bool CanWait(EnumMember member)
     {
         return blockers[member].Count > 0 || lookups[member].Count > 0;
+    }
+
+    public static bool MayBeLeftUnset(EnumType type, EnumMember member)
+    {
+        return LeftUnset.GetValue(type, declared => EnumMemberDemand.Of(declared, EnumMemberInlining.Of(declared))?.Waits is { } waits
+            ? [.. declared.MembersList.Where(waits.blockers.ContainsKey).Where(waits.CanWait)]
+            : []).Contains(member);
     }
 
     public IReadOnlyList<EnumMember> Waiting(EnumMember member)

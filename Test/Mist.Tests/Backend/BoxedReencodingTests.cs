@@ -19,7 +19,7 @@ public sealed class BoxedReencodingTests
         grid = HandBuiltModel.Struct("Grid<,>");
         grid.TypeParametersList.Add(new TypeParameter("T", 0, grid.Scope, grid));
         grid.TypeParametersList.Add(new TypeParameter("M", 1, grid.Scope, grid) { IsDependent = true, Domain = (MistType)slots.Int });
-        asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        asked = slots.Closed(grid, slots.Closed(grid, UnknownType.Instance, slots.Literal(3)), UnknownType.Instance);
     }
 
     [Theory]

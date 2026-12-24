@@ -100,6 +100,31 @@ public sealed class SlotOptionalTests
     }
 
     [Theory]
+    [InlineData("call")]
+    [InlineData("creation")]
+    public void ADefaultThatNamesAGenericEmittedPerClosingAtTheSlot_IsStatedByEachConformerAtItsFiller(string form)
+    {
+        var box = Declare(HandBuiltModel.Class("Box"));
+        var held = new TypeParameter("U", 0, box.Scope, box);
+        box.TypeParametersList.Add(held);
+        _ = Optional(held);
+        Expression named = form == "call" ? CallAtTheSlot()
+            : new NewExpression(HandBuiltModel.Node(), built.Interner.GetOrCreateConstructedType(box, [item]), [], null, [], null);
+        var naming = Slot("Try", built.Type("Void"), HandBuiltModel.Block(new ExpressionStatement(named)));
+        var other = Default("Tag", item);
+        var text = built.Type("String");
+        var words = Filling("Words", text);
+
+        using var scope = SlotOptionals.Enter(built.Model);
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal((true, false), (SlotOptionals.Closes(naming), SlotOptionals.Closes(other)));
+        Assert.Equal([text], named is InvocationExpression { Method: { } method } ? Assert.Single(UnionSpecialization.InstancesOf(method)) : Assert.Single(UnionSpecialization.InstancesOf(box)).TypeArguments);
+        Assert.Contains("void Try();", Emit(source));
+        Assert.Contains("public void Try()", Emit(words));
+    }
+
+    [Theory]
     [InlineData("call", true)]
     [InlineData("index", true)]
     [InlineData("call inside a lambda", true)]
@@ -244,6 +269,15 @@ public sealed class SlotOptionalTests
     }
 
     [Fact]
+    public void ADefaultOnlyAConformerCanState_NeedsTheParameterForItsOptional()
+    {
+        _ = Slot("Maybe", Optional(item), HandBuiltModel.Block(new ExpressionStatement(CallAtTheSlot())));
+        _ = Filling("Points", HandBuiltModel.Struct("Point"));
+
+        Assert.True(Lifts());
+    }
+
+    [Fact]
     public void ADefaultEveryConformerLeavesToTheInterface_NeedsNoParameter()
     {
         var named = Default("Maybe", Optional(item));
@@ -300,6 +334,21 @@ public sealed class SlotOptionalTests
         _ = Filling("Points", HandBuiltModel.Struct("Point"));
 
         Assert.Equal(expected, Lifts());
+    }
+
+    // Helpers.Is<Item>(...), where Is<V>(V? given) is emitted once per closing
+    private InvocationExpression CallAtTheSlot()
+    {
+        var node = HandBuiltModel.Node();
+        var truth = built.Type("Boolean");
+        var helpers = Declare(HandBuiltModel.Class("Helpers"));
+        var method = new Method("Is", truth, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = helpers, Body = HandBuiltModel.Block() };
+        var parameter = new TypeParameter("V", 0, helpers.Scope, null) { DeclaringMethod = method };
+        method.TypeParametersList.Add(parameter);
+        method.ParametersList.Add(new Parameter("given", Optional(parameter)));
+        helpers.MethodsList.Add(method);
+        built.Model.GenericCalls.Record(method, [item]);
+        return new InvocationExpression(node, new MemberAccessExpression(node, HandBuiltModel.Literal(helpers), "Is", truth, [item]), [HandBuiltModel.Literal(item)], truth, method, null);
     }
 
     private Method Taking()

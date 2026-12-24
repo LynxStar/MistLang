@@ -95,6 +95,6 @@ internal static partial class BodyEmitter
         var receiver = field.Receiver is null ? selected : $"{selected}.Member";
         var owner = new LocalReferenceExpression(access.Node, new LocalVariable("", field.Owner));
         var direct = new MemberAccessExpression(access.Node, owner, access.MemberName, field.FieldType, member: access.Member);
-        return UnsafeReach.Access(direct, () => receiver) ?? $"{receiver}.{IdentifierSpelling.Of(access.MemberName)}";
+        return UnsafeReach.Access(direct, () => receiver) ?? $"{receiver}.{IdentifierSpelling.Of(TupleMemberNames.For(access))}";
     }
 }

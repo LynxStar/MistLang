@@ -49,7 +49,7 @@ internal static partial class BodyEmitter
 
     private static IDisposable EntrySubject(IMistType constituent, UnionType union)
     {
-        return new PatternSubject(patternSubject, constituent, copiedOptional: false,
+        return UnionStorage.AsksObject(union, constituent) ? Subject(UnknownType.Instance) : new PatternSubject(patternSubject, constituent, copiedOptional: false,
             UnionCarrierEmitter.AnswersForEveryEntry(union, constituent) ? union : null);
     }
 

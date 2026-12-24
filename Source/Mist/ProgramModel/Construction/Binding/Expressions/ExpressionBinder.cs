@@ -339,7 +339,11 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return BindConstruction(node, type, argumentList, initializer, ctx, context, values.Captures);
+        var creation = BindConstruction(node, type, argumentList, initializer, ctx, context, values.Captures);
+
+        return creation is NewExpression built && !ShapeConstruction.Admits(type, built.Arguments, context.ProgramModel.TypeInterner)
+            ? RefuseTarget(type, node, context, built, DiagnosticSnapshot.Type(type))
+            : creation;
     }
 
     private static Expression BindTargetTypedNew(
@@ -382,11 +386,11 @@ internal static class ExpressionBinder
     }
 
     private static ErrorExpression RefuseTarget(
-        IMistType target, Storm.Runtime.SyntaxNode node, BuilderContext context, NewExpression? built = null)
+        IMistType target, Storm.Runtime.SyntaxNode node, BuilderContext context, NewExpression? built = null, TypeValue? shown = null)
     {
         if(built is null || !built.Arguments.Any(PriorFailure.Of))
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(target, MistType.StripArity(target.Name)));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, shown ?? DiagnosticSnapshot.Type(target, MistType.StripArity(target.Name)));
         }
 
         return new ErrorExpression(node, built is null ? [] : [built]);

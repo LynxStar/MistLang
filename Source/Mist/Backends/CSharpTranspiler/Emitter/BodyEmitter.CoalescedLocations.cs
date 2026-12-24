@@ -22,12 +22,12 @@ internal static partial class BodyEmitter
                 writer.Append(readOnly ? $"{TypeNames.Of("MistOwnership")}.PresentReadonlyPayload(in " : $"{TypeNames.Of("MistOwnership")}.PresentPayload(ref ");
                 EmitLocation(reached.Receiver, writer, diagnostics, readOnly);
                 writer.Append($") is {{ IsEmpty: false }} {holder}");
-                return $"{holder}[0].{IdentifierSpelling.Of(reached.MemberName)}";
+                return $"{holder}[0].{IdentifierSpelling.Of(TupleMemberNames.For(reached))}";
             }
 
             EmitSubExpression(reached.Receiver, PostfixPrecedence, writer, diagnostics);
             writer.Append($" is {{ }} {holder}");
-            return $"{holder}.{IdentifierSpelling.Of(reached.MemberName)}";
+            return $"{holder}.{IdentifierSpelling.Of(TupleMemberNames.For(reached))}";
         }
 
         if(SelectedOptionalPayload(coalesce.Left) is { } payload)

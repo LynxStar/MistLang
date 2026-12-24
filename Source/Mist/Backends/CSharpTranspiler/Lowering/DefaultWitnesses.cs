@@ -176,17 +176,17 @@ internal static partial class DefaultWitnesses
             : null;
     }
 
-    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type, bool typed = false)
+    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type, bool typed = false, bool forBase = false)
     {
-        return ConstructionDefaults(declaration, type, typed: typed) is { } defaults
+        return ConstructionDefaults(declaration, type, typed: typed, forBase: forBase) is { } defaults
             ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type, typed: typed)).ToList()
             : null;
     }
 
-    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null, bool typed = false)
+    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null, bool typed = false, bool forBase = false)
     {
         return Arguments(ConstructionOf(declaration), type, witnessReceiver,
-            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration), typed);
+            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration), typed, forBase);
     }
 
     public static List<string> CompatibilityArguments(ConcreteType declaration, bool factory)
@@ -317,7 +317,7 @@ internal static partial class DefaultWitnesses
     }
 
     public static List<string>? Arguments(
-        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false, bool typed = false)
+        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false, bool typed = false, bool forBase = false)
     {
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
@@ -328,14 +328,15 @@ internal static partial class DefaultWitnesses
             var argument = Argument(product, witnessReceiver);
             if(argument is null)
             {
-                if(DefaultConstraintWitness.Constrains(parameter)
-                    || (requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter)))
+                var zeroes = requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter);
+                if(DefaultConstraintWitness.Constrains(parameter) || (zeroes && !forBase))
                 {
                     return null;
                 }
 
-                // Retaining a witness for a nested type does not require the enclosing instance to use it.
-                argument = CompatibilityArgument(TypeNameEmitter.Closed(product));
+                // Retaining a witness for a nested type does not require the enclosing instance to use it, and a slot
+                // without a default is owed by the constructor that chains to the base, so it starts as C# leaves it.
+                argument = zeroes ? $"() => default({TypeNameEmitter.Emit(TypeNameEmitter.Closed(product))})!" : CompatibilityArgument(TypeNameEmitter.Closed(product));
             }
 
             arguments.Add(typed ? $"({DefaultConstraintWitness.DelegateType(TypeNameEmitter.Closed(product))})({argument})" : argument);

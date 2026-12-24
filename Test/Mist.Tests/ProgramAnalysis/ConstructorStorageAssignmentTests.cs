@@ -129,6 +129,46 @@ public sealed class ConstructorStorageAssignmentTests
     }
 
     [Theory]
+    [InlineData("need", "none", true)]
+    [InlineData("need", "one-branch", true)]
+    [InlineData("need", "every-branch", false)]
+    [InlineData("need", "this-chain", false)]
+    [InlineData("need-through-a-middle-base", "none", true)]
+    [InlineData("need-through-a-middle-base", "every-branch", false)]
+    [InlineData("need-under-a-constructor", "none", false)]
+    [InlineData("need-under-an-initializer", "none", false)]
+    [InlineData("integer", "none", false)]
+    [InlineData("open", "none", false)]
+    public void AFieldInheritedWithoutADefault_IsOwedByTheConstructorOverABaseThatDeclaresNone(string shape, string assignment, bool refused)
+    {
+        var (root, held) = Holding("Root");
+        var middle = HandBuiltModel.Class("Middle<>");
+        middle.BaseType = new ConstructedType(root, [DeclarationFragments.Parameter(middle, middle.Scope, "U")]);
+        var owner = HandBuiltModel.Class("Owner");
+        IMistType argument = shape switch
+        {
+            "integer" => model.Type("Int32"),
+            "open" => DeclarationFragments.Parameter(owner, owner.Scope, "V"),
+            _ => NonDefaultable(),
+        };
+        owner.BaseType = new ConstructedType(shape == "need-through-a-middle-base" ? middle : root, [argument]);
+
+        if(shape == "need-under-a-constructor")
+        {
+            root.ConstructorsList.Add(new Constructor(root.Name, root, [], Public) { DeclaringType = root });
+        }
+        else if(shape == "need-under-an-initializer")
+        {
+            held.Initializer = HandBuiltModel.Literal(held.Type);
+        }
+
+        var target = new MemberAccessExpression(HandBuiltModel.Node(20), new ThisExpression(HandBuiltModel.Node(), owner),
+            held.Name, argument, member: new FieldResult(held, root, []));
+
+        AssertAssignment(owner, target, assignment, refused);
+    }
+
+    [Theory]
     [InlineData("none", true)]
     [InlineData("one-branch", true)]
     [InlineData("every-branch", false)]
@@ -301,6 +341,14 @@ public sealed class ConstructorStorageAssignmentTests
         owner.ConstructorsList.Add(constructor);
 
         Assert.Empty(model.Analyze(new DefiniteAssignmentAnalyzer(), body, [owner], owner, constructor));
+    }
+
+    private static (ClassType Declared, Field Held) Holding(string name)
+    {
+        var declared = HandBuiltModel.Class($"{name}<>");
+        var held = new Field("Held", DeclarationFragments.Parameter(declared, declared.Scope, "T"), OwnershipKind.Unrestricted, Public) { DeclaringType = declared };
+        declared.FieldsList.Add(held);
+        return (declared, held);
     }
 
     private ClassType NonDefaultable()

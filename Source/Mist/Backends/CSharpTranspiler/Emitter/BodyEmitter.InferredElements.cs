@@ -46,6 +46,11 @@ internal static partial class BodyEmitter
             : null;
     }
 
+    private static bool IsTypeless(SwitchExpression choice)
+    {
+        return AnonymousReach.Mentions(choice.Type) && Operands.Selected(choice).All(leaf => leaf is LambdaExpression);
+    }
+
     private static bool IsInferredElement(Expression value)
     {
         return inferredElements?.Any(element => ReferenceEquals(element, value)) == true;

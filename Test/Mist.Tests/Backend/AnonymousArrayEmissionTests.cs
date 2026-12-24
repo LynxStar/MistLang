@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -114,6 +115,41 @@ public sealed class AnonymousArrayEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal(expected, emitted);
+    }
+
+    [Theory]
+    [InlineData("unnamed", "choice switch { var _ => new[] { (int x) => item }[0], var _ => new[] { (int x) => item }[0] }")]
+    [InlineData("nested", "choice switch { var _ => choice switch { var _ => new[] { (int x) => item }[0], var _ => new[] { (int x) => item }[0] }, var _ => new[] { (int x) => item }[0] }")]
+    [InlineData("tuple part", "(item, choice switch { var _ => new[] { (int x) => item }[0], var _ => new[] { (int x) => item }[0] })")]
+    [InlineData("held", "choice switch { var _ => (int x) => item, var _ => held }")]
+    [InlineData("nameable", "choice switch { var _ => (int x) => x, var _ => (int x) => x }")]
+    public void ASwitchArmIsGivenItsTypeOnlyWhereEveryArmIsALambdaOverAnAnonymousResult(string shape, string expected)
+    {
+        var integer = built.Type("Int32");
+        var item = Local("item", new AnonymousType(["Value"], [integer]));
+        var x = new LocalVariable("x", integer);
+        var unnamed = Lambda(x, item);
+        var named = Lambda(x, new LocalReferenceExpression(HandBuiltModel.Node(), x));
+        var element = shape switch
+        {
+            "unnamed" => Switch(unnamed, unnamed),
+            "nested" => Switch(Switch(unnamed, unnamed), unnamed),
+            "tuple part" => Tuple([item.Type, unnamed.Type], item, Switch(unnamed, unnamed)),
+            "held" => Switch(unnamed, Local("held", unnamed.Type)),
+            _ => Switch(named, named),
+        };
+
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(element, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, emitted);
+    }
+
+    private SwitchExpression Switch(params Expression[] results)
+    {
+        var arms = results.Select(result => new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), built.Type("Int32"), null), null, result));
+        return new SwitchExpression(HandBuiltModel.Node(), Local("choice", built.Type("Int32")), [.. arms], results[0].Type);
     }
 
     private static LambdaExpression Lambda(LocalVariable parameter, Expression result)

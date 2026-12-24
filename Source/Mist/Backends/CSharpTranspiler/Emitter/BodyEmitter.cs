@@ -2309,7 +2309,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, writer, diagnostics);
             }
         });
 

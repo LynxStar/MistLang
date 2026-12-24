@@ -41,7 +41,7 @@ internal static class FieldReceiver
     {
         if(UnsafeReach.EnclosingOwner(declaring) is { } enclosing)
         {
-            return TypeNameEmitter.Emit(enclosing);
+            return TypeNameEmitter.EmitNominal(enclosing);
         }
 
         for(var frame = holders; frame is not null; frame = frame.Outer)
@@ -53,7 +53,7 @@ internal static class FieldReceiver
 
             if(frame.Source.BaseType is { } baseType && UnsafeReach.DerivesFrom(baseType, declaring))
             {
-                return TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, baseType));
+                return TypeNameEmitter.EmitNominal(UnsafeReach.ClosedOwner(declaring, baseType));
             }
         }
 

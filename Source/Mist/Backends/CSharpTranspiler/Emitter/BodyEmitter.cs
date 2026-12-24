@@ -1713,6 +1713,7 @@ internal static partial class BodyEmitter
                     PackValues.Read(typeRef.ReferencedType)
                         ?? AbstractDispatch.CopiedSlot(typeRef.ReferencedType, diagnostics)
                         ?? DependentCarrierNames.ValueRead(typeRef.ReferencedType)
+                        ?? ClosingStatics.Named(typeRef.ReferencedType)
                         ?? TypeNameEmitter.EmitNamed(typeRef.ReferencedType));
                 break;
 

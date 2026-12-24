@@ -196,7 +196,7 @@ internal static class MonomorphReference
             }
         }
 
-        var name = $"{MonomorphSet.SpecializedName(definition.Name, widths)}{(view ? SlotAnchors.Stored : "")}";
+        var name = $"{MonomorphSet.SpecializedName(definition.Name, widths)}{(view ? SlotAnchors.ViewSuffix(definition) : "")}";
         var qualified = enclosing is null ? TypeNames.Of(NamespaceOf(definition), name) : $"{enclosing}.{name}";
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }

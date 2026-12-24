@@ -71,7 +71,7 @@ internal static class TupleNameBridgeEmitter
 
     public static TypeSubstitution Closing(MemberType conformer, AbstractType definition, TypeSubstitution substitution)
     {
-        return substitution.Extend(TypeSlots.Closing(conformer, [definition]));
+        return UnionSpecialization.Shared(definition, substitution.Extend(TypeSlots.Closing(conformer, [definition])));
     }
 
     public static (Method Slot, TypeSubstitution Substitution)? Qualified(Method answer, IMistType closing)

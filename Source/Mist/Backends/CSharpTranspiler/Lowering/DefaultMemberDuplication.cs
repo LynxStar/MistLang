@@ -420,7 +420,8 @@ internal static class DefaultMemberDuplication
     public static TypeSubstitution Closing(ConcreteType type, RestatedDefault entry)
     {
         var reached = AbstractInheritance.Reached([entry.Closing], interner: null).Select(each => each.Definition);
-        return TypeSubstitution.ForPath(receiver: null, entry.Path, interner: null).Extend(TypeSlots.Closing(type, reached));
+        var closing = TypeSubstitution.ForPath(receiver: null, entry.Path, interner: null).Extend(TypeSlots.Closing(type, reached));
+        return entry.Method.DeclaringType is AbstractType definition ? UnionSpecialization.Shared(definition, closing) : closing;
     }
 
     /// <summary>

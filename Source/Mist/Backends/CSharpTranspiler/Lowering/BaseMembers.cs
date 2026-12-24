@@ -106,6 +106,7 @@ internal static class BaseMembers
         var matched = SlotBases.Matched(pattern);
         return PatternForwarder(matched, subpattern.Member)
             ?? (subpattern.Member is PropertyResult { Property: var property } ? QualifiedCall.Name(matched, property) : null)
+            ?? TupleMemberNames.Shared(matched, subpattern.Member)
             ?? IdentifierSpelling.Of(subpattern.MemberName);
     }
 

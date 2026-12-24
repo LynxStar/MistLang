@@ -248,6 +248,24 @@ public sealed class UnknownLocationRelayTests
         Assert.EndsWith($"{name}(object items) => this.Count([.. (System.Array.ConvertAll(({integer}[])items, __part0 => __part0))]);", Emit(box), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "(object)(held)")]
+    [InlineData(false, "held")]
+    public void AViewPassedBesideAParamsCollectionIsCastWhereTheRuntimeBinderCannotExpandIt(bool isList, string passed)
+    {
+        var list = new AbstractType("IReadOnlyList<>", "System.Collections.Generic", new Scope(null), null, null);
+        var tool = shape.Fragment.Class("Tool");
+        var count = DeclarationFragments.Method(tool, "Count", shape.Integer);
+        count.ParametersList.AddRange(
+            [
+                new Parameter("held", View(Box(out _, out _))),
+                new Parameter("items", isList ? new ConstructedType(list, [shape.Integer]) : SizedSequenceTypes.ArrayOf(shape.Integer, null)) { IsFlattened = true },
+            ]);
+        var call = Call(tool, count, [Local("held", count.ParametersList[0].Type), Local("one", shape.Integer), Local("two", shape.Integer)]);
+
+        Assert.Equal($"view.Count({passed}, one, two)", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
     [Fact]
     public void AParamsArrayTheClosingDoesNotTypeIsLeftToTheRuntimeBinder()
     {

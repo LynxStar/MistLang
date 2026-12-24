@@ -195,6 +195,38 @@ public sealed class QualifiedBoundedReceiverTests
     }
 
     [Theory]
+    [InlineData("two closings", "((Refusal.IG<int>)sink)[1]", "((Refusal.IG<int>)sink)[((Refusal.IG<int>)sink).Count - 1]")]
+    [InlineData("another indexer", "((Refusal.IG<int>)sink)[1]", "((Refusal.IG<int>)sink)[sink.Count - 1]")]
+    [InlineData("another indexer over text", "sink[1]", "sink[^1]")]
+    [InlineData("one closing", "sink[1]", "sink[^1]")]
+    public void ACopysIndexNamesTheClosingItsConstraintNamesOnlyBesideARival(string reached, string at, string fromEnd)
+    {
+        var shape = new QualifiedFixture();
+        var slot = Count(shape);
+        var wider = shape.Fragment.Abstract("IWider");
+        wider.BaseAbstractTypes.Add(shape.OfInt);
+        if(reached == "two closings")
+        {
+            wider.BaseAbstractTypes.Add(shape.OfText);
+        }
+        else if(reached != "one closing")
+        {
+            var other = shape.Fragment.Abstract("IOther");
+            other.IndexersList.Add(Indexer(other, reached == "another indexer" ? shape.Integer : shape.Text, shape.Text));
+            wider.BaseAbstractTypes.Add(other);
+        }
+
+        var item = Bounded("W", shape.OfInt);
+        var (_, _, last) = Reads(shape, slot, item);
+        var element = ((IndexExpression)last).Indexer!;
+        shape.Contract.IndexersList.Add(element);
+        var first = new IndexExpression(HandBuiltModel.Node(), Local(item), HandBuiltModel.Literal(shape.Integer, 1L), shape.Integer) { Indexer = element, ParameterType = shape.Integer };
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [wider]));
+
+        Assert.Equal((at, fromEnd), (Render(first), Render(last)));
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(false, false)]
@@ -291,12 +323,17 @@ public sealed class QualifiedBoundedReceiverTests
     {
         var node = HandBuiltModel.Node();
         var sink = Local(item);
-        var element = new Indexer(shape.Integer, [new Parameter("i", shape.Integer)], DeclarationFragments.Public) { DeclaringType = shape.Contract, Getter = new PropertyAccessor() };
+        var element = Indexer(shape.Contract, shape.Integer, shape.Integer);
         var last = new UnaryExpression(node, UnaryOperatorKind.FromEnd, HandBuiltModel.Literal(shape.Integer, 1L), shape.Integer);
 
         return (new InvocationExpression(node, new MemberAccessExpression(node, sink, "Pick", shape.Integer), [], shape.Integer, shape.Slot, []),
             new MemberAccessExpression(node, sink, "Count", shape.Integer, member: new PropertyResult(slot, shape.OfInt, [])),
             new IndexExpression(node, sink, last, shape.Integer) { Indexer = element, FromEnd = new CountedIndexer(element, shape.Integer, slot) });
+    }
+
+    private static Indexer Indexer(MemberType owner, IMistType position, IMistType value)
+    {
+        return new Indexer(value, [new Parameter("i", position)], DeclarationFragments.Public) { DeclaringType = owner, Getter = new PropertyAccessor() };
     }
 
     private static string Render(Expression expression)

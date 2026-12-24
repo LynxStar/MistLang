@@ -51,4 +51,25 @@ public sealed class SelfClosingSubstitutionTests
 
         Assert.Same(closing, closing.Settled());
     }
+
+    [Theory]
+    [InlineData("its own parameters", true)]
+    [InlineData("swapped parameters", false)]
+    [InlineData("another type", false)]
+    public void ANestedTypeEnclosedByItsOwnersOwnParameters_IsTheDefinitionABodyWrites(string closing, bool same)
+    {
+        var owner = HandBuiltModel.Class("B");
+        owner.TypeParametersList.AddRange([first, second]);
+        var nested = new StructType("Basis", "Probe", new Scope(null), owner, null!);
+        IReadOnlyList<IMistType> arguments = closing switch
+        {
+            "its own parameters" => [first, second],
+            "swapped parameters" => [second, first],
+            _ => [first, built.Type("Int32")],
+        };
+        var composed = new ConstructedType(nested, [], new ConstructedType(owner, arguments));
+
+        Assert.Equal((same, same), (ConversionRelation.IsIdentity(composed, nested), ConversionRelation.IsIdentity(nested, composed)));
+        Assert.Equal((same, same), (TypeIdentity.Same(composed, nested), TypeIdentity.Same(nested, composed)));
+    }
 }

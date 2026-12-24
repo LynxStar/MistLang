@@ -123,13 +123,16 @@ internal static class DynamicOperands
     /// <summary>
     /// The lambdas a constructor of a generic emitted once is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
     /// </summary>
-    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument)
+    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument, IMistType? declared)
     {
+        var written = declared is null ? null : UnionSpecialization.Present(declared);
         return Operands.Selected(argument).SelectMany(each => each switch
         {
-            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
-                when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
-            TupleLiteralExpression tuple => tuple.Elements.SelectMany(NominalLambdas),
+            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda when !DelegateShape.UsesReferences(function)
+                && function.ParameterTypes.Index().Any(taken => written is IFunctionType slot && slot.ParameterTypes.Count == function.ParameterTypes.Count
+                    ? Respells(slot.ParameterTypes[taken.Index], taken.Item) : Respells(taken.Item)) => [lambda],
+            TupleLiteralExpression tuple => tuple.Elements.Index().SelectMany(element
+                => NominalLambdas(element.Item, written is ITupleType slot && slot.ElementTypes.Count == tuple.Elements.Count ? slot.ElementTypes[element.Index] : null)),
             _ => Enumerable.Empty<LambdaExpression>(),
         });
     }
@@ -149,7 +152,7 @@ internal static class DynamicOperands
     public static bool TakesInheritedClosing(Parameter parameter, Method? callee, Expression? receiver)
     {
         return callee is { DeclaringType: { } declaring, ReceiverBlock: null } and not Constructor && !UnionSpecialization.Specializes(declaring)
-            && TypeParameterReach.Carried(parameter.Type).Select(TypeParameterReach.Declared).Except(callee.TypeParametersList).Any()
+            && NamesOwner(parameter.Type)
             && (receiver is null || !Is(receiver));
     }
 

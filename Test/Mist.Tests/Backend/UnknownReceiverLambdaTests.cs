@@ -109,9 +109,9 @@ public sealed class UnknownReceiverLambdaTests
     }
 
     [Theory]
-    [InlineData("alone", "held.Take((")]
-    [InlineData("beside a view", "held.Take(((System.Func<Refusal.Crate<object>, int>)((")]
-    public void ALambdaPassedToAnInheritedMethodIsHandedTheNominalClosing(string handed, string opening)
+    [InlineData("alone", "held.Take((__e1) => ((System.Func<dynamic, int>)(")]
+    [InlineData("beside a view", "held.Take(((System.Func<dynamic, int>)((dynamic n) =>")]
+    public void ALambdaPassedToAnInheritedMethodFitsTheNominalClosing(string handed, string opening)
     {
         var view = Crate();
         var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", HandBuiltModel.Class("Holder", new ConstructedType(box, [view]))));
@@ -121,7 +121,21 @@ public sealed class UnknownReceiverLambdaTests
         var written = Render(handed == "alone" ? Over(view, held, Take(taken), lambda) : Over(view, held, Take(taken, element), lambda, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("y", view))));
 
         Assert.StartsWith(opening, written, StringComparison.Ordinal);
-        Assert.Contains(" => ((System.Func<dynamic, int>)(", written, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "held.Take(((System.Func<dynamic, dynamic>)")]
+    [InlineData(true, "held.Take(((System.Func<Refusal.Crate<object>, dynamic, Refusal.Crate<object>>)")]
+    public void AGroupPassedToAnInheritedMethodIsCastToTheNominalClosingOnlyWhereItsParameterNamesTheClosing(bool answersClosing, string opening)
+    {
+        var view = Crate();
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", HandBuiltModel.Class("Holder", new ConstructedType(box, [view]))));
+        var type = answersClosing ? new FunctionType([view, view], view) : new FunctionType([view], view);
+        var made = new Method("Make", view, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))], new MemberModifiers { IsStatic = true }) { DeclaringType = box };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, made, type);
+        using var binding = RuntimeBinding.Enter(views: true);
+
+        Assert.StartsWith(opening, Render(Over(view, held, Take(answersClosing ? new FunctionType([element, view], element) : new FunctionType([element], view)), group)), StringComparison.Ordinal);
     }
 
     [Fact]

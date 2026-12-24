@@ -39,6 +39,25 @@ public sealed class OptionalOverloadDefaultTests
         Assert.All(restated, entry => Assert.False(entry.Explicit));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStructsOwnOverload_LeavesTheOtherDefaultCallableAndIsCalledByItsOwnNameFromOne(bool ownsOptional)
+    {
+        var (answered, other) = ownsOptional ? (optional, required) : (required, optional);
+        var own = DeclarationFragments.Method(structure, "Take", Text);
+        own.ParametersList.Add(new Parameter("value", answered.ParametersList[0].Type));
+        var caller = QualifiedFixture.Default(contract, "Both", Text);
+        using var names = Names();
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal([other, caller], restated.Select(entry => entry.Method));
+        Assert.All(restated, entry => Assert.False(entry.Explicit));
+        using var restating = QualifiedCall.Restating(structure, caller, []);
+        Assert.Equal("Take", QualifiedCall.Name(structure, answered));
+    }
+
     private IDisposable Names()
     {
         return OverloadNames.Enter([contract.MethodsList, structure.MethodsList], [contract, structure]);

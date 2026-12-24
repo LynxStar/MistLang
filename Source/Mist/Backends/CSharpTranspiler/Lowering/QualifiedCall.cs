@@ -137,9 +137,14 @@ internal static class QualifiedCall
 
     private static string? PlainName(IMistType? receiver, object? selected)
     {
-        return selected is Method method && !AbstractDispatch.Dispatched(method) && RestatedReach(receiver, selected) is { Substitution: { } substitution }
-            ? OverloadNames.Of(Plain(restating!.Value.Type, method, substitution))
-            : null;
+        if(selected is not Method method || AbstractDispatch.Dispatched(method) || RestatedReach(receiver, selected) is not { Substitution: { } substitution })
+        {
+            return null;
+        }
+
+        var type = restating!.Value.Type;
+        var answer = Plain(type, method, substitution);
+        return type is StructType && answer is { DeclaringType: ConcreteType } && OverloadNames.Of(method) is not null ? OverloadNames.Spelled(answer) : OverloadNames.Of(answer);
     }
 
     private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)

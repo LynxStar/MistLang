@@ -607,7 +607,9 @@ internal static class ArgumentBinder
                 return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
             }
 
-            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
+            var bound = !parameter.IsFailed && ContextualLambdaTarget.Of(target, interner) is { ReturnType: ErrorType } shape && !arguments.Any(PriorFailure.Of)
+                ? LambdaBinder.BindWithParameters(lambda.Lambda, shape.ParameterTypes, ctx, context)
+                : LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
 
             if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
                 && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)

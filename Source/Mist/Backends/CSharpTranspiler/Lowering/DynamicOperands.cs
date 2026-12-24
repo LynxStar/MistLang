@@ -1,10 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -69,7 +71,7 @@ internal static class DynamicOperands
             return null;
         }
 
-        return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
+        return closed is not null && (TakesNominalClosing(parameter, callee) || (Spells(closed) && ClosesParameter(parameter.Type))) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
     }
 
     /// <summary>
@@ -98,10 +100,15 @@ internal static class DynamicOperands
             && TypeParameterReach.Carried(parameter.Type).Count > 0;
     }
 
-    public static string Forwarded(Parameter parameter, Constructor constructor)
+    private static bool ClosesParameter(IMistType declared)
     {
-        var name = ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name);
-        return Spells(parameter.Type) && !TakesLocation(parameter, constructor, closed: null) ? $"({StaticType(parameter.Type)}){name}" : name;
+        return (OptionalUnion.InnerType(declared) ?? declared) is ConstructedType closing && !Spells(closing) && TypeParameterReach.Carried(closing).Count > 0;
+    }
+
+    public static string Forwarded(Parameter parameter, Method method)
+    {
+        var name = ArgumentKeywords.Prefix(parameter, method) + IdentifierSpelling.Of(parameter.Name);
+        return Spells(parameter.Type) && !TakesLocation(parameter, method, closed: null) ? $"({StaticType(parameter.Type)}){name}" : name;
     }
 
     private static string StaticType(IMistType type)

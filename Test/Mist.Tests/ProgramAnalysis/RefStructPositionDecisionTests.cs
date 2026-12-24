@@ -220,6 +220,35 @@ public sealed class RefStructPositionDecisionTests
         Assert.Null(Assignability.Boxing(cursor, target == "base" ? middle : root, model.Interner));
     }
 
+    [Theory]
+    [InlineData("optional abstract", "MIST0250")]
+    [InlineData("abstract", "MIST0250")]
+    [InlineData("alias", "MIST0250")]
+    [InlineData("unknown", "MIST0250")]
+    [InlineData("base", null)]
+    [InlineData("base and abstract", null)]
+    [InlineData("unrelated", null)]
+    public void ARefStructEnteringAUnionIsBoxedWhereEveryConstituentItEntersBoxesIt(string shape, string? expected)
+    {
+        var thing = new AbstractType("IThing", "Probe", new Scope(null), null, null);
+        var root = HandBuiltModel.Struct("Root");
+        cursor.BaseAbstractTypes.Add(thing);
+        cursor.BaseType = root;
+        IMistType[] constituents = shape switch
+        {
+            "optional abstract" => [thing, model.Type("Void")],
+            "abstract" or "alias" => [thing, model.Type("Int32")],
+            "unknown" => [UnknownType.Instance, model.Type("Void")],
+            "base" => [root, model.Type("Int32")],
+            "base and abstract" => [root, thing],
+            _ => [model.Type("String"), model.Type("Int32")],
+        };
+        var union = model.Interner.GetOrCreateUnionType(constituents);
+        var to = shape == "alias" ? new TypeAlias("Held", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = union } : union;
+
+        Assert.Equal(expected, Assignability.Boxing(cursor, to, model.Interner)?.Number.Value);
+    }
+
     private static ConstructedType SpanOf(IMistType element)
     {
         var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };

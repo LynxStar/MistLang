@@ -296,6 +296,11 @@ internal static class UnionEntry
             _ = claimants.RemoveAll(constituent => Unaliased(constituent) is UnknownType);
         }
 
+        if(RefStructs.Is(from))
+        {
+            _ = claimants.RemoveAll(constituent => !RefStructs.Is(constituent) && !CopiesBase(from, constituent));
+        }
+
         return Sole(normalized, claimants, constituent => constituent) ?? NearestBase(normalized, claimants);
     }
 

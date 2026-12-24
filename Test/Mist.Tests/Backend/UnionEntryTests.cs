@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -364,6 +365,19 @@ public sealed class UnionEntryTests
 
         Assert.Equal(expected, entering is var (opening, closing) ? $"({opening}v{closing})" : null);
         Assert.Equal(expected ?? $"(({UnionCarrierNames.CarrierName(union)})(v))", $"({UnionEntry.Entering(types[from], union, "v")})");
+    }
+
+    [Fact]
+    public void ARefStruct_EntersACarrierAsItsBaseBesideAnAbstractThatWouldBoxIt()
+    {
+        var contract = new AbstractType("IThing", "Probe", null, null, null);
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = new MemberModifiers { IsRef = true };
+        leaf.BaseType = root;
+        leaf.BaseAbstractTypes.Add(contract);
+
+        Assert.Same(root, UnionEntry.Entered(leaf, new UnionType([root, contract])));
     }
 
     [Fact]

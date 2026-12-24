@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -61,6 +62,12 @@ internal static class RefStructPositions
         }
 
         return Assignability.JudgeSelection(RefStructText.Rivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
+    }
+
+    public static MistDiagnostic? Receiver(IMistType receiver, ExtensionBlock? block, TypeInterner interner)
+    {
+        return block is { ResolvedReceiverType: { } extended } && ConversionClassifier.Normalized(extended, interner) is UnionType
+            ? Assignability.Boxing(receiver, extended, interner) : null;
     }
 
     public static (string Position, string Reason) Element(CompositeKind kind)

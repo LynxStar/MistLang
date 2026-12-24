@@ -98,6 +98,11 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression call:
                     JudgeDefault(context, call, call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
+                    JudgeExtension(context, call, Operands.ReceiverOf(call));
+                    break;
+
+                case ExtensionPropertyAccessExpression access:
+                    JudgeReceiver(context, access, access.Receiver, access.Block ?? access.Property.DeclaringBlock);
                     break;
 
                 case FunctionReferenceExpression reference:
@@ -124,6 +129,22 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
                 [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
                 DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Abstract));
+        }
+    }
+
+    private static void JudgeExtension(AnalysisContext context, InvocationExpression call, Expression? receiver)
+    {
+        if(call.Method is { } method)
+        {
+            JudgeReceiver(context, call, receiver, method.DeclaringBlock);
+        }
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, Expression use, Expression? receiver, ExtensionBlock? block)
+    {
+        if(receiver is not null && RefStructPositions.Receiver(receiver.Type, block, context.Model.TypeInterner) is { } boxed)
+        {
+            context.Report(boxed, use.Node, [receiver], DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(block!.ResolvedReceiverType!));
         }
     }
 

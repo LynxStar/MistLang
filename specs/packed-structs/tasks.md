@@ -1,0 +1,101 @@
+# Implementation Plan
+
+Carbonek project MIST is the record of this work; this list is the spec's own breakdown, not a queue. It is a
+**proposal** like the rest of the spec.
+
+The first version is built on `capacity/packed-structs` in the steps below, each a commit that builds. Every
+step leaves every program that compiles today compiling and printing the same. Every new test declares its
+tier.
+
+| Task | Needs |
+|---|---|
+| 1. The comparison and the spec | -- |
+| 2. The grammar and the model | 1 |
+| 3. The layout and its refusals | 2 |
+| 4. Emission of a group and its fields | 3 |
+| 5. `==` and the two conversions | 4 |
+| 6. The sample | 5 |
+
+Paths without a folder are under `Source/Mist/`: `Binding/` stands for `ProgramModel/Construction/Binding/`, and
+`Emitter/` for `Backends/CSharpTranspiler/Emitter/`. Tests are under `Test/Mist.Tests/`. New code goes in new
+files; an existing file gets the smallest hook that reaches it.
+
+- [x] 1. The comparison and the spec
+  - [x] 1.1 Run the explorations' programs again; `comparison.md`.
+  - [x] 1.2 `requirements.md`, `design.md` and this plan.
+  - _Requirements: all_
+
+- [ ] 2. The grammar and the model
+  - [ ] 2.1 `PackedGroupDeclaration` and `PackedEntry` in the grammar; no token.
+  - [ ] 2.2 `PackedGroup` and its entries; `StructType.PackedGroups`; `Property.Packed`; the storage field that
+        no name reaches; `HasBackingStorage` false for a packed field.
+  - [ ] 2.3 `PackedGroupBuilder`: the two words checked, the group and its members built.
+  - [ ] 2.4 The pretty printer prints the form.
+  - [ ] 2.5 Tier 2: the form parses, prints and parses again; `packed` and `reserved` stay names; a misspelled
+        word is reported; the built struct has one hidden field and a property for each packed field.
+  - Files: `Grammar/Mist.storm`, `ProgramModel/Model/Members/PackedGroup.cs` (new),
+    `ProgramModel/Model/Members/Property.cs`, `ProgramModel/Model/Types/StructType.cs`,
+    `ProgramModel/Construction/Types/PackedGroupBuilder.cs` (new),
+    `ProgramModel/Construction/Types/ConcreteTypeBuilder.cs`, `Parsing/MistPrettyPrinter.Members.cs`, the
+    diagnostic descriptors.
+  - A program with a group is refused after this step, with a Mist error, until step 4 emits it.
+  - _Requirements: 1.1 to 1.4, 1.7, 1.10, 8.1_
+
+- [ ] 3. The layout and its refusals
+  - [ ] 3.1 `PackedSlot` and `PackedLayout`: offsets, needed widths, signed ranges, enums, defaults, which
+        numbers are values.
+  - [ ] 3.2 `PackedGroupAnalyzer`: storage type, struct only, modifiers, no fixed width, width not written,
+        width too small, does not fit, no default, initializer not a constant.
+  - [ ] 3.3 `StorageLocations`: a packed field is not a storage location, in its own words.
+  - [ ] 3.4 Tier 1: every row of the design's testing table for the layout, the slot arithmetic and the
+        refusals.
+  - Files: `ProgramAnalysis/Packed/PackedSlot.cs`, `ProgramAnalysis/Packed/PackedLayout.cs`,
+    `ProgramAnalysis/Rules/PackedGroupAnalyzer.cs` (all new), `ProgramAnalysis/ProgramAnalysisRunner.cs`,
+    `ProgramAnalysis/StorageLocations.cs`, the diagnostic descriptors, `book/src/reference/diagnostics.md`
+    (generated).
+  - _Requirements: 1.5, 1.6, 1.8, 1.9, 2, 3, 4.5, 5.2, 5.3, 7_
+
+- [ ] 4. Emission of a group and its fields
+  - [ ] 4.1 `PackedEmitter`: the accessors of each kind of field, with clear storage as the default.
+  - [ ] 4.2 The hooks that keep a packed field from being emitted as an automatic property.
+  - [ ] 4.3 Tier 1: the emitted text of an accessor for each kind, with and without a default that is not 0.
+  - [ ] 4.4 Programs 2 and 5 of the guide, run by hand; `AllFeaturesV2` against its baseline.
+  - Files: `Emitter/PackedEmitter.cs` (new), `Emitter/PropertyEmitter.cs`, and whichever lowering asks whether
+    a property is automatic.
+  - _Requirements: 4, 5.1, 5.4, 5.5, 8_
+
+- [ ] 5. `==` and the two conversions
+  - [ ] 5.1 `PackedGroups.OnlyGroup`.
+  - [ ] 5.2 `OperatorAdmissibility` admits `==` and `!=`; the cast's type in `OperatorBinder.Cast`; `CastAnalyzer`
+        admits both conversions.
+  - [ ] 5.3 Emission of the comparison, of the Number and of the checked way back.
+  - [ ] 5.4 Tier 1: `OnlyGroup`; the two decisions admitted and refused; the emitted text of the check.
+  - [ ] 5.5 Programs 1 and 3 of the guide, run by hand.
+  - Files: `ProgramModel/PackedGroups.cs` (new), `Binding/OperatorAdmissibility.cs`,
+    `Binding/Expressions/OperatorBinder.Cast.cs`, `ProgramAnalysis/Rules/CastAnalyzer.cs`, `Emitter/BodyEmitter.cs`,
+    `Emitter/PackedEmitter.cs`.
+  - _Requirements: 6_
+
+- [ ] 6. The sample
+  - [ ] 6.1 `samples/PackedStructs`: programs 1, 2 and 3; every field of one group at its lowest and highest
+        value with its neighbours printed; defaults in `new T()`, an array, a nested field and generic code.
+  - [ ] 6.2 Reference it from `AllFeaturesV2`, call its `RunDemo()`, check its lines by hand, add them to the
+        baseline, and record the provenance in `samples/AGENTS.md`.
+  - [ ] 6.3 The measured sizes into `design.md`; the mistakes of program 6 tried by hand.
+  - Files: `samples/PackedStructs/mist.toml` and `Program.mist` (new), `samples/AllFeaturesV2/mist.toml`,
+    `samples/AllFeaturesV2/Program.mist`, `samples/__baselines__/AllFeaturesV2.out`, `samples/AGENTS.md`.
+  - Tier 6 is the existing `AllFeaturesV2` test; no test is added.
+  - _Requirements: 9_
+
+## Later, if the owner wants them
+
+Not tasks of this version. Each is described under "Not Covered" in `requirements.md`.
+
+- The short form `packed(byte) struct`.
+- "All of these are on": the array form for a struct of `bool` fields, or the bitwise operators.
+- The member form for .NET flags enums.
+- Positions written on a field.
+- A packed struct as a packed field.
+- `readonly` packed fields, groups in classes, .NET enums as packed fields.
+- Atomic groups.
+- A book chapter.

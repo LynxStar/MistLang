@@ -234,13 +234,13 @@ internal static class BaseMembers
     /// <summary>The declaration's dependent parameters unknown, which is how the base reads every type.</summary>
     public static TypeSubstitution Unknown(MemberType definition)
     {
-        var dependent = SlotBases.Unknowable(definition).ToList();
+        var dependent = SlotBases.Getters(definition).ToList();
         return TypeSubstitution.ForParameters(dependent, [.. dependent.Select(_ => (IMistType?)UnknownType.Instance)]);
     }
 
     public static bool IsSlotted(MemberType definition, IMistType type, IReadOnlyList<ConstructedType>? path)
     {
-        var dependent = SlotBases.Unknowable(definition).ToHashSet(ReferenceEqualityComparer.Instance);
+        var dependent = SlotBases.Getters(definition).ToHashSet(ReferenceEqualityComparer.Instance);
         return TypeParameterOccurrences.In(Inner(definition, path).Apply(type, interner: null)).Any(dependent.Contains);
     }
 

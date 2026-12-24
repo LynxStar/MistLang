@@ -555,16 +555,9 @@ internal static partial class BodyEmitter
     internal static string? BaseEntering(IMistType? from, IMistType? slot)
     {
         return slot is not null && SlotBases.Answered(from) is not null && SlotBases.Answered(slot) is null
-            && TypeNameEmitter.Closed(slot) is not TypeParameter
-            && (Entered(slot) ?? (SlotBases.Erases(from) ? Viewed(slot) : null)) is { } spelled && spelled != "object"
+            && Entered(slot) is { } spelled && spelled != "object"
                 ? spelled
                 : null;
-    }
-
-    private static string? Viewed(IMistType type)
-    {
-        var spelled = TypeNameEmitter.Emit(type);
-        return spelled.Contains(TypeNameEmitter.Dynamic, StringComparison.Ordinal) || OptionalUnion.InnerType(type) is not null ? null : spelled;
     }
 
     private static string? Entered(IMistType type)

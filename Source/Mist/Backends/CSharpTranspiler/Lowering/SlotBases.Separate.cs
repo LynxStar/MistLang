@@ -23,7 +23,7 @@ internal sealed partial class SlotBases
 
         foreach(var (definition, forwards) in forwarded)
         {
-            if(!UnionSpecialization.Specializes(definition) || Erases(definition) || definition.TypeParametersList.TrueForAll(parameter => parameter.IsDependent))
+            if(!UnionSpecialization.Specializes(definition) || definition.TypeParametersList.TrueForAll(parameter => parameter.IsDependent))
             {
                 continue;
             }

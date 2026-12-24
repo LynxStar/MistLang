@@ -24,7 +24,6 @@ internal sealed partial class SlotBases
         var sites = new List<(Pattern Pattern, IMistType Held)>();
         var carriers = new HeldInCarriers(model);
         asked.UnionWith(carriers.InSignatures());
-        asked.UnionWith(Erased(model));
 
         foreach(var root in SourceBodies.Of(model))
         {
@@ -178,12 +177,6 @@ internal sealed partial class SlotBases
             [.. based.Where(binding => lent.GetValueOrDefault(binding.Local)).Select(binding => binding.Local)],
             forwarded,
             matched);
-    }
-
-    public static IEnumerable<MemberType> Erased(ProgramModelClass model)
-    {
-        return model.TypeInterner.ConstructedTypes.ToList().Select(Asked).OfType<ConstructedType>()
-            .Select(closing => (MemberType)closing.Definition).Where(definition => Erases(definition) && !IsRouted(definition));
     }
 
     internal static IEnumerable<object> WithRefinements(object root)

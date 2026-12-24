@@ -84,6 +84,7 @@ internal static class ExtensionBlockEmitter
                 }
             }
 
+            UnknownLocationRelays.Emit(block, writer, diagnostics);
             HiddenSlotRelays.Emit(writer);
         }
     }
@@ -216,7 +217,7 @@ internal static class ExtensionBlockEmitter
 
         if(!isStatic)
         {
-            parts.Insert(0, $"this {Receiver(block, receiver, located)}");
+            parts.Insert(0, $"{(DynamicOperands.Spells(receiver) ? "" : "this ")}{Receiver(block, receiver, located)}");
         }
 
         return string.Join(", ", parts);

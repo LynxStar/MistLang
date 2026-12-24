@@ -79,7 +79,8 @@ internal static partial class BodyEmitter
     {
         return call.Method is { ClosedBlock: not null } method && ExtensionCalls.Carrier(method) is not null
             && !StructReceivers.ByLocation(method)
-            && CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted);
+            && (DynamicOperands.Spells(((MemberAccessExpression)call.Receiver).Receiver.Type)
+                || (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted)));
     }
 
     internal static void EmitConditionalBranch(

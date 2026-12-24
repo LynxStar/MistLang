@@ -24,7 +24,8 @@ internal static partial class UnknownLocationRelays
         if(call is not { DefaultClosing: null, Method: { } called } || AsyncPromotion.Declaration(called) is not { } method
             || Closing(call, called) is not { Declared: { Count: > 0 } declared, Arguments: var arguments }
             || arguments.Count != declared.Count || !arguments.Any(TypeParameterOccurrences.BearsUnknown)
-            || (method.DeclaringBlock is not null || method.DeclaringType is not ConcreteType owner || (owner is not ClassType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method)))
+            || (method.DeclaringBlock is { } block ? ExtensionCalls.Carrier(method) is null || declared.Any(parameter => parameter.IsDependent)
+                : method.DeclaringType is not ConcreteType owner || (owner is not ClassType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method)))
             || method.Modifiers is { IsIntrinsic: true } or { IsClrProjected: true } or { IsRef: true }
             || UnionSpecialization.Specializes(method) || Monomorph.PacksIn(declared).Count > 0
             || SlotLift.Synthesized(declared).Count > 0 || ConstructionLowering.TracksCall(method) || GenericReadonlyLoan.ReturnsLoan(method))

@@ -99,6 +99,16 @@ internal static partial class UnknownLocationRelays
         }
     }
 
+    public static void Emit(ExtensionBlock block, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var anyEmitted = true;
+        foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Block, block)) ?? [])
+        {
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            UnknownClosingRelays.EmitInferred(relay, relay.Stated!, writer, diagnostics);
+        }
+    }
+
     internal static IMistType? Closing(ClassType owner, MemberType? declaring)
     {
         return declaring is AbstractType contract

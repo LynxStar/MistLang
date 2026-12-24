@@ -93,9 +93,9 @@ public sealed class ClosingWitnessEmissionTests
     }
 
     [Theory]
-    [InlineData(false, "__Capacity")]
-    [InlineData(true, "__N")]
-    public void AWitnessOfARefinementHoldsWhatItAdmitsAndTestsItsPredicate(bool isStruct, string slot)
+    [InlineData(false, "Probe.Ring", "__Capacity")]
+    [InlineData(true, "Probe.Cellǀ", "__N")]
+    public void AWitnessOfARefinementHoldsWhatItAdmitsAndTestsItsPredicate(bool isStruct, string tested, string slot)
     {
         MemberType type = isStruct ? Cell(slots, out var size) : Ring(slots, out size);
         var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
@@ -105,8 +105,7 @@ public sealed class ClosingWitnessEmissionTests
 
         var built = Emit(New(slots.Closed(tester, slots.Closed(type, range))));
 
-        Assert.Contains("([\"11..29\"], static (__v, __s) => (__v is Probe.", built, StringComparison.Ordinal);
-        Assert.EndsWith($" __w1 && __w1.{slot} >= 11 && __w1.{slot} <= 29), null))", built, StringComparison.Ordinal);
+        Assert.EndsWith($"([\"11..29\"], static (__v, __s) => (__v is {tested} __w1 && __w1.{slot} >= 11 && __w1.{slot} <= 29), null))", built, StringComparison.Ordinal);
     }
 
     [Fact]

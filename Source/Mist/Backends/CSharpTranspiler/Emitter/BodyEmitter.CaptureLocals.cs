@@ -2,7 +2,10 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -62,7 +65,7 @@ internal static partial class BodyEmitter
         {
             foreach(var capture in UncarriedReads(node))
             {
-                if(!kept.ContainsKey(capture))
+                if(!kept.ContainsKey(capture) && !SlotReach.LeftOutside(capture))
                 {
                     kept[capture] = $"__c{++captureLocals}";
                 }
@@ -254,12 +257,44 @@ internal static partial class BodyEmitter
             return bound;
         }
 
+        if(LostToCopy(capture))
+        {
+            return SlotReach.RefuseCapture(capture);
+        }
+
         if(KeptLocal(capture) is not { } local)
         {
             return RenderAt(capture.Initializer, precedence, diagnostics);
         }
 
         return Settle(capture) ? $"({local} = {RenderAt(capture.Initializer, AssignmentPrecedence, diagnostics)})" : local;
+    }
+
+    private static bool LostToCopy(SlotCapture capture)
+    {
+        return SlotReach.LeftOutside(capture) && (!IsPlainRead(capture.Initializer) || ReadsItsBody(capture));
+    }
+
+    internal static bool ReadsItsBody(SlotCapture capture)
+    {
+        return BodyWalker.DescendantsAndSelf(capture.Initializer).Any(node => node switch
+        {
+            LocalReferenceExpression or ThisExpression => true,
+            FieldReferenceExpression { Field: var field } => IsOutOfReach(field.Modifiers, field.DeclaringType),
+            PropertyReferenceExpression { Property: var property } => IsOutOfReach(property.Modifiers, property.DeclaringType),
+            _ => false,
+        });
+    }
+
+    private static bool IsOutOfReach(MemberModifiers modifiers, IMistType? declaring)
+    {
+        var place = EnclosingType as MistType;
+        while(place is not null && !ReferenceEquals(place, declaring))
+        {
+            place = place.DeclaringType;
+        }
+
+        return !modifiers.IsStatic || (place is null && modifiers.Accessibility is Accessibility.Private or Accessibility.Protected);
     }
 
     private static bool Settle(SlotCapture capture)

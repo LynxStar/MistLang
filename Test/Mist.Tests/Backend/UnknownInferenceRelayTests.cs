@@ -75,6 +75,71 @@ public sealed class UnknownInferenceRelayTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultIsRelayedOnTheTypeThatInheritsIt(bool isStruct)
+    {
+        var (kit, use) = Default();
+        ConcreteType hammer = isStruct ? shape.Fragment.Struct("Hammer") : shape.Fragment.Class("Hammer");
+        hammer.BaseAbstractTypes.Add(kit);
+        var call = Member(hammer, use, Local("view", View(box)), Local("held", UnknownType.Instance));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        Assert.NotNull(name);
+        Assert.Equal($"holder.{name}(view, held)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.EndsWith(" => this.Use<T>(view, (T)item);", Emit(hammer), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultCalledThroughAViewOrATypeParameterIsAnsweredByTheObject(bool isView)
+    {
+        var use = Default(shape.Contract);
+        var pal = shape.Fragment.Class("Pal");
+        var held = DeclarationFragments.Parameter(pal, pal.Scope, "S");
+        var closing = new ConstructedType(shape.Contract, [held]);
+        pal.BaseAbstractTypes.Add(closing);
+        var bounded = new TypeParameter("H", 0, tool.Scope, null);
+        bounded.ConstraintsList.Add(new TypeConstraint(new ConstructedType(pal, [shape.Integer])));
+        var call = Member(isView ? View(pal) : bounded, use, Local("view", View(box)), Local("held", UnknownType.Instance));
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith($" => (({TypeNameEmitter.Emit(closing)})this).Use<T>(view, (T)item);", Emit(pal), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClassCallingItsInheritedDefaultByNameNamesItsOwnRelay()
+    {
+        var (kit, use) = Default();
+        var hammer = shape.Fragment.Class("Hammer");
+        hammer.BaseAbstractTypes.Add(kit);
+        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), use, [UnknownType.Instance]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [Local("view", View(box)), Local("held", UnknownType.Instance)], shape.Integer, use, parameterTypes: null);
+        using var relays = UnknownLocationRelays.Enter([call], new Dictionary<object, ClassType> { [call] = hammer });
+
+        Assert.Equal($"this.{UnknownLocationRelays.Of(call)?.Name}(view, held)", BodyEmitter.Render(call, new DiagnosticBag()));
+        Assert.EndsWith(" => this.Use<T>(view, (T)item);", Emit(hammer), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultSelectedAtOneClosingIsRelayedThroughThatClosing()
+    {
+        var use = Default(shape.Contract);
+        var hammer = shape.Fragment.Class("Hammer");
+        hammer.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), Local("holder", hammer), use.Name, shape.Integer, [UnknownType.Instance]),
+            [Local("view", View(box)), Local("held", UnknownType.Instance)], shape.Integer, use, parameterTypes: null)
+        { DefaultClosing = shape.OfText };
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith($" => (({TypeNameEmitter.Emit(shape.OfText)})this).Use<T>(view, (T)item);", Emit(hammer), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("optional")]
     [InlineData("abstract")]
     [InlineData("bare")]
@@ -95,6 +160,20 @@ public sealed class UnknownInferenceRelayTests
 
         Assert.Null(UnknownLocationRelays.Of(call));
         Assert.Empty(Emit());
+    }
+
+    private (AbstractType Kit, Method Use) Default()
+    {
+        var kit = shape.Fragment.Abstract("Kit");
+        return (kit, Default(kit));
+    }
+
+    private Method Default(AbstractType owner)
+    {
+        var use = QualifiedFixture.Default(owner, "Use", shape.Integer);
+        var taken = DeclarationFragments.Parameter(use, owner.Scope, "T");
+        use.ParametersList.AddRange([new Parameter("view", new ConstructedType(box, [taken])), new Parameter("item", taken)]);
+        return use;
     }
 
     private static ConstructedType View(ClassType type)

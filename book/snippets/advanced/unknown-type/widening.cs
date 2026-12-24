@@ -2,11 +2,13 @@ using Standard;
 
 namespace Snippet;
 
-public class MyList<T>
+public class MyList<T> : MyListǀ1ǀAny
 {
     public int count;
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public T item0;
+    int MyListǀ1ǀAny.ǀCall_Size() => this.Size();
+    object MyListǀ1ǀAny.ǀCall_GetAt(int index) => this.GetAt(index);
 
     public MyList()
     {
@@ -31,15 +33,21 @@ public class MyList<T>
     }
 }
 
+public interface MyListǀ1ǀAny
+{
+    int ǀCall_Size();
+    object ǀCall_GetAt(int index);
+}
+
 public class Program
 {
     public static void Main(string[] args)
     {
         MyList<int> ints = new MyList<int>();
         ints.Add(42);
-        dynamic widened = ints;
-        System.Console.WriteLine(System.FormattableString.Invariant($"size: {widened.Size()}"));
-        object first = widened.GetAt(0);
+        Snippet.MyListǀ1ǀAny widened = ints;
+        System.Console.WriteLine(System.FormattableString.Invariant($"size: {((Snippet.MyListǀ1ǀAny)(object)widened).ǀCall_Size()}"));
+        object first = ((Snippet.MyListǀ1ǀAny)(object)widened).ǀCall_GetAt(0);
         {
             if (first is int number)
             {

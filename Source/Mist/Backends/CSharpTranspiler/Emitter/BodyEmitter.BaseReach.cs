@@ -555,6 +555,12 @@ internal static partial class BodyEmitter
                 : null;
         }
 
+        if(from is not null && slot is not null && OptionalUnion.InnerType(from) is { } held && OptionalUnion.InnerType(slot) is { } taken
+            && EnteringPresent(held, taken) is { } entered)
+        {
+            return entered;
+        }
+
         if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
         {
             return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})")
@@ -563,6 +569,17 @@ internal static partial class BodyEmitter
         }
 
         return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : UnionCarriers.Entering(from, slot);
+    }
+
+    private static (string Opening, string Closing)? EnteringPresent(IMistType held, IMistType taken)
+    {
+        if(SlotBases.Converting(held, taken) is { Source: { } source } converted)
+        {
+            var opening = $"(({SlotBases.Spelled(converted.Target)}?)";
+            return converted.Slicer is { } slicer ? ($"{opening}(({SlotBases.Spelled(source)}?)(object?)", $")?.{slicer})") : ($"{opening}(object?)", ")");
+        }
+
+        return BaseEntering(held, taken) is { } entering ? ($"(({entering}?)(object?)", ")") : null;
     }
 
     internal static string? BaseEntering(IMistType? from, IMistType? slot)

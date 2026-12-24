@@ -153,7 +153,8 @@ internal static class UnionEntry
         }
 
         return Arm(from, slot) is var (constituent, entry)
-            ? $"{entry}({Decomposed(from, constituent, value) ?? (CopiesBase(from, constituent) ? $"({TypeNameEmitter.Emit(constituent)}){value}" : value)})"
+            ? $"{entry}({Decomposed(from, constituent, value) ?? (BodyEmitter.EnteringBase(from, constituent) is var (opening, closing) ? $"{opening}{value}{closing}"
+                : CopiesBase(from, constituent) ? $"({TypeNameEmitter.Emit(constituent)}){value}" : value)})"
             : null;
     }
 

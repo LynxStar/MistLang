@@ -89,6 +89,30 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Fact]
+    public void AnOptionalViewEntersAnOptionalClassAndAUnionThroughTheObject()
+    {
+        var built = slots.Refinements.Built;
+        var root = HandBuiltModel.Class("Root");
+        var held = built.Interner.GetOrCreateUnionType([view, built.Type("Void")]);
+        var taken = built.Interner.GetOrCreateUnionType([root, built.Type("Void")]);
+        var union = built.Interner.GetOrCreateUnionType([root, slots.Refinements.String]);
+
+        using(SlotBases.Enter([box], []))
+        {
+            Assert.Equal(("((Root)(object)", ")"), BodyEmitter.EnteringBase(view, root));
+            Assert.Equal(("((Root?)(object?)", ")"), BodyEmitter.EnteringBase(held, taken));
+            Assert.Null(BodyEmitter.EnteringBase(taken, taken));
+        }
+
+        box.BaseType = root;
+
+        using(SlotBases.Enter([box], []))
+        {
+            Assert.EndsWith("(((Root)(object)x))", UnionEntry.Entering(view, union, "x"));
+        }
+    }
+
+    [Fact]
     public void ATestOfAClosingOverAViewAsksForTheClassAndTheRuntimeAdmitsTheBaseItself()
     {
         var holder = slots.Closed(parent, view);

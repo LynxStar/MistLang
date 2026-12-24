@@ -1,10 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -28,8 +26,9 @@ internal sealed class UnionCarriers
             var restrictions = named
                 .Where(site => site is not { Access: Accessibility.Private, AssemblyAccess: true }).OrderByDescending(site => Depth(site.Owner))
                 .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
-            var scopeRestrictions = restrictions.Where(restriction => !restriction.AssemblyAccess).ToList();
-            var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
+            var scopeRestrictions = restrictions.Where(restriction => !restriction.AssemblyAccess || IsAmbient(restriction.Owner)).ToList();
+            var confined = scopeRestrictions.Count > 0 && scopeRestrictions.TrueForAll(restriction => IsAmbient(restriction.Owner)) ? ConfinedParts.Of(union) : [];
+            var candidates = confined.Count > 0 ? [] : scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access)))
                 ?? candidates.Find(candidate => IsAmbient(candidate.Owner)) ?? candidates.FirstOrDefault();
@@ -42,6 +41,7 @@ internal sealed class UnionCarriers
             carriers[name] = new Carrier(name, union, site)
             {
                 IsInherited = site is not null && IsAmbient(site.Owner),
+                Confined = confined,
                 Spelled = [.. carriers.GetValueOrDefault(name)?.Spelled ?? [], union],
             };
         }
@@ -74,7 +74,7 @@ internal sealed class UnionCarriers
     {
         var restrictions = CarrierVisibility.Restrictions(carrier.Union, emitted: true).Where(restriction => !restriction.AssemblyAccess).ToList();
         var holders = hierarchy.Where(type => IsAmbient(type.BaseType!)).SelectMany(Closings).Where(isAble).ToList();
-        var shared = holders.Select(type => (Type: type, Outer: holders.Find(outer => Shares(type, outer, carrier, hierarchy)))).ToList();
+        var shared = holders.Select(type => (Type: type, Outer: holders.Find(outer => Shares(type, outer)))).ToList();
         var leaving = shared.Where(entry => entry.Outer is not null).SelectMany(entry => Leaving(entry.Type, entry.Outer!, hierarchy)).Distinct().SelectMany(Closings).Where(isAble);
         foreach(var type in shared.Where(entry => entry.Outer is null).Select(entry => entry.Type).Concat(leaving))
         {
@@ -89,29 +89,20 @@ internal sealed class UnionCarriers
     }
 
     /// <summary>
-    /// Whether a class nested in another holder names the carrier only where that holder's own is in reach. A class outside
-    /// that derives from it (<see cref="Leaving"/>) then sees no member of the carrier's type and holds its own.
+    /// Whether a class nested in another holder names the carrier only where that holder's own is in reach. Exposing the union
+    /// would have widened the Mist type that confines it. A class outside that derives from this one (<see cref="Leaving"/>)
+    /// then sees no member of the carrier's type and holds its own.
     /// </summary>
-    private static bool Shares(IMistType type, IMistType outer, Carrier carrier, List<ClassType> hierarchy)
+    private static bool Shares(IMistType type, IMistType outer)
     {
         var (nested, container) = (Inside(type).Owner, Inside(outer).Owner);
-        return !ReferenceEquals(nested, container) && IsWithin(nested, container) && (type is not ConstructedType instance || NestedUnionPlacement.For(instance) is null)
-            && hierarchy.Where(member => UnsafeReach.DerivesFrom(member, nested) && IsWithin(member, container)).SelectMany(Closings)
-                .All(member => isSheltered(member) || Naming(member, NestedUnionPlacement.SignatureTypes(Inside(member).Owner, exposedOnly: true), carrier) == 0
-                    || IsPrivatelyExposed(member, carrier, hierarchy));
-
-        bool isSheltered(IMistType member)
-        {
-            var owner = Inside(member).Owner;
-            return Enclosing(owner).Prepend(owner).TakeWhile(current => !ReferenceEquals(current, container))
-                .Any(current => Declarations.ModifiersOf(current)?.Accessibility is Accessibility.Private or Accessibility.Protected);
-        }
+        return !ReferenceEquals(nested, container) && IsWithin(nested, container) && (type is not ConstructedType instance || NestedUnionPlacement.For(instance) is null);
     }
 
     /// <summary>
     /// The level C# takes in place of <c>protected</c> for a member typed by a carrier that is less visible than the member, or
     /// null. A carrier confined to the assembly takes a member that is too, and one held by a class around the member's own takes
-    /// only a private member, which is enough where no other class derives from the member's (<see cref="IsPrivatelyExposed"/>).
+    /// only a private member, which is enough where no other class derives from the member's.
     /// </summary>
     public static string? Narrowed(object member, MemberType owner)
     {
@@ -155,37 +146,6 @@ internal sealed class UnionCarriers
         {
             yield return place;
         }
-    }
-
-    private static bool IsPrivatelyExposed(IMistType type, Carrier carrier, List<ClassType> hierarchy)
-    {
-        var owner = (ClassType)Inside(type).Owner;
-        return !IsDerivedFrom(owner, hierarchy)
-            && Naming(type, ProtectedTypes(owner, hierarchy), carrier) == Naming(type, NestedUnionPlacement.SignatureTypes(owner, exposedOnly: true), carrier);
-    }
-
-    private static bool IsDerivedFrom(ClassType owner, List<ClassType> hierarchy)
-    {
-        return hierarchy.Exists(member => !ReferenceEquals(member, owner) && UnsafeReach.DerivesFrom(member, owner));
-    }
-
-    private static IEnumerable<IMistType> ProtectedTypes(ClassType owner, List<ClassType> hierarchy)
-    {
-        IEnumerable<object> members = [.. owner.EnumerateDelegates().Where(method => isProtected(method.Modifiers)), .. owner.PropertiesList.Where(property => isProtected(property.Modifiers)),
-            .. owner.IndexersList.Where(indexer => isProtected(indexer.Modifiers)), .. owner.FieldsList.Where(field => isProtected(field.Modifiers))];
-        return members.SelectMany(NestedUnionDependencies.Written).Concat(owner.NestedTypes.OfType<ClassType>()
-            .Where(nested => nested.Modifiers.Accessibility != Accessibility.Private && !IsDerivedFrom(nested, hierarchy)).SelectMany(nested => ProtectedTypes(nested, hierarchy)));
-
-        static bool isProtected(MemberModifiers modifiers)
-        {
-            return modifiers.Accessibility == Accessibility.Protected;
-        }
-    }
-
-    private static int Naming(IMistType type, IEnumerable<IMistType> signature, Carrier carrier)
-    {
-        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
-        return signature.Select(named => closing.Apply(named, interner: null)).SelectMany(NestedUnionDependencies.Unions).Count(union => UnionCarrierNames.CarrierName(union) == carrier.Name);
     }
 
     private static IEnumerable<ClassType> Leaving(IMistType type, IMistType outer, List<ClassType> hierarchy)
@@ -302,16 +262,23 @@ internal sealed class UnionCarriers
         // types, as Inherited places them. Unrelated classes hold their own, and only the simple name finds the one in reach.
         public bool IsInherited { get; init; }
 
+        public IReadOnlyList<IMistType> Confined { get; init; } = [];
+
         public IReadOnlyList<UnionType> Spelled { get; init; } = [Union];
+
+        public string Own()
+        {
+            return $"{Name}{ConfinedParts.Arguments(Confined)}";
+        }
 
         public string Reference()
         {
-            return Site is null ? TypeNames.Of("", Name) : IsInherited ? Name : $"{TypeNameEmitter.Emit((IMistType?)Site.Construction ?? Site.Owner)}.{Name}";
+            return Site is null ? TypeNames.Of("", Name) + ConfinedParts.Arguments(Confined) : IsInherited ? Name : $"{TypeNameEmitter.Emit((IMistType?)Site.Construction ?? Site.Owner)}.{Name}";
         }
 
         public Accessibility Access()
         {
-            return Site?.Access ?? (CarrierVisibility.IsPublic(Union) ? Accessibility.Public : Accessibility.Internal);
+            return Site?.Access ?? ((Confined.Count > 0 ? ConfinedParts.IsPublicBeside(Union) : CarrierVisibility.IsPublic(Union)) ? Accessibility.Public : Accessibility.Internal);
         }
     }
 

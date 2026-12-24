@@ -182,7 +182,7 @@ public sealed class ConfinedRestatedDefaultTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void AMemberThatPassesARefStructIsWrittenWithoutARelay(bool isResult, bool isQualified)
+    public void TheRelayOfAMemberThatPassesARefStructReadsItAgainInPlace(bool isResult, bool isQualified)
     {
         var built = new HandBuiltModel();
         var self = built.Model.AddSelfAssembly("probe");
@@ -222,8 +222,12 @@ public sealed class ConfinedRestatedDefaultTests
 
         var code = writer.ToString();
         var (returned, taken) = isResult ? ("Probe.Window<Clr.Converter.Descriptor>", "int") : ("int", "Probe.Window<Clr.Converter.Descriptor>");
-        Assert.Contains($"private {returned} {(isQualified ? "__Pass_One0" : "Pass")}({taken} item)", code, StringComparison.Ordinal);
-        Assert.DoesNotContain("_confined", code, StringComparison.Ordinal);
+        var name = isQualified ? "__Pass_One0" : "Pass";
+        const string native = "System.Runtime.CompilerServices.Unsafe";
+        Assert.Contains($"private {returned} {name}({taken} item)", code, StringComparison.Ordinal);
+        Assert.Contains(isResult
+            ? $"<\u01C0Result>(int item) where \u01C0Result : allows ref struct {{ var \u01C0returned = this.{name}(item); return {native}.As<{returned}, \u01C0Result>(ref {native}.AsRef(in \u01C0returned)); }}"
+            : $"<\u01C0Input0>(\u01C0Input0 item) where \u01C0Input0 : allows ref struct => this.{name}({native}.As<\u01C0Input0, {taken}>(ref {native}.AsRef(in item)));", code, StringComparison.Ordinal);
 
         T register<T>(T type) where T : MemberType
         {

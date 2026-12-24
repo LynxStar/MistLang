@@ -29,6 +29,12 @@ internal static class UnknownClosings
     [ThreadStatic]
     private static bool marks;
 
+    [ThreadStatic]
+    private static bool exact;
+
+    [ThreadStatic]
+    private static bool implementing;
+
     [field: ThreadStatic]
     public static bool Used { get; private set; }
 
@@ -41,6 +47,8 @@ internal static class UnknownClosings
         records = false;
         standIns = null;
         marks = false;
+        exact = false;
+        implementing = false;
     }
 
     public static string? StandIn(TypeParameter slot, IMistType argument)
@@ -82,12 +90,63 @@ internal static class UnknownClosings
 
     public static string Test(ConstructedType closing, string value)
     {
+        return Test(Asked(closing), value);
+    }
+
+    /// <summary>
+    /// The same question of a tuple, whose C# type names the refinement of every struct it holds. Only the closings that
+    /// leave a slot to be asked admit more than the element's own C# type.
+    /// </summary>
+    public static string Test(ITupleType tuple, string value)
+    {
+        return Test(Asked(tuple), value);
+    }
+
+    private static string Test(IEnumerable<string> asked, string value)
+    {
         Used = true;
+        return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(asked.Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})"))})";
+    }
+
+    private static IEnumerable<string> Asked(ConstructedType closing)
+    {
         var asked = closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)
             ? UnionSpecialization.InstancesOf(definition).Where(instance => Admits(closing, instance))
             : [closing];
-        var types = asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
-        return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
+        return asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked);
+    }
+
+    private static IEnumerable<string> Asked(ITupleType tuple)
+    {
+        IEnumerable<IReadOnlyList<string>> asked = [[]];
+
+        foreach(var element in TypeNameEmitter.Expand(tuple.ElementTypes))
+        {
+            var spelled = AskedElement(element).ToList();
+            asked = [.. asked.SelectMany(before => spelled.Select(next => (IReadOnlyList<string>)[.. before, next]))];
+        }
+
+        return asked.Select(ValueTupleNesting.Spelled);
+    }
+
+    private static IEnumerable<string> AskedElement(IMistType element)
+    {
+        switch(Unwrapped(element))
+        {
+            case ITupleType nested:
+                return Asked(nested);
+
+            case ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } based:
+                implementing = true;
+                return [$"{TypeNames.Of(Runtime)}.Implementing<{SlotBases.Spelled(based)}>"];
+
+            case ConstructedType closing when TypeNameEmitter.HasView(closing) || Of(closing) is not null:
+                return Asked(closing);
+
+            default:
+                exact = true;
+                return [$"{TypeNames.Of(Runtime)}.Exactly<{TypeNameEmitter.EmitErased(element)}>"];
+        }
     }
 
     public static string Mark(IMistType converted, string value)
@@ -219,7 +278,21 @@ internal static class UnknownClosings
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+        var itself = exact ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Exactly<>) ? held == asked.GetGenericArguments()[0] : " : "";
+        itself += implementing ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held) : " : "";
+        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => {itself}asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+
+        if(exact)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine("public readonly struct Exactly<T>;");
+        }
+
+        if(implementing)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine("public readonly struct Implementing<T>;");
+        }
 
         foreach(var kind in standIns ?? [])
         {

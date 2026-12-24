@@ -29,7 +29,7 @@ share, so that a group written in a class is modelled too and Stage 5 can refuse
 
 | Member | Meaning |
 |---|---|
-| `Storage` | a private `Field` of the storage type, in the struct's field list, which no name in source reaches. It is named `__packed0_DeviceState`: the group's position and the struct's name |
+| `Storage` | a private `Field` of the storage type, in the struct's field list, which no name in source reaches. Its name starts with `ǀ`, a letter that C# accepts and a Mist name cannot hold, then the group's position and the struct's whole name: namespace, outer types and number of type parameters. A derived struct holds its base's storage beside its own, so two structs must never share the name, and a field the program declares must never meet it |
 | `Entries` | in the order written: a packed field with its written width, or a count of reserved bits |
 
 Because the storage is an ordinary field, everything that asks what a struct stores already has the right
@@ -48,7 +48,9 @@ purposes, in lowering as well as in Stage 5, and a packed field has no address. 
 as fields and had to find such places one at a time. Every one of them already does the right thing for a
 property: one read, one write, no reference.
 
-Diagnostics and the specification still say "packed field". `MIST0209` names it so.
+The specification and the new diagnostics say "packed field", and `MIST0209` names it so. Four older rules
+that fire on a property keep their wording for it: `MIST0210`, `MIST0254`, `MIST0259` and `MIST0168`
+(`requirements.md`, "Not Covered").
 
 ### `PackedLayout`
 
@@ -65,7 +67,10 @@ proven at Tier 1.
 
 and for the group: the bits its storage has, the bits its entries take, and its refusals, each with the
 entry it is about. The admitted ranges of a refinement come from `Refinements/`, the one home of what a
-predicate admits.
+predicate admits. Its sets end at the largest `long`, where "at most that number" and "no upper bound" read
+alike. So a range over `ulong` is read by `PackedUnsigned`, with the same set algebra and every number moved
+down by 2^63, which keeps the order and loses no number. A default is read as a number of any size for the
+same reason.
 
 ### A struct that is only its group
 
@@ -131,7 +136,7 @@ A group is its storage field. A packed field is a C# property over it:
 | `public bool Ready;` at bit 1 | `public bool Ready { readonly get => ((storage >> 1) & 1) != 0; set => storage = (storage & ~mask) \| (bits << 1); }` |
 | a whole number field | the bits, sign-extended when the type is signed |
 | an enum field | the member with that number, through the conversion the enum already has from its number |
-| `a == b` | C# `==` and `!=` on the struct, which compare the two storage fields; not emitted where the struct declares its own |
+| `a == b` | C# `==` and `!=` on the struct, which compare the two storage fields; not emitted where the struct declares `==` over two values of itself, since C# would then hold the same operator twice. An `==` declared over anything else, another closing included, leaves them emitted |
 | `(ushort)h` | a hidden method of the struct: the storage, with the defaults put back (below) |
 | `(Header)n` | a hidden static method: a check of the reserved bits and of every field whose width holds a pattern that is no value, then the storage |
 
@@ -247,7 +252,10 @@ refused there, so each is a decision a Tier 1 test calls.
 | the reference refusal's wording | 1 | `StorageLocations` over a hand-built access |
 | the declaration rules: a class, a `readonly struct`, modifiers | 1 | the analyzer's decision over a hand-built group |
 | each refusal reported once, at its place, with its text | 2 | the analyzer run over a hand-built declaration |
-| the misspelled words; what the builder makes of a parsed group | 2 | the builder over a parsed member, with a stub provider |
+| the misspelled words; what the builder makes of a group | 2 | the builder over hand-built syntax nodes, with a stub provider |
+| the storage's name: never shared by two structs or two groups, never one a source can write | 1 | `PackedGroupBuilder.StorageName` |
+| a range over `ulong` on either side of the largest `long`, through nested refinements | 1 | `PackedLayout` over hand-built refinements |
+| which declared `==` stands in for the struct's own | 1 | `PackedEmitter.DeclaresComparison` over hand-built operators |
 | the grammar: the form parses, prints and parses again; `packed` and `reserved` stay names | 2 | parser tests |
 | slot arithmetic: read, write, neighbours kept, at the lowest, highest and boundary values of every width from 1 to 64 and at every offset | 1 | `PackedSlot`, by property test; the compiler uses the same functions to compute a group's default bits |
 | the emitted text of an accessor and of each conversion, for each kind of field | 1 | the emitter's function of a slot, compared with expected C# text |

@@ -331,6 +331,10 @@ packed(uint)
    SHALL report an error at the entry.
 8. WHEN the type of a Packed_Field later needs more bits than its written width, as when an enum gains
    members, THE Compiler SHALL report the error of criterion 5. No field moves.
+9. A range over `ulong` SHALL hold exactly the numbers it states, below and above the largest `long`:
+   `ulong <= 9223372036854775807` holds no number above that one, and `ulong <= 10000000000000000000` is a
+   type of 64 bits. IF a bound of the range is not a whole number constant, THEN the type has no
+   Needed_Width and criterion 2 applies.
 
 ### Requirement 3: Layout
 
@@ -385,7 +389,9 @@ not (`MIST0011`). That limit is the pattern's and is not changed here.
    be passed by `ref` as today.
 6. A copy of a struct SHALL copy its Packed_Fields. Changing the copy SHALL NOT change the original.
 7. A struct with a Packed_Group SHALL work as a type argument, as a field of another struct or class, as an
-   array element and as a base struct, wherever a struct with a field of the Storage_Type would.
+   array element and as a base struct, wherever a struct with a field of the Storage_Type would. A base
+   struct MAY have the derived struct's name, in another namespace or with another number of type
+   parameters, and MAY have a Packed_Group of its own.
 8. THE Compiler SHALL NOT change any rule of ownership or borrowing for this feature.
 
 ### Requirement 5: Defaults
@@ -441,8 +447,9 @@ if(read is Header h)
 #### Acceptance Criteria
 
 1. `a == b` and `a != b` SHALL be accepted when both operands have the same Group_Only_Struct type. They
-   SHALL compare every Packed_Field and nothing else. WHERE the struct declares `==` itself, its own
-   operator SHALL be used.
+   SHALL compare every Packed_Field and nothing else. WHERE the struct declares `==` for the two operands,
+   its own operator SHALL be used. An `==` it declares for other operands, as `Bits<T>` declaring one over
+   two `Bits<int>`, SHALL leave every other pair comparing as this criterion says.
 2. `(T)value`, where `value` is a Group_Only_Struct whose Storage_Type is `T`, SHALL give its Number.
 3. `(S)number`, where `S` is a Group_Only_Struct and `number` could be assigned to a variable of its
    Storage_Type, SHALL have the type `S?`. It SHALL be present exactly when every Packed_Field's bits are a
@@ -557,6 +564,19 @@ by storing the whole number.
 **Groups in classes.** Nothing in the design forbids them. The first version builds structs only.
 
 **.NET enums and `char` as packed fields.** Each needs its own answer for which numbers are values.
+
+**A `ulong` range with no 0 and a bound above the largest `long`.** `ulong > 3 and <= 10000000000000000000`
+needs a written default (Requirement 5.3), and Mist cannot yet prove any literal against a bound that large,
+for a packed field or for any variable (`MIST0272`). So this one shape cannot be declared. The same range
+with 0 in it can, and so can any range whose bounds a `long` holds.
+
+**A packed field and an abstract type.** A packed field fills a property slot of an abstract type,
+`int Level { get; set; }`, which an ordinary field does not (`MIST0183`). It follows from how a packed field
+is read and written, and this version leaves it so. Refusing it would be one rule.
+
+**What older messages call a packed field.** `MIST0209` says "packed field". Four older rules say what they
+say of a property: `MIST0210`, `MIST0254` and `MIST0259` speak of a property or a setter, and `MIST0168`
+says a packed field named in a default block "is not a field".
 
 **Attributes on a packed field.**
 

@@ -104,8 +104,9 @@ public struct DeviceState                   public packed(ushort) struct DeviceB
 ```
 
 V has no syntax for it. Its report packs the struct by hand over a `ushort` field in four versions. The best
-is 86 lines for four fields over a 31-line helper, and five one-word slips in it build with no warning and
-print wrong values.
+is 86 lines for four fields over a 31-line helper. Four slips in it build with no warning and print wrong
+values, three of them one word or one number, and a fifth does the same in the hand-written header of
+program 3.
 
 **Best: G.** One declaration, and the braces show which fields share the two bytes. T works but needs a
 second type, and flat names need a base struct, of which a struct has one. **Fails: V.**

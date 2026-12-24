@@ -15,6 +15,7 @@ tier.
 | 4. Emission of a group and its fields | 3 |
 | 5. `==` and the two conversions | 4 |
 | 6. The sample | 5 |
+| 7. Faults found in review | 6 |
 
 Paths without a folder are under `Source/Mist/`: `Binding/` stands for `ProgramModel/Construction/Binding/`, and
 `Emitter/` for `Backends/CSharpTranspiler/Emitter/`. Tests are under `Test/Mist.Tests/`. New code goes in new
@@ -103,6 +104,19 @@ files; an existing file gets the smallest hook that reaches it.
     `samples/AllFeaturesV2/Program.mist`, `samples/__baselines__/AllFeaturesV2.out`, `samples/AGENTS.md`.
   - Tier 6 is the existing `AllFeaturesV2` test; no test is added.
   - _Requirements: 9_
+
+- [x] 7. Faults found in review
+  - [x] 7.1 The storage is named by its struct's whole name and by a letter no source name holds, so a base
+        struct of the same name and a field named like the storage are both accepted.
+  - [x] 7.2 A range over `ulong` is read exactly on both sides of the largest `long`; a default above it is
+        read too.
+  - [x] 7.3 The struct's own `==` is left out of the C# only where the struct declares one over itself.
+  - [x] 7.4 The builder's tests hand-build their syntax nodes; Tier 1 tests for 7.1 to 7.3.
+  - Files: `ProgramModel/Construction/Types/PackedGroupBuilder.cs`, `ProgramAnalysis/Packed/PackedLayout.cs`,
+    `ProgramAnalysis/Packed/PackedUnsigned.cs` (new), `Emitter/PackedEmitter.cs`,
+    `Construction/PackedGroupConstructionTests.cs`, `Construction/PackedStorageNameTests.cs` (new),
+    `ProgramAnalysis/Packed/PackedLayoutTests.cs`, `Backend/PackedEmitterTests.cs`
+  - _Requirements: 2.9, 4.7, 6.1, 6.3_
 
 ## Later, if the owner wants them
 

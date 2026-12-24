@@ -300,20 +300,35 @@ internal static class SlotLift
     }
 
     /// <summary>
-    /// An inherited slot's constraint is written over the type parameters of the abstract that declares it, so it is
-    /// spelled once for each closing <paramref name="type"/> inherits that abstract at.
+    /// The slots that share one lifted parameter of <paramref name="type"/>, which one filler answers and so is bound by
+    /// them all. An inherited slot's constraint is written over the type parameters of the abstract that declares it, so
+    /// it is spelled once for each closing <paramref name="type"/> inherits that abstract at.
     /// </summary>
-    public static IEnumerable<TypeSubstitution> InheritedClosings(AbstractType type, TypeSlot slot)
+    public static IEnumerable<(TypeSlot Slot, TypeSubstitution Closing)> Sharing(AbstractType type, TypeSlot slot)
     {
-        return AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
-            .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Select(reached => reached.Substitution);
+        return type.TypeSlotsList.Select(own => (Slot: own, Closing: TypeSubstitution.Empty))
+            .Concat(AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+                .SelectMany(reached => reached.Definition.TypeSlotsList.Select(inherited => (Slot: inherited, Closing: reached.Substitution))))
+            .Where(each => ReferenceEquals(each.Slot, slot) || Shares(each.Slot, slot));
     }
 
     public static IReadOnlyList<AssociatedType> AtEachClosing(AssociatedType type)
     {
         return type.Arguments.Count > 0 ? [type]
-            : [.. TypeSlots.Through(type.Receiver, interner: null).Where(reached => ReferenceEquals(reached.Slot, type.Slot))
-                .Select(reached => TypeSlots.Reference(type.Receiver, type.Slot, reached.Closing, [], interner: null))];
+            : [.. type.Receiver.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                    .SelectMany(reached => reached.Definition.TypeSlotsList.Select(slot => (Slot: slot, Closing: reached.Type))).ToList())
+                .Where(slots => slots.Exists(each => ReferenceEquals(each.Slot, type.Slot)))
+                .SelectMany(slots => slots.Where(each => ReferenceEquals(each.Slot, type.Slot) || Shares(each.Slot, type.Slot)))
+                .OrderBy(each => !ReferenceEquals(each.Slot, type.Slot))
+                .Select(each => TypeSlots.Reference(type.Receiver, each.Slot, each.Closing, [], interner: null))];
+    }
+
+    private static bool Shares(TypeSlot other, TypeSlot slot)
+    {
+        return other.TypeParametersList.Count == 0 && slot.TypeParametersList.Count == 0 && slot.Optional is null
+            && MistType.StripArity(other.Name) == MistType.StripArity(slot.Name)
+            && other.DeclaringType is AbstractType declaring && !ClrProjection.Projects(declaring);
     }
 
     private static IMistType? Argument(TypeSlot slot, MemberType conformer)

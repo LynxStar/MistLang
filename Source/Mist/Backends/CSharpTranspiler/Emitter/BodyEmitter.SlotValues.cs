@@ -134,7 +134,12 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null, string? unnamed = null)
+    internal static List<string> BaseSlotValues(IMistType? closing, DiagnosticBag? diagnostics)
+    {
+        return SlotValues(closing, diagnostics, nominal: closing is not null && !UnionSpecialization.Opens(closing) ? SlotRoutes.Closing(closing) : null);
+    }
+
+    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null, string? unnamed = null, ConstructedType? nominal = null)
     {
         var values = new List<string>();
 
@@ -162,7 +167,7 @@ internal static partial class BodyEmitter
             var argument = WitnessArgument(constructed, parameter);
             values.Add(receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && ClosingWitnesses.IsWitnessed(carried)
                 ? $"{receiver}.{ClosingWitnesses.Name(carried)}"
-                : Witness(argument, diagnostics));
+                : Witness(argument, diagnostics, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
         }
 
         return values;
@@ -387,7 +392,7 @@ internal static partial class BodyEmitter
         };
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+        return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: NominalClosing(owner, receiver));
     }
 
     internal static StructType? AbsorbingStaticHolder(Method method, Expression? receiver)

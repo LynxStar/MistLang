@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,12 +13,15 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// marked, on the delegate itself because a body may forward it to another struct, and every struct of a program that
 /// writes one keeps its factories in a holder that compares a marked one as the null it stands for. The holder comes
 /// after the declared fields, because C# hashes a struct by its first field that is not null. A factory that captures only
-/// witnesses telling static storage apart is marked with a delegate of the place that writes it (<see cref="Apart"/>),
-/// which captures nothing: C# makes that one once, so two structs made at one place stay equal as without the witness.
+/// witnesses telling static storage apart is compared by the place that writes it (<see cref="Apart"/>), so two structs
+/// made at one place stay equal as without the witness: a lambda by its method, which an attribute marks at no cost to
+/// each creation, and any other factory by a delegate beside it that captures nothing, which C# makes once.
 /// </summary>
-internal static class HeldFactories
+internal static partial class HeldFactories
 {
     private const string TypeName = "MistHeldFactory";
+
+    private const string Placed = "MistPlaced";
 
     private const string Key = "__k";
 
@@ -69,13 +73,16 @@ internal static class HeldFactories
         }
 
         Used = true;
-        return $"{TypeNames.Of(TypeName)}.As<{type}>(static () => {{ }}, {factory})";
+        return Lambda().IsMatch(factory) ? $"[{TypeNames.Of(Placed)}] {factory}" : $"{TypeNames.Of(TypeName)}.As<{type}>(static () => {{ }}, {factory})";
 
         bool holds(params string[] names)
         {
             return names.Any(name => factory.Contains(name, StringComparison.Ordinal));
         }
     }
+
+    [GeneratedRegex(@"^\([^()]*\) => ")]
+    private static partial Regex Lambda();
 
     public static string Of(FactorySupply supply)
     {
@@ -124,6 +131,9 @@ internal static class HeldFactories
 
         writer.WriteBlankLine();
         writer.WriteLine(generated);
+        writer.WriteLine($"internal sealed class {Placed} : {TypeNames.Of("System.Attribute")} {{ }}");
+        writer.WriteBlankLine();
+        writer.WriteLine(generated);
         writer.WriteLine($"internal static class {TypeName}");
         using(writer.Block())
         {
@@ -147,7 +157,8 @@ internal static class HeldFactories
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static object Standing(object factory) => factory is not null && Marked.TryGetValue(factory, out var standing) ? standing : factory;");
+            writer.WriteLine("public static object Standing(object factory) => factory is null ? null : Marked.TryGetValue(factory, out var standing) ? standing");
+            writer.WriteLine($"    : factory is {TypeNames.Of("System.Delegate")} {{ Method: var place }} && place.IsDefined(typeof({Placed}), false) ? place : factory;");
         }
     }
 }

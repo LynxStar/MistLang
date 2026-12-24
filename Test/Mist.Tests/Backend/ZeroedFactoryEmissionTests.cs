@@ -608,7 +608,7 @@ public sealed class ZeroedFactoryEmissionTests
         var (emitted, _) = EmitWithRuntime(new NewExpression(HandBuiltModel.Node(), closing, [], null, [], []));
 
         Assert.Contains(splits
-            ? "(MistHeldFactory.As<System.Func<Probe.Split<C>>>(static () => { }, () => new Probe.Split<C>(__closing_C)))"
+            ? "([MistPlaced] () => new Probe.Split<C>(__closing_C))"
             : "(() => new Probe.Split<C>())", emitted, StringComparison.Ordinal);
     }
 
@@ -626,7 +626,7 @@ public sealed class ZeroedFactoryEmissionTests
         var emitted = new Expression[] { Array(closing), new NewExpression(HandBuiltModel.Node(), closing, [], null, [], []) }
             .Select(expression => EmitWithRuntime(expression).Emitted).ToList();
 
-        Assert.All(emitted, text => Assert.Contains("__closing_B switch { var __closing_Bǀheld => MistHeldFactory.", text, StringComparison.Ordinal));
+        Assert.All(emitted, text => Assert.Matches(@"__closing_B switch \{ var __closing_Bǀheld => (MistHeldFactory\.|\[MistPlaced\] )", text));
         Assert.All(emitted, text => Assert.Contains("() => new Probe.Split<B>(__closing_Bǀheld)", text, StringComparison.Ordinal));
     }
 

@@ -56,6 +56,7 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.UnsupportedSizedElementTest"] = "A value cannot be tested against 'arg0' at run time yet, because its elements carry a length that only a check of every element could establish.",
         ["BackendDiagnostics.UnsupportedImplicitSlice"] = "'arg0' cannot be sliced here yet: C# calls its 'arg1' itself, and arg2.",
         ["BackendDiagnostics.StructInheritanceFieldCollision"] = "Field 'arg0' is declared on both 'arg2' and 'arg1'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
+        ["BackendDiagnostics.ConfinedMemberUse"] = "Cannot use 'arg0' of 'arg1' here. The C# code for it must name 'arg2', which cannot be named from this place.",
         ["BackendDiagnostics.ConfinedStructBase"] = "Struct 'arg0' cannot inherit struct 'arg1' here. 'arg1' uses 'arg2', which cannot be named from 'arg0', and the members of 'arg1' are copied into 'arg0'.",
         ["BackendDiagnostics.ForeignConstructorConstraintClosure"] = "Type 'arg0' is not declared in Mist, so it cannot close the constructor constraint 'new(arg1)'. The C# backend satisfies that constraint by adding an interface to the closing type, which a precompiled type cannot receive.",
         ["BackendDiagnostics.MethodGroupReachedEmission"] = "Internal compiler error: the method group 'arg0' reached emission without having been resolved to a single overload. This is a bug in the compiler, not an error in your source.",

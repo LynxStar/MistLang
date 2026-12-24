@@ -101,7 +101,12 @@ internal static partial class BodyEmitter
         var cell = new CSharpWriter();
         if(EmitAsyncReceiverCell(location, receiver, slot, cell, diagnostics) is not null)
         {
-            return false;
+            if(!SlotWriters.IsLent(slot) || PlanReceiverLoan(location, receiver) is not { } plan)
+            {
+                return false;
+            }
+
+            EmitReceiverLoan(plan, receiver, cell, diagnostics);
         }
 
         var type = TypeNameEmitter.Emit(receiver);
@@ -113,6 +118,12 @@ internal static partial class BodyEmitter
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");
         return true;
+    }
+
+    private static string? BoxedSlotName(Method? method, IMistType? receiverType, Expression? receiver)
+    {
+        return receiver is not (null or ThisExpression) ? SlotWriters.BoxedName(method, receiverType)
+            : EnclosingType is AbstractType owner && !ReceiverSpelling.Carries && DefaultMemberDuplication.Written is null ? SlotWriters.BoxedName(method, owner) : null;
     }
 
     private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)

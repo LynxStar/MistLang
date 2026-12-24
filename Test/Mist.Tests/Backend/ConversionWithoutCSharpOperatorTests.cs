@@ -30,6 +30,8 @@ public sealed class ConversionWithoutCSharpOperatorTests
     [InlineData("from a derived class", true)]
     [InlineData("to the closing it derives from", true)]
     [InlineData("to another closing of its base", false)]
+    [InlineData("to a class closed with unknown", true)]
+    [InlineData("from a class closed with unknown", true)]
     [InlineData("to an unrelated class", false)]
     [InlineData("to a primitive", false)]
     public void AClassConversionIsAMethodExactlyWhereCSharpRefusesTheOperator(string conversion, bool method)
@@ -53,6 +55,8 @@ public sealed class ConversionWithoutCSharpOperatorTests
             "from a derived class" => HandBuiltModel.Conversion(banana, plantain, banana),
             "to the closing it derives from" => HandBuiltModel.Conversion(packed, packed, Closed(crate, "Int32")),
             "to another closing of its base" => HandBuiltModel.Conversion(packed, packed, Closed(crate, "String")),
+            "to a class closed with unknown" => HandBuiltModel.Conversion(banana, banana, new ConstructedType(crate, [UnknownType.Instance])),
+            "from a class closed with unknown" => HandBuiltModel.Conversion(banana, new ConstructedType(crate, [UnknownType.Instance]), banana),
             "to an unrelated class" => HandBuiltModel.Conversion(banana, banana, HandBuiltModel.Class("Stone")),
             _ => HandBuiltModel.Conversion(banana, banana, model.Type("Int32")),
         };
@@ -104,6 +108,23 @@ public sealed class ConversionWithoutCSharpOperatorTests
         Assert.DoesNotContain("operator", writer.ToString(), StringComparison.Ordinal);
         Assert.Equal($"Probe.Banana.{name}(banana)", use);
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConversionFromAClassClosedWithUnknownIsCalledWithAnObjectSoItsResultKeepsItsType()
+    {
+        var crate = HandBuiltModel.Class("Crate<>");
+        crate.TypeParametersList.Add(new TypeParameter("T", 0, crate.Scope, crate));
+        var banana = HandBuiltModel.Class("Banana");
+        var view = new ConstructedType(crate, [UnknownType.Instance]);
+        var conversion = HandBuiltModel.Conversion(banana, view, banana);
+        var operand = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("crate", view));
+
+        var use = BodyEmitter.Render(
+            new ImplicitConversionExpression(HandBuiltModel.Node(), operand, banana, [new ConversionFunction(conversion, view, banana)]), new DiagnosticBag());
+
+        Assert.EndsWith($"Banana.{OperatorMethods.Name(conversion)}((object)(crate))", use, StringComparison.Ordinal);
     }
 
     [Fact]

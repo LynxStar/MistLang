@@ -206,8 +206,14 @@ internal static class OperatorMethods
         return BodyEmitter.Unaliased(cast.SourceParameter.Type) is UnknownType;
     }
 
+    public static bool IsDynamic(IMistType end)
+    {
+        using var declared = TypeNameEmitter.Unsubstituted();
+        return DynamicOperands.Spells(end);
+    }
+
     /// <summary>
-    /// C# has no conversion operator to or from an interface or <c>object</c>, or between a class and one it derives
+    /// C# has no conversion operator to or from an interface, <c>object</c> or <c>dynamic</c>, or between a class and one it derives
     /// from; between a struct and its base it refuses only a second one beside the widening
     /// <see cref="StructConversionEmitter"/> writes.
     /// </summary>
@@ -217,7 +223,7 @@ internal static class OperatorMethods
         var source = Converted(cast.SourceParameter.Type);
         var self = declaring.TypeParametersList.Count == 0 ? (IMistType)declaring : new ConstructedType(declaring, declaring.TypeParametersList);
 
-        return IsInterfaceOrObject(target) || IsInterfaceOrObject(source)
+        return IsInterfaceOrObject(target) || IsInterfaceOrObject(source) || IsDynamic(target) || IsDynamic(source) || IsSlotBase(target) || IsSlotBase(source)
             || (declaring is ClassType
                 ? new[] { target, source }.Any(end => ConversionRelation.Inherits(self, end) || ConversionRelation.Inherits(end, self))
                 : ConversionRelation.Inherits(self, target));
@@ -227,6 +233,12 @@ internal static class OperatorMethods
     {
         var written = BodyEmitter.Unaliased(type);
         return OptionalUnion.InnerType(written) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? BodyEmitter.Unaliased(inner) : written;
+    }
+
+    private static bool IsSlotBase(IMistType end)
+    {
+        using var declared = TypeNameEmitter.Unsubstituted();
+        return SlotBases.Answered(end) is not null;
     }
 
     private static bool IsInterfaceOrObject(IMistType type)

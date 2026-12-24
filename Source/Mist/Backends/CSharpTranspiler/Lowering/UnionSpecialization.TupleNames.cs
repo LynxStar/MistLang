@@ -13,11 +13,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed partial class UnionSpecialization
 {
-    private readonly IReadOnlyDictionary<(IMistType Definition, string Name), ConstructedType> shared;
+    private readonly IReadOnlyDictionary<(IMistType Definition, string Name), ConstructedType> unnamedCopies;
 
     public static bool SharesTupleSpellings()
     {
-        return active is { shared.Count: > 0 };
+        return active is { unnamedCopies.Count: > 0 };
     }
 
     public static TypeSubstitution Shared(AbstractType definition, TypeSubstitution closing)
@@ -34,7 +34,7 @@ internal sealed partial class UnionSpecialization
 
     private static ConstructedType Shared(ConstructedType instance)
     {
-        return active is { shared.Count: > 0 } plan ? plan.shared.GetValueOrDefault((instance.Definition, SpelledName(instance)), instance) : instance;
+        return active is { unnamedCopies.Count: > 0 } plan ? plan.unnamedCopies.GetValueOrDefault((instance.Definition, SpelledName(instance)), instance) : instance;
     }
 
     private sealed class SharedCopies(TypeInterner interner)

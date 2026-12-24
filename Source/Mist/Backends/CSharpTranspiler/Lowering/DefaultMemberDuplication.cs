@@ -69,8 +69,11 @@ internal static class DefaultMemberDuplication
     /// </summary>
     public static IEnumerable<RestatedDefault> Reimplemented(ClassType type, IReadOnlyList<IMistType> closings)
     {
+        var copies = closings.Count == 0 ? [] : For(type, type.MethodsList).FindAll(IsPublicCopy);
         return AbstractInheritance.ReachedWithPath(closings, interner: null).SelectMany(reached => reached.Definition.MethodsList
-            .Where(method => ErasedAnswers.TakeOver(type, method, reached.Substitution)
+            .Where(method => method is { Body: not null, Modifiers.IsStatic: false }
+                && (ErasedAnswers.TakeOver(type, method, reached.Substitution)
+                    || copies.Exists(entry => ErasedAnswers.Takes(method, reached.Substitution, entry.Method, Closing(type, entry))))
                 && QualifiedAnswers.At(type, reached.Type, method) is { Mapping: null, Qualified: false }
                 && ConformanceAnswers.Method(method, reached.Substitution, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type) is null)
             .Select(method => new RestatedDefault(method, reached.Path, reached.Type, Explicit: true)));
@@ -284,6 +287,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
+                var rechosen = type is StructType overloading && ErasedAnswers.Rechosen(overloading, method, restated.Where(IsPublicCopy).Select(entry => entry.Method));
                 if(inheritsClosing)
                 {
                     restated.Add(new RestatedDefault(method, path, closing,
@@ -295,9 +299,9 @@ internal static class DefaultMemberDuplication
                 {
                     restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                 }
-                else if(takenOver || ClaimsRestatement(type, method, substitution, declared, restated))
+                else if(takenOver || rechosen || ClaimsRestatement(type, method, substitution, declared, restated))
                 {
-                    if((isRefStruct || takenOver) && !AnswersInterface(type, closing, method, substitution, restated))
+                    if((isRefStruct || takenOver || rechosen) && !AnswersInterface(type, closing, method, substitution, restated))
                     {
                         restated.Add(isRefStruct && method.Modifiers.IsAsync && IsUnreached(type, method, substitution, declared)
                             ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)
@@ -542,9 +546,9 @@ internal static class DefaultMemberDuplication
     {
         var publicDefaults = restated.Where(IsPublicCopy);
         return type is StructType
-            ? publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(method, substitution, entry.Method, Closing(type, entry)))
+            ? publicDefaults.Any(entry => InterfaceHiding.SameOverload(method, substitution, entry.Method, Closing(type, entry)))
                 || declared.Any(candidate => candidate.ImplementedClosing is null
-                    && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
+                    && InterfaceHiding.SameOverload(method, substitution, candidate, TypeSubstitution.Empty))
             : publicDefaults.Any(entry => InterfaceHiding.SameOverload(method, substitution, entry.Method, Closing(type, entry)))
                 || Claims(declared, method.Name, ValuePack.Expand(method.ParametersList, substitution, interner: null).Count);
     }

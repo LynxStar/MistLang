@@ -659,7 +659,10 @@ public sealed partial class ConvertedViewCopyTests
         var tool = Generic("Tool<>");
         var own = handed is "group through a view" or "group answering a parameter" ? tool.TypeParametersList[0] : type.ReturnType;
         var method = new Method("Make", own, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))],
-            new MemberModifiers { IsStatic = handed != "group through a view" }) { DeclaringType = tool };
+            new MemberModifiers { IsStatic = handed != "group through a view" })
+        {
+            DeclaringType = tool,
+        };
         return handed.StartsWith("function", StringComparison.Ordinal) ? HandBuiltRefinements.Local(type, "f")
             : new FunctionReferenceExpression(HandBuiltModel.Node(), handed == "group through a view" ? HandBuiltRefinements.Local(slots.Closed(tool, view), "t") : null, method, type);
     }

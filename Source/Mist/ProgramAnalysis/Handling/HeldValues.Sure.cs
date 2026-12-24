@@ -77,7 +77,7 @@ internal sealed partial class HeldValues
     {
         var ran = isSure ? [] : ranAt.GetValueOrDefault(function, []);
 
-        return frame is null && !isSure ? ran.Concat(ranSurely.GetValueOrDefault(function, [])) : ran;
+        return frame is null && !isSure && !isApart ? ran.Concat(ranSurely.GetValueOrDefault(function, [])) : ran;
     }
 
     private RunAt Settled(RunAt run)

@@ -359,6 +359,38 @@ public sealed class ReadonlyFunctionRunTests
         }
     }
 
+    [Theory]
+    [InlineData("context", false)]
+    [InlineData("context or the field", false)]
+    [InlineData("context", true)]
+    [InlineData("context or the field", true)]
+    public void ContextValueALambdaOffersIsJudgedInTheRunThatTakesIt(string offered, bool isChangedByTheKept)
+    {
+        var (save, kept) = Saving();
+        var given = new LocalVariable("given", f.Box) { IsContextBound = true, IsClauseBound = true };
+        var fetch = f.Define(f.Host, "Fetch", f.Box, isStatic: true, [], _ => [new ReturnStatement(Use(given), f.Box)]);
+        fetch.ContextBindingsList.Add(new ContextBinding(f.Box, given.Name));
+        var either = f.Define(f.Host, "Either", f.Box, isStatic: true, [f.Box, f.Box], p => [new IfStatement(f.Number(1), Block(new ReturnStatement(p[0], f.Box)), null), new ReturnStatement(p[1], f.Box)]);
+        var takes = new LocalVariable("takes", runs);
+        var offers = Named("offers", runs);
+        var value = offered switch
+        {
+            "context" => Calling(fetch),
+            "the field or context" => Calling(either, Static(other), Calling(fetch)),
+            _ => Calling(either, Calling(fetch), Static(other)),
+        };
+        var lambda = new LambdaExpression(Node(), [takes], null, Block(With(value, Run(Use(takes)))), isStatic: false, runs);
+        var later = offersTo(isChangedByTheKept);
+
+        Assert.Equal(isChangedByTheKept ? ["MIST0711"] : [], Judged([With(New(f.Box), Let(offers, lambda), offersTo(!isChangedByTheKept),
+            Do(OnThis(save, Lambda(offered == "context" ? With(Static(other), later) : later))), Do(OnThis(link)), Run(Static(kept)))]));
+
+        Statement offersTo(bool isChanging)
+        {
+            return Do(new InvocationExpression(Node(), Use(offers), [isChanging ? Group(change) : Lambda()], f.Void, null, []));
+        }
+    }
+
     private (Method Save, Field Kept) Saving()
     {
         var kept = OwnedSlotFragments.Hold(f.Holder, "Go", runs);

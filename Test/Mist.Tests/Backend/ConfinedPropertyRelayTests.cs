@@ -126,6 +126,39 @@ public sealed class ConfinedPropertyRelayTests
         Assert.Contains($"return one.__Held_One0_confined{Passed}();", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUseWhereTheHiddenTypeCannotBeNamedIsRefusedOnce(bool isNested)
+    {
+        var (one, held) = Conform(isStruct: false, isRef: false, isWritten: true);
+        var program = Register(new ClassType("Program", "Probe", new Scope(null), null, null));
+        unit.Types.Add(program);
+        var user = program;
+        if(isNested)
+        {
+            user = Register(new ClassType("Inner", "Probe", new Scope(outer.Scope), outer, null));
+            outer.NestedTypes.Add(user);
+        }
+
+        Use(user, one, "Outside", descriptor, Returning(Access(one, held)));
+        var diagnostics = new DiagnosticBag();
+
+        _ = Emit(isNested ? outer : program, diagnostics);
+        _ = Emit(isNested ? outer : program, diagnostics);
+
+        if(isNested)
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+            return;
+        }
+
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0729", refusal.Number.Value);
+        Assert.Contains("'Held' of 'One'", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("'Descriptor'", refusal.Message, StringComparison.Ordinal);
+    }
+
     private (ConcreteType One, Property Held) Conform(bool isStruct, bool isRef, bool isWritten)
     {
         ConcreteType one = isStruct ? Register(new StructType("One", "Probe", new Scope(outer.Scope), outer, null))

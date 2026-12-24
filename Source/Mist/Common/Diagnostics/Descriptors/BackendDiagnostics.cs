@@ -150,6 +150,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("declaring", SlotKind.Type), new Slot("ancestor", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic ConfinedMemberUse = new(
+        DiagnosticNumber.Mint("MIST0729"),
+        Title: "Member needs inaccessible type",
+        Template: "Cannot use '{member}' of '{receiver}' here. The C# code for it must name '{hidden}', which cannot be named from this place.",
+        Description: "A member that answers an abstract closed by a type nothing can widen, such as a protected type nested in a .NET class, was used where that type cannot be named. Mist allows this, since only a written name is checked, but the C# backend keeps such a member private and passes the type to a generated method at each use, and C# refuses the name there. Use the member inside a class that derives from the .NET class, or give the type a member whose signature does not need the hidden type; the limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Type), new Slot("hidden", SlotKind.Type)]);
+
     public static readonly MistDiagnostic ConfinedStructBase = new(
         DiagnosticNumber.Mint("MIST0721"),
         Title: "Inherited struct names inaccessible type",

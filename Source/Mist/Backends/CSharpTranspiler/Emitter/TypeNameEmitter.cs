@@ -67,6 +67,11 @@ internal static partial class TypeNameEmitter
         return new OpeningScope(outer);
     }
 
+    public static bool IsOpened(IMistType part)
+    {
+        return opened?.ContainsKey(part.FullyQualifiedName) == true;
+    }
+
     public static IDisposable Unsubstituted()
     {
         var enclosing = substituting;

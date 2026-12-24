@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -51,7 +52,7 @@ internal static class ConfinedDefaultRelays
             }
 
             var closing = DefaultMemberDuplication.Closing(type, copy);
-            return Opened(RelayName(copy), slot, confined, named => substitution.Apply(closing.Apply(named, interner: null), interner: null));
+            return Opened(RelayName(copy), slot, type, confined, named => substitution.Apply(closing.Apply(named, interner: null), interner: null));
         }
 
         return null;
@@ -80,19 +81,33 @@ internal static class ConfinedDefaultRelays
 
         if(member is Property read)
         {
-            return !Confines(type, read) ? null : $"{RelayName(read)}<{TypeNameEmitter.Emit(substitution.Apply(read.Type, interner: null))}>"
+            return !Confines(type, read) ? null : $"{RelayName(read)}<{Passed(substitution.Apply(read.Type, interner: null), read.Name, type)}>"
                 + (!IsViewed(type, read) ? "()" : $"{(type is StructType ? StructView : "()")}.{Value}");
         }
 
         return Confined(type, (Method)member) is not { } confined ? null
-            : Opened(RelayName(member), (Method)member, confined, named => substitution.Apply(named, interner: null));
+            : Opened(RelayName(member), (Method)member, type, confined, named => substitution.Apply(named, interner: null));
     }
 
-    private static string Opened(string name, Method method, (List<Parameter> Parameters, bool Returned) confined, Func<IMistType, IMistType> closed)
+    private static string Opened(string name, Method method, ConcreteType type, (List<Parameter> Parameters, bool Returned) confined, Func<IMistType, IMistType> closed)
     {
         var arguments = confined.Parameters.Select(parameter => parameter.Type).Concat(confined.Returned ? [method.ReturnType] : [])
-            .Select(named => TypeNameEmitter.Emit(closed(named)));
+            .Select(named => Passed(closed(named), method.Name, type));
         return $"{name}<{string.Join(", ", arguments)}";
+    }
+
+    private static string Passed(IMistType argument, string member, ConcreteType type)
+    {
+        var place = BodyEmitter.ImplicitReceiver ?? FieldReceiver.Emitting
+            ?? (UnionSpecialization.CurrentMethod() is { } copy ? UnionSpecialization.HolderOf(copy.Method, copy.Arguments) : null);
+        var user = (place as ConstructedType)?.Definition ?? place;
+        if(ConfinedParts.Of(TypeNameEmitter.Closed(argument)).FirstOrDefault(part => !TypeNameEmitter.IsOpened(part)
+            && (user is not MemberType owner || !UnionSpecialization.Admits(part, Accessibility.Private, owner))) is { } hidden)
+        {
+            EmissionDiagnostics.RefuseOnce(BackendDiagnostics.ConfinedMemberUse, new NameValue(member), DiagnosticSnapshot.Type(type, type.Name), DiagnosticSnapshot.Type(hidden, hidden.Name));
+        }
+
+        return TypeNameEmitter.Emit(argument);
     }
 
     public static bool IsOpen(string? name)

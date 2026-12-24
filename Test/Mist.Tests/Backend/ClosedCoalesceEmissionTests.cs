@@ -66,7 +66,7 @@ public sealed class ClosedCoalesceEmissionTests
 
     private IDisposable Closing(bool optional)
     {
-        IMistType argument = optional ? Union(integer, built.Type("Void")) : integer;
+        var argument = optional ? Union(integer, built.Type("Void")) : integer;
         return TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [argument]));
     }
 

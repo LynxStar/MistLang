@@ -26,10 +26,10 @@ public sealed partial class ConvertedViewCopyTests
         parent.BaseType = ReferenceEquals(holder, parent) ? null : slots.Closed(holder, parent.TypeParametersList[0]);
         if(kept != "nothing")
         {
-            Keep(holder, kept == "its parameter" ? holder.TypeParametersList[0] : slots.Int);
+            _ = Keep(holder, kept == "its parameter" ? holder.TypeParametersList[0] : slots.Int);
         }
 
-        IMistType closed = argument switch { "a view" => view, "unknown" => UnknownType.Instance, _ => slots.Int };
+        var closed = argument switch { "a view" => view, "unknown" => UnknownType.Instance, _ => slots.Int };
         var named = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(parent, closed));
 
         Assert.Equal(read, Emitted(new MemberAccessExpression(HandBuiltModel.Node(), named, "Made", slots.Int)));

@@ -145,7 +145,7 @@ internal sealed partial class HeldValues
         }
 
         return entry.RemoveRange(entry.Keys.Where(local => !ReferenceEquals(local, HandedOver)
-            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name) : names.Contains(NameOf(local)))));
+            && !(local is FieldSlot place ? isWhole || places.Contains(place.Name.TrimEnd('(', ')')) : names.Contains(NameOf(local)))));
 
         IEnumerable<object> heldBy(object name)
         {
@@ -167,7 +167,7 @@ internal sealed partial class HeldValues
         return local is FieldSlot || ReferenceEquals(local, HandedOver) || captured.Contains(name) || shared.Contains(name);
     }
 
-    private Outcome Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run)
+    private Outcome Within(Holdings state, object function, CalledMember called, Holdings entry, RunAt? run, bool isKept = false)
     {
         if(IsAwaited(state) || !written.ContainsKey(function))
         {
@@ -179,7 +179,7 @@ internal sealed partial class HeldValues
             grew |= followedRuns.Add(function) && starts.ContainsKey(function);
         }
 
-        var isLiveRun = isLive && !isRunningOthers && (run is not null || function is AsyncBlockExpression);
+        var isLiveRun = isLive && !isRunningOthers && (run is not null || isKept || function is AsyncBlockExpression);
 
         if(SolvedBy(new FunctionRun(function, isLiveRun, isRunningOthers, run), Known(entry)) is not { } summary)
         {
@@ -192,14 +192,14 @@ internal sealed partial class HeldValues
 
             foreach(var amid in summary.Body?.Amid ?? [])
             {
-                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, IsRelayed(entry.Key) ? entry.Value : Brought(called, entry.Value)))));
+                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, IsRelayed(entry.Key) || IsOfFunctions(entry.Key) ? entry.Value : Brought(called, entry.Value)))));
             }
         }
 
         foreach(var (local, held) in summary.Exit ?? Holdings.Empty)
         {
             state = ReferenceEquals(local, HandedOver) ? LetGoOf(state, held)
-                : IsRelayed(local) ? state.SetItem(local, held)
+                : IsRelayed(local) || IsOfFunctions(local) ? state.SetItem(local, held)
                 : HeldBy(state, local).SetEquals(held) ? local is FieldSlot ? state.SetItem(local, held) : state
                 : local is FieldSlot ? state.SetItem(local, Brought(called, held))
                 : Set(state, local, Brought(called, held), mayKeep: false);

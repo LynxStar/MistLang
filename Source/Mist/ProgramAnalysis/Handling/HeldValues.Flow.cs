@@ -134,7 +134,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 ObserveWithin(assignment.Target, state);
-                return Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing));
+                return KeepFunctions(state, assignment, Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing)));
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
                 foreach(var written in Exchanges.Written(step.Node))

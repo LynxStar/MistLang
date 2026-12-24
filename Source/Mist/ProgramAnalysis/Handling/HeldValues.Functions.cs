@@ -131,6 +131,8 @@ internal sealed partial class HeldValues
             {
                 after = WithLocals(after, Ran(before, function, InPlace, [], RunAt.In(ambientAt.GetValueOrDefault(evaluated), under, here)).State);
             }
+
+            after = RunKept(after, state, evaluated, called);
         }
 
         isHanded = false;
@@ -361,7 +363,7 @@ internal sealed partial class HeldValues
         {
             var slot = SlotOf(place);
             var known = HeldBy(state, slot);
-            var kept = known.IsEmpty ? known : known.Intersect(moved.SelectMany(held => Moved(state, handed.Called, held)));
+            var kept = known.IsEmpty ? known : known.Intersect(moved.SelectMany(held => Moved(state, handed.Called, place, held)));
             narrowed = kept.Count == known.Count && state.ContainsKey(slot) ? narrowed : narrowed.SetItem(slot, kept);
         }
 

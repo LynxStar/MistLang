@@ -54,7 +54,7 @@ internal sealed partial class HeldValues
     {
         return call is null || !entering.TryGetValue(call, out var state) ? Held.Nothing
             : part.Place is not WholeInstance ? HeldBy(state, SlotOf(part.Place))
-            : state.Keys.OfType<FieldSlot>().Aggregate(Held.Nothing, (held, slot) => held.Union(HeldBy(state, slot)));
+            : state.Keys.OfType<FieldSlot>().Where(slot => !IsOfFunctions(slot)).Aggregate(Held.Nothing, (held, slot) => held.Union(HeldBy(state, slot)));
     }
 
     private void Enter(object call, Holdings state)
@@ -263,7 +263,7 @@ internal sealed partial class HeldValues
 
         if(IsOwnPlace(named))
         {
-            _ = sharedPlaces.Add(PlaceOf(named));
+            sharedPlaces.UnionWith([PlaceOf(named), FunctionsIn(PlaceOf(named))]);
         }
         else if(named is LocalReferenceExpression { Local: var local })
         {

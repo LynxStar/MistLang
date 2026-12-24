@@ -37,6 +37,8 @@ internal sealed partial class HeldValues
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
+        this.member = member;
+        this.roots = roots;
         IsInstanceFollowed = member is Constructor || enclosing is StructType;
         var clauses = member is Method method ? Clauses(method, null) : null;
         HasContext = clauses is not null;
@@ -51,8 +53,11 @@ internal sealed partial class HeldValues
             Follow(argument, member);
         }
 
+        isBuiltInSight = member is Constructor;
+
         if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
         {
+            isBuiltInSight = false;
             Keep(WholeInstance, StoredBy(chained));
             Link(chained);
             Link(WholeInstance, Misused(chained) ?? []);
@@ -60,6 +65,7 @@ internal sealed partial class HeldValues
             if(bodyOf?.Invoke(chained) is { } building)
             {
                 var taking = InContext(chained, constructor);
+                isBuiltInSight = !HoldsInstance(links.GetValueOrDefault(WholeInstance, Held.Nothing)) && !building.MayFinishLater;
                 entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building.LetGo);
             }
         }

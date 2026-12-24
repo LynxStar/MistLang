@@ -175,6 +175,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        using var passed = PassedClosings.Enter(model);
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var heldUnions = HeldUnions.Enter(model);
         using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -203,6 +204,7 @@ internal sealed partial class CSharpEmitterV2
         using var chainGuards = ChainGuards.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var overtaken = OvertakenDefaults.Enter(model);
 
         if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
         {

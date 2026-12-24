@@ -328,7 +328,7 @@ internal static class OperatorMethods
         return TypeNameEmitter.Closed(closing.Apply(new ConstructedType(declaring, declaring.TypeParametersList), interner: null));
     }
 
-    private static bool IsDeclaring(IMistType type, MemberType declaring)
+    internal static bool IsDeclaring(IMistType type, MemberType declaring)
     {
         return BodyEmitter.Unaliased(OptionalUnion.InnerType(type) ?? type) switch
         {

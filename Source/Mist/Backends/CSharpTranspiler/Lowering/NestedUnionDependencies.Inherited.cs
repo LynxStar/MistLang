@@ -14,11 +14,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// A top-level copy closed by a protected type of a .NET class, or an extension block's method copied for one. Nothing can
 /// widen that type, so only a Mist class that derives from the .NET class can hold the copy. It is placed only where one such
 /// class reaches every use of it: two classes would each declare a C# type, with statics of its own and no identity with the
-/// other's objects.
+/// other's objects. <see cref="Divided"/> names the classes that need one between them (<see cref="SharedBases"/>).
 /// </summary>
 internal sealed partial class NestedUnionDependencies
 {
     private readonly Dictionary<(object Definition, string Name), ClassType> heldCopies = [];
+
+    public List<IReadOnlySet<ClassType>> Divided { get; } = [];
 
     public ClassType? HolderOf(Method method, string name)
     {
@@ -116,6 +118,11 @@ internal sealed partial class NestedUnionDependencies
             if(key.Definition is Method && held is { Count: 1 } only && only.Single() is { } holder)
             {
                 heldCopies[key] = holder;
+            }
+
+            if(held.Count > 1 && !held.Contains(null))
+            {
+                Divided.Add(held.OfType<ClassType>().ToHashSet());
             }
         }
     }

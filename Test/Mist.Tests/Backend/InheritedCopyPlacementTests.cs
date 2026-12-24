@@ -68,7 +68,7 @@ public sealed class InheritedCopyPlacementTests
     }
 
     [Theory]
-    [InlineData("two classes that enter the hierarchy")]
+    [InlineData("two classes that enter the hierarchy at different .NET classes")]
     [InlineData("a generic class that enters the hierarchy")]
     public void ACopyNoSingleClassCanHoldIsLeftInPlace(string holding)
     {
@@ -76,7 +76,9 @@ public sealed class InheritedCopyPlacementTests
         Hold(entry, "Held", copy);
         if(holding.StartsWith("two", StringComparison.Ordinal))
         {
-            Hold(Deriving("Second", native), "Held", copy);
+            var further = Declare("Further", native.Assembly);
+            further.BaseType = native;
+            Hold(Deriving("Second", further), "Held", copy);
         }
         else
         {
@@ -87,6 +89,40 @@ public sealed class InheritedCopyPlacementTests
 
         Assert.Null(UnionSpecialization.DependencyPlacement(copy));
         Assert.Empty(UnionSpecialization.InheritedInto(unit));
+    }
+
+    [Fact]
+    public void ACopyTwoClassesOfOneDotNetBaseUseIsDeclaredOnceInABaseGeneratedForBoth()
+    {
+        var (first, second) = (Deriving("First", native), Deriving("Second", native));
+        Hold(first, "Held", copy);
+        Hold(second, "Other", copy);
+        var chained = new Constructor(native.Name, native, [new Parameter("size", built.Type("Int32")) { HasNativeDefault = true }], Public)
+        {
+            DeclaringType = native,
+            NativeParameterDefaults = [4],
+        };
+        first.ConstructorsList.Add(new Constructor(first.Name, first, [], Public) { DeclaringType = first, ChainKind = ConstructorChainKind.Base, ChainedConstructor = chained });
+        var diagnostics = new DiagnosticBag();
+
+        using(UnionSpecialization.Enter(built.Model, diagnostics))
+        {
+            var shared = Assert.IsType<ClassType>(first.BaseType);
+            Assert.Same(shared, second.BaseType);
+            var name = UnionSpecialization.DependencyPlacement(copy)!.Name;
+            var (inShared, inFirst, inSecond) = (Emit(shared, diagnostics), Emit(first, diagnostics), Emit(second, diagnostics));
+
+            Assert.StartsWith($"public class {shared.Name} : Probe.Native\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"    protected {shared.Name}(int size = (int)(4)) : base(size)\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"    protected {shared.Name}() : base()\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"\n    protected class {name}\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"{shared.Name}.{name} Held;", inFirst, StringComparison.Ordinal);
+            Assert.Contains($"{shared.Name}.{name} Other;", inSecond, StringComparison.Ordinal);
+            Assert.DoesNotContain($"class {name}", inFirst + inSecond, StringComparison.Ordinal);
+        }
+
+        Assert.All([first, second], type => Assert.Same(native, type.BaseType));
+        Assert.Equal([holder, first, second], unit.Types);
     }
 
     [Fact]

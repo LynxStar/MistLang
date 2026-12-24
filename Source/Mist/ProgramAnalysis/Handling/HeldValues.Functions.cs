@@ -89,7 +89,8 @@ internal sealed partial class HeldValues
         }
 
         var assigned = reachOf.Values.SelectMany(reach => reach.Assigned).ToList();
-        renamed.UnionWith(assigned.Where(local => local.Type is not IFunctionType));
+        var isFollowed = assigned.Count(IsFunction) <= RelaysFollowed;
+        renamed.UnionWith(assigned.Where(local => !isFollowed || !IsFunction(local)));
         relayed.UnionWith(assigned.Where(local => !renamed.Contains(local)).Select(Named));
     }
 
@@ -106,6 +107,11 @@ internal sealed partial class HeldValues
         if(renamed.Contains(local))
         {
             state = HandOn(state, named);
+        }
+        else if(IsRelayed(slot) && named.Where(held => IsOutliving(held.Source)).ToList() is { Count: > 0 } lasting)
+        {
+            state = HandOn(state, lasting);
+            named = [.. named.Except(lasting), new Held(Held.Anything)];
         }
 
         return !state.ContainsKey(slot) && !named.Any(IsKnown) ? state : state.SetItem(slot, [.. mayKeep ? named.Concat(HeldBy(state, slot)) : named]);

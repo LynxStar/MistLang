@@ -227,7 +227,7 @@ internal sealed partial class HeldValues
             }
             else if(!before.SetEquals(after))
             {
-                both = LetGoOf(both.SetItem(local, [new Held(Held.Anything)]), before.Union(after).Where(held => held.Source is Expression));
+                both = LetGoOf(both.SetItem(local, [new Held(Held.Anything)]), before.Union(after).Where(held => held.Source is Expression && (!IsRelayed(local) || MayReachInstance(held.Source))));
             }
         }
 

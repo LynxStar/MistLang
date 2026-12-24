@@ -39,6 +39,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         outermost = graph;
         FindWritten(graph);
         FindRelayed(root);
+        FindRenewed(root, graph);
         SolveInRounds(graph);
     }
 

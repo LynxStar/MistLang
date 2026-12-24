@@ -254,6 +254,43 @@ public sealed class ReadonlyFunctionRunTests
         Assert.Equal(refused ? [expected] : [], Judged(body));
     }
 
+    [Theory]
+    [InlineData("a local a function assigns, in a loop")]
+    [InlineData("a local a function assigns, through another local")]
+    [InlineData("a local a function assigns, given to that function")]
+    [InlineData("a local another function assigns")]
+    public void FunctionKeptInAnEarlierRoundIsNotJudgedByTheLocalsOfTheNext(string shape)
+    {
+        var own = Named("own", f.Box);
+        var go = Named("go", runs);
+        var through = Named("through", runs);
+        var taken = new Parameter("taken", runs, default);
+        var changes = Lambda(Do(f.Clearing(Use(own))));
+        var names = new Method("Names", f.Void, [], default) { Body = Block() };
+        var namesTaken = new Method("NamesTaken", f.Void, [taken], default) { Body = Block(Set(Use(go), Use(new LocalVariable("taken", runs) { Parameter = taken }))) };
+        names.Body.Statements = [Set(Use(go), shape switch
+        {
+            "a local a function assigns, through another local" => Lambda(Run(Use(through))),
+            "a local another function assigns" => Lambda(),
+            _ => changes,
+        })];
+
+        Statement[] round = [Let(own, Static(other)), Run(Use(go)), Set(Use(own), New(f.Box)), .. named()];
+
+        Assert.Empty(Judged([Do(OnThis(link)), Let(go, Lambda()), Let(through, Lambda()), new WhileStatement(f.Number(1), Block(round))]));
+
+        Statement[] named()
+        {
+            return shape switch
+            {
+                "a local a function assigns, through another local" => [Set(Use(through), changes), new LocalFunctionStatement(names, []), Do(Calling(names))],
+                "a local a function assigns, given to that function" => [new LocalFunctionStatement(namesTaken, []), Do(Calling(namesTaken, changes))],
+                "a local another function assigns" => [new LocalFunctionStatement(names, []), Do(Calling(names)), Set(Use(go), changes)],
+                _ => [new LocalFunctionStatement(names, []), Do(Calling(names))],
+            };
+        }
+    }
+
     private (Method Save, Field Kept) Saving()
     {
         var kept = OwnedSlotFragments.Hold(f.Holder, "Go", runs);

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -17,12 +18,15 @@ namespace Mist.ProgramAnalysis.Handling;
 /// would report what it goes on to take away. Only when no round finds more does a function that never returns count as one
 /// that changes nothing. One reached through too many others waits for the end of the round, so the stack stays small. Each
 /// function has a state of its own, and past <see cref="StatesFollowed"/> more in one body the rest are joined, since functions
-/// that hand functions to one another can meet as many states as there are sets of them.
+/// that hand functions to one another can meet as many states as there are sets of them. Functions that leave one another
+/// different functions in a local do so soonest: past <see cref="RelaysFollowed"/> such states, what the local holds
+/// is unknown to the next.
 /// </summary>
 internal sealed partial class HeldValues
 {
     private const int DepthFollowed = 32;
     private const int StatesFollowed = 256;
+    private const int RelaysFollowed = 16;
 
     private static readonly LocalVariable Pending = new("", ErrorType.Instance);
     private static readonly Holdings Awaited = Holdings.Empty.Add(Pending, Held.Nothing);
@@ -39,6 +43,7 @@ internal sealed partial class HeldValues
     private int round;
     private int depth;
     private int extraStates;
+    private int relayedStates;
 
     private void SolveInRounds(FlowGraph graph)
     {
@@ -308,6 +313,11 @@ internal sealed partial class HeldValues
 
         var seen = Known(SeenBy(run.Function, entry));
 
+        if(relayedStates >= RelaysFollowed && summaries.TryGetValue(run, out var known) && !known.Exists(solved => ReferenceEquals(solved.Entry, seen)))
+        {
+            seen = Known(WithoutRelays(seen));
+        }
+
         return solvedFrom[(run, entry)] = ReferenceEquals(seen, entry) ? Entering(run, entry) : SummaryOf(run, seen);
     }
 
@@ -318,6 +328,7 @@ internal sealed partial class HeldValues
         if(known.Count == 0 || (known.Count < RunsFollowed && extraStates < StatesFollowed))
         {
             extraStates += known.Count == 0 ? 0 : 1;
+            relayedStates += known.Count > 0 && entry.Keys.Any(IsRelayed) ? 1 : 0;
             known.Add(new Summary(run, entry));
             return known[^1];
         }
@@ -326,6 +337,39 @@ internal sealed partial class HeldValues
         grew |= !Same(known[^1].Entry, joined);
         known[^1].Entry = joined;
         return known[^1];
+    }
+
+    private Holdings WithoutRelays(Holdings entry)
+    {
+        return entry.Where(relay => IsRelayed(relay.Key)).Aggregate(entry, (current, relay) => LetGoOf(current.SetItem(relay.Key, [new Held(Held.Anything)]), relay.Value.Where(held => held.Source is Expression && MayReachInstance(held.Source))));
+    }
+
+    private bool MayReachInstance(object function)
+    {
+        var found = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<object>([function]);
+
+        while(pending.TryPop(out var next))
+        {
+            var named = next is FunctionReferenceExpression group ? CalledMember.ClosedAt(group, null).First().LocalFunction : next;
+
+            if(named is null || !reachOf.TryGetValue(named, out var reach) || reach.Places is not { Count: 0 } || reach.Names.Any(IsFunction))
+            {
+                return named is not null || !((FunctionReferenceExpression)next).Method.Modifiers.IsStatic;
+            }
+
+            foreach(var called in found.Add(named) ? reach.Functions : [])
+            {
+                pending.Push(called);
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsFunction(object name)
+    {
+        return name is LocalVariable { Type: IFunctionType } or Parameter { Type: IFunctionType };
     }
 
     private sealed class SameHoldings : IEqualityComparer<Holdings>

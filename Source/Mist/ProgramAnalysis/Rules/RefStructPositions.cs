@@ -66,6 +66,12 @@ internal static class RefStructPositions
         return Assignability.JudgeSelection(RefStructText.Rivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
     }
 
+    public static MistDiagnostic? Receiver(IMistType receiver, ExtensionBlock? block, TypeInterner interner)
+    {
+        return block is { ResolvedReceiverType: { } extended } && ConversionClassifier.Normalized(extended, interner) is UnionType
+            ? Assignability.Boxing(receiver, extended, interner) : null;
+    }
+
     /// <summary>
     /// The type an extension takes its receiver as, or null where C# may run a member of the receiver instead: a .NET
     /// extension, which a span's own method can stand in for, and one with the shape of a member of <c>object</c>.

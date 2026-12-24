@@ -557,7 +557,9 @@ internal static partial class BodyEmitter
 
         if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
         {
-            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
+            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})")
+                : UnionEntry.CopiesBase(from, arm.Constituent) ? ($"{arm.Entry}(({TypeNameEmitter.Emit(arm.Constituent)})", ")")
+                : null;
         }
 
         return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : UnionCarriers.Entering(from, slot);

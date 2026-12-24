@@ -560,9 +560,10 @@ internal static class MethodEmitter
         {
             foreach(var required in ConstructorWitnesses.Of(answering).Where(witness => IsKept(answer ?? slot, witness.Parameter)))
             {
-                var position = answering.IndexOf(required.Parameter);
+                var position = answering.IndexOf(ConstructorWitnesses.Receiver(required.Parameter));
                 var signature = Spelled(required.Signature, TypeSubstitution.Empty);
-                var supplied = promised.FirstOrDefault(witness => position >= 0 && ReferenceEquals(witness.Parameter, declared[position])
+                var supplied = promised.FirstOrDefault(witness => position >= 0 && ReferenceEquals(ConstructorWitnesses.Receiver(witness.Parameter), declared[position])
+                    && ConstructorWitnesses.IsSameSlot(witness.Parameter, required.Parameter)
                     && Spelled(witness.Signature, closing) == signature);
 
                 arguments.Add(supplied is null ? ConstructorWitnesses.DefaultArguments([required])[0] : ConstructorWitnesses.Name(supplied));

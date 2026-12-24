@@ -70,7 +70,7 @@ internal static class ValueRouteEmitter
         {
             writer.WriteLine(slot.Slot.IsDependent
                 ? $"public {SlotRoutes.Keyword(slot.Slot)} {slot.Name} => {slot.Value};"
-                : $"internal readonly {StaticHolders.SlotTypeIn(slot.Slot, SlotRoutes.ClosingFrom(type, (MemberType)slot.Slot.DeclaringType!))} {slot.Name} => {slot.Value};");
+                : $"internal readonly {ClosingWitnesses.Of(TypeNameEmitter.Emit(slot.Witnessed!))} {slot.Name} => {slot.Value};");
             written = true;
         }
 

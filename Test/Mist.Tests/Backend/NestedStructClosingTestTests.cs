@@ -64,6 +64,23 @@ public sealed class NestedStructClosingTestTests
         Assert.Contains("is Probe.Outer.Ring<Const_3> { __N: 3 } r", Asked(ring, slots.Literal(3), "r", union), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "_value is Probe.Ring<Anchor_Integral_Min_Max> { __N: 3 } matched")]
+    [InlineData(true, "_value is System.ValueTuple<Probe.Ring<Anchor_Integral_Min_Max>, int> { Item1: { __N: 3 } } matched")]
+    public void AUnionHoldsATopLevelStructAtItsWholeDomainAndIsTestedByIt(bool inTuple, string tested)
+    {
+        var ring = Ring(new Scope(null), null);
+        IMistType three = slots.Closed(ring, slots.Literal(3));
+        var union = new UnionType([inTuple ? new TupleType([three, slots.Int]) : three, slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var carrier = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, new Dictionary<string, UnionType>(), carrier);
+
+        Assert.Contains(tested, carrier.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {

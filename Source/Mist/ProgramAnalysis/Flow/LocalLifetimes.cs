@@ -174,7 +174,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             owners.HandOn(handed, lends);
         }
 
-        var plan = new LifetimePlan(owners.Declarations) { Tiers = held, RefScopes = RefLocalScopes.Of(root) };
+        var plan = new LifetimePlan(owners.Declarations) { Tiers = held, RefScopes = RefLocalScopes.Of(root), StoredSlots = new(() => RefLocalScopes.StoredSlots(root)) };
         var ownership = FlowGraphs.Shared.Check();
         var exit = Nothing;
 

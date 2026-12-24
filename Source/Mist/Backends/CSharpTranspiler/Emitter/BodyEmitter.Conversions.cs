@@ -228,9 +228,9 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitArmResult(SwitchArm arm, IMistType type, bool isWidened, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
+        if(!isWidened && !SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;

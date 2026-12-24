@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,7 +43,7 @@ internal static class FieldReceiver
     {
         if(UnsafeReach.EnclosingOwner(declaring) is { } enclosing)
         {
-            return TypeNameEmitter.EmitNominal(enclosing);
+            return Named(declaring, enclosing);
         }
 
         for(var frame = holders; frame is not null; frame = frame.Outer)
@@ -53,13 +55,18 @@ internal static class FieldReceiver
 
             if(frame.Source.BaseType is { } baseType && UnsafeReach.DerivesFrom(baseType, declaring))
             {
-                return TypeNameEmitter.EmitNominal(UnsafeReach.ClosedOwner(declaring, baseType));
+                return Named(declaring, UnsafeReach.ClosedOwner(declaring, baseType));
             }
         }
 
         return TypeNameEmitter.Emit(declaring.TypeParametersList.Count == 0
             ? declaring
             : new ConstructedType(declaring, declaring.TypeParametersList));
+    }
+
+    private static string Named(MemberType declaring, IMistType owner)
+    {
+        return UnionSpecialization.Specializes(declaring) ? TypeNameEmitter.EmitNamed(owner) : TypeNameEmitter.Emit(owner);
     }
 
     private sealed record Frame(ConcreteType Source, string Spelling, HashSet<Field> Fields, Frame? Outer);

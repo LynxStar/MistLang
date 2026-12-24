@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -14,66 +15,108 @@ public sealed partial class ConvertedViewCopyTests
     private static readonly MemberModifiers Static = new() { Accessibility = Accessibility.Public, IsStatic = true };
 
     [Theory]
-    [InlineData("a view", "a number", "Probe.Base<Probe.Box<object>>.Made")]
-    [InlineData("a view", "an inherited number", "Probe.Base<Probe.Box<object>>.Made")]
-    [InlineData("a view", "its parameter", "Probe.Base<dynamic>.Made")]
-    [InlineData("a view", "nothing", "Probe.Base<dynamic>.Made")]
-    [InlineData("unknown", "a number", "Probe.Base<object>.Made")]
-    [InlineData("a number", "a number", "Probe.Base<int>.Made")]
-    public void AStaticIsReadFromTheClassOfItsOwnClosing(string argument, string kept, string read)
+    [InlineData("a static", "a derived class", true)]
+    [InlineData("a static", "unknown", true)]
+    [InlineData("a static", "a method's parameter", true)]
+    [InlineData("a static", "a number", false)]
+    [InlineData("a static", "nothing", false)]
+    [InlineData("a static of its parameter", "a derived class", true)]
+    [InlineData("a field", "a derived class", false)]
+    [InlineData("a field", "unknown", false)]
+    public void AClassIsCopiedWhereAnotherClosingCouldShareItsStatics(string kept, string other, bool copied)
     {
-        var holder = kept == "an inherited number" ? Generic("Root<>") : parent;
-        parent.BaseType = ReferenceEquals(holder, parent) ? null : slots.Closed(holder, parent.TypeParametersList[0]);
-        if(kept != "nothing")
-        {
-            _ = Keep(holder, kept == "its parameter" ? holder.TypeParametersList[0] : slots.Int);
-        }
-
-        var closed = argument switch { "a view" => view, "unknown" => UnknownType.Instance, _ => slots.Int };
-        var named = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(parent, closed));
-
-        Assert.Equal(read, Emitted(new MemberAccessExpression(HandBuiltModel.Node(), named, "Made", slots.Int)));
-    }
-
-    [Fact]
-    public void ABareStaticIsReadFromTheClassItsTypeDerivesFrom()
-    {
-        var made = Keep(parent, slots.Int);
-        using var holding = FieldReceiver.Holding(Derived(parent), "Probe.HBase", []);
-
-        Assert.Equal("Probe.Base<Probe.Box<object>>.Made", Emitted(new FieldReferenceExpression(HandBuiltModel.Node(), made)));
-    }
-
-    [Theory]
-    [InlineData("its parameter", true, true)]
-    [InlineData("its parameter", false, false)]
-    [InlineData("a method taking its parameter", true, true)]
-    [InlineData("a method reading its parameter's default", true, true)]
-    [InlineData("a number", true, false)]
-    [InlineData("nothing", true, false)]
-    public void AClassWhoseStaticsMentionItsParameterIsCopiedForAnotherClosing(string kept, bool derived, bool copied)
-    {
-        var element = parent.TypeParametersList[0];
-        _ = kept == "nothing" ? null : Keep(parent, kept == "its parameter" ? element : slots.Int);
-        if(kept.StartsWith("a method", StringComparison.Ordinal))
-        {
-            var takes = kept == "a method taking its parameter";
-            parent.MethodsList.Add(new Method("Up", slots.Int, takes ? [new Parameter("k", element)] : [], Static)
-            {
-                DeclaringType = parent,
-                Body = takes ? null : HandBuiltModel.Block(HandBuiltRefinements.Evaluate(new DefaultExpression(HandBuiltModel.Node(), element))),
-            });
-        }
-
-        _ = derived ? Derived(parent) : null;
+        _ = Keep(parent, kept == "a static of its parameter" ? parent.TypeParametersList[0] : slots.Int, kept == "a field" ? default : Static);
         _ = slots.Closed(parent, view);
+        _ = other switch
+        {
+            "a derived class" => Derived(parent),
+            "unknown" => slots.Closed(parent, UnknownType.Instance),
+            "a method's parameter" => slots.Closed(parent, Inferring(HandBuiltModel.Class("Tool")).TypeParametersList[0]),
+            "a number" => slots.Closed(parent, slots.Int),
+            _ => default(IMistType),
+        };
 
         Assert.Equal(copied, Copied(parent));
     }
 
-    private static Field Keep(ClassType owner, IMistType type)
+    [Fact]
+    public void AClassStaysGenericWithItsStaticsWhereACopyCannotStandInForIt()
     {
-        var field = new Field("Made", type, default, Static) { DeclaringType = owner };
+        _ = Keep(parent, slots.Int, Static);
+        Hold("an extension over it", Derived(parent));
+
+        Assert.False(Copied(parent));
+    }
+
+    [Fact]
+    public void AClassIsCopiedWithTheBaseThatKeepsItsStatics()
+    {
+        var shop = Generic("Shop<>", parent);
+        _ = Keep(parent, slots.Int, Static);
+        _ = slots.Closed(shop, view);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.Specializes(parent));
+        Assert.True(UnionSpecialization.Specializes(shop));
+    }
+
+    [Fact]
+    public void AStructIsCopiedWhereAnotherClosingSharesItsStatics()
+    {
+        var cell = GenericStruct();
+        unit.Types.Add(cell);
+        _ = slots.Refinements.Built.Model.RegisterType(cell);
+        _ = Keep(cell, slots.Int, Static);
+        _ = slots.Closed(cell, view);
+        _ = slots.Closed(cell, UnknownType.Instance);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.Specializes(cell));
+    }
+
+    [Fact]
+    public void AMethodReachingTheStaticsThroughItsOwnParameterIsCopiedWithTheClass()
+    {
+        var tool = HandBuiltModel.Class("Tool");
+        unit.Types.Add(tool);
+        _ = slots.Refinements.Built.Model.RegisterType(tool);
+        var bump = Inferring(tool);
+        tool.MethodsList.Add(bump);
+        _ = Keep(parent, slots.Int, Static);
+        _ = slots.Closed(parent, bump.TypeParametersList[0]);
+        slots.Refinements.Built.Model.GenericCalls.Record(bump, [view]);
+        _ = slots.Closed(parent, view);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.Specializes(bump));
+        Assert.Same(view, Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(bump))));
+    }
+
+    [Theory]
+    [InlineData("a copied class", "Probe.Base__Probe_Box_unknown_.Made", "Probe.Base__Probe_Box_unknown_.Made")]
+    [InlineData("a class kept generic", "dynamic.Made", "Probe.Base<dynamic>.Made")]
+    public void AnInheritedStaticIsNamedThroughTheCopyItsQualifiedNameReaches(string owner, string bare, string qualified)
+    {
+        var made = Keep(parent, slots.Int, Static);
+        var derived = Derived(parent);
+        if(owner == "a class kept generic")
+        {
+            Hold("an extension over it", derived);
+        }
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        using var holding = FieldReceiver.Holding(derived, "Probe.HBase", []);
+
+        Assert.Equal(bare, Emitted(new FieldReferenceExpression(HandBuiltModel.Node(), made)));
+        Assert.Equal(qualified, Emitted(Read(new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(parent, view)), made)));
+    }
+
+    private static Field Keep(ConcreteType owner, IMistType type, MemberModifiers modifiers)
+    {
+        var field = new Field("Made", type, default, modifiers) { DeclaringType = owner };
         owner.FieldsList.Add(field);
         return field;
     }

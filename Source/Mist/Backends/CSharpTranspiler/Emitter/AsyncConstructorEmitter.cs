@@ -42,6 +42,11 @@ internal static class AsyncConstructorEmitter
         var hidden = string.Concat(SlotRoutes.HiddenParameters(routed).Select(parameter => $", {parameter}"));
         var handed = string.Concat(SlotRoutes.HiddenNames(routed).Select(slot => $", {slot}"));
         var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.BaseSlotValues(owner.BaseType, diagnostics) : [];
+        if(!asyncChain && owner is ClassType { BaseType: { } baseType } && ProgramModel.Construction.Defaultability.DeclarationOf(baseType) is { } declaration)
+        {
+            inheritedSlots = [.. inheritedSlots, .. DefaultWitnesses.ConstructionArguments(declaration, baseType, forBase: true) ?? []];
+        }
+
         var allocationChain = asyncChain && constructor.ChainKind != ConstructorChainKind.This
             ? $" : base({string.Join(", ", inheritedSlots.Prepend($"default(__Allocation_{AsyncConstruction.Suffix(chained!)})"))})"
             : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}){handed})"
@@ -64,7 +69,7 @@ internal static class AsyncConstructorEmitter
         var accepted = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters));
         var allocation = $"new {type}(default({marker}){handed})";
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
-        var accessibility = MemberModifierEmitter.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
+        var accessibility = MemberAccessibility.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor), owner, constructor);
         var owed = owner.BaseType is not null || ChainGuards.InitializersMayThrow(owner) ? ChainOperands.OwedAtEntry(constructor).ToList() : [];
         if(AsyncStructReceiver.NeedsCell(constructor))
         {

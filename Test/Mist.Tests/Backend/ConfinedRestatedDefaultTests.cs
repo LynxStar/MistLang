@@ -72,9 +72,11 @@ public sealed class ConfinedRestatedDefaultTests
     /// <c>Outer</c> derives from the .NET class that nests the protected <c>Descriptor</c>, which nothing here can widen.
     /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ACallOutsideTheConformerNamesARelayWhereTheCopyIsPrivate(bool isStruct)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ACallOutsideTheConformerNamesARelayWhereTheMemberIsPrivate(bool isStruct, bool isQualified)
     {
         var built = new HandBuiltModel();
         var self = built.Model.AddSelfAssembly("probe");
@@ -94,8 +96,14 @@ public sealed class ConfinedRestatedDefaultTests
         var outer = register(new ClassType("Outer", "Probe", new Scope(null), null, null) { BaseType = converter });
         ConcreteType conformer = isStruct ? register(new StructType("One", "Probe", new Scope(outer.Scope), outer, null))
             : register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null));
-        conformer.BaseAbstractTypes.Add(new ConstructedType(sink, [descriptor]));
+        var closing = new ConstructedType(sink, [descriptor]);
+        conformer.BaseAbstractTypes.Add(closing);
         outer.NestedTypes.Add(conformer);
+        if(isQualified)
+        {
+            conformer.MethodsList.AddRange([qualify("Observe", integer), qualify("Pass", descriptor)]);
+        }
+
         call(outer, "Outside");
         call(conformer, "Inside");
         var unit = new CompilationUnit { SourcePath = "outer.mist" };
@@ -109,17 +117,19 @@ public sealed class ConfinedRestatedDefaultTests
 
         var code = writer.ToString();
         var lines = code.Split('\n').Select(line => line.Trim()).ToList();
-        Assert.Contains("private int Observe(Clr.Converter.Descriptor item)", lines);
-        _ = Assert.Single(lines, line => line.StartsWith("internal int __Observe_confined", StringComparison.Ordinal)
-            && line.EndsWith("<\u01C0Input0>(\u01C0Input0 item) => this.Observe((Clr.Converter.Descriptor)(object)item!);", StringComparison.Ordinal));
-        _ = Assert.Single(lines, line => line.StartsWith("internal \u01C0Result __Pass_confined", StringComparison.Ordinal)
-            && line.EndsWith("<\u01C0Input0, \u01C0Result>(\u01C0Input0 item) => (\u01C0Result)(object)this.Pass((Clr.Converter.Descriptor)(object)item!)!;", StringComparison.Ordinal));
-        _ = Assert.Single(lines, line => line.StartsWith("return one.__Observe_confined", StringComparison.Ordinal)
+        var (observing, passing) = isQualified ? ("__Observe_One0", "__Pass_One1") : ("Observe", "Pass");
+        var (observed, passed) = isQualified ? ($"{observing}_confined", $"{passing}_confined") : ("__Observe_confined", "__Pass_confined");
+        Assert.Contains($"private {(isStruct && isQualified ? "readonly " : "")}int {observing}(Clr.Converter.Descriptor item)", lines);
+        _ = Assert.Single(lines, line => line.StartsWith($"internal int {observed}", StringComparison.Ordinal)
+            && line.EndsWith($"<\u01C0Input0>(\u01C0Input0 item) => this.{observing}((Clr.Converter.Descriptor)(object)item!);", StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.StartsWith($"internal \u01C0Result {passed}", StringComparison.Ordinal)
+            && line.EndsWith($"<\u01C0Input0, \u01C0Result>(\u01C0Input0 item) => (\u01C0Result)(object)this.{passing}((Clr.Converter.Descriptor)(object)item!)!;", StringComparison.Ordinal));
+        _ = Assert.Single(lines, line => line.StartsWith($"return one.{observed}", StringComparison.Ordinal)
             && line.EndsWith("<Clr.Converter.Descriptor>(item);", StringComparison.Ordinal));
-        _ = Assert.Single(lines, line => line.StartsWith("return one.__Pass_confined", StringComparison.Ordinal)
+        _ = Assert.Single(lines, line => line.StartsWith($"return one.{passed}", StringComparison.Ordinal)
             && line.EndsWith("<Clr.Converter.Descriptor, Clr.Converter.Descriptor>(item);", StringComparison.Ordinal));
-        Assert.Single(lines, "return one.Observe(item);");
-        Assert.Single(lines, "return one.Pass(item);");
+        Assert.Single(lines, $"return one.{observing}(item);");
+        Assert.Single(lines, $"return one.{passing}(item);");
 
         T register<T>(T type) where T : MemberType
         {
@@ -140,6 +150,16 @@ public sealed class ConfinedRestatedDefaultTests
             return method;
         }
 
+        Method qualify(string name, IMistType returns)
+        {
+            return new Method(name, returns, [new Parameter("item", descriptor)], Modifiers(Accessibility.Private))
+            {
+                DeclaringType = conformer,
+                ImplementedClosing = closing,
+                Body = DeclarationFragments.Returning(new DefaultExpression(HandBuiltModel.Node(), returns)),
+            };
+        }
+
         void call(ConcreteType from, string name)
         {
             foreach(var (called, returns) in new[] { (observe, (IMistType)integer), (pass, descriptor) })
@@ -154,6 +174,75 @@ public sealed class ConfinedRestatedDefaultTests
                     Body = DeclarationFragments.Returning(call),
                 });
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AMemberThatPassesARefStructIsWrittenWithoutARelay(bool isResult, bool isQualified)
+    {
+        var built = new HandBuiltModel();
+        var self = built.Model.AddSelfAssembly("probe");
+        var integer = built.Type("Int32");
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient, Modifiers = Modifiers(Accessibility.Public) };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        var window = register(new StructType("Window<>", "Probe", new Scope(null), null, null));
+        window.Modifiers = window.Modifiers with { IsRef = true };
+        window.TypeParametersList.Add(new TypeParameter("T", 0, window.Scope, window));
+        var sink = register(new AbstractType("ISink<>", "Probe", new Scope(null), null, null));
+        var parameter = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(parameter);
+        sink.MethodsList.Add(pass(sink, parameter, Accessibility.Public));
+        var outer = register(new ClassType("Outer", "Probe", new Scope(null), null, null) { BaseType = converter });
+        var conformer = register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null));
+        var closing = new ConstructedType(sink, [descriptor]);
+        conformer.BaseAbstractTypes.Add(closing);
+        outer.NestedTypes.Add(conformer);
+        if(isQualified)
+        {
+            conformer.MethodsList.Add(pass(conformer, descriptor, Accessibility.Private, closing));
+        }
+
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.AddRange([window, sink, outer]);
+        self.CompilationUnits.Add(unit);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.EmitTypeBody(outer, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        var code = writer.ToString();
+        var (returned, taken) = isResult ? ("Probe.Window<Clr.Converter.Descriptor>", "int") : ("int", "Probe.Window<Clr.Converter.Descriptor>");
+        Assert.Contains($"private {returned} {(isQualified ? "__Pass_One0" : "Pass")}({taken} item)", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_confined", code, StringComparison.Ordinal);
+
+        T register<T>(T type) where T : MemberType
+        {
+            type.Assembly = self;
+            type.Modifiers = Modifiers(Accessibility.Public);
+            _ = built.Model.RegisterType(type);
+            return type;
+        }
+
+        Method pass(MemberType declaring, IMistType element, Accessibility access, IMistType? answered = null)
+        {
+            var held = new ConstructedType(window, [element]);
+            IMistType returns = isResult ? held : integer;
+            return new Method("Pass", returns, [new Parameter("item", isResult ? integer : held)], Modifiers(access))
+            {
+                DeclaringType = declaring,
+                ImplementedClosing = answered,
+                Body = DeclarationFragments.Returning(new DefaultExpression(HandBuiltModel.Node(), returns)),
+            };
         }
     }
 

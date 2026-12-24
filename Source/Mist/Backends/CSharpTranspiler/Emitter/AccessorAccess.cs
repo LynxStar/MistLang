@@ -36,19 +36,25 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
     {
         if((getter ?? setter) is not { } first || (setter ?? getter) is not { } second)
         {
-            return new AccessorAccess(Spelled(UnionSpecialization.StorageAccessibility(member, MemberAccessibility.Of(declared, declaring, member))), "", "");
+            return new AccessorAccess(MemberAccessibility.Spell(UnionSpecialization.StorageAccessibility(member, MemberAccessibility.Of(declared, declaring, member)), declaring, member), "", "");
         }
 
         var (read, write) = (reached(first), reached(second));
 
         if(Declarations.IsAtLeast(read, write))
         {
-            return new AccessorAccess(Spelled(read), "", read == write ? "" : Spelled(write));
+            return paired(read, "", read == write ? "" : Spelled(write));
         }
 
         return Declarations.IsAtLeast(write, read)
-            ? new AccessorAccess(Spelled(write), Spelled(read), "")
+            ? paired(write, Spelled(read), "")
             : new AccessorAccess("protected internal ", read == Accessibility.Internal ? "internal " : "", write == Accessibility.Internal ? "internal " : "");
+
+        AccessorAccess paired(Accessibility widest, string getting, string setting)
+        {
+            var spelled = MemberAccessibility.Spell(widest, declaring, member);
+            return spelled == Spelled(Accessibility.Private) ? new AccessorAccess(spelled, "", "") : new AccessorAccess(spelled, getting, setting);
+        }
 
         Accessibility reached(PropertyAccessor accessor)
         {

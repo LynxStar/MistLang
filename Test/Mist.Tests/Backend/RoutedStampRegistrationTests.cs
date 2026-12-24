@@ -151,7 +151,7 @@ public sealed class RoutedStampRegistrationTests
         ClosingWitnesses.Emit(closings);
         ClosingWitnesses.Reset();
 
-        Assert.Contains("return stamp == null ? Declared == null ? default(T) : Declared(Values) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
+        Assert.Contains("return Declared != null ? Declared(Values) : stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
         Assert.Contains("return stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
     }
 
@@ -180,6 +180,23 @@ public sealed class RoutedStampRegistrationTests
 
         Assert.Contains(", MistDefault<T>.Value, ", StructStamp.Of(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
         Assert.Contains(", default(T), ", StructStamp.ForStaticStorage(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessDeclaresTheDefaultItsStampLeavesOutForStaticStorage()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var closed = slots.Closed(NestedTop(), t);
+        var name = TypeNameEmitter.Emit(closed);
+
+        var witness = BodyEmitter.Witness(closed, null);
+
+        Assert.Contains($"static __s => {name}.__FromParts(((int)__s[0]), default(int), default(T), ", witness, StringComparison.Ordinal);
+        Assert.EndsWith($"{{ Declared = __s => {name}.__CreateDefault(((int)__s[0]), () => MistDefault<T>.Value) }}", witness, StringComparison.Ordinal);
+        Assert.DoesNotContain("Declared", BodyEmitter.Witness(slots.Closed(NestedTop(), Number()), null), StringComparison.Ordinal);
     }
 
     [Fact]

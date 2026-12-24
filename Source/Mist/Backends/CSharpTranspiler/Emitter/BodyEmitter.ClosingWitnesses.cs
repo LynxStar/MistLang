@@ -50,9 +50,9 @@ internal static partial class BodyEmitter
         }
 
         using var holding = SlotReach.OfStructWitness(closed, EnclosingType ?? FieldReceiver.Emitting, out var held);
-        var (answers, stamps) = WitnessAnswers(closed, layout, diagnostics);
+        var (answers, declares) = WitnessAnswers(closed, layout, diagnostics);
         var created = $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", WitnessValues(layout, diagnostics, read))}], {answers})";
-        created += !stamps && WitnessDefault(closed, layout, diagnostics) is { } declared ? ClosingWitnesses.Declaring($"__s => {declared}") : "";
+        created += declares && WitnessDefault(closed, layout, diagnostics) is { } declared ? ClosingWitnesses.Declaring($"__s => {declared}") : "";
         using(var key = SlotReach.OfKey(layout.Parts.Select(part => part.Spread).OfType<TypeParameter>()))
         {
             if(key is not null && WitnessAnswers(closed, layout, diagnostics).Text is var keyed && keyed != answers)
@@ -71,15 +71,15 @@ internal static partial class BodyEmitter
             : $"..{SlotReach.Read(part.Spread!)}.Values");
     }
 
-    private static (string Text, bool Stamps) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
+    private static (string Text, bool Declares) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
         var test = WitnessTest(closed, "__v", new WitnessCursor());
-        var stamp = WitnessStamp(closed, layout, diagnostics);
+        var stamp = WitnessStamp(closed, layout, diagnostics, out var omitsDefault);
         var modifier = LambdaModifier(layout, test);
 
         var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
             ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
-        return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is not null);
+        return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is null || omitsDefault);
     }
 
     internal static string? ValuelessWitness(UnionType union)
@@ -485,13 +485,16 @@ internal static partial class BodyEmitter
         return reads;
     }
 
-    private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
+    private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics, out bool omitsDefault)
     {
-        return StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        var omits = false;
+        var written = StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
         {
-            var stamp = StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out _);
+            var stamp = StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out omits);
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
         });
+        omitsDefault = omits;
+        return written;
     }
 
     private static string? WitnessDefault(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)

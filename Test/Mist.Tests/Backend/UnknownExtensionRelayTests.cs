@@ -5,6 +5,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -133,6 +134,74 @@ public sealed class UnknownExtensionRelayTests
         Assert.Equal(2, calls.Select(call => UnknownLocationRelays.Of(call)?.Name).OfType<string>().Distinct().Count());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AClassTheCarrierCannotNameHoldsTheRelayItself(bool copied)
+    {
+        var view = HeldByTheClass(copied);
+        var method = Declare("With");
+        var written = new TypeParameter("V", 0, block.Scope, null) { DeclaringMethod = method };
+        method.TypeParametersList.Add(written);
+        var call = Call(method, null, view, [shape.Text]);
+        using var copies = UnionSpecialization.Enter(shape.Fragment.Built.Model, new DiagnosticBag());
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        const string stated = "System.Runtime.CompilerServices.StrongBox";
+        Assert.Equal(copied, UnionSpecialization.Specializes(box));
+        Assert.NotNull(name);
+        Assert.Equal($"view.{name}(default({stated}<{TypeNameEmitter.Emit(shape.Text)}>)!)", Render(call));
+        Assert.Empty(Emit());
+        Assert.Equal($"internal {Integer} {name}<__viewedλV>({stated}<__viewedλV> __statedλV) => Probe.BoxExtensions.With<{(copied ? Integer : "V")}, __viewedλV>(this);",
+            EmitIn(box, copied ? shape.Interner.GetOrCreateConstructedType(box, [shape.Integer]) : null));
+    }
+
+    [Fact]
+    public void AClassThatHoldsTheRelayReadsItsOwnWitness()
+    {
+        var call = Call(Declare("Two"), receiver: HeldByTheClass(copied: false));
+        using var witnesses = ClosingWitnesses.Enter([element, box.TypeParametersList[0]]);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.EndsWith("=> Probe.BoxExtensions.Two<V>(this, this.__closing_V);", EmitIn(box, instance: null), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnObjectThatClosesTheAbstractAgainRunsTheRelayOfTheViewedClass(bool copied)
+    {
+        var view = HeldByTheClass(copied);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = view;
+        derived.BaseAbstractTypes.Add(shape.OfText);
+        _ = shape.Fragment.Built.Model.RegisterType(derived);
+        var call = Call(Declare("Two"), receiver: view);
+        using var copies = UnionSpecialization.Enter(shape.Fragment.Built.Model, new DiagnosticBag());
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Same(box, UnknownLocationRelays.Of(call)?.Owner);
+        Assert.DoesNotContain(shape.Contract.Name, EmitIn(box, copied ? view : null), StringComparison.Ordinal);
+        Assert.Empty(EmitIn(derived, instance: null));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADotNetClassTheCarrierCannotNameIsReadThroughTheAbstractOnlyWhereNothingDerivesFromIt(bool isSealed)
+    {
+        var view = HeldByTheClass(copied: false);
+        box.Assembly = new MistAssembly("System.Runtime", MistAssemblyKind.Ambient);
+        box.Modifiers = box.Modifiers with { IsSealed = isSealed };
+        var call = Call(Declare("Two"), receiver: view);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Equal(isSealed ? $"internal static {Integer} {UnknownLocationRelays.Of(call)?.Name}<T>({TypeNameEmitter.Emit(block.ResolvedReceiverType!)} self) => Two<T>(self);" : "", Emit());
+        Assert.Empty(EmitIn(box, instance: null));
+    }
+
     [Fact]
     public void AKnownClosingKeepsTheCallAsItIs()
     {
@@ -165,6 +234,31 @@ public sealed class UnknownExtensionRelayTests
         ExtensionBlockEmitter.Emit(block, writer, new DiagnosticBag(), ref emitted);
 
         Assert.Contains("Two(dynamic self)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private ConstructedType HeldByTheClass(bool copied)
+    {
+        var (own, built) = (box.TypeParametersList[0], shape.Fragment.Built);
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.Modifiers = box.Modifiers with { Accessibility = copied ? Accessibility.Public : Accessibility.Private };
+        box.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [own]));
+        block.ResolvedReceiverType = new ConstructedType(shape.Contract, [element]);
+        _ = built.Model.RegisterType(box);
+        if(copied)
+        {
+            _ = built.Interner.GetOrCreateUnionType([own, shape.Text]);
+            _ = built.Interner.GetOrCreateConstructedType(box, [shape.Integer]);
+        }
+
+        return built.Interner.GetOrCreateConstructedType(box, [UnknownType.Instance]);
+    }
+
+    private static string EmitIn(ClassType type, ConstructedType? instance)
+    {
+        var (writer, emitted) = (new CSharpWriter(), false);
+        using var specializing = instance is null ? null : TypeEmitter.Specializing(instance);
+        UnknownLocationRelays.Emit(type, writer, new DiagnosticBag(), ref emitted);
+        return writer.ToString().Trim();
     }
 
     private string Integer => TypeNameEmitter.Emit(shape.Integer);
@@ -200,7 +294,7 @@ public sealed class UnknownExtensionRelayTests
     {
         var method = ExtensionSpecialization.Close(declared, block, [closed ?? UnknownType.Instance], shape.Fragment.Built.Interner);
         var access = new MemberAccessExpression(HandBuiltModel.Node(), Local("view", receiver ?? new ConstructedType(box, [closed ?? UnknownType.Instance])), method.Name,
-            shape.Integer, written, isConditional: receiver is not null);
+            shape.Integer, written, isConditional: receiver is UnionType);
         return new InvocationExpression(HandBuiltModel.Node(), access, arguments, shape.Integer, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
     }
 

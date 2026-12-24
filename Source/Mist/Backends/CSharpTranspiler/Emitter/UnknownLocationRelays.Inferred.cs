@@ -51,11 +51,13 @@ internal static partial class UnknownLocationRelays
             .Where(each => each.Collected is not null || TypeParameterOccurrences.In(each.parameter.Type).Any(opened.Contains))
             .Select(each => new LentParameter(each.parameter, viewedBy.Apply(each.Collected ?? each.parameter.Type, interner: null), each.Collected is not null))
             .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing: null)).ToList();
-        return new UnknownLocationRelay(method.DeclaringType as ConcreteType, method, Closing: null, lent, UnknownReturn.Declared, "")
+        var isNamed = behind is not null && IsNamedByCarrier(behind.Definition);
+        var holder = isNamed ? null : SourceClass(behind);
+        return new UnknownLocationRelay(holder ?? method.DeclaringType as ConcreteType, method, Closing: null, lent, UnknownReturn.Declared, "")
         {
             Stated = [.. declared.Where(parameter => !opened.Contains(parameter))],
             Opened = opened,
-            Behind = behind,
+            Behind = isNamed || holder is not null ? behind : null,
         };
     }
 
@@ -69,7 +71,7 @@ internal static partial class UnknownLocationRelays
     {
         using var declared = DependentCarrierNames.RenamingParameters(new Dictionary<TypeParameter, string>());
         return Holders(relay, parameter).Where(holder => holder.IsDirect && ClosingWitnesses.IsWitnessed(holder.Stored) && !relay.Lent.Any(lent => lent.Parameter.Name == holder.Name))
-            .Select(holder => $"{IdentifierSpelling.Of(holder.Name)}.{SlotRoutes.Hidden(holder.Stored)}").FirstOrDefault();
+            .Select(holder => $"{(relay.ExtendsOwner && holder.Name == relay.Block!.ReceiverParameterName ? "this" : IdentifierSpelling.Of(holder.Name))}.{SlotRoutes.Hidden(holder.Stored)}").FirstOrDefault();
     }
 
     internal static IEnumerable<string> Hidden(UnknownLocationRelay relay)
@@ -127,7 +129,9 @@ internal static partial class UnknownLocationRelays
 
     /// <summary>
     /// An object may close an abstract the view's class closes a second time, and then C# infers nothing from the abstract. The relay
-    /// takes the class instead, which every object closes once, and reads the abstract's closing in the class's own parameters.
+    /// takes the class instead, which every object closes once, and reads the abstract's closing in the class's own parameters. A class
+    /// the extension's carrier cannot name, being private or copied per closing, holds the relay itself. A sealed class of .NET can hold
+    /// none, and the abstract serves there because nothing derives from it.
     /// </summary>
     private static ViewedClass? ClosingAbstract(IMistType extended, InvocationExpression call, ExtensionBlock block)
     {
@@ -135,7 +139,7 @@ internal static partial class UnknownLocationRelays
             || contract.TypeParametersList.Exists(parameter => parameter.ClrDeclaresOut || parameter.ClrDeclaresIn)
             || DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type) is not ConstructedType { Definition: ClassType viewed }
             || QualifiedAnswers.Reached(viewed).Where(each => ReferenceEquals(each.Abstract, contract)).ToList() is not [{ Closing: ConstructedType reached }]
-            || !IsNamedByCarrier(viewed))
+            || !(viewed.Assembly.HasMistSource || viewed.Modifiers.IsSealed || IsNamedByCarrier(viewed)))
         {
             return null;
         }
@@ -149,6 +153,11 @@ internal static partial class UnknownLocationRelays
 
         var closing = TypeSubstitution.ForParameters(parameters, places.ConvertAll(place => reached.TypeArguments[place]));
         return ContextKeys.Same(closing.Apply(closed, interner: null), reached) ? new ViewedClass(viewed, closing) : null;
+    }
+
+    private static ClassType? SourceClass(ViewedClass? behind)
+    {
+        return behind?.Definition is { Assembly.HasMistSource: true } viewed ? viewed : null;
     }
 
     private static bool IsNamedByCarrier(ClassType viewed)

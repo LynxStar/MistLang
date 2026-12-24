@@ -153,17 +153,19 @@ internal static class UnknownClosingRelays
     internal static void EmitInferred(UnknownLocationRelay relay, IReadOnlyList<TypeParameter> stated, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (method, member) = (relay.Method, OverloadNames.Spelled(relay.Method));
-        using var renamed = relay.Behind is null ? null : DependentCarrierNames.RenamingParameters(relay.Behind.Definition.TypeParametersList.ToDictionary(parameter => parameter,
-            parameter => IdentifierSpelling.Generated("__viewed", parameter.Name)));
+        using var renamed = relay.Behind is null ? null : DependentCarrierNames.RenamingParameters((relay.ExtendsOwner ? method.TypeParametersList : relay.Behind.Definition.TypeParametersList)
+            .ToDictionary(parameter => parameter, parameter => IdentifierSpelling.Generated("__viewed", parameter.Name)));
         using var closed = relay.Behind is null ? null : TypeNameEmitter.Substituting(relay.Behind.Closing);
-        EmitRelay(method, relay.Name, method.Modifiers.IsStatic || relay.Block is not null ? member : $"this.{member}", relay.Lent, relay.Returned, writer, diagnostics, stated, inferred: relay);
+        var target = relay.ExtendsOwner ? $"{ExtensionCalls.Carrier(method)}.{member}" : method.Modifiers.IsStatic || relay.Block is not null ? member : $"this.{member}";
+        EmitRelay(method, relay.Name, target, relay.Lent, relay.Returned, writer, diagnostics, stated, inferred: relay);
     }
 
     private static void EmitRelay(
         Method method, string name, string target, IReadOnlyList<LentParameter> entering, UnknownReturn returned, CSharpWriter writer, DiagnosticBag diagnostics,
         IReadOnlyList<TypeParameter>? stated = null, string? construction = null, UnknownLocationRelay? inferred = null)
     {
-        var (block, extended) = (inferred?.Block, ExtensionBlockEmitter.Receiver(inferred?.Block, method, inferred?.Behind?.Definition));
+        var (block, isOwned) = (inferred?.Block, inferred?.ExtendsOwner == true);
+        var extended = isOwned ? null : ExtensionBlockEmitter.Receiver(block, method, inferred?.Behind?.Definition);
         var access = block is not null ? Accessibility.Internal : stated is not null ? method.Modifiers.Accessibility
             : construction is null && MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
         var lent = entering.ToDictionary(each => each.Parameter);
@@ -176,7 +178,7 @@ internal static class UnknownClosingRelays
         {
             Hidden = [.. inferred?.Opened.Select(SlotRoutes.Hidden) ?? []],
         };
-        var enclosing = inferred?.Behind?.Definition.TypeParametersList ?? block?.TypeParametersList ?? [];
+        var enclosing = isOwned ? [] : inferred?.Behind?.Definition.TypeParametersList ?? block?.TypeParametersList ?? [];
         var leading = construction is not null ? $"{ConstructionLowering.Runtime()}.Call {construction}"
             : string.Join(", ", SlotRoutes.Carried([.. (block?.TypeParametersList ?? []).Where(parameter => !inferred!.Opened.Contains(parameter))])
                 .Select(parameter => $"{(parameter.IsDependent ? SlotRoutes.Keyword(parameter) : ClosingWitnesses.Of(TypeNameEmitter.Emit(parameter)))} {SlotRoutes.Hidden(parameter)}")
@@ -191,13 +193,13 @@ internal static class UnknownClosingRelays
             return construction is not null && ConstructionLowering.RefParameter(parameter) is { } state
                 ? $"{spelled ?? MethodEmitter.ForwardArgument(method, parameter, null, method.ParametersList.IndexOf(parameter))}, ref {state}" : spelled;
         });
-        forwarded = inferred is not null ? string.Join(", ", UnknownLocationRelays.Hidden(inferred).Prepend(extended?.Forwarded).Append(forwarded).Where(part => part is { Length: > 0 }))
+        forwarded = inferred is not null ? string.Join(", ", UnknownLocationRelays.Hidden(inferred).Prepend(isOwned ? "this" : extended?.Forwarded).Append(forwarded).Where(part => part is { Length: > 0 }))
             : construction is null ? forwarded : $"{construction}, {forwarded}";
         var asynchronous = AsyncPromotion.EmitsAsync(method) && entering.Any(each => each.Parameter.Modifier.IsRef);
         var located = entering.Select(each => each.Parameter).Where(parameter => parameter.Modifier.IsRef && (asynchronous || !BorrowedCarrier.IsReadonly(parameter))).ToList();
         var copied = entering.Where(each => !asynchronous && BorrowedCarrier.IsReadonly(each.Parameter) && IsConverted(each)).ToList();
-        var declaration = $"{MemberModifierEmitter.Spell(access)}{(method.Modifiers.IsStatic || block is not null ? "static " : "")}{(asynchronous ? "async " : "")}{signature}{constraints}";
-        var closed = enclosing.Count == 0 ? MethodEmitter.ForwardingTypeArguments(method) : $"<{string.Join(", ", inferred!.Block!.TypeParametersList.Concat(method.TypeParametersList).Select(TypeNameEmitter.Emit))}>";
+        var declaration = $"{MemberModifierEmitter.Spell(access)}{(method.Modifiers.IsStatic || (block is not null && !isOwned) ? "static " : "")}{(asynchronous ? "async " : "")}{signature}{constraints}";
+        var closed = block is not { TypeParametersList.Count: > 0 } ? MethodEmitter.ForwardingTypeArguments(method) : $"<{string.Join(", ", block.TypeParametersList.Concat(method.TypeParametersList).Select(TypeNameEmitter.Emit))}>";
         var member = $"{target}{closed}({forwarded}){(GenericReadonlyLoan.ReturnsLoan(method) ? ".Value" : "")}";
         var call = $"{reference}{UnknownReturns.Answer(returned, method.ReturnType, member)};";
         if(located.Count == 0 && copied.Count == 0)

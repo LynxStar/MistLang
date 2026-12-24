@@ -23,6 +23,8 @@ internal sealed record UnknownLocationRelay(ConcreteType? Owner, Method Method, 
 
     public ExtensionBlock? Block => Method.DeclaringBlock;
 
+    public bool ExtendsOwner => Owner is not null && Block is not null;
+
     public bool Lends(Parameter parameter)
     {
         return Lent.Any(each => ReferenceEquals(each.Parameter, parameter));
@@ -106,7 +108,7 @@ internal static partial class UnknownLocationRelays
     public static void Emit(ExtensionBlock block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var anyEmitted = true;
-        foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Block, block)) ?? [])
+        foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Block, block) && !each.ExtendsOwner) ?? [])
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
             UnknownClosingRelays.EmitInferred(relay, relay.Stated!, writer, diagnostics);

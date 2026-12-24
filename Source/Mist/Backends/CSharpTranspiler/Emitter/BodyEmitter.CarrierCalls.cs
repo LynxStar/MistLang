@@ -36,10 +36,16 @@ internal static partial class BodyEmitter
         var declaredName = call.Method!.Name;
         var relay = UnknownLocationRelays.Of(call);
         var stated = UnknownLocationRelays.StatedArguments(relay, call);
-        writer.Append(relay is not null ? $"{carrier}.{relay.Name}({stated}"
+        var takesReceiver = !call.Method.Modifiers.IsStatic && relay?.ExtendsOwner != true;
+        if(relay?.ExtendsOwner == true)
+        {
+            EmitSubExpression(callee.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        writer.Append(relay is not null ? $"{(relay.ExtendsOwner ? "" : carrier)}.{relay.Name}({stated}"
             : $"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
-        writer.Append(stated is null || call.Method.Modifiers.IsStatic ? "" : ", ");
-        if(!call.Method.Modifiers.IsStatic)
+        writer.Append(stated is null || !takesReceiver ? "" : ", ");
+        if(takesReceiver)
         {
             if(StructReceivers.ByLocation(call.Method))
             {
@@ -56,7 +62,7 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(call, writer, diagnostics, afterReceiver: stated is not null || !call.Method.Modifiers.IsStatic, callee.Receiver.Type, call.Parameters);
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: stated is not null || takesReceiver, callee.Receiver.Type, call.Parameters);
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method, relay: relay, receiver: relay is null ? null : callee.Receiver);
         writer.Append(")");
     }

@@ -397,6 +397,43 @@ public sealed class ClosingWitnessEmissionTests
         Assert.Equal($"{holder}.__StaticsOf({witness}).hits", Emit(new MemberAccessExpression(HandBuiltModel.Node(), receiver, "hits", slots.Int, member: new FieldResult(hits, named, []))));
     }
 
+    [Theory]
+    [InlineData(false, "a class of its parameter", "unknown", "Probe.Box<object>")]
+    [InlineData(false, "a class of its parameter", "a view", "Probe.Box<object>")]
+    [InlineData(false, "a class of its parameter", "a function giving a view", "Probe.Box<System.Func<object>>")]
+    [InlineData(false, "a class of its parameter", "an optional view", "Probe.Box<object?>")]
+    [InlineData(false, "its parameter", "a view", "object")]
+    [InlineData(false, "a pair of its parameter and a view", "a view", "(object, Probe.Box<object>)")]
+    [InlineData(true, "a class of its parameter", "unknown", "Probe.Box<object>")]
+    [InlineData(true, "its parameter", "a view", "object")]
+    [InlineData(true, "a pair of its parameter and a view", "a view", "(object, object)")]
+    public void AStaticReachedThroughAGenericTakesTheWitnessOfTheClosingItsBaseClauseGivesIt(bool isStruct, string clause, string argument, string spelled)
+    {
+        var box = Generic("Box<>");
+        var view = slots.Closed(box, UnknownType.Instance);
+        MemberType owner = isStruct ? GenericStruct("Base<>") : Generic("Base<>");
+        ConcreteType through = isStruct ? GenericStruct("G<>") : Generic("G<>");
+        var u = through.TypeParametersList[0];
+        through.BaseType = slots.Closed(owner, clause switch
+        {
+            "its parameter" => u,
+            "a class of its parameter" => slots.Closed(box, u),
+            _ => new TupleType([u, view]),
+        });
+        var check = new Method("Check", slots.Refinements.Bool, [], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = owner, Scope = owner.Scope };
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(through, argument switch
+        {
+            "unknown" => UnknownType.Instance,
+            "a function giving a view" => new FunctionType([], view),
+            "an optional view" => new UnionType([view, slots.Refinements.Built.Type("Void")]),
+            _ => view,
+        }));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([owner.TypeParametersList[0]]);
+
+        Assert.EndsWith($".Check(MistClosing<{spelled}>.Plain)", Emit(Through(receiver, check, [], [], [])), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnImplementedAbstractAnswersWithTheWitnessOfTheClosingItIsSpelledWith()
     {

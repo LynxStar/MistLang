@@ -15,15 +15,18 @@ public enum Direction : string { North = "N", default South = "S" }
 ```csharp
 public readonly struct Direction : System.IEquatable<Direction>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    public static readonly Direction North = new Direction(1);
-    public static readonly Direction South = new Direction(0);
+    public static readonly Direction North = new Direction { numberλ = 1 };
+    public static readonly Direction South = new Direction { numberλ = 0 };
 
     private static readonly string NorthλHeld = "N";
     private static readonly string SouthλHeld = "S";
 
     public string Value => numberλ switch { 1 => NorthλHeld, _ => SouthλHeld };
+
+    [JsonConstructor]
+    public Direction(string value) => this = (Direction?)value ?? throw new JsonException("...");
     ...
 }
 ```
@@ -40,6 +43,21 @@ public readonly struct Direction : System.IEquatable<Direction>
 - **Static values are set up in the order they were.** A member whose value is being made while another reads it follows
   the rules in [the enums design](../enums/design.md). Where a value can be read before it is made, its field holds a
   box that is empty until then, so that an unmade value is still told apart from a made one.
+
+### Where C# asks for an object
+
+Some operations in C# go by which object a value is, and a value stored in place is a new object each time it is held as
+one. `EnumObjects` keeps the ones Mist can see working as they did:
+
+- `==` and `!=` between two `Object` values call `MistEnums.Same`, which compares type and number.
+- `Interlocked.Exchange` and `Interlocked.CompareExchange` refuse a struct when the program runs. A call whose location may
+  hold an enum, is a type parameter, or is an `Object` goes to a helper instead. It exchanges the 1, 2, 4 or 8 bytes of
+  the enum or optional enum as one number, and hands every other type to .NET. A `Mode?` in a struct may lie at an
+  address the processor cannot exchange at once; there the helper takes a lock.
+- `x is Mode.Paused`, where `x` is an `Object`, tests the type and then the member.
+
+The helper reads the number through an interface, `MistEnum`. It is written, and the enums implement it, only in a program
+that compares objects or calls one of the two methods.
 
 ### Measured sizes
 
@@ -81,7 +99,8 @@ None of these is a ruling. Each is what fitted the requirements best where they 
    store a `string` enum at all.
 3. **.NET code that answers `default(T)` now gives a member.** `new List<Mode>().FirstOrDefault()` gave a value of type
    `Mode` that was no member, printed as nothing and equalled none. It now gives `Idle`. That follows from Requirement
-   3.5: all bits 0 read as the default. Ask for `List<Mode?>` to tell "none" apart.
+   3.5: all bits 0 read as the default. The same holds where the answer is put in a `Mode?`: `Mode? found =
+   modes.FirstOrDefault();` was absent for an empty list and is now `Idle`. Ask for `List<Mode?>` to tell "none" apart.
 4. **An `out` value of a .NET method keeps its absence.** `dictionary.TryGetValue(key, out found)` with a `Mode? found`
    leaves `found` absent when the key is missing. .NET writes zero bits there, which now read as `Idle`. So where a call
    that answers `false` leaves zero bits, the emitted code makes the variable absent. The variable is written after
@@ -101,3 +120,30 @@ None of these is a ruling. Each is what fitted the requirements best where they 
    or a field whose declaration gives it a value.
 10. **An enum or a newtype is still not the domain of a dependent parameter.** A readonly struct that holds one is,
     because such a struct is stampable.
+11. **An enum read by a serializer is the member that holds the value read.** It used to be a separate object that held the
+    value, so `Deserialize<Mode>("{\"Value\":2}")` equalled `Mode.Paused` and printed `2`. It now prints `Paused`. The same
+    goes for an enum .NET makes with `Activator.CreateInstance`.
+12. **A value read that no member holds is a `JsonException`.** `{"Value":9}` used to make a `Mode` that was no member. There is
+    no number to store for it, and giving the default instead would hide the mistake. The exception also comes for `{}`
+    where no member holds the zero of the underlying type, for `null` where a `Mode` is asked for and not a `Mode?`, and
+    for an enum of a class that does not define equality, since a class that is read is never equal to the member's own.
+13. **An enum has no identity as an object.** Each time one is held as an `Object` it is a new object. So .NET code that asks
+    which object it was given answers differently. No Mist code runs between the two, so this cannot be kept:
+
+    ```mist
+    var m = Mode.Active;
+    Console.WriteLine(Object.ReferenceEquals(m, m));   // was True, is False
+    Monitor.Enter(m);
+    Monitor.Exit(m);                                   // ran, now throws SynchronizationLockException
+    var weak = new WeakReference(m);
+    GC.Collect();
+    Console.WriteLine(weak.IsAlive);                   // was True, is False
+    var seen = new HashSet<Object>(ReferenceEqualityComparer.Instance);
+    seen.Add(m);
+    seen.Add(m);
+    Console.WriteLine(seen.Count);                     // was 1, is 2
+    ```
+
+    Lock on an object made for the purpose.
+14. **A plain read of a `Mode?` that another thread writes can be torn.** It is two fields where it was one reference. An
+    `Interlocked` call on it is still one step.

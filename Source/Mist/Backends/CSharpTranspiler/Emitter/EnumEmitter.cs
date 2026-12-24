@@ -34,20 +34,18 @@ internal static class EnumEmitter
         var storage = EnumNumbers.Storage(type);
 
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, onEnum: true);
-        writer.WriteLine($"{accessibility}readonly struct {name} : {TypeNames.Of("System.IEquatable")}<{name}>");
+        writer.WriteLine($"{accessibility}readonly struct {name} : {TypeNames.Of("System.IEquatable")}<{name}>{(EnumObjects.Used() ? $", {EnumObjects.Marker()}" : "")}");
         using(writer.Block())
         {
             var inlined = EnumMemberInlining.Of(type);
             var demand = EnumMemberDemand.Of(type, inlined);
 
-            writer.WriteLine($"private readonly {storage} {Number};");
-            writer.WriteBlankLine();
-            writer.WriteLine($"private {name}({storage} number) => {Number} = number;");
+            writer.WriteLine($"private {storage} {Number} {{ get; init; }}");
             writer.WriteBlankLine();
 
             foreach(var member in Declared(type))
             {
-                writer.WriteLine($"public static readonly {name} {EnumMemberSpelling.Of(type, member.Name)} = new {name}({EnumNumbers.Of(type, member)});");
+                writer.WriteLine($"public static readonly {name} {EnumMemberSpelling.Of(type, member.Name)} = new {name} {{ {Number} = {EnumNumbers.Of(type, member)} }};");
             }
 
             writer.WriteBlankLine();
@@ -80,6 +78,15 @@ internal static class EnumEmitter
 
             writer.WriteBlankLine();
             EmitFromUnderlying(type, underlying, demand, writer);
+
+            writer.WriteBlankLine();
+            EmitConstructor(type, underlying, writer);
+
+            if(EnumObjects.Used())
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"uint {EnumObjects.Marker()}.Number => {Number};");
+            }
 
             writer.WriteBlankLine();
             EmitEquality(type, name, underlying, writer);
@@ -159,6 +166,13 @@ internal static class EnumEmitter
 
             writer.WriteLine("return null;");
         }
+    }
+
+    private static void EmitConstructor(EnumType type, string underlying, CSharpWriter writer)
+    {
+        var name = IdentifierSpelling.Of(type.Name);
+        writer.WriteLine($"[{TypeNames.Attribute("System.Text.Json.Serialization.JsonConstructor")}]");
+        writer.WriteLine($"public {name}({underlying} value) => this = ({name}?)value ?? throw new {TypeNames.Of("System.Text.Json.JsonException")}(\"The value is no variant of the enum '{type.Name}'.\");");
     }
 
     // MIST0167 keeps two constants from being equal, so only values that are computed have to be compared.

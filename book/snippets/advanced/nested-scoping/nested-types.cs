@@ -38,12 +38,10 @@ public class Outer
 
     public readonly struct Status : System.IEquatable<Status>
     {
-        private readonly byte numberλ;
+        private byte numberλ { get; init; }
 
-        private Status(byte number) => numberλ = number;
-
-        public static readonly Status Active = new Status(0);
-        public static readonly Status Inactive = new Status(1);
+        public static readonly Status Active = new Status { numberλ = 0 };
+        public static readonly Status Inactive = new Status { numberλ = 1 };
 
         private static readonly string ActiveλHeld = "active";
         private static readonly string InactiveλHeld = "inactive";
@@ -62,6 +60,9 @@ public class Outer
             if(Equals(value, Outer.Status.InactiveλHeld)) return Outer.Status.Inactive;
             return null;
         }
+
+        [System.Text.Json.Serialization.JsonConstructor]
+        public Status(string value) => this = (Status?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Status'.");
 
         public bool Equals(Status other) => numberλ == other.numberλ;
 

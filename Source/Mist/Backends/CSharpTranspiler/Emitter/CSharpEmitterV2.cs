@@ -160,6 +160,7 @@ internal sealed partial class CSharpEmitterV2
         var model = (ProgramModel.Model.ProgramModel)programModel;
         using var enumAttributes = EnumAttributes.Enter(model);
         using var classBounds = ClassBounds.Enter(model);
+        using var enumObjects = EnumObjects.Enter(model);
         var constructionCount = model.TypeInterner.ConstructedTypes.Count;
 
         // A growing width can keep union specialization from finishing its own instance discovery.

@@ -21,7 +21,7 @@ today compiling and printing the same, apart from those the requirements and the
 - [x] 2. Enums stored in place, and stampable enums, ranges and newtypes (MIST-4394)
   - [x] 2.1 Store every enum as a small number, with the `default` member as 0.
   - [x] 2.2 Keep what a program can see: text, equality, `is` and `switch`, numbers and casts, keys, unions, optionals,
-    generics, extension methods, attributes and the order static values are set up in.
+    generics, extension methods, attributes, the order static values are set up in, JSON, `Interlocked` and `Object`.
   - [x] 2.3 Admit an enum with a `default` member, a refinement that holds the default, and a newtype of a stampable type.
   - [x] 2.4 Extend the `StampableTypes` sample and the stampability chapter of the book.
   - _Requirements: 2.4, 2.5, 3.5; "Specs That Change", rows stampability and enums 9_

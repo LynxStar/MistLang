@@ -43,9 +43,18 @@ public sealed class EnumStorageDecisionTests
         var emitted = Emit(Enum(2, marked: 1));
 
         Assert.StartsWith("public readonly struct Words : System.IEquatable<Words>", emitted, StringComparison.Ordinal);
-        Assert.Contains("public static readonly Words M0 = new Words(1);", emitted, StringComparison.Ordinal);
-        Assert.Contains("public static readonly Words M1 = new Words(0);", emitted, StringComparison.Ordinal);
-        _ = Assert.Single(emitted.Split((char)10), line => line.Contains("private readonly", StringComparison.Ordinal));
+        Assert.Contains("public static readonly Words M0 = new Words { numberλ = 1 };", emitted, StringComparison.Ordinal);
+        Assert.Contains("public static readonly Words M1 = new Words { numberλ = 0 };", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(emitted.Split((char)10), line => line.Contains("{ get; init; }", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AValueReadFromOutsideIsTheVariantThatHoldsItOrAnError()
+    {
+        var emitted = Emit(Enum(2));
+
+        Assert.Contains("[System.Text.Json.Serialization.JsonConstructor]", emitted, StringComparison.Ordinal);
+        Assert.Contains("(Words?)value ?? throw new System.Text.Json.JsonException(", emitted, StringComparison.Ordinal);
     }
 
     [Theory]

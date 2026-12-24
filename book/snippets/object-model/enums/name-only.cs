@@ -4,13 +4,11 @@ namespace Snippet;
 
 public readonly struct Color : System.IEquatable<Color>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Color(byte number) => numberλ = number;
-
-    public static readonly Color Red = new Color(0);
-    public static readonly Color Green = new Color(1);
-    public static readonly Color Blue = new Color(2);
+    public static readonly Color Red = new Color { numberλ = 0 };
+    public static readonly Color Green = new Color { numberλ = 1 };
+    public static readonly Color Blue = new Color { numberλ = 2 };
 
     private static readonly byte RedλHeld = 0;
     private static readonly byte GreenλHeld = 1;
@@ -32,6 +30,9 @@ public readonly struct Color : System.IEquatable<Color>
         if(Equals(value, Snippet.Color.BlueλHeld)) return Snippet.Color.Blue;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Color(byte value) => this = (Color?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Color'.");
 
     public bool Equals(Color other) => numberλ == other.numberλ;
 

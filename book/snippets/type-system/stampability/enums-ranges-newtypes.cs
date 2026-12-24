@@ -4,13 +4,11 @@ namespace StampableDefaults;
 
 public readonly struct Mode : System.IEquatable<Mode>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Mode(byte number) => numberλ = number;
-
-    public static readonly Mode Active = new Mode(2);
-    public static readonly Mode Idle = new Mode(0);
-    public static readonly Mode Paused = new Mode(1);
+    public static readonly Mode Active = new Mode { numberλ = 2 };
+    public static readonly Mode Idle = new Mode { numberλ = 0 };
+    public static readonly Mode Paused = new Mode { numberλ = 1 };
 
     private static readonly byte ActiveλHeld = 0;
     private static readonly byte IdleλHeld = 1;
@@ -32,6 +30,9 @@ public readonly struct Mode : System.IEquatable<Mode>
         if(Equals(value, StampableDefaults.Mode.PausedλHeld)) return StampableDefaults.Mode.Paused;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Mode(byte value) => this = (Mode?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Mode'.");
 
     public bool Equals(Mode other) => numberλ == other.numberλ;
 

@@ -132,5 +132,6 @@ public class Program
         LendableComposites.Program.RunDemo();
         RuntimeDependentValues.Program.RunDemo();
         ClrFlags.Program.RunDemo();
+        EnumObjects.Program.RunDemo();
     }
 }

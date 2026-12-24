@@ -4,14 +4,12 @@ namespace Snippet;
 
 public readonly struct Season : System.IEquatable<Season>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Season(byte number) => numberλ = number;
-
-    public static readonly Season Spring = new Season(0);
-    public static readonly Season Summer = new Season(1);
-    public static readonly Season Autumn = new Season(2);
-    public static readonly Season Winter = new Season(3);
+    public static readonly Season Spring = new Season { numberλ = 0 };
+    public static readonly Season Summer = new Season { numberλ = 1 };
+    public static readonly Season Autumn = new Season { numberλ = 2 };
+    public static readonly Season Winter = new Season { numberλ = 3 };
 
     private static readonly byte SpringλHeld = 0;
     private static readonly byte SummerλHeld = 1;
@@ -36,6 +34,9 @@ public readonly struct Season : System.IEquatable<Season>
         if(Equals(value, Snippet.Season.WinterλHeld)) return Snippet.Season.Winter;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Season(byte value) => this = (Season?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Season'.");
 
     public bool Equals(Season other) => numberλ == other.numberλ;
 

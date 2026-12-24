@@ -4,15 +4,13 @@ namespace Snippet;
 
 public readonly struct HttpStatus : System.IEquatable<HttpStatus>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private HttpStatus(byte number) => numberλ = number;
-
-    public static readonly HttpStatus Ok = new HttpStatus(0);
-    public static readonly HttpStatus Created = new HttpStatus(1);
-    public static readonly HttpStatus BadRequest = new HttpStatus(2);
-    public static readonly HttpStatus NotFound = new HttpStatus(3);
-    public static readonly HttpStatus InternalError = new HttpStatus(4);
+    public static readonly HttpStatus Ok = new HttpStatus { numberλ = 0 };
+    public static readonly HttpStatus Created = new HttpStatus { numberλ = 1 };
+    public static readonly HttpStatus BadRequest = new HttpStatus { numberλ = 2 };
+    public static readonly HttpStatus NotFound = new HttpStatus { numberλ = 3 };
+    public static readonly HttpStatus InternalError = new HttpStatus { numberλ = 4 };
 
     private static readonly int OkλHeld = 200;
     private static readonly int CreatedλHeld = 201;
@@ -40,6 +38,9 @@ public readonly struct HttpStatus : System.IEquatable<HttpStatus>
         if(Equals(value, Snippet.HttpStatus.InternalErrorλHeld)) return Snippet.HttpStatus.InternalError;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public HttpStatus(int value) => this = (HttpStatus?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'HttpStatus'.");
 
     public bool Equals(HttpStatus other) => numberλ == other.numberλ;
 

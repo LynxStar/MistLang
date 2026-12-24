@@ -23,13 +23,11 @@ public class Label
 
 public readonly struct Severity : System.IEquatable<Severity>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Severity(byte number) => numberλ = number;
-
-    public static readonly Severity Critical = new Severity(0);
-    public static readonly Severity Warning = new Severity(1);
-    public static readonly Severity Info = new Severity(2);
+    public static readonly Severity Critical = new Severity { numberλ = 0 };
+    public static readonly Severity Warning = new Severity { numberλ = 1 };
+    public static readonly Severity Info = new Severity { numberλ = 2 };
 
     private static readonly System.Runtime.CompilerServices.StrongBox<Label>? CriticalλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("CRITICAL", 1));
     private static readonly System.Runtime.CompilerServices.StrongBox<Label>? WarningλHeld = new System.Runtime.CompilerServices.StrongBox<Label>(new Label("WARNING", 2));
@@ -51,6 +49,9 @@ public readonly struct Severity : System.IEquatable<Severity>
         if(Equals(value, Snippet.Severity.InfoλHeld!.Value)) return Snippet.Severity.Info;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Severity(Label value) => this = (Severity?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Severity'.");
 
     public bool Equals(Severity other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Label>.Default.Equals(Value, other.Value);
 

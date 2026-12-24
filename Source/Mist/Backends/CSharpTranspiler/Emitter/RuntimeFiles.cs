@@ -37,6 +37,7 @@ internal static class RuntimeFiles
         Write(UnknownEntries.Used, "__UnknownEntries.g.cs", UnknownEntries.Emit, outputDir, files);
         Write(FlagChanges.Used(), "__Flags.g.cs", FlagChanges.Emit, outputDir, files);
         Write(ClrOutEnums.Used(), "__EnumOut.g.cs", ClrOutEnums.Emit, outputDir, files);
+        Write(EnumObjects.Used(), "__Enums.g.cs", EnumObjects.Emit, outputDir, files);
         Write(HeldUnions.Used, "__UnionPayloads.g.cs", HeldUnions.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);
 

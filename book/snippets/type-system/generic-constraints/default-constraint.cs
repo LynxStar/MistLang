@@ -4,12 +4,10 @@ namespace Snippet;
 
 public readonly struct Direction : System.IEquatable<Direction>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Direction(byte number) => numberλ = number;
-
-    public static readonly Direction North = new Direction(0);
-    public static readonly Direction South = new Direction(1);
+    public static readonly Direction North = new Direction { numberλ = 0 };
+    public static readonly Direction South = new Direction { numberλ = 1 };
 
     private static readonly string NorthλHeld = "N";
     private static readonly string SouthλHeld = "S";
@@ -28,6 +26,9 @@ public readonly struct Direction : System.IEquatable<Direction>
         if(Equals(value, Snippet.Direction.SouthλHeld)) return Snippet.Direction.South;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Direction(string value) => this = (Direction?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Direction'.");
 
     public bool Equals(Direction other) => numberλ == other.numberλ;
 

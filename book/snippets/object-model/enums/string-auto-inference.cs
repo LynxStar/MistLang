@@ -4,13 +4,11 @@ namespace Enums;
 
 public readonly struct Permission : System.IEquatable<Permission>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Permission(byte number) => numberλ = number;
-
-    public static readonly Permission Read = new Permission(0);
-    public static readonly Permission Write = new Permission(1);
-    public static readonly Permission Execute = new Permission(2);
+    public static readonly Permission Read = new Permission { numberλ = 0 };
+    public static readonly Permission Write = new Permission { numberλ = 1 };
+    public static readonly Permission Execute = new Permission { numberλ = 2 };
 
     private static readonly string ReadλHeld = "Read";
     private static readonly string WriteλHeld = "Write";
@@ -33,6 +31,9 @@ public readonly struct Permission : System.IEquatable<Permission>
         return null;
     }
 
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Permission(string value) => this = (Permission?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Permission'.");
+
     public bool Equals(Permission other) => numberλ == other.numberλ;
 
     public override bool Equals(object? other) => other is Permission variant && Equals(variant);
@@ -53,13 +54,11 @@ public readonly struct Permission : System.IEquatable<Permission>
 
 public readonly struct Environment : System.IEquatable<Environment>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private Environment(byte number) => numberλ = number;
-
-    public static readonly Environment Development = new Environment(0);
-    public static readonly Environment Staging = new Environment(1);
-    public static readonly Environment Production = new Environment(2);
+    public static readonly Environment Development = new Environment { numberλ = 0 };
+    public static readonly Environment Staging = new Environment { numberλ = 1 };
+    public static readonly Environment Production = new Environment { numberλ = 2 };
 
     private static readonly string DevelopmentλHeld = "dev";
     private static readonly string StagingλHeld = "Staging";
@@ -81,6 +80,9 @@ public readonly struct Environment : System.IEquatable<Environment>
         if(Equals(value, Enums.Environment.ProductionλHeld)) return Enums.Environment.Production;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public Environment(string value) => this = (Environment?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'Environment'.");
 
     public bool Equals(Environment other) => numberλ == other.numberλ;
 

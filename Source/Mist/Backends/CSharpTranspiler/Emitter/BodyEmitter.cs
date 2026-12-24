@@ -1375,6 +1375,10 @@ internal static partial class BodyEmitter
                     Render(binary.Right, diagnostics)));
                 break;
 
+            case BinaryExpression binary when EnumObjects.Compares(binary):
+                writer.Append(EnumObjects.Comparison(binary, Render(binary.Left, diagnostics), Render(binary.Right, diagnostics)));
+                break;
+
             case BinaryExpression concatenation when InvariantCulture.Concatenates(concatenation):
                 writer.Append(
                     $"{Concatenated(concatenation.Left, GetPrecedence(concatenation.OperatorKind), diagnostics)} + "
@@ -2042,6 +2046,11 @@ internal static partial class BodyEmitter
         {
             writer.Append(", ");
         }
+        else if(EnumObjects.Exchange(invocation) is { } exchange)
+        {
+            var filled = invocation.Receiver is MemberAccessExpression { TypeArguments: { Count: > 0 } written } ? $"<{TypeNameEmitter.Emit(written[0])}>" : "";
+            writer.Append($"{exchange}{filled}");
+        }
         else if(invocation.Receiver is MemberAccessExpression copied
             && CopiedStaticReceiver(invocation.Method, copied.Receiver) is { } copiedReceiver)
         {
@@ -2334,7 +2343,7 @@ internal static partial class BodyEmitter
     private static bool ComparesOpen(ComparisonPattern comparison)
     {
         var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
-        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter or UnknownType;
+        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter or UnknownType || EnumObjects.IsRoot(OptionalUnion.InnerType(compared) ?? compared);
     }
 
     private static bool ComparesOnlyPresent(ComparisonPattern comparison)

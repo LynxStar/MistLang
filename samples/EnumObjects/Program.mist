@@ -1,0 +1,114 @@
+using Standard;
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Threading;
+
+namespace EnumObjects;
+
+public enum Mode { default Idle, Active, Paused }
+
+public enum Heading : string { North = "N", default South = "S" }
+
+public enum Door { Open, Shut }
+
+public class Settings
+{
+    public Mode? Mode { get; set; } = void;
+    public Heading Heading { get; set; } = Heading.South;
+    public Door Door { get; set; } = Door.Open;
+}
+
+public class Slot<T>
+{
+    T held;
+
+    public Slot(T first)
+    {
+        held = first;
+    }
+
+    public T Swap(T next)
+    {
+        return Interlocked.Exchange(ref held, next);
+    }
+
+    public T SwapIf(T next, T expected)
+    {
+        return Interlocked.CompareExchange(ref held, next, expected);
+    }
+}
+
+public class Program
+{
+    static Mode? claimed = void;
+
+    static void Json()
+    {
+        var settings = new Settings();
+        settings.Mode = Mode.Paused;
+        settings.Heading = Heading.North;
+        settings.Door = Door.Shut;
+
+        var text = JsonSerializer.Serialize(settings);
+        Console.WriteLine($"json {text}");
+
+        if(JsonSerializer.Deserialize<Settings>(text) is Settings read)
+        {
+            Console.WriteLine($"json {read.Mode is Mode.Paused} {read.Heading == Heading.North} {read.Door == Door.Shut}");
+        }
+
+        if(JsonSerializer.Deserialize<List<Mode?>>("[null,{\"Value\":1}]") is List<Mode?> modes)
+        {
+            foreach(var mode in modes)
+            {
+                Console.WriteLine($"json [{mode}]");
+            }
+        }
+    }
+
+    static void Exchanges()
+    {
+        var mode = Mode.Idle;
+        var before = Interlocked.Exchange(ref mode, Mode.Paused);
+        Console.WriteLine($"exchange {before} {mode}");
+
+        before = Interlocked.CompareExchange(ref mode, Mode.Active, Mode.Idle);
+        Console.WriteLine($"exchange {before} {mode}");
+
+        var first = Interlocked.CompareExchange<Mode?>(ref claimed, Mode.Active, void);
+        var second = Interlocked.CompareExchange<Mode?>(ref claimed, Mode.Paused, void);
+        Console.WriteLine($"exchange [{first}] {second} {claimed}");
+
+        var slot = new Slot<Heading>(Heading.South);
+        Console.WriteLine($"exchange {slot.SwapIf(Heading.North, Heading.South)} {slot.Swap(Heading.South)}");
+
+        var any = new Slot<Object>(Mode.Idle);
+        Console.WriteLine($"exchange {any.SwapIf(Mode.Paused, Mode.Idle)} {any.Swap(1)}");
+    }
+
+    static void Objects()
+    {
+        Object one = Mode.Paused;
+        Object other = Mode.Paused;
+        Object door = Door.Open;
+        Object idle = Mode.Idle;
+
+        Console.WriteLine($"object {one == other} {one != other} {door == idle}");
+        Console.WriteLine($"object {one is Mode.Paused} {one is Mode.Idle} {door is Mode.Idle}");
+        Console.WriteLine($"object {one switch { Mode.Idle => "idle", Mode.Paused => "paused", _ => "other" }}");
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== EnumObjects Sample ===");
+        Json();
+        Exchanges();
+        Objects();
+    }
+
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+}

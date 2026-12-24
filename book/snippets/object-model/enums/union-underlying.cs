@@ -4,12 +4,10 @@ namespace Snippet;
 
 public readonly struct MixedResult : System.IEquatable<MixedResult>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private MixedResult(byte number) => numberλ = number;
-
-    public static readonly MixedResult Success = new MixedResult(0);
-    public static readonly MixedResult ErrorMsg = new MixedResult(1);
+    public static readonly MixedResult Success = new MixedResult { numberλ = 0 };
+    public static readonly MixedResult ErrorMsg = new MixedResult { numberλ = 1 };
 
     private static readonly Union_Int32_String SuccessλHeld = 0;
     private static readonly Union_Int32_String ErrorMsgλHeld = "error";
@@ -28,6 +26,9 @@ public readonly struct MixedResult : System.IEquatable<MixedResult>
         if(Equals(value, Snippet.MixedResult.ErrorMsgλHeld)) return Snippet.MixedResult.ErrorMsg;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public MixedResult(Union_Int32_String value) => this = (MixedResult?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'MixedResult'.");
 
     public bool Equals(MixedResult other) => numberλ == other.numberλ;
 

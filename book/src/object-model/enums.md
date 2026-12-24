@@ -173,4 +173,8 @@ Enum values support pattern matching with the `is` keyword.
 
 A value of an enum is a small number that says which member it is. It takes 1 byte for an enum of up to 256 members, whatever the underlying type is: a `string` enum takes no more than one of numbers. What each member holds is kept once for the whole program.
 
+An enum written as JSON is written with the value its member holds, and reads back as that member. A value that no member holds is a `JsonException`.
+
+An enum is not an object of its own, so it cannot be used as a lock: `Monitor.Enter(mode)` locks a copy. Lock on an object made for the purpose.
+
 An enum that marks a [`default` member](../advanced/default-keyword.md#enum-default-variant-designation) is [stampable](../type-system/stampability.md#enums-ranges-and-newtypes), so `new Mode[100]` is allowed and every element holds that default.

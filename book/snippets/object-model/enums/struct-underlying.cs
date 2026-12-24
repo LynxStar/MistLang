@@ -35,14 +35,12 @@ public readonly struct Vec2
 
 public readonly struct CardinalDir : System.IEquatable<CardinalDir>
 {
-    private readonly byte numberλ;
+    private byte numberλ { get; init; }
 
-    private CardinalDir(byte number) => numberλ = number;
-
-    public static readonly CardinalDir Up = new CardinalDir(0);
-    public static readonly CardinalDir Down = new CardinalDir(1);
-    public static readonly CardinalDir Left = new CardinalDir(2);
-    public static readonly CardinalDir Right = new CardinalDir(3);
+    public static readonly CardinalDir Up = new CardinalDir { numberλ = 0 };
+    public static readonly CardinalDir Down = new CardinalDir { numberλ = 1 };
+    public static readonly CardinalDir Left = new CardinalDir { numberλ = 2 };
+    public static readonly CardinalDir Right = new CardinalDir { numberλ = 3 };
 
     private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? UpλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(0, 1));
     private static readonly System.Runtime.CompilerServices.StrongBox<Vec2>? DownλHeld = new System.Runtime.CompilerServices.StrongBox<Vec2>(new Vec2(0, -1));
@@ -67,6 +65,9 @@ public readonly struct CardinalDir : System.IEquatable<CardinalDir>
         if(Equals(value, Snippet.CardinalDir.RightλHeld!.Value)) return Snippet.CardinalDir.Right;
         return null;
     }
+
+    [System.Text.Json.Serialization.JsonConstructor]
+    public CardinalDir(Vec2 value) => this = (CardinalDir?)value ?? throw new System.Text.Json.JsonException("The value is no variant of the enum 'CardinalDir'.");
 
     public bool Equals(CardinalDir other) => numberλ == other.numberλ || System.Collections.Generic.EqualityComparer<Vec2>.Default.Equals(Value, other.Value);
 

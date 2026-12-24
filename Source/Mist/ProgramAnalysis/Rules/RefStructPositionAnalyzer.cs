@@ -98,6 +98,11 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression call:
                     JudgeDefault(context, call, call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
+                    JudgeExtended(context, call, Operands.ReceiverOf(call), RefStructPositions.Extended(call.Method));
+                    break;
+
+                case ExtensionPropertyAccessExpression access:
+                    JudgeExtended(context, access, access.Receiver, RefStructPositions.Extended(access));
                     break;
 
                 case FunctionReferenceExpression reference:
@@ -124,6 +129,15 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
                 [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
                 DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Abstract));
+        }
+    }
+
+    private static void JudgeExtended(AnalysisContext context, Expression use, Expression? receiver, IMistType? extended)
+    {
+        if(receiver is not null && extended is not null && RefStructs.Is(receiver.Type) && RefStructPositions.Boxes(extended)
+            && Assignability.Boxing(receiver.Type, extended, context.Model.TypeInterner) is { } boxed)
+        {
+            context.Report(boxed, use.Node, [receiver], Assignability.Reported(boxed, receiver.Type, extended, context.Model.TypeInterner));
         }
     }
 

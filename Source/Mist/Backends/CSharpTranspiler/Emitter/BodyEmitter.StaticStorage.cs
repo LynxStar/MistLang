@@ -156,12 +156,14 @@ internal static partial class BodyEmitter
         }
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+        var nominal = closing is not null && SlotRoutes.Carried(owner).Any(ClosingWitnesses.IsWitnessed) && IsBaseClosing(closing, receiver);
+        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: nominal);
         var factories = StaticHolders.Factories(owner);
         values = factories.Count == 0 ? values
             : values.Concat(closing is null ? factories.Select(ReadFactory) : ConstructorWitnesses.Arguments(factories, closing));
 
-        return StaticHolders.Through(TypeNameEmitter.EmitNamed(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
+        var holding = closing ?? new ConstructedType(owner, owner.TypeParametersList);
+        return StaticHolders.Through(nominal ? TypeNameEmitter.EmitNominal(holding) : TypeNameEmitter.EmitNamed(holding), values);
     }
 
     internal static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)

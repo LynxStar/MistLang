@@ -126,6 +126,25 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal(opened ? Opened : Nominal, Bases(derived));
     }
 
+    [Theory]
+    [InlineData(true, "MistClosing<dynamic>.Plain")]
+    [InlineData(false, "MistClosing<Probe.Box<object>>.Plain")]
+    public void ABaseTakesTheWitnessOfTheClosingItIsOpenedOrLeftWith(bool opened, string witness)
+    {
+        var derived = Unshared();
+
+        if(!opened)
+        {
+            parent.FieldsList.Add(new Field("S", slots.Int, default, new MemberModifiers { IsStatic = true }) { DeclaringType = parent });
+        }
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([parent.TypeParametersList[0]]);
+
+        Assert.Equal([witness], BodyEmitter.BaseSlotValues(derived.BaseType, new DiagnosticBag()));
+    }
+
     private ClassType Unshared()
     {
         var derived = Chain(parent, "tuple");

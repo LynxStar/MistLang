@@ -356,6 +356,68 @@ public sealed class ClosingWitnessEmissionTests
         ClosingWitnesses.Reset();
     }
 
+    [Theory]
+    [InlineData("a view", "Probe.Box<object>")]
+    [InlineData("a tuple holding a view", "(Probe.Box<object>, int)")]
+    [InlineData("unknown", "object")]
+    [InlineData("a number", "int")]
+    public void ADerivedClassHandsItsBaseTheWitnessOfTheClosingItsBaseClauseSpells(string closing, string spelled)
+    {
+        var view = slots.Closed(Generic("Box<>"), UnknownType.Instance);
+        var derived = Deriving(closing switch
+        {
+            "a view" => view,
+            "a tuple holding a view" => new TupleType([view, slots.Int]),
+            "unknown" => UnknownType.Instance,
+            _ => slots.Int,
+        });
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+
+        Assert.Equal($"H : Probe.Tester<{spelled}>", $"H{TypeBaseList.Emit(derived, "H", [], [])}");
+        Assert.Contains($"public H() : base(MistClosing<{spelled}>.Plain)", TypeBody(derived));
+    }
+
+    [Theory]
+    [InlineData("the derived class", "MistClosing<Probe.Box<object>>.Plain", "Probe.Tester<Probe.Box<object>>")]
+    [InlineData("the closing", "MistClosing<dynamic>.Plain", "Probe.Tester<dynamic>")]
+    public void AStaticTakesTheWitnessOfTheClosingItsReceiverSpellsAndReadsThatClosingsStorage(string through, string witness, string holder)
+    {
+        var view = slots.Closed(Generic("Box<>"), UnknownType.Instance);
+        var derived = Deriving(view);
+        var hits = new Field("hits", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = tester };
+        tester.FieldsList.Add(hits);
+        var check = new Method("Check", slots.Refinements.Bool, [], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = tester, Scope = tester.Scope };
+        IMistType named = through == "the closing" ? slots.Closed(tester, view) : derived;
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), named);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+
+        Assert.EndsWith($".Check({witness})", Emit(Through(receiver, check, [], [], [])), StringComparison.Ordinal);
+        Assert.Equal($"{holder}.__StaticsOf({witness}).hits", Emit(new MemberAccessExpression(HandBuiltModel.Node(), receiver, "hits", slots.Int, member: new FieldResult(hits, named, []))));
+    }
+
+    [Fact]
+    public void AnImplementedAbstractAnswersWithTheWitnessOfTheClosingItIsSpelledWith()
+    {
+        var sight = new AbstractType("ISight<>", "Probe", new Scope(null), null, null);
+        var seen = new TypeParameter("T", 0, sight.Scope, sight);
+        sight.TypeParametersList.Add(seen);
+        var implementing = HandBuiltModel.Class("H");
+        implementing.BaseAbstractTypes.Add(slots.Closed(sight, slots.Closed(Generic("Box<>"), UnknownType.Instance)));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([seen]);
+
+        Assert.Contains("MistClosing<Probe.Box<object>> Probe.ISight<Probe.Box<object>>.__closing_T => MistClosing<Probe.Box<object>>.Plain;", TypeBody(implementing));
+    }
+
+    private ClassType Deriving(IMistType closing)
+    {
+        var derived = HandBuiltModel.Class("H");
+        derived.BaseType = slots.Closed(tester, closing);
+        return derived;
+    }
+
     private (Method Method, TypeParameter Parameter) Owned(string name)
     {
         var owner = HandBuiltModel.Class("Api");

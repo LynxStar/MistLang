@@ -174,7 +174,7 @@ internal static class ConstructorEmitter
                 : []);
             forwarded?.InsertRange(0, constructor.ChainKind == ConstructorChainKind.This
                 ? SlotRoutes.HiddenNames(routed)
-                : BodyEmitter.SlotValues(targetType, diagnostics));
+                : BodyEmitter.BaseSlotValues(targetType, diagnostics));
 
             if(OverloadNames.Marker(constructor.ChainedConstructor) is { } chainedMarker)
             {
@@ -360,7 +360,7 @@ internal static class ConstructorEmitter
             ? []
             : ContextKeyWitnesses.Arguments(reached, ContextBinding.TypesOf(reached, key => closing.Apply(key, interner: null))));
         var packs = reached?.ParametersList is [{ IsFlattened: true, Type: var pack }] && (ends is not null || pack is TupleType or NamedTupleType);
-        forwarded.InsertRange(0, BodyEmitter.SlotValues(baseType, diagnostics));
+        forwarded.InsertRange(0, BodyEmitter.BaseSlotValues(baseType, diagnostics));
         if(ends is not null && UntrackedCall(reached!) is { } untracked)
         {
             forwarded.Insert(0, untracked);

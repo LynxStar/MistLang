@@ -25,6 +25,8 @@ internal class LocalVariable(string name, IMistType type)
 
     public bool IsIterationVariable { get; init; }
 
+    public bool IsPatternBound { get; init; }
+
     /// <summary>
     /// Every tier erases at emission, but <c>owned</c> is read before that: it is what obliges an
     /// incoming value to be independent, and so decides whether a clone is inserted. See

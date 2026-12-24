@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -23,8 +25,10 @@ internal sealed partial class UnionSpecialization
     /// a value, test its type or read a class's stored member through it, and an operation not known to mean the same keeps the
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
+    /// A plan that <paramref name="widens"/> relies on the emitter to write what is read from a copy in its declared type, so it keeps the base
+    /// generic where no such type can be written. A copy that stands without relying on that is not refused for it: the program runs only with the copy.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, IReadOnlySet<Method>? superseded = null, bool callsBounds = false)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, bool widens = false, IReadOnlySet<Method>? superseded = null, bool callsBounds = false)
     {
         private readonly Dictionary<MemberType, List<ConstructedType>> copied = Added(plan, generic, opens);
 
@@ -84,7 +88,48 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaningOutside(SourceRoot root)
         {
             var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
-            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !Rebinds(node, IsReadFromCopy));
+            var views = new BoundViews(IsCopied, [root.Root]);
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !(widens && (views.OpensUnion(node) || RedeclaresFor(node, views))) && !Rebinds(node, value => IsReadFromCopy(value) && !(widens && IsCalledAlike(node, value))));
+        }
+
+        /// <summary>
+        /// Whether the node applies an operator, a conversion or an indexer to a bound view whose own class may declare another.
+        /// Its operand has no type to be written in, and the runtime binder looks such a member up on the object.
+        /// </summary>
+        private bool RedeclaresFor(object node, BoundViews views)
+        {
+            Func<MemberType, bool>? declares = node switch
+            {
+                BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null } => type => type.OperatorsList.Count > 0,
+                ImplicitConversionExpression { Operator: not null } or CastExpression { Operator: not null } => type => type.CastOperatorsList.Count > 0,
+                IndexExpression { Indexer: not null } => type => type.IndexersList.Count > 0,
+                _ => null,
+            };
+            return declares is not null && BodyWalker.ChildrenOf(node).OfType<Expression>().Where(views.Holds).Select(view => Definition(Present(view.Type))).OfType<MemberType>()
+                .Any(viewed => Deriving(viewed, model).Any(type => !ReferenceEquals(type, viewed) && declares(type)));
+        }
+
+        private bool IsCalledAlike(object node, Expression value)
+        {
+            return node switch
+            {
+                InvocationExpression { Arguments.Count: 0, Method: { } method } call => ReferenceEquals(call.Receiver, value) && value is MemberAccessExpression { IsConditional: false } && HasOneMeaning(method),
+                MemberAccessExpression { IsConditional: false, Member: not (FieldResult or PropertyResult) } callee => ReferenceEquals(callee.Receiver, value),
+                _ => false,
+            };
+        }
+
+        private bool HasOneMeaning(Method method)
+        {
+            return method is { DeclaringType: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient }, ClrReceiver: null, ReceiverBlock: null, TypeParametersList.Count: 0, ParametersList.Count: 0 }
+                && method.Modifiers is { Accessibility: Accessibility.Public, IsStatic: false, IsRef: false }
+                && ContextBinding.TypesOf(method).Count == 0 && !AsyncPromotion.IsPromoted(method) && !RefStructs.Is(method.ReturnType)
+                && (OptionalUnion.IsVoid(method.ReturnType) || IsExact(method.ReturnType) || IsText(method.ReturnType)) && Rivals(method).All(rival => ReferenceEquals(rival, method) || !ValuePack.AcceptsCount(rival.ParametersList, 0));
+        }
+
+        private static bool IsText(IMistType type)
+        {
+            return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName;
         }
 
         private bool KeepsMeaningInside(SourceRoot root, bool bearsUnknown)
@@ -219,6 +264,7 @@ internal sealed partial class UnionSpecialization
         {
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
                 && rival.ParametersList.Zip(arguments).Index().Any(each => isBound(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
+                    && !(widens && IsText(each.Item.Second.Type) && each.Index < selected.ParametersList.Count && IsText(selected.ParametersList[each.Index].Type))
                     && (each.Index >= selected.ParametersList.Count || !ConversionRelation.IsIdentity(each.Item.First.Type, selected.ParametersList[each.Index].Type))));
         }
 
@@ -448,7 +494,7 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static (MemberType? Owner, IMistType Result)? Member(Expression expression)
+        public static (MemberType? Owner, IMistType Result)? Member(Expression expression)
         {
             return expression switch
             {

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -130,6 +131,41 @@ internal static class DynamicOperands
     public static string? StaticType(Expression receiver, IMistType extended)
     {
         return Is(receiver) ? StaticType(extended) : null;
+    }
+
+    /// <summary>
+    /// The type an argument is written in where a copy made for a view spells <c>dynamic</c> what the one generic gives a type.
+    /// The copy is made only where an object picks the overload its type would, but <c>null</c> has no class for the runtime binder to pick by.
+    /// </summary>
+    public static string? TypeInGeneric(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
+    {
+        if(!UnionSpecialization.IsRespelledForView(argument) || Unconverted(argument).Type is UnknownType)
+        {
+            return null;
+        }
+
+        var target = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closed ?? parameter.Type));
+        var isNamed = Spells(target)
+            ? TypeParameterReach.Carried(parameter.Type).Count == 0 || (callee?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring))
+            : !Respells(target);
+        return HoldsNull(target) && isNamed && !TakesLocation(parameter, callee, closed) ? StaticType(target) : null;
+    }
+
+    public static string? TypeInGeneric(Expression value)
+    {
+        return UnionSpecialization.IsRespelledForView(value) && !OptionalUnion.IsVoid(value.Type) && HoldsNull(value.Type) && !Spells(value.Type) && !Respells(value.Type)
+            ? TypeNameEmitter.Emit(value.Type) : null;
+    }
+
+    private static bool HoldsNull(IMistType type)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        return OptionalUnion.IsOptional(closed) || !EmittedType.IsValue(closed);
+    }
+
+    private static Expression Unconverted(Expression value)
+    {
+        return value is ImplicitConversionExpression { Operator: null } conversion ? Unconverted(conversion.Operand) : value;
     }
 
     /// <summary>

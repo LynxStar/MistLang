@@ -108,10 +108,18 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!EmitStatically(scrutinee, precedence, tested ?? [], writer, diagnostics))
+        if(EmitStatically(scrutinee, precedence, tested ?? [], writer, diagnostics))
         {
-            EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
+            return;
         }
+
+        if(scrutinee is not SwitchExpression && OpensRead(scrutinee.Type, tested ?? []) && DynamicOperands.Is(scrutinee))
+        {
+            writer.Append(OpenedRead(RenderAt(scrutinee, PrefixPrecedence, diagnostics), scrutinee.Type, tested ?? []));
+            return;
+        }
+
+        EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);
     }
 
     private static LocalReferenceExpression? PatternReceiver(Expression scrutinee)

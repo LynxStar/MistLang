@@ -31,6 +31,12 @@ internal static partial class BodyEmitter
     internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null,
         TypeParameter? slot = null, IMistType? nominal = null)
     {
+        return QueriedValues.Named(() => ClosingWitnesses.Of(nominal is null ? TypeNameEmitter.Emit(Unaliased(TypeNameEmitter.Closed(argument))) : TypeNameEmitter.EmitNominal(nominal)),
+            () => WrittenWitness(argument, diagnostics, read, slot, nominal))!;
+    }
+
+    private static string WrittenWitness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read, TypeParameter? slot, IMistType? nominal)
+    {
         using var leaving = SlotReach.OfPassed(argument);
         var closed = Unaliased(TypeNameEmitter.Closed(argument));
 
@@ -63,6 +69,23 @@ internal static partial class BodyEmitter
         }
 
         return held is null ? created + lengths : $"({held}{created} }}){lengths}";
+    }
+
+    internal static string? HandedSlot(TypeParameter parameter, IMistType argument, TypeParameter slot)
+    {
+        if(!ClosingWitnesses.IsWitnessed(parameter))
+        {
+            return null;
+        }
+
+        var layout = new WitnessLayout();
+        using(SlotReach.OfCaller())
+        {
+            layout.Walk(argument);
+        }
+
+        var index = layout.Parts.FindIndex(part => part.Argument is TypeParameter read && ReferenceEquals(TypeParameterReach.Written(read), slot));
+        return index < 0 ? null : $"(({SlotRoutes.Keyword(layout.Parts[index].Slot!)}){ClosingWitnesses.Name(parameter)}.Values[{index}])";
     }
 
     private static IEnumerable<string> WitnessValues(WitnessLayout layout, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
@@ -283,7 +306,7 @@ internal static partial class BodyEmitter
     {
         if(argument is CapturedValue captured && read?.Invoke(captured) is { } overridden)
         {
-            return overridden;
+            return QueriedValues.Captured(captured.Capture, Keyword(captured.Capture), overridden);
         }
 
         return SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("witness value", TypeDisplay.Mist(argument), "default");

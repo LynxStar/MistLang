@@ -16,7 +16,7 @@ internal static class DiscardedResult
     {
         return result switch
         {
-            _ when UnsafeReach.SelectsResult(result) => "_ = ",
+            _ when UnsafeReach.SelectsResult(result) || QueriedValues.Wraps(result) => "_ = ",
             CompoundAssignmentExpression { Value: FlagChangeExpression } => "_ = ",
             AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression or SwitchExpression or CoalesceExpression => null,
             InvocationExpression call when OptionalUnion.IsVoid(call.Type) || !IntrinsicCalls.Respells(call.Method) => null,
@@ -28,7 +28,7 @@ internal static class DiscardedResult
     {
         return statement switch
         {
-            _ when UnsafeReach.SelectsResult(statement) => true,
+            _ when UnsafeReach.SelectsResult(statement) || QueriedValues.Wraps(statement) => true,
             InvocationExpression call => IntrinsicCalls.ClonedAsItself(call) is not null,
             AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression or NewExpression or CloneExpression
                 or AsyncExpression or AsyncBlockExpression or SwitchExpression or CoalesceExpression

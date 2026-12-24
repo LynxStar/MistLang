@@ -270,7 +270,10 @@ internal static partial class BodyEmitter
             else
             {
                 var slot = InitializedSlot(entry);
+                var bound = entry is { MemberName: null, Add: { ParametersList: [var taking, ..] } add } ? DynamicOperands.TypeInGeneric(entry.Value, taking, slot, add) : null;
+                writer.Append(bound is null ? "" : $"({bound})(");
                 EmitArgumentHandoff(entry.Value, slot, "", () => EmitEntering(entry.Value, slot, writer, diagnostics), writer);
+                writer.Append(bound is null ? "" : ")");
             }
         });
     }

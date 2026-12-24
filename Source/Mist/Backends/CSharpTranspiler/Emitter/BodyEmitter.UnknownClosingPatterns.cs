@@ -69,7 +69,7 @@ internal static partial class BodyEmitter
                 ? SlotRoutes.Hidden(slot) : IdentifierSpelling.Of(subpattern.MemberName);
             var read = $"(({TypeNameEmitter.Dynamic}){bound}).{member}";
             var type = TypeParameterOccurrences.BearsUnknown(subpattern.MemberType) ? TypeNameEmitter.Dynamic : TypeNameEmitter.EmitUnannotated(subpattern.MemberType);
-            hoisted.Add(new HoistedTest(type == TypeNameEmitter.Dynamic ? $"{read} is {text}" : $"({type}){read} is {text}"));
+            hoisted.Add(new HoistedTest(type == TypeNameEmitter.Dynamic ? $"{OpenedRead(read, subpattern.MemberType, subpattern.Pattern)} is {text}" : $"({type}){read} is {text}"));
             hoisted.AddRange(nested);
         }
     }

@@ -43,13 +43,14 @@ internal sealed partial class SlotReach : IDisposable
     private readonly IReadOnlyList<PassedFactory> products;
     private readonly bool every;
     private readonly string site;
-    private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, (List<IMistType> Types, Dictionary<TypeParameter, string?>? Sources)> passed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, List<TypeParameter>> foreign = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TypeParameter> contested = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
     private bool absorbs;
+    private bool calls;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -244,6 +245,11 @@ internal sealed partial class SlotReach : IDisposable
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
+            if(reach.calls)
+            {
+                return false;
+            }
+
             if(reach.left.Contains(nested))
             {
                 return true;
@@ -253,6 +259,11 @@ internal sealed partial class SlotReach : IDisposable
         return SlotRoutes.ValueRouted(nested).Any(slot => Finds(slot, out var source) && source is null);
     }
 
+    public static IDisposable OfCaller()
+    {
+        return new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a call") { calls = true };
+    }
+
     /// <summary>
     /// A bare nested type passed to a copy reads the same slot as one the copy's own body names, and only the
     /// parameter it was passed through tells them apart, so this takes the type as written, before it is closed.
@@ -260,20 +271,26 @@ internal sealed partial class SlotReach : IDisposable
     public static IDisposable? OfPassed(IMistType written)
     {
         var types = new List<IMistType>();
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(reach.passed.Count > 0)
+            foreach(var parameter in reach.passed.Count > 0 ? TypeParameterReach.Collect(written) : [])
             {
-                types.AddRange(TypeParameterReach.Collect(written).SelectMany(parameter => reach.passed.GetValueOrDefault(parameter) ?? []));
+                var (nested, handed) = reach.passed.GetValueOrDefault(parameter);
+                types.AddRange(handed is null ? nested ?? [] : []);
+                foreach(var (slot, source) in handed ?? [])
+                {
+                    _ = sources.TryAdd(slot, source);
+                }
             }
         }
 
-        if(types.Count == 0)
+        if(types.Count == 0 && sources.Count == 0)
         {
             return null;
         }
 
-        var leaving = new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a type passed to a copy");
+        var leaving = new SlotReach(sources, every: false, "a type passed to a copy");
         leaving.left.UnionWith(types);
         return leaving;
     }
@@ -704,7 +721,7 @@ internal sealed partial class SlotReach : IDisposable
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
-        var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
+        var passed = new List<(TypeParameter Parameter, (List<IMistType> Types, Dictionary<TypeParameter, string?>? Sources) Nested)>();
         var captured = arguments.SelectMany(Captured).ToList();
         var foreign = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
 
@@ -721,23 +738,26 @@ internal sealed partial class SlotReach : IDisposable
                 if(!renamed.Bindings.ContainsKey(slot))
                 {
                     var fromArgument = new SpecializedSlot(slot);
-                    sources[fromArgument] = null;
+                    sources[fromArgument] = BodyEmitter.HandedSlot(own[ordinal], argument, slot);
                     renamed = renamed.With(slot, fromArgument);
                 }
             }
 
             foreach(var slot in SlotSensitivity.Reached(argument).Where(slot => SlotRoutes.IsValueRouted(slot) && !renamed.Bindings.ContainsKey(slot) && !bodySlots.Contains(slot)))
             {
-                sources[slot] = null;
+                sources[slot] = BodyEmitter.HandedSlot(own[ordinal], argument, slot) ?? sources.GetValueOrDefault(slot);
             }
 
             var nested = SlotSensitivity.NestedInRouted(argument).Where(type => SlotRoutes.ValueRouted(type).Any(bodySlots.Contains)).ToList();
             if(nested.Count > 0)
             {
-                passed.Add((own[ordinal], nested));
+                var handed = nested.SelectMany(SlotRoutes.ValueRouted).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+                    .ToDictionary(slot => slot, slot => BodyEmitter.HandedSlot(own[ordinal], argument, slot), (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+                var entry = (nested, handed.ContainsValue(null) ? null : handed);
+                passed.Add((own[ordinal], entry));
                 if(ordinal < answering?.Count)
                 {
-                    passed.Add((answering[ordinal], nested));
+                    passed.Add((answering[ordinal], entry));
                 }
             }
 
@@ -764,9 +784,9 @@ internal sealed partial class SlotReach : IDisposable
         }
 
         var copy = new SlotReach(sources, every: false, site);
-        foreach(var (parameter, types) in passed)
+        foreach(var (parameter, nested) in passed)
         {
-            copy.passed[parameter] = types;
+            copy.passed[parameter] = nested;
         }
 
         foreach(var (slot, capture) in captured)

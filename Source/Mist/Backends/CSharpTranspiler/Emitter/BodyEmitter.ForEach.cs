@@ -34,10 +34,12 @@ internal static partial class BodyEmitter
         EvaluateAhead(loop.Captures, writer, diagnostics);
         using var apart = EvaluateApart(loop.Collection, writer, diagnostics);
 
+        var elementType = conversion?.Operand.Type ?? (enters ? yielded! : loop.Variable.Type);
+        var opened = DynamicOperands.Is(loop.Collection) && (UnknownEntries.IsTuple(elementType) || UnknownUnions.ReadingView(elementType) is not null) ? TemporaryName() : null;
+
         using(EmitHoisted(loop.Collection, writer, diagnostics))
         {
-            var elementType = conversion?.Operand.Type ?? (enters ? yielded! : loop.Variable.Type);
-            writer.Write($"foreach ({TypeNameEmitter.EmitInferable(elementType)} {element} in ");
+            writer.Write($"foreach ({(opened is null ? TypeNameEmitter.EmitInferable(elementType) : TypeNameEmitter.Dynamic)} {opened ?? element} in ");
             EmitLoopSource(loop.Collection, writer, diagnostics);
             writer.Append(")");
             writer.AppendLine();
@@ -45,6 +47,11 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
+            if(opened is not null)
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(elementType)} {element} = {UnknownEntries.Read(opened, elementType)};");
+            }
+
             if(conversion is not null)
             {
                 writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {ConvertedRead(conversion, element, diagnostics)};");

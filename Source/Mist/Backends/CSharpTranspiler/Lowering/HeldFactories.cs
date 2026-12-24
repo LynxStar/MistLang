@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -10,11 +12,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// the declared ones, and an element must still equal every zero whose field is null. Such a factory is therefore
 /// marked, on the delegate itself because a body may forward it to another struct, and every struct of a program that
 /// writes one keeps its factories in a holder that compares a marked one as the null it stands for. The holder comes
-/// after the declared fields, because C# hashes a struct by its first field that is not null.
+/// after the declared fields, because C# hashes a struct by its first field that is not null. A factory that captures only
+/// witnesses telling static storage apart is compared by the place that writes it (<see cref="Apart"/>), so two structs
+/// made at one place stay equal as without the witness: a lambda by its method, which an attribute marks at no cost to
+/// each creation, and any other factory by a delegate beside it that captures nothing, which C# makes once.
 /// </summary>
-internal static class HeldFactories
+internal static partial class HeldFactories
 {
     private const string TypeName = "MistHeldFactory";
+
+    private const string Placed = "MistPlaced";
 
     private const string Key = "__k";
 
@@ -28,7 +35,7 @@ internal static class HeldFactories
 
     public static bool Keeps(ConcreteType declaration)
     {
-        return declaration is StructType && ZeroedFactories.AnyRefused;
+        return declaration is StructType && (ZeroedFactories.AnyRefused || ZeroedFactories.AnyApart);
     }
 
     public static void EmitStorage(IEnumerable<(string Type, string Name)> factories, CSharpWriter writer)
@@ -56,9 +63,35 @@ internal static class HeldFactories
         return $"{name}{SlotAnchors.Stored}";
     }
 
+    public static string Apart(IMistType product, string type, string factory)
+    {
+        if(!ZeroedFactories.AnyApart || !holds("__closing", "__factory") || holds("__slot", "__default_", "__construct_")
+            || SlotSensitivity.MentionsRouted(product)
+            || SlotSensitivity.Parameters(product).Any(parameter => ClosingWitnesses.IsWitnessed(parameter) && !ClosingWitnesses.IsPlain(parameter)))
+        {
+            return factory;
+        }
+
+        Used = true;
+        return Lambda().IsMatch(factory) ? $"[{TypeNames.Of(Placed)}] {factory}" : $"{TypeNames.Of(TypeName)}.As<{type}>(static () => {{ }}, {factory})";
+
+        bool holds(params string[] names)
+        {
+            return names.Any(name => factory.Contains(name, StringComparison.Ordinal));
+        }
+    }
+
+    [GeneratedRegex(@"^\([^()]*\) => ")]
+    private static partial Regex Lambda();
+
     public static string Of(FactorySupply supply)
     {
         Used = true;
+        return QueriedValues.Named(() => supply.Delegate, () => SlotReach.Held(supply.Named, FieldReceiver.Emitting, () => Marked(supply)))!;
+    }
+
+    private static string Marked(FactorySupply supply)
+    {
         var (text, values) = BodyEmitter.FromKey(supply.Named, (index, count) => count == 1 ? Key : $"{Key}.Item{index + 1}", supply.Render);
         var held = $"{TypeNames.Of(TypeName)}.Of";
         var closed = TypeParameterReach.Collect(supply.Named).All(SlotRoutes.IsValueRouted) ? "static " : "";
@@ -89,13 +122,16 @@ internal static class HeldFactories
             writer.WriteBlankLine();
             writer.WriteLine("public T Read { get; }");
             writer.WriteBlankLine();
-            writer.WriteLine($"private T Compared => {TypeName}.Marks(Read) ? null : Read;");
+            writer.WriteLine($"private object Compared => {TypeName}.Standing(Read);");
             writer.WriteBlankLine();
             writer.WriteLine($"public override bool Equals(object other) => other is {TypeName}<T> held && object.Equals(Compared, held.Compared);");
             writer.WriteBlankLine();
             writer.WriteLine("public override int GetHashCode() => Compared?.GetHashCode() ?? 0;");
         }
 
+        writer.WriteBlankLine();
+        writer.WriteLine(generated);
+        writer.WriteLine($"internal sealed class {Placed} : {TypeNames.Of("System.Attribute")} {{ }}");
         writer.WriteBlankLine();
         writer.WriteLine(generated);
         writer.WriteLine($"internal static class {TypeName}");
@@ -113,7 +149,16 @@ internal static class HeldFactories
             writer.WriteBlankLine();
             writer.WriteLine($"public static T Of<TKey, T>(TKey key, {TypeNames.Of("System.Func")}<TKey, T> build) where T : class => Of(build(key));");
             writer.WriteBlankLine();
-            writer.WriteLine("public static bool Marks(object factory) => factory is not null && Marked.TryGetValue(factory, out _);");
+            writer.WriteLine($"public static T As<T>({TypeNames.Of("System.Action")} site, T factory) where T : class");
+            using(writer.Block())
+            {
+                writer.WriteLine("Marked.TryAdd(factory, site);");
+                writer.WriteLine("return factory;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static object Standing(object factory) => factory is null ? null : Marked.TryGetValue(factory, out var standing) ? standing");
+            writer.WriteLine($"    : factory is {TypeNames.Of("System.Delegate")} {{ Method: var place }} && place.IsDefined(typeof({Placed}), false) ? place : factory;");
         }
     }
 }

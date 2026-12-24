@@ -227,6 +227,7 @@ internal static partial class BodyEmitter
                 return;
             }
 
+            using var written = QueriedValues.EnterStatements();
             writer.AppendLine();
 
             using(writer.Block())
@@ -257,6 +258,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        using var statements = QueriedValues.EnterStatements();
         writer.AppendLine();
 
         using(writer.Block())

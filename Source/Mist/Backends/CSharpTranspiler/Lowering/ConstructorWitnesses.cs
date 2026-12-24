@@ -288,7 +288,7 @@ internal static partial class ConstructorWitnesses
 
     public static string Callable(ConstructorFactoryWitness witness, string factory)
     {
-        return ClosingWitnesses.IsFactored(witness.Parameter) || !ZeroedFactories.Possible || InStaticStorage(witness) is not null ? factory
+        return (ClosingWitnesses.IsFactored(witness.Parameter) && !ClosingWitnesses.ClrBuilds(witness.Parameter)) || !ZeroedFactories.Possible || InStaticStorage(witness) is not null ? factory
             : $"({factory} ?? {ZeroedFactories.Read(DelegateType(witness.Parameter, witness.Signature))}({Native(witness.Parameter, witness.Signature, 0)}))";
     }
 
@@ -347,7 +347,7 @@ internal static partial class ConstructorWitnesses
     {
         var closing = TypeSubstitution.ForReceiver(ClosedProduct(holder) as ConstructedType);
 
-        foreach(var witness in RequiredBy(holder).Where(witness => factored || !ClosingWitnesses.IsFactored(witness.Parameter)))
+        foreach(var witness in RequiredBy(holder).Where(witness => factored || !ClosingWitnesses.IsFactored(witness.Parameter) || ClosingWitnesses.ClrBuilds(witness.Parameter)))
         {
             var (product, signature, forwarded) = Bind(witness, closing);
             var spelled = Spelled(witness, signature, type => closing.Apply(type, interner: null));
@@ -431,7 +431,8 @@ internal static partial class ConstructorWitnesses
         {
             var (product, signature, forwarded) = Bind(witness, substitution);
             var spelled = Spelled(witness, signature, type => substitution.Apply(type, interner: null));
-            var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature) ?? HeldFactory(product, signature, visiting, depth, witnessReceiver), depth)
+            var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature)
+                    ?? QueriedValues.Named(() => DelegateType(product, signature), () => HeldFactory(product, signature, visiting, depth, witnessReceiver))!, depth)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {
@@ -454,10 +455,11 @@ internal static partial class ConstructorWitnesses
     {
         string build()
         {
-            return Factory(product, signature, visiting, depth, witnessReceiver);
+            return HeldFactories.Apart(product, DelegateType(product, signature), Factory(product, signature, visiting, depth, witnessReceiver));
         }
 
-        return Defaultability.DeclarationOf(product) is { } declaration && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || RequiredBy(product).Count > 0)
+        return Defaultability.DeclarationOf(product) is { } declaration && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || RequiredBy(product).Count > 0
+            || ClosingWitnesses.Stored(declaration).Count > 0)
             ? SlotReach.Held(product, FieldReceiver.Emitting, build)! : build();
     }
 
@@ -557,7 +559,7 @@ internal static partial class ConstructorWitnesses
         if(product is TypeParameter built && ClosingWitnesses.ClrBuilds(built))
         {
             var spelled = TypeNameEmitter.Emit(product);
-            return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), [{string.Join(", ", ArgumentNames(signature, depth))}])!";
+            return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), new object[] {{ {string.Join(", ", ArgumentNames(signature, depth))} }})!";
         }
 
         if(product is TypeParameter factored && ClosingWitnesses.IsFactored(factored))
@@ -623,6 +625,8 @@ internal sealed record PassedFactory(IMistType Product, IReadOnlyList<IMistType>
 internal sealed record FactorySupply(IMistType Named, string Delegate, string Factory, string Refusal, string Field, Func<string> Render)
 {
     public string? Owner { get; init; }
+
+    public string? Erased { get; init; }
 
     public string Key => Owner is null ? Delegate : $"{Delegate}, {Owner}";
 }

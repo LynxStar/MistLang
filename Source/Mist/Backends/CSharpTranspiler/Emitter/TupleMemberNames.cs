@@ -19,12 +19,18 @@ internal static class TupleMemberNames
 
         var named = receiver as NamedTupleType;
         var tuple = named?.Underlying ?? receiver as TupleType;
-        if(tuple is null || !tuple.ElementTypes.Any(element => element is SpreadType)
+        var spreads = tuple?.ElementTypes.Any(element => element is SpreadType) == true;
+        if(tuple is null || !(spreads || DynamicOperands.Is(access.Receiver))
             || access.Member is not FieldResult { Field: var field }
             || tuple.DeclaredIndex(field, named?.ElementNames) is not { } index
             || tuple.ElementTypes[index] is SpreadType)
         {
             return access.MemberName;
+        }
+
+        if(!spreads)
+        {
+            return ValueTupleNesting.Path(index);
         }
 
         var prefix = new TupleType([.. tuple.ElementTypes.Take(index)]);

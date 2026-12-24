@@ -688,7 +688,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count)
+        pinned ??= DynamicOperands.TypeInGeneric(operand);
+        if(pinned is null && (declared is not { Modifiers.IsIntrinsic: false } || position >= declared.ParametersList.Count))
         {
             EmitSubExpression(operand, precedence, writer, diagnostics);
             return;
@@ -696,7 +697,7 @@ internal static partial class BodyEmitter
 
         if(pinned is not null)
         {
-            EmitPinnedArgument(operand, slot!, pinned, writer, diagnostics);
+            EmitPinnedArgument(operand, slot ?? operand.Type, pinned, writer, diagnostics);
             return;
         }
 
@@ -712,7 +713,7 @@ internal static partial class BodyEmitter
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
     {
         return InvariantCulture.Joins(operand.Type)
-            ? RenderAt(operand, precedence, diagnostics)
+            ? DynamicOperands.TypeInGeneric(operand) is { } typed ? $"(({typed}){RenderAt(operand, PrefixPrecedence, diagnostics)})" : RenderAt(operand, precedence, diagnostics)
             : InvariantCulture.Fixes(operand.Type)
             ? $"((object){RenderAt(operand, PrefixPrecedence, diagnostics)})"
             : InvariantCulture.Text(RenderAt(operand, PostfixPrecedence, diagnostics), operand.Type);
@@ -1028,6 +1029,18 @@ internal static partial class BodyEmitter
         if(UnitHoisting.Substitution(expression) is { } substituted)
         {
             writer.Append(substituted);
+            return;
+        }
+
+        if(QueriedValues.Enter(expression) is { } query)
+        {
+            using(query)
+            {
+                var written = new CSharpWriter();
+                EmitUnmarked(expression, written, diagnostics);
+                writer.Append(query.Around(written.ToString()));
+            }
+
             return;
         }
 
@@ -1412,6 +1425,10 @@ internal static partial class BodyEmitter
                     unary.OperatorKind, RenderOperand([unary.Operand], 0, unary.Operator, unary.ParameterTypes, PrefixPrecedence, diagnostics)));
                 break;
 
+            case IsPatternExpression or AsExpression when QueriedTest(expression, diagnostics) is { } queried:
+                writer.Append(queried);
+                break;
+
             case IsPatternExpression isPattern:
                 EmitPatternTest(isPattern, writer, diagnostics);
                 break;
@@ -1624,7 +1641,7 @@ internal static partial class BodyEmitter
                 if(!EmitHiddenIndexReceiver(elementAccess, writer, diagnostics) && !EmitLentElementReceiver(elementAccess, writer, diagnostics))
                 {
                     using var inPlace = LocatingValue(elementAccess.Receiver);
-                    EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+                    EmitTypedReceiver(elementAccess.Receiver, writer, diagnostics);
                 }
 
                 writer.Append("[");
@@ -3365,7 +3382,7 @@ internal static partial class BodyEmitter
         else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver || LendsPropertyReceiver(memberAccess), awaitFollows))
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
-            EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+            EmitTypedReceiver(memberAccess.Receiver, writer, diagnostics);
         }
 
         if(ClosingProperties.Access((memberAccess.Member as PropertyResult)?.Property, memberAccess.Receiver, EnclosingType, diagnostics) is { } keyed)

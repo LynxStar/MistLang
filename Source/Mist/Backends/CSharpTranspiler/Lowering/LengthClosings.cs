@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -17,11 +18,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// that keeps every C# type at one length splits nothing and is emitted without lengths. <see cref="Unheld"/> finds the
 /// parameters whose lengths cannot reach the storage: a struct's, where a closing of it fills a CLR generic or a
 /// stampable parameter or is stack allocated, because C# makes such a value from its zero or requires it unmanaged, and
-/// every parameter one of those passes a length to. A closing <see cref="ClrConstruction"/> says CLR code may construct,
+/// every parameter one of those passes a length to. A <c>Standard.List</c> hands back only what it was given, unless the
+/// program names its enumerator, whose <c>Current</c> is a zero before the first element, and a delegate only passes on
+/// what its caller holds, so neither counts as such a generic. A closing <see cref="ClrConstruction"/> says CLR code may construct,
 /// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object. The
 /// constructor of a type derived from such a closing gives it one, so the base is the same only where CLR code may skip it.
-/// An absence is not held either where a struct stores the delegate that builds or defaults the closing: C# compares
-/// that delegate with the struct, and one site makes equal delegates only while they capture no witness.
+/// An absence is not held either where such a struct builds or defaults the closing, since its zero has no delegate to ask.
+/// Static storage that starts from the zero of a struct its type parameter names has none either.
 /// </summary>
 internal sealed class LengthClosings
 {
@@ -44,7 +47,7 @@ internal sealed class LengthClosings
             {
                 Fill(definition.TypeParametersList[i], arguments[i]);
 
-                if(SlotSensitivity.IsClrGeneric(definition) || StampRepresentation.Represented(definition.TypeParametersList[i]))
+                if((SlotSensitivity.IsClrGeneric(definition) && !KeepsWhatItIsGiven(definition)) || StampRepresentation.Represented(definition.TypeParametersList[i]))
                 {
                     _ = zeroing.Add(definition.TypeParametersList[i]);
                 }
@@ -84,8 +87,29 @@ internal sealed class LengthClosings
         }
     }
 
-    public HashSet<TypeParameter> Unheld(IEnumerable<IMistType> stackAllocated, IEnumerable<ClrConstructed> constructedByClr)
+    private static bool KeepsWhatItIsGiven(IHasTypeParameters definition)
     {
+        return definition is ClassType type && (IsList(type) || DelegateShape.InvokeOf(type) is not null);
+    }
+
+    private static bool IsList(IMistType definition)
+    {
+        return definition.FullyQualifiedName == "Standard.List<>";
+    }
+
+    public static IEnumerable<IMistType> Enumerated(IEnumerable<object> nodes)
+    {
+        return nodes.OfType<Expression>().Select(node => BodyEmitter.Unaliased(node.Type)).OfType<ConstructedType>().SelectMany(type => type switch
+        {
+            { Enclosing: { } list } when IsList(list.Definition) => list.TypeArguments,
+            _ when type.Definition.FullyQualifiedName == WellKnownTypes.IEnumerator.FullyQualifiedName => type.TypeArguments,
+            _ => [],
+        });
+    }
+
+    public HashSet<TypeParameter> Unheld(IReadOnlyCollection<IMistType> zeroedByName, IEnumerable<ClrConstructed> constructedByClr, IReadOnlyCollection<IMistType>? statics = null)
+    {
+        zeroing.UnionWith(zeroedByName.SelectMany(SlotSensitivity.Parameters));
         var named = constructedByClr.ToList();
 
         if(named.Exists(constructed => constructed.Type is UnknownType))
@@ -101,7 +125,8 @@ internal sealed class LengthClosings
         Reach(zeroing, (parameter, argument) => zeroing.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
 
         var unheld = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        var zeroed = zeroing.SelectMany(Fills).Concat(stackAllocated).ToList();
+        var zeroed = zeroing.SelectMany(Fills).Concat(zeroedByName).ToList();
+        var building = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         _ = zeroed.Exists(type => StampRepresentation.Holds(type, held =>
         {
             leave(held);
@@ -116,7 +141,15 @@ internal sealed class LengthClosings
             leave(closing);
         }
 
-        foreach(var product in holdsAbsences ? BuiltByStructs() : [])
+        if(holdsAbsences)
+        {
+            var starting = new HashSet<TypeParameter>((statics ?? []).SelectMany(SlotSensitivity.Parameters), ReferenceEqualityComparer.Instance);
+            Reach(starting, (parameter, argument) => starting.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
+            _ = starting.SelectMany(Fills).ToList().Exists(type => StampRepresentation.Holds(type, held => builds(held)));
+            _ = (statics ?? []).ToList().Exists(type => StampRepresentation.Holds(type, held => TakesParameter(held) && builds(held)));
+        }
+
+        foreach(var product in holdsAbsences ? BuiltThrough([.. building]) : [])
         {
             leave(product);
         }
@@ -130,7 +163,30 @@ internal sealed class LengthClosings
             {
                 unheld.UnionWith(owner.TypeParametersList);
             }
+
+            _ = builds(held);
         }
+
+        bool builds(IMistType held)
+        {
+            for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
+            {
+                building.UnionWith(owner.TypeParametersList.Where(StoresDelegate));
+            }
+
+            return false;
+        }
+    }
+
+    private static bool TakesParameter(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is TypeParameter || Delegated(type).Any(TakesParameter);
+    }
+
+    private static IEnumerable<IMistType> Delegated(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is ConstructedType { Definition: IHasTypeParameters generic } constructed
+            ? constructed.TypeArguments.Where((_, i) => i < generic.TypeParametersList.Count && StoresDelegate(generic.TypeParametersList[i])) : [];
     }
 
     private static IEnumerable<ConstructedType> Bases(IMistType type)
@@ -235,11 +291,10 @@ internal sealed class LengthClosings
         return DefaultConstraintWitness.Constrains(parameter) || parameter.ConstraintsList.OfType<ConstructorConstraint>().Any();
     }
 
-    private IEnumerable<ConstructedType> BuiltByStructs()
+    private IEnumerable<ConstructedType> BuiltThrough(IReadOnlyList<TypeParameter> building)
     {
         var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<IMistType>(fills.Keys.Where(parameter => StoresDelegate(parameter)
-            && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && ClosingWitnesses.HoldsStruct(owner)));
+        var pending = new Stack<IMistType>(building);
 
         while(pending.TryPop(out var next))
         {
@@ -258,9 +313,7 @@ internal sealed class LengthClosings
                 TypeParameter parameter => Fills(parameter),
                 ITupleType tuple => tuple.ElementTypes,
                 UnionType union => OptionalUnion.InnerType(union) is { } inner ? [inner] : [],
-                ConstructedType { Definition: IHasTypeParameters generic } constructed => constructed.TypeArguments
-                    .Where((_, i) => i < generic.TypeParametersList.Count && StoresDelegate(generic.TypeParametersList[i])),
-                _ => [],
+                _ => Delegated(next),
             })
             {
                 pending.Push(BodyEmitter.Unaliased(passed));

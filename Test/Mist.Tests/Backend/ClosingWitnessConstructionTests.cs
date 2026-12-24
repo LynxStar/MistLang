@@ -238,7 +238,7 @@ public sealed class ClosingWitnessConstructionTests
         using var routes = SlotRoutes.Enter([]);
         using var witnesses = ClosingWitnesses.Enter([t], [c], [t], [t], [c]);
 
-        Assert.Contains(TypeBody(creator), line => line.Contains("() => (T)System.Activator.CreateInstance(typeof(T), [])!", StringComparison.Ordinal));
+        Assert.Contains(TypeBody(creator), line => line.Contains("() => (T)System.Activator.CreateInstance(typeof(T), new object[] {  })!", StringComparison.Ordinal));
     }
 
     [Fact]

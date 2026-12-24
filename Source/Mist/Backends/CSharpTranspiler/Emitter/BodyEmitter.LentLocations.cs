@@ -755,7 +755,8 @@ internal static partial class BodyEmitter
     {
         if(conversion is null || CloneDemand.Clones is not { } clones || !LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones))
         {
-            return Render(operand, diagnostics);
+            return conversion is not null && DynamicOperands.TypeInGeneric(operand) is { } typed
+                ? $"({typed}){RenderAt(operand, PrefixPrecedence, diagnostics)}" : Render(operand, diagnostics);
         }
 
         var counter = 0;

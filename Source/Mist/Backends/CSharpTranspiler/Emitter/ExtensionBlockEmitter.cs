@@ -238,7 +238,8 @@ internal static class ExtensionBlockEmitter
 
         if(!isStatic)
         {
-            parts.Insert(0, $"{(isNested || DynamicOperands.Spells(receiver) ? "" : "this ")}{Receiver(block, receiver, located)}");
+            var isDynamic = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) == TypeNameEmitter.Dynamic : DynamicOperands.Spells(receiver);
+            parts.Insert(0, $"{(isNested || isDynamic ? "" : "this ")}{Receiver(block, receiver, located)}");
         }
 
         return string.Join(", ", parts);

@@ -2304,6 +2304,7 @@ internal static partial class BodyEmitter
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
+        var widened = WidenedArms.Of(switchExpression);
         writer.Append(" switch { ");
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
@@ -2315,7 +2316,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, widened.Contains(arm), writer, diagnostics);
             }
         });
 
@@ -2600,7 +2601,8 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append($"(null or {TypeNames.Of("Standard.Void")})");
+            var holdsUnit = heldSubject is { } held && OptionalUnion.IsVoid(Unaliased(TypeNameEmitter.Closed(held)));
+            writer.Append(holdsUnit ? TypeNames.Of("Standard.Void") : $"(null or {TypeNames.Of("Standard.Void")})");
             return;
         }
 

@@ -3062,9 +3062,9 @@ internal static partial class BodyEmitter
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var restated = ConstructorWitnesses.Restated(newExpression);
-        var declaration = restated is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
-        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
+        var declaration = constructionFactory is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
+        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var splitConstructor = initialize || constructionFactory is not null ? null
             : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
         if(splitConstructor is not null && selected is null)

@@ -265,7 +265,8 @@ internal static partial class ConstructorWitnesses
 
     private static IMistType ClosedProduct(IMistType type)
     {
-        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        return UnionSpecialization.FilledFromSite(closed).FirstOrDefault(parameter => Of([parameter]).Count > 0) ?? closed;
     }
 
     public static List<string> DefaultArguments(IReadOnlyList<ConstructorFactoryWitness> witnesses)

@@ -271,6 +271,11 @@ internal static partial class DefaultWitnesses
         return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
+    public static IMistType Unfilled(IMistType closed)
+    {
+        return UnionSpecialization.FilledFromSite(closed).FirstOrDefault(IsWitnessed) ?? closed;
+    }
+
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(Of(declaration), type, requireZeroes: true);
@@ -408,7 +413,7 @@ internal static partial class DefaultWitnesses
 
     private static string? Argument(IMistType type, string? witnessReceiver = null)
     {
-        type = TypeNameEmitter.Closed(type);
+        type = Unfilled(TypeNameEmitter.Closed(type));
 
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {

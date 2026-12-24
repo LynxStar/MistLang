@@ -104,6 +104,11 @@ internal static class PropertyEmitter
             TrackedPropertyEmitter.EmitStore(property, name, property.Modifiers.IsStatic, init, writer);
         }
 
+        if((self ?? property.DeclaringType) is ConcreteType holding)
+        {
+            ConfinedDefaultRelays.EmitQualified(holding, property, writer);
+        }
+
         if(closing is not null && !ClosingProperties.IsKeyed(ClosingProperties.Slot(property)) && !SlotBridgeEmitter.Implements(property)
             && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), property)))
         {

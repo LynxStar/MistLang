@@ -35,7 +35,7 @@ internal static partial class UnionCarrierEmitter
     /// </summary>
     private static Widened? Widening(UnionCarriers.Carrier source, UnionCarriers.Carrier destination)
     {
-        if(WideningArms(destination.Name, source.Union, destination.Union, UnionStorage.Members(destination.Union)) is { } own)
+        if(WideningArms(destination.Own(), source.Union, destination.Union, UnionStorage.Members(destination.Union)) is { } own)
         {
             return new Widened(source.Union, destination.Union, own, Reaches: false);
         }
@@ -48,7 +48,7 @@ internal static partial class UnionCarrierEmitter
     private static Widened? Widening(UnionType narrow, UnionType wide, UnionCarriers.Carrier destination)
     {
         var entries = Entries(destination, wide);
-        return WideningArms(destination.Name, narrow, wide, entries) is { } arms ? new Widened(narrow, wide, arms, Reaches: false)
+        return WideningArms(destination.Own(), narrow, wide, entries) is { } arms ? new Widened(narrow, wide, arms, Reaches: false)
             : ReachingArms(narrow, wide, entries, destination) is { } reaching ? new Widened(narrow, wide, reaching, Reaches: true)
             : null;
     }
@@ -104,7 +104,7 @@ internal static partial class UnionCarrierEmitter
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine($"public static implicit operator {destination.Reference()}({carrier.Name} value)");
+            writer.WriteLine($"public static implicit operator {destination.Reference()}({carrier.Own()} value)");
             writer.WriteLine($"    => {Joined(arms, "value")};");
         }
     }
@@ -113,7 +113,8 @@ internal static partial class UnionCarrierEmitter
     {
         if(carrier.Site is not { } site)
         {
-            return other.Site is null && (CarrierVisibility.IsPublic(other.Union) || !CarrierVisibility.IsPublic(carrier.Union));
+            return other.Site is null && (other.Access() == Accessibility.Public || carrier.Access() != Accessibility.Public)
+                && other.Confined.All(part => carrier.Confined.Any(own => own.FullyQualifiedName == part.FullyQualifiedName));
         }
 
         if(carrier.Access() == Accessibility.Private && !site.AssemblyAccess)
@@ -121,7 +122,7 @@ internal static partial class UnionCarrierEmitter
             return other.Site is null || site.CanName(other.Site, other.Access());
         }
 
-        return other.Site is not { } target ? site.IsAssemblyOnly || CarrierVisibility.IsPublic(other.Union)
+        return other.Site is not { } target ? site.IsAssemblyOnly || other.Access() == Accessibility.Public
             : target == site || (site.IsAssemblyOnly && target with { IsAssemblyOnly = true } == site);
     }
 
@@ -152,7 +153,7 @@ internal static partial class UnionCarrierEmitter
         var located = StoredLocations.InCarrier(source) && BodyEmitter.SameLocationType(source, target.Member);
         if(outside is null)
         {
-            return $"new {carrier.Name}({target.Tag}, {(located ? StoredLocations.StoresInline(wide) ? "value.Payload" : "value.SharedPayload" : ReachedPayload(value, source, target.Member))})";
+            return $"new {carrier.Own()}({target.Tag}, {(located ? StoredLocations.StoresInline(wide) ? "value.Payload" : "value.SharedPayload" : ReachedPayload(value, source, target.Member))})";
         }
 
         if(located)

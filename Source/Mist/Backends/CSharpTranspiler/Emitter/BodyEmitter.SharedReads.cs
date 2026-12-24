@@ -79,7 +79,7 @@ internal static partial class BodyEmitter
 
         public static SharedReads? Plan(IReadOnlyList<Pattern> patterns, bool suspends = false, bool inPlace = false, IReadOnlyList<SwitchArm>? forwarded = null)
         {
-            if(!SplitsPatterns)
+            if(!SplitsPatterns && !patterns.SelectMany(SlotBases.WithRefinements).OfType<PropertyPattern>().Any(property => property.Subpatterns.Any(subpattern => ReadsRelay(property, subpattern))))
             {
                 return null;
             }
@@ -365,7 +365,7 @@ internal static partial class BodyEmitter
                     _ = refused.Add(path);
                 }
 
-                keyed |= through is not null || constraint is not null;
+                keyed |= through is not null || constraint is not null || ReadsRelay(property, subpattern);
                 var within = scope is null || !RefStructs.Is(subpattern.MemberType) ? null : scope + Access(property, subpattern);
                 var forwards = scope is not null && forwarded is not null;
                 if(through is not null || IsRepeatable(property, subpattern) || (forwards && subpattern.Member is not (PropertyResult { Property.Modifiers.IsStatic: true } or FieldResult { Field.Modifiers.IsStatic: true })))

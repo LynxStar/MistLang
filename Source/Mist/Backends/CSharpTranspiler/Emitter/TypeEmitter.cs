@@ -100,7 +100,8 @@ internal static partial class TypeEmitter
 
         var reimplemented = type is ClassType implementingClass ? InheritedDefaultConformances.ReimplementedBy(implementingClass).ToList() : [];
         writer.WriteLine(
-            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}");
+            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}"
+            + ConfinedParts.Constraints(UnionSpecialization.OpenedIn(instance), ConstraintEmitter.Types(type.TypeParametersList).Select(TypeNameEmitter.Closed)));
         ConstraintEmitter.Emit(Parameters(type), writer, inheriting: type as AbstractType);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
@@ -154,7 +155,7 @@ internal static partial class TypeEmitter
             }
 
             var explicitDispatchers = new HashSet<(Method Slot, string Signature)>();
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics);
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics, uses);
 
             if(concrete is not null)
             {

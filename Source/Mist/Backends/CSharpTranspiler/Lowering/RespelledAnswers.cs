@@ -16,7 +16,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// closing spells that slot with the nominal closing, which the member then does not answer, while a copy of the abstract
 /// spells it as the member does. C# accepts a slot the emitter forwards explicitly without a copy, and one with a default body
 /// unless a qualified member fills it. These ask only while converting, since a copied abstract refuses a method that
-/// recurses over a growing closing.
+/// recurses over a growing closing. Where the abstract bounds a copied call, a default no forwarder can replace asks at once.
 /// What the emitter forwards depends on the accessibility each copy is written with, so a finished plan is asked, and one
 /// that lacks an abstract is made again with it.
 /// </summary>
@@ -60,6 +60,35 @@ internal static class RespelledAnswers
             .SelectMany(each => each.Definition.MethodsList.Where(slot => slot.Body is not null && !answers.Supersedes(slot, each.Type, each.Substitution)))];
     }
 
+    public static bool AnswersApart(IMistType conformer, IMistType bound, IMistType spelled)
+    {
+        if(SlotLift.Definition(conformer) is not ConcreteType declared)
+        {
+            return true;
+        }
+
+        var answers = Answers.Of(conformer, declared);
+        var (asked, met) = (AbstractInheritance.Reached([bound], interner: null).ToList(), AbstractInheritance.Reached([spelled], interner: null).ToList());
+
+        return asked.Count != met.Count || asked.Zip(met).Any(pair => pair.First.Definition is var contract
+            && (contract.MethodsList.Exists(slot => !ReferenceEquals(answers.Member(slot, pair.First.Type, pair.First.Substitution), answers.Member(slot, pair.Second.Type, pair.Second.Substitution)))
+                || contract.PropertiesList.Exists(slot => !ReferenceEquals(answers.Member(slot, pair.First.Type, pair.First.Substitution), answers.Member(slot, pair.Second.Type, pair.Second.Substitution)))
+                || contract.IndexersList.Exists(slot => !ReferenceEquals(answers.Member(slot, pair.First.Substitution), answers.Member(slot, pair.Second.Substitution)))));
+    }
+
+    public static bool HoldsView(AbstractType contract, TypeSubstitution closing)
+    {
+        return contract.Assembly.Kind is MistAssemblyKind.Self or MistAssemblyKind.Reference
+            && (contract.MethodsList.Exists(slot => IsAnsweredRespelled(slot, closing))
+                || contract.PropertiesList.Exists(slot => IsRespelled(slot.Type, closing))
+                || contract.IndexersList.Exists(slot => IsRespelled(slot.Type, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing))));
+    }
+
+    private static bool IsAnsweredRespelled(Method slot, TypeSubstitution closing)
+    {
+        return !slot.Modifiers.IsStatic && (IsRespelled(slot.ReturnType, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing)));
+    }
+
     private static bool IsRespelled(IMistType written, TypeSubstitution closing)
     {
         return !TypeParameterOccurrences.BearsUnknown(written) && DynamicOperands.Respells(closing.Apply(written, interner: null));
@@ -81,7 +110,8 @@ internal static class RespelledAnswers
         public bool Mismatches(Method slot, IMistType reached, TypeSubstitution closing)
         {
             return IsAnsweredRespelled(slot, closing) && Answer(slot, reached, closing) is { IsForwarded: false } answer
-                && (answer.IsQualified || slot.Body is null) && UnionSpecialization.Specializes(answer.Member.DeclaringType!);
+                && (answer.IsQualified || slot.Body is null || (!answer.ReplacesDefault && UnionSpecialization.IsBound(slot.DeclaringType)))
+                && UnionSpecialization.Specializes(answer.Member.DeclaringType!);
         }
 
         public bool Converts(Method slot, IMistType reached, TypeSubstitution closing)
@@ -95,37 +125,48 @@ internal static class RespelledAnswers
         public bool Mismatches(Property slot, IMistType reached, TypeSubstitution closing)
         {
             return IsRespelled(slot.Type, closing)
-                && (Mappings.OfType<PropertyMapping>().FirstOrDefault(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(mapping.Declarer, reached))?.Source
-                    ?? ConformanceAnswers.Property(slot, closing, Fillers, mappings: null, interner: null, closing: reached, receiver: Conformer)?.Member)
-                    ?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring);
+                && Member(slot, reached, closing)?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring);
         }
 
         public bool Mismatches(Indexer slot, TypeSubstitution closing)
         {
             return (IsRespelled(slot.Type, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing)))
-                && ConformanceAnswers.Indexer(slot, closing, Fillers, interner: null)?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring);
+                && Member(slot, closing)?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring);
         }
 
-        private static bool IsAnsweredRespelled(Method slot, TypeSubstitution closing)
+        public Method? Member(Method slot, IMistType reached, TypeSubstitution closing)
         {
-            return !slot.Modifiers.IsStatic && (IsRespelled(slot.ReturnType, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing)));
+            return Mappings.OfType<MethodMapping>().FirstOrDefault(mapping => ReferenceEquals(mapping.DeclaredSlot, slot) && ContextKeys.Same(mapping.Declarer, reached))?.Source
+                ?? ConformanceAnswers.Method(slot, closing, Fillers, mappings: null, interner: null, Conformer, closing: reached)?.Member;
         }
 
-        private (Method Member, bool IsQualified, bool IsForwarded)? Answer(Method slot, IMistType reached, TypeSubstitution closing)
+        public Property? Member(Property slot, IMistType reached, TypeSubstitution closing)
+        {
+            return Mappings.OfType<PropertyMapping>().FirstOrDefault(mapping => mapping.TargetName == slot.Name && ContextKeys.Same(mapping.Declarer, reached))?.Source
+                ?? ConformanceAnswers.Property(slot, closing, Fillers, mappings: null, interner: null, closing: reached, receiver: Conformer)?.Member;
+        }
+
+        public Indexer? Member(Indexer slot, TypeSubstitution closing)
+        {
+            return ConformanceAnswers.Indexer(slot, closing, Fillers, interner: null);
+        }
+
+        private (Method Member, bool IsQualified, bool IsForwarded, bool ReplacesDefault)? Answer(Method slot, IMistType reached, TypeSubstitution closing)
         {
             if(QualifiedAnswers.Method(Conformer, reached, slot, closing, interner: null) is { ImplementedClosing: { } named } qualified)
             {
-                return (qualified, true, ReferenceEquals(MethodEmitter.Contract(qualified, named).Slot, slot));
+                return (qualified, true, ReferenceEquals(MethodEmitter.Contract(qualified, named).Slot, slot), false);
             }
 
             if(Mappings.OfType<MethodMapping>().FirstOrDefault(mapping => ReferenceEquals(mapping.DeclaredSlot, slot) && ContextKeys.Same(mapping.Declarer, reached)) is { } mapped)
             {
-                return (mapped.Source, false, true);
+                return (mapped.Source, false, true, false);
             }
 
             return ConformanceAnswers.Method(slot, closing, Fillers, mappings: null, interner: null, Conformer) is { } filled
                 ? (filled.Member, false, ConstraintSlotBridgeEmitter.Forwards(Declared, slot, new(filled.Member, null, null, filled.Source), closing, Fillers)
-                    || SlotBridgeEmitter.Forwards(Declared, slot, filled, closing))
+                    || SlotBridgeEmitter.Forwards(Declared, slot, filled, closing),
+                    ConstraintSlotBridgeEmitter.ReplacesDefault(slot, filled.Member, filled.Source))
                 : null;
         }
     }

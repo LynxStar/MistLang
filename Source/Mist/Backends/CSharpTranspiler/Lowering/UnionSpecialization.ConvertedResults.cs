@@ -19,20 +19,20 @@ internal sealed partial class UnionSpecialization
     /// </summary>
     private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing, SharedBases shared)
     {
-        var respelled = new HashSet<MemberType>();
-        var (plan, reported) = Settled(model, diagnostics, respelled, enclosing, shared);
+        var requests = new Requests();
+        var (plan, reported) = Settled(model, diagnostics, requests, enclosing, shared);
         var refused = new HashSet<MemberType>();
         var together = true;
 
         while(!plan.unbounded && plan.Respelled(model, converting: true).Where(each => !refused.Contains(each)).ToList() is { Count: > 0 } asking)
         {
             var asked = together ? asking : asking.GetRange(0, 1);
-            var widening = respelled.Concat(asked).ToHashSet();
+            var widening = requests.With(asked);
             var superseded = plan.Superseded(model);
             var (widened, widenedReported) = Settled(model, diagnostics, widening, enclosing, shared);
             if(widened.AnswersFor(plan, model, superseded) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
-                (plan, reported, respelled) = (widened, widenedReported, widening);
+                (plan, reported, requests) = (widened, widenedReported, widening);
                 continue;
             }
 
@@ -41,18 +41,30 @@ internal sealed partial class UnionSpecialization
             together = false;
         }
 
+        if(!plan.unbounded && requests.HasOptional)
+        {
+            var superseded = plan.Superseded(model);
+            var (widened, widenedReported) = Settled(model, diagnostics, requests.WithOptional(), enclosing, shared);
+            if(widened.AnswersFor(plan, model, superseded, callsBounds: true) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            {
+                return (widened, widenedReported);
+            }
+
+            active = plan;
+        }
+
         return (plan, reported);
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Settled(
-        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, UnionSpecialization? enclosing, SharedBases shared)
+        ProgramModelClass model, DiagnosticBag diagnostics, Requests requests, UnionSpecialization? enclosing, SharedBases shared)
     {
         Withheld reported;
         UnionSpecialization plan;
         do
         {
             active = enclosing;
-            (plan, reported) = Plan(model, diagnostics, respelled);
+            (plan, reported) = Plan(model, diagnostics, requests.Types, requests.Methods);
             active = plan;
             plan.shared = shared;
             plan.FindApart(model);
@@ -63,7 +75,7 @@ internal sealed partial class UnionSpecialization
                 plan.dependencies = plan.Place(model);
             }
         }
-        while(!plan.unbounded && plan.AddRespelled(model, respelled));
+        while(plan.unbounded ? requests.Withdraw() : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
 
         return (plan, reported);
     }
@@ -83,10 +95,10 @@ internal sealed partial class UnionSpecialization
             .SelectMany(type => type.MethodsList).Where(slot => slot.Body is not null && !kept.Contains(slot))];
     }
 
-    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model, IReadOnlySet<Method> superseded)
+    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model, IReadOnlySet<Method> superseded, bool callsBounds = false)
     {
         return !unbounded
             && !types.Where(entry => !generic.types.ContainsKey(entry.Key)).Any(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && KeepsMeaning(widens => new CopiedBodies(model, this, generic, widens: widens, superseded: superseded));
+            && new CopiedBodies(model, this, generic, superseded: superseded, callsBounds: callsBounds).KeepMeaning();
     }
 }

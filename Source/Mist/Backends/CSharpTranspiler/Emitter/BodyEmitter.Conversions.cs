@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
@@ -708,9 +709,12 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
+            using var viewed = ThroughElement(element, slot);
             using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
             var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null)
-                ?? (DynamicOperands.TypeInGeneric(element) is { } typed ? ($"({typed})(", ")") : null);
+                ?? (DynamicOperands.TypeInGeneric(element) is { } typed ? ($"({typed})(", ")")
+                    : slot is not null && RefStructs.Is(element.Type) && UnionEntry.CopiesBase(element.Type, OptionalUnion.InnerType(slot) ?? slot)
+                    ? ($"(({TypeNameEmitter.Emit(slot)})", ")") : null);
             writer.Append(cast?.Opening ?? "");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
             writer.Append(cast?.Closing ?? "");

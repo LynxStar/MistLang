@@ -114,7 +114,7 @@ public sealed partial class ConvertedViewCopyTests
     public void AChoiceOverAUnionReadFromACopyKeepsTheBaseGenericOnlyWhereTheCopyNeedsATypeCSharpCannotName(string handed, string chosen, bool copied)
     {
         var derived = Handed(handed);
-        IMistType type = chosen == "a number" ? slots.Int : new UnionType([chosen == "a union with unknown" ? UnknownType.Instance : slots.Int, slots.Refinements.String]);
+        var type = chosen == "a number" ? slots.Int : new UnionType([chosen == "a union with unknown" ? UnknownType.Instance : slots.Int, slots.Refinements.String]);
         var one = HandBuiltModel.Literal(slots.Int, 1L);
         Expression scrutinee = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
         Pattern tested = PatternFragments.Test(slots.Refinements.String);

@@ -31,10 +31,11 @@ internal sealed partial class UnionSpecialization
         return type is not null && (copiedForViews.Contains(type) || IsCopiedForView(type.DeclaringType));
     }
 
-    private static (UnionSpecialization Plan, Withheld Reported) Plan(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
+    private static (UnionSpecialization Plan, Withheld Reported) Plan(
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained)
     {
         var views = new ConvertedViews(model);
-        var (plan, reported) = Attempt(model, diagnostics, respelled, views);
+        var (plan, reported) = Attempt(model, diagnostics, respelled, constrained, views);
         var generic = plan;
         var refused = new HashSet<MemberType>();
         var opened = new HashSet<MemberType>();
@@ -57,8 +58,8 @@ internal sealed partial class UnionSpecialization
             }
 
             var asked = together ? asking : asking.GetRange(0, 1);
-            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(asked));
-            if(widened.StandsInFor(plan, model, assigns) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(asked));
+            if(((!assigns && widened.StandsInFor(plan, model)) || widened.StandsInFor(plan, model, widens: true)) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
                 refused.UnionWith(asked.Where(each => !plan.types.ContainsKey(each)));
@@ -75,7 +76,7 @@ internal sealed partial class UnionSpecialization
         views.CopiedOtherwise = [.. plan.methods.Keys];
         foreach(var tested in plan.unbounded ? [] : views.TestedExtensions().Where(method => !plan.methods.ContainsKey(method)))
         {
-            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(tested));
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(tested));
             if(widened.TakesView(tested) && widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
@@ -98,25 +99,20 @@ internal sealed partial class UnionSpecialization
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Attempt(
-        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, ConvertedViews views)
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained, ConvertedViews views)
     {
         UnionSpecialization? plan = null;
-        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, views));
+        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, constrained, views));
         return (plan!, reported);
     }
 
-    private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model, bool assigns = false)
+    private bool StandsInFor(UnionSpecialization generic, ProgramModelClass model, bool widens = false)
     {
         var added = types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToList();
         return !unbounded
             && !added.Exists(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
             && !added.Exists(entry => entry.Value.Exists(TypeParameterOccurrences.BearsUnknown) && AnswersClosedAbstract(entry.Key, model))
-            && KeepsMeaning(widens => new CopiedBodies(model, this, generic, widens: widens), assigns);
-    }
-
-    private static bool KeepsMeaning(Func<bool, CopiedBodies> bodies, bool assigns = false)
-    {
-        return (!assigns && bodies(false).KeepMeaning()) || bodies(true).KeepMeaning();
+            && new CopiedBodies(model, this, generic, widens: widens).KeepMeaning();
     }
 
     private static bool IsExtended(MemberType type, ProgramModelClass model)

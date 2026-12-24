@@ -127,7 +127,8 @@ internal static class InheritedDefaultBridges
                                 using var copy = TypeEmitter.Copying(method, answer, arguments);
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                                 var name = $"{interfaceName}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(method, method.Name, arguments))}";
-                                EmitMethod(type, method, answer, name, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments)), writer, diagnostics);
+                                EmitMethod(type, method, answer, name, TypeEmitter.AtWidths(method, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments)), writer, diagnostics,
+                                    unpacked: PackSlotBridgeEmitter.Arguments(method, substitution, answer));
                             }
                         }
                     }
@@ -252,17 +253,18 @@ internal static class InheritedDefaultBridges
         using var copy = TypeEmitter.Copying(slot, mapping.Source, arguments);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         EmitMethod(type, slot, isRelay ? mapping.Source : null, name, isRelay ? TypeEmitter.AtWidths(mapping.Target, target) : target, writer, diagnostics, isRelay,
-            isRelay ? mapping.Dispatch : null);
+            isRelay ? mapping.Dispatch : null,
+            isRelay && substitution is not null ? PackSlotBridgeEmitter.Arguments(slot, substitution, mapping.Source) : null);
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,
-        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null)
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null, string? unpacked = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
         var visibility = isRelay ? RelayVisibility(type, slot) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
-        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);
+        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, unpacked: unpacked);
         SlotBridgeBody.EmitMapped(type, source, slot, writer, visibility + signature + suffix, target + typeArguments,
             arguments, dispatch);
     }

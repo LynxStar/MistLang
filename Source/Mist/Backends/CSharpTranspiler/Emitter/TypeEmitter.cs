@@ -154,7 +154,7 @@ internal static partial class TypeEmitter
             }
 
             var explicitDispatchers = new HashSet<(Method Slot, string Signature)>();
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics);
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics, uses);
 
             if(concrete is not null)
             {
@@ -703,6 +703,12 @@ internal static partial class TypeEmitter
         if(type is AbstractType abstractType)
         {
             EmitInterfaceMethod(method, writer, diagnostics, InterfaceHiding.Hides(method, abstractType));
+            if(ViewSlots.Has(method))
+            {
+                writer.WriteBlankLine();
+                ViewSlots.EmitContract(method, writer);
+            }
+
             if(AsyncSlotReceiver.Slot(method) is { } slot)
             {
                 writer.WriteBlankLine();

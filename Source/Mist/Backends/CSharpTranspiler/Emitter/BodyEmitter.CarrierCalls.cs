@@ -220,6 +220,8 @@ internal static partial class BodyEmitter
 
     private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics, string? bound = null)
     {
+        using var viewed = ThroughAncestor(receiver, extended);
+
         if((EnteringBase(receiver.Type, extended) ?? UnknownUnions.Reading(receiver, extended)) is var (opening, closing))
         {
             writer.Append(opening);

@@ -28,7 +28,7 @@ internal sealed partial class UnionSpecialization
     /// A plan that <paramref name="widens"/> relies on the emitter to write what is read from a copy in its declared type, so it keeps the base
     /// generic where no such type can be written. A copy that stands without relying on that is not refused for it: the program runs only with the copy.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, bool widens = false, IReadOnlySet<Method>? superseded = null)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool opens = false, bool widens = false, IReadOnlySet<Method>? superseded = null, bool callsBounds = false)
     {
         private readonly Dictionary<MemberType, List<ConstructedType>> copied = Added(plan, generic, opens);
 
@@ -250,6 +250,16 @@ internal sealed partial class UnionSpecialization
                 || arguments.Zip(targets ?? []).Any(passed => isBound(passed.First) && IsAbstractView(passed.Second));
         }
 
+        private bool ReadsBound(object node)
+        {
+            return callsBounds && node is MemberAccessExpression { IsConditional: false, Receiver.Type: TypeParameter, Member: var member } && (member switch
+            {
+                MethodGroupResult group => group.Methods.All(method => method.DeclaringType is AbstractType),
+                PropertyResult read => read.Property.DeclaringType is AbstractType,
+                _ => false,
+            });
+        }
+
         private bool IsRivalled(Method selected, IReadOnlyList<Expression> arguments, Func<Expression, bool> isBound)
         {
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
@@ -265,7 +275,7 @@ internal sealed partial class UnionSpecialization
                 return (selected.DeclaringType as ConcreteType)?.ConstructorsList ?? [];
             }
 
-            var related = selected.DeclaringType is { } declaring ? Deriving(declaring, model) : [];
+            var related = selected.DeclaringType is { } declaring ? Deriving(declaring, model).Where(type => !callsBounds || declaring is not AbstractType || type is AbstractType) : [];
             for(var type = selected.DeclaringType; type is not null; type = Definition(BaseOf(type)))
             {
                 related = related.Append(type);

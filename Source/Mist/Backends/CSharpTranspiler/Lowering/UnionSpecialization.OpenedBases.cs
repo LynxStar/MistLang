@@ -29,7 +29,7 @@ internal sealed partial class UnionSpecialization
         var added = CopiedBodies.Added(this, generic, opens: true);
         return !unbounded && added.Count > 0
             && !added.Any(entry => IsExtended(entry.Key, model) || AnswersClosedAbstract(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && KeepsMeaning(widens => new CopiedBodies(model, this, generic, opens: true, widens: widens), assigns)
+            && ((!assigns && new CopiedBodies(model, this, generic, opens: true).KeepMeaning()) || new CopiedBodies(model, this, generic, opens: true, widens: true).KeepMeaning())
                 ? added.Keys : [];
     }
 

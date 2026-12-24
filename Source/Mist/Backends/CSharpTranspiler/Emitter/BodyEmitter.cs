@@ -2155,7 +2155,7 @@ internal static partial class BodyEmitter
         if(owned.Count > 0)
         {
             writer.Append("(");
-            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
+            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional, tested: [pattern]);
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
@@ -2178,7 +2178,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional, [pattern]);
         writer.Append($" is {OptionalReceiverText(original, patternText)}");
 
         if(hoisted.Count > 0)

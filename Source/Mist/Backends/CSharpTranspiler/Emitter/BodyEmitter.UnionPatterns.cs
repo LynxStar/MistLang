@@ -40,7 +40,10 @@ internal static partial class BodyEmitter
 
         if(accessor is null || owned.Count > 0 || OptionalUnion.IsVoid(TypeNameEmitter.Closed(accessor)))
         {
-            EmitLiftedCarrier(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+            if(accessor is not null || !EmitStatically(test.Scrutinee, RelationalPrecedence, [], writer, diagnostics))
+            {
+                EmitLiftedCarrier(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+            }
         }
         else
         {

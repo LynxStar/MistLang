@@ -295,14 +295,11 @@ internal static class StaticHolders
         return new Scope(previous);
     }
 
+    public static bool InHolder => building is not null;
+
     public static bool IsBuilding(MemberType type)
     {
         return ReferenceEquals(building, type);
-    }
-
-    public static bool IsBuilding()
-    {
-        return building is not null;
     }
 
     public static string KeyType(IReadOnlyList<TypeParameter> slots)

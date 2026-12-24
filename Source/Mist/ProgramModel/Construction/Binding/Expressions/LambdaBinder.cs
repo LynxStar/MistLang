@@ -295,7 +295,7 @@ internal static class LambdaBinder
         }
 
         var common = CommonTypeInference.Infer(values, context.Resolver.LookupWellKnown, context.ProgramModel.TypeInterner);
-        common = common is null ? null : CaptureScope.Leaving(common, body, context.ProgramModel.TypeInterner);
+        common = common is null ? CommonLeavingType(values, body, context) : CaptureScope.Leaving(common, body, context.ProgramModel.TypeInterner);
         if(common is null)
         {
             var (first, other) = CommonTypeInference.Disagreement(values);
@@ -309,6 +309,14 @@ internal static class LambdaBinder
         }
 
         return common;
+    }
+
+    private static IMistType? CommonLeavingType(List<Expression> values, Block body, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var leaving = values.ConvertAll(value => CaptureScope.Leaving(value.Type, body, interner) is var left && ReferenceEquals(left, value.Type)
+            ? value : new ImplicitConversionExpression(value.Node, value, left, []));
+        return CommonTypeInference.Infer(leaving, context.Resolver.LookupWellKnown, interner);
     }
 
     private static Statement SettleReturns(Statement statement, IMistType target, BuilderContext context, Scope? scope)

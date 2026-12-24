@@ -290,7 +290,8 @@ internal static partial class BodyEmitter
         var subject = storage?.Location ?? TemporaryName();
         writer.Write(storage is not null ? "_ = " : $"var {subject} = ");
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
-        EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
+        using var viewed = ThroughBound(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern));
+        EmitScrutinee(choice.Scrutinee, 0, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional, tested: choice.Arms.Select(arm => arm.Pattern));
         writer.Append(";");
         writer.AppendLine();
         return subject;
@@ -319,6 +320,7 @@ internal static partial class BodyEmitter
 
     internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live, bool native = false)
     {
+        using var viewed = ThroughBound(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern));
         var copied = CopiesScrutinee(choice, native);
         var reads = SharedReads.Plan(choice, copied, forwards: true);
         reads = reads is { ForwardsArms: false } && TestsEachArm(choice, copied) ? null : reads;
@@ -356,7 +358,8 @@ internal static partial class BodyEmitter
             var held = reads is null ? null : TemporaryName();
             writer.Append(held is null ? "" : "(");
             using var elements = native && choice.Arms.All(arm => arm.Guard is null) ? CopyChangedElements(choice.Scrutinee, diagnostics) : null;
-            EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+            EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional,
+                choice.Arms.Select(arm => arm.Pattern));
             writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells(held)} ? {held} : default!)");
         }
 

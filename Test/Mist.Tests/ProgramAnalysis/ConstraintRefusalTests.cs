@@ -69,6 +69,22 @@ public sealed class ConstraintRefusalTests
     }
 
     [Theory]
+    [InlineData(true, false, "MIST0179")]
+    [InlineData(true, true, "MIST0179")]
+    [InlineData(false, false, null)]
+    public void UnknownHasNoConstructorForAMethodToCall(bool declaredByMethod, bool optional, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var box = HandBuiltModel.Class("Box<>");
+        var method = new Method("Make", built.Type("Int32"), [], default) { DeclaringType = box };
+        var parameter = new TypeParameter("T", 0, box.Scope, box) { DeclaringMethod = declaredByMethod ? method : null };
+        IMistType argument = optional ? new UnionType([UnknownType.Instance, built.Type("Void")]) : UnknownType.Instance;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("defaultable", null)]
     [InlineData("nondefaultable-storage", "MIST0179")]
     [InlineData("initialized-storage", null)]

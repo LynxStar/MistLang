@@ -363,6 +363,30 @@ public sealed class CopiedNestedTypeTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADefaultThatReadsACapturedValueIsRegisteredOnlyInTheBodyThatCapturesIt(bool captures)
+    {
+        var model = new ProgramModelClass();
+        var owner = HandBuiltModel.Class("Owner");
+        var hidden = new StructType("Hidden<>", "Probe", new Scope(owner.Scope), owner, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Private } };
+        _ = HandBuiltSlots.Generic(hidden, "N", slots.Int);
+        _ = GenericDefaultShapes.Slot(hidden, "size", slots.Int, HandBuiltModel.Literal(slots.Int, 5L));
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var closed = slots.Closed(hidden, capture.Value);
+        passed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var blank = Undeclared("Blank", passed);
+        model.GenericCalls.Record(blank, [closed]);
+        var mention = new MethodReferenceExpression(HandBuiltModel.Node(), blank, [closed]);
+        var body = HandBuiltModel.Block(HandBuiltSlots.Declare(new LocalVariable("made", slots.Int), mention, captures ? [capture] : []));
+        using var routes = SlotRoutes.Enter([hidden.TypeParametersList[0]]);
+        using var witnesses = ClosingWitnesses.Enter([]);
+        using var stamping = StorageStamping.Enter(model);
+
+        Assert.Equal(captures ? 1 : 0, StorageStamping.Registrations(body, owner).Count());
+    }
+
+    [Theory]
     [InlineData("method", "__Capacity")]
     [InlineData("suspending method", "@this.Value.__Capacity")]
     [InlineData("suspending accessor", "@this.__Capacity")]

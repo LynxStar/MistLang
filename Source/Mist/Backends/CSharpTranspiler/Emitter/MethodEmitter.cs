@@ -65,7 +65,8 @@ internal static class MethodEmitter
             fills = false;
         }
 
-        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
+        var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills,
+                MemberAccessibility.Spell(declared.Accessibility, self, method))
             + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")
             + (drop is not null && closing is null ? DropInsertion.DropModifier(drop) : "")
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
@@ -138,6 +139,11 @@ internal static class MethodEmitter
         if(promoted is { Slot: var awaited } && self is ConcreteType completer)
         {
             EmitCompletedForm(completer, method, awaited, hidden!, copy, declared.Accessibility, receiver is null && emitReadonly, writer, diagnostics);
+        }
+
+        if(self is ConcreteType holding)
+        {
+            ConfinedDefaultRelays.EmitQualified(holding, method, writer, diagnostics);
         }
 
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
@@ -373,6 +379,7 @@ internal static class MethodEmitter
 
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var parts = HiddenParameters(method, declared, absorbing);
+        _ = parts.RemoveAll(part => erasure?.Hidden.Contains(part[(part.LastIndexOf(' ') + 1)..]) == true);
         var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: completes ?? method, trackConstruction: trackConstruction, erased: erasure?.Parameters);
 
         if(receiver is not null)
@@ -512,11 +519,11 @@ internal static class MethodEmitter
     }
 
     internal static (string Signature, string Arguments) Forwarder(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null)
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null, Func<Parameter, string?>? spell = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
-        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, unpacked: unpacked));
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, spell, unpacked));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
@@ -538,7 +545,7 @@ internal static class MethodEmitter
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
     internal static string ForwardingArguments(
-        Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null, string? unpacked = null)
+        Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null, string? unpacked = null, bool hides = true)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -559,9 +566,10 @@ internal static class MethodEmitter
         {
             foreach(var required in ConstructorWitnesses.Of(answering).Where(witness => IsKept(answer ?? slot, witness.Parameter)))
             {
-                var position = answering.IndexOf(required.Parameter);
+                var position = answering.IndexOf(ConstructorWitnesses.Receiver(required.Parameter));
                 var signature = Spelled(required.Signature, TypeSubstitution.Empty);
-                var supplied = promised.FirstOrDefault(witness => position >= 0 && ReferenceEquals(witness.Parameter, declared[position])
+                var supplied = promised.FirstOrDefault(witness => position >= 0 && ReferenceEquals(ConstructorWitnesses.Receiver(witness.Parameter), declared[position])
+                    && ConstructorWitnesses.IsSameSlot(witness.Parameter, required.Parameter)
                     && Spelled(witness.Signature, closing) == signature);
 
                 arguments.Add(supplied is null ? ConstructorWitnesses.DefaultArguments([required])[0] : ConstructorWitnesses.Name(supplied));
@@ -575,6 +583,11 @@ internal static class MethodEmitter
                 var index = keys.FindIndex(promisedKey => ContextKeys.Same(promisedKey, key));
                 arguments.Add(index >= 0 ? ContextKeyWitnesses.Name(ordinals[index]) : ContextKeyWitnesses.Spell(key));
             }
+        }
+
+        if(!hides)
+        {
+            arguments.Clear();
         }
 
         if(unpacked is not null)

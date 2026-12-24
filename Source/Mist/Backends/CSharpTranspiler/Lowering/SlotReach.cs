@@ -31,7 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies
 /// is refused by name rather than written as a member C# cannot find.
 /// </summary>
-internal sealed class SlotReach : IDisposable
+internal sealed partial class SlotReach : IDisposable
 {
     [ThreadStatic]
     private static SlotReach? current;
@@ -44,8 +44,12 @@ internal sealed class SlotReach : IDisposable
     private readonly bool every;
     private readonly string site;
     private readonly Dictionary<TypeParameter, (List<IMistType> Types, Dictionary<TypeParameter, string?>? Sources)> passed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, List<TypeParameter>> foreign = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TypeParameter> contested = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
+    private bool absorbs;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -75,24 +79,58 @@ internal sealed class SlotReach : IDisposable
     private static string Unsourced(TypeParameter slot)
     {
         var hidden = SlotRoutes.Hidden(slot);
-        return ReceiverSpelling.CarriedType is StructType or ConstructedType { Definition: StructType } && SlotRoutes.Carried(ReceiverSpelling.CarriedType).Contains(TypeParameterReach.Written(slot))
-            ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
+        return ReadsThroughReceiver(TypeParameterReach.Written(slot)) ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
+    }
+
+    private static bool ReadsThroughReceiver(TypeParameter slot)
+    {
+        var carried = ReceiverSpelling.CarriedType is ConstructedType closing ? closing.Definition : ReceiverSpelling.CarriedType;
+        return carried is StructType owner
+            && (SlotRoutes.Carried(owner).Contains(slot) || DefaultSynthesis.FlattenedAncestors(owner).Exists(link => SlotRoutes.Carried(link.Ancestor).Contains(slot)));
+    }
+
+    /// <summary>
+    /// Whether the struct being written and a struct it absorbs, or two it absorbs, carry this one parameter with
+    /// different values. Each body then means its own by it, which only the closing the body is written under tells.
+    /// </summary>
+    public static bool IsContested(TypeParameter slot)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.contested.Contains(TypeParameterReach.Written(slot)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string? Typed(TypeParameter slot, string? value)
+    {
+        return value is null ? null : $"(({SlotRoutes.Keyword(slot)})({value}))";
     }
 
     public static string Read(TypeParameter slot, string fallback)
     {
+        var asked = slot;
         slot = TypeParameterReach.Written(slot);
 
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
+            if(reach.contested.Contains(slot) && asked is not SettledParameter && !ReferenceEquals(TypeNameEmitter.Closed(asked), asked))
+            {
+                return Typed(slot, BodyEmitter.SlotValue(asked, diagnostics: null)) ?? fallback;
+            }
+
+            if(!reach.sources.TryGetValue(asked, out var source) && !reach.sources.TryGetValue(slot, out source) && !reach.every)
             {
                 continue;
             }
 
             if(source is not null)
             {
-                return source;
+                return reach.absorbs && ReadsThroughReceiver(slot) ? $"{ReceiverSpelling.This}.{source}" : source;
             }
 
             EmissionDiagnostics.Refuse(
@@ -128,7 +166,7 @@ internal sealed class SlotReach : IDisposable
         var referenced = nested.Select(node => node switch
             {
                 TypeReferenceExpression reference => reference.ReferencedType,
-                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (_, slot) => slot,
+                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (closing, slot) => IsContested(slot) ? closing : slot,
                 TypeTestPattern test => test.NarrowedType,
                 PropertyPattern pattern => pattern.NarrowedType,
                 Expression expression => expression.Type,
@@ -141,6 +179,7 @@ internal sealed class SlotReach : IDisposable
             .Concat(nested.OfType<InvocationExpression>().SelectMany(call => BodyEmitter.CallTypeArguments(call)?.Arguments ?? []))
             .SelectMany(type => copied ? [type, TypeNameEmitter.Closed(type)] : new[] { type })
             .SelectMany(SlotSensitivity.Reached)
+            .Select(TypeParameterReach.Written)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
         if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node) || FindsHeldStorage(node, owner)))
@@ -158,7 +197,7 @@ internal sealed class SlotReach : IDisposable
             captures = captures.Union<TypeParameter>(stored, ReferenceEqualityComparer.Instance);
         }
 
-        return [.. captures];
+        return [.. captures.SelectMany(slot => copied && IsContested(slot) ? [slot, slot.Settled] : new[] { slot })];
     }
 
     private static bool PassesOwnSlots(object node)
@@ -245,6 +284,21 @@ internal sealed class SlotReach : IDisposable
         return leaving;
     }
 
+    public static IDisposable? OfTested(IMistType written)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            var slots = reach.foreign.Count == 0 ? []
+                : TypeParameterReach.Collect(written).SelectMany(parameter => reach.foreign.GetValueOrDefault(parameter) ?? []).ToHashSet(ReferenceEqualityComparer.Instance);
+            if(slots.Count > 0)
+            {
+                return new SlotReach(slots.ToDictionary(slot => (TypeParameter)slot!, string? (_) => null, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance), every: false, reach.site);
+            }
+        }
+
+        return null;
+    }
+
     public static IDisposable? OfKey(IEnumerable<TypeParameter> witnesses)
     {
         if(!ClosingWitnesses.AnyPassedToCopies || IsKey)
@@ -277,6 +331,42 @@ internal sealed class SlotReach : IDisposable
         }
     }
 
+    public static bool LeftOutside(SlotCapture capture)
+    {
+        return Copy(capture) is not null;
+    }
+
+    public static string RefuseCapture(SlotCapture capture)
+    {
+        var copy = Copy(capture)!;
+        return RefuseCapture(copy.outside[capture], copy.site);
+    }
+
+    public static string RefuseCapture(TypeParameter slot, string site)
+    {
+        EmissionDiagnostics.Refuse(
+            BackendDiagnostics.ValueRoutedSlotOutOfReach, new NameValue(slot.Name), new NameValue(Owner(slot)), new EnumValue(site));
+        return "default";
+    }
+
+    public static IEnumerable<(TypeParameter Slot, SlotCapture Capture)> Captured(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type)
+            .SelectMany(closing => ((closing.Definition as IHasTypeParameters)?.TypeParametersList ?? []).Zip(closing.TypeArguments))
+            .Where(fill => fill.Second is CapturedValue).Select(fill => (fill.First, ((CapturedValue)fill.Second).Capture));
+    }
+
+    private static SlotReach? Copy(SlotCapture capture)
+    {
+        var reach = current;
+        while(reach is not null && !reach.outside.ContainsKey(capture))
+        {
+            reach = reach.enclosing;
+        }
+
+        return reach;
+    }
+
     private static bool Finds(TypeParameter slot, out string? source)
     {
         slot = TypeParameterReach.Written(slot);
@@ -295,12 +385,12 @@ internal sealed class SlotReach : IDisposable
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
+        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(ClosingWitnesses.LentTo(closed)).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
     }
 
     public static string? Held(IMistType built, IMistType? enclosing, Func<string?> lambda)
     {
-        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out var held);
+        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)).Concat(ClosingWitnesses.LentTo(built)), enclosing, out var held);
         var written = lambda();
         return holding is not null && written is not null && holding.sources.Values.Any(name => written.Contains(name!, StringComparison.Ordinal))
             ? $"{held}{written} }}" : written;
@@ -413,24 +503,36 @@ internal sealed class SlotReach : IDisposable
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
-        foreach(var slot in inherited.Where(slot => slot.Name != SlotRoutes.Hidden(slot.Slot)))
+        foreach(var slot in inherited.Where(slot => !slot.Contested && slot.Name != SlotRoutes.Hidden(slot.Slot)))
         {
             sources[slot.Slot] = slot.Name;
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it");
+        return OfInherited(sources, inherited, "the struct absorbing it", absorbs: true);
     }
 
     public static IDisposable? OfInheritedStatics(IReadOnlyList<InheritedSlot> inherited)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
-        foreach(var slot in inherited)
+        foreach(var slot in inherited.Where(slot => !slot.Contested))
         {
             _ = sources.TryAdd(slot.Slot, slot.Value);
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the static storage of the struct absorbing it");
+        return OfInherited(sources, inherited, "the static storage of the struct absorbing it", absorbs: false);
+    }
+
+    private static SlotReach? OfInherited(Dictionary<TypeParameter, string?> sources, IReadOnlyList<InheritedSlot> inherited, string site, bool absorbs)
+    {
+        if(sources.Count == 0 && !inherited.Any(slot => slot.Contested))
+        {
+            return null;
+        }
+
+        var reach = new SlotReach(sources, every: false, site) { absorbs = absorbs };
+        reach.contested.UnionWith(inherited.Where(slot => slot.Contested).Select(slot => slot.Slot));
+        return reach;
     }
 
     public static IDisposable? OfAbsorbedStatic(Method method, MemberType absorbing)
@@ -466,7 +568,7 @@ internal sealed class SlotReach : IDisposable
 
         foreach(var own in carried.Count == 0 ? [] : SlotRoutes.Carried(absorbing))
         {
-            _ = sources.TryAdd(own, null);
+            _ = sources.TryAdd(IsContested(own) ? own.Settled : own, null);
         }
 
         return new SlotReach(
@@ -575,7 +677,7 @@ internal sealed class SlotReach : IDisposable
         {
             sources[slot] = slot.IsDependent
                 ? BodyEmitter.SlotValue(closing.Apply(slot, interner: null), diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{Owner(slot)}.{slot.Name}", "default")
-                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics);
+                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics, slot: slot);
         }
 
         return new SlotReach(sources, every: false, $"the restated default '{method.Name}'");
@@ -609,6 +711,8 @@ internal sealed class SlotReach : IDisposable
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
         var passed = new List<(TypeParameter Parameter, (List<IMistType> Types, Dictionary<TypeParameter, string?>? Sources) Nested)>();
+        var captured = arguments.SelectMany(Captured).ToList();
+        var foreign = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
         {
@@ -646,6 +750,16 @@ internal sealed class SlotReach : IDisposable
                 }
             }
 
+            var apart = PassedClosings.Foreign(own[ordinal], argument).Where(bodySlots.Contains).ToList();
+            if(apart.Count > 0)
+            {
+                foreign.Add((own[ordinal], apart));
+                if(ordinal < answering?.Count)
+                {
+                    foreign.Add((answering[ordinal], apart));
+                }
+            }
+
             var marked = renamed.Apply(argument, interner: null);
             if(!ReferenceEquals(marked, argument))
             {
@@ -653,7 +767,7 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        if(sources.Count == 0 && passed.Count == 0)
+        if(sources.Count == 0 && passed.Count == 0 && foreign.Count == 0 && captured.Count == 0)
         {
             return (substitution, null);
         }
@@ -662,6 +776,16 @@ internal sealed class SlotReach : IDisposable
         foreach(var (parameter, nested) in passed)
         {
             copy.passed[parameter] = nested;
+        }
+
+        foreach(var (slot, capture) in captured)
+        {
+            copy.outside[capture] = slot;
+        }
+
+        foreach(var (parameter, slots) in foreign)
+        {
+            copy.foreign[parameter] = slots;
         }
 
         return (substitution, copy);

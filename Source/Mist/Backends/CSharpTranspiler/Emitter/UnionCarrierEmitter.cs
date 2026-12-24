@@ -43,7 +43,10 @@ internal static partial class UnionCarrierEmitter
             if(described is { } answer)
             {
                 writer.WriteBlankLine();
-                writer.WriteLine(answer.Member);
+                foreach(var member in answer.Members)
+                {
+                    writer.WriteLine(member);
+                }
             }
 
             if(union.Constituents.Any(StoredLocations.InCarrier))
@@ -70,7 +73,7 @@ internal static partial class UnionCarrierEmitter
 
             foreach(var entry in entries)
             {
-                EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
+                EmitAccessors(carrier, entry.Member, entry.Tag, inline, writer);
 
                 var respelled = entry.Constituents.Where(member => UnionStorage.SpellingIndex(union, member) > 0)
                     .Select(member => UnionCarrierNames.TestAccessor(member, union)).Distinct(StringComparer.Ordinal);
@@ -96,7 +99,7 @@ internal static partial class UnionCarrierEmitter
             {
                 writer.WriteBlankLine();
                 writer.WriteLine($"object {HeldUnions.Contract}.Enter(object value)");
-                writer.WriteLine($"    => {string.Concat(entries.Select(entry => EnteringArm(name, union, entry)))}value;");
+                writer.WriteLine($"    => {string.Concat(entries.Select(entry => EnteringArm(carrier, entry)))}value;");
             }
 
             // A union widens into any union holding every constituent of it, as the binder already
@@ -261,8 +264,9 @@ internal static partial class UnionCarrierEmitter
         }
     }
 
-    private static void EmitAccessors(UnionType union, IMistType constituent, int tag, bool inline, CSharpWriter writer)
+    private static void EmitAccessors(UnionCarriers.Carrier carrier, IMistType constituent, int tag, bool inline, CSharpWriter writer)
     {
+        var union = carrier.Union;
         var constituentName = UnionCarrierNames.ConstituentName(constituent, union);
         var typeName = TypeNameEmitter.EmitErased(constituent);
         var located = StoredLocations.InCarrier(constituent);
@@ -279,7 +283,7 @@ internal static partial class UnionCarrierEmitter
         writer.WriteLine(
             $"public {Optional(constituent, typeName)} "
             + $"{UnionCarrierNames.NarrowingAccessor(constituent, union)} "
-            + $"=> {NarrowingValue(union, constituent, tag)};");
+            + $"=> {NarrowingValue(carrier, constituent, tag)};");
 
         var siblings = UnionStorage.SiblingClosings(union, constituent);
         var admitted = siblings.Count > 0 ? siblings : UnionStorage.AdmittedPurityVariants(union, constituent);
@@ -308,7 +312,7 @@ internal static partial class UnionCarrierEmitter
                 using(writer.Block())
                 {
                     var unavailable = TestsPayload(union, constituent)
-                        ? $"_value is not {PayloadPattern(union, constituent)}"
+                        ? $"_value is not {PayloadPattern(carrier, constituent, tag)}"
                         : $"_tag != {tag}";
                     writer.WriteLine($"if ({unavailable})");
                     using(writer.Block())
@@ -332,6 +336,11 @@ internal static partial class UnionCarrierEmitter
 
     internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
     {
+        return NarrowingValue(new UnionCarriers.Carrier("", union, Site: null), constituent, tag);
+    }
+
+    private static string NarrowingValue(UnionCarriers.Carrier carrier, IMistType constituent, int tag)
+    {
         var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
         var absent = Absent(constituent);
         if(UnknownClosings.Of(constituent) is { } unknown)
@@ -339,8 +348,8 @@ internal static partial class UnionCarrierEmitter
             return $"{UnknownClosings.Test(unknown, "_value")} ? {payload} : {absent}";
         }
 
-        return TestsPayload(union, constituent)
-            ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : {absent}"
+        return TestsPayload(carrier.Union, constituent)
+            ? $"_value is {PayloadPattern(carrier, constituent, tag)} matched ? {ReadForPattern(constituent, "matched")} : {absent}"
             : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : {absent}";
     }
 
@@ -363,15 +372,19 @@ internal static partial class UnionCarrierEmitter
             : payload;
     }
 
-    private static string PayloadPattern(UnionType union, IMistType constituent)
+    private static string PayloadPattern(UnionCarriers.Carrier carrier, IMistType constituent, int tag)
     {
-        if(!UnionStorage.Shared(union, constituent))
+        using var erased = TypeNameEmitter.Erasing();
+        var spelled = TypeNameEmitter.EmitAsPatternType(constituent);
+        var members = UnionStorage.Shared(carrier.Union, constituent) ? [] : ErasedShape.Members(constituent);
+        if(members.Count > 0 && carrier.Spelled.Count > 1)
         {
-            return ErasedShape.Tested(constituent);
+            // Unions that differ only in a carried slot share the carrier, so it checks what all of them ask and the test compares the rest.
+            members = [.. carrier.Spelled.SelectMany(union => Entries(carrier, union)).Where(entry => entry.Tag == tag)
+                .SelectMany(entry => entry.Constituents).Select(ErasedShape.Members).Aggregate(members, (common, asked) => [.. common.Intersect(asked, StringComparer.Ordinal)])];
         }
 
-        using var erased = TypeNameEmitter.Erasing();
-        return TypeNameEmitter.EmitAsPatternType(constituent);
+        return members.Count == 0 ? spelled : $"{spelled} {ErasedShape.Clause(members)}";
     }
 
     internal static bool AnswersForEveryEntry(UnionType union, IMistType constituent)
@@ -418,11 +431,11 @@ internal static partial class UnionCarrierEmitter
         writer.WriteLine($"    => new {name}({tag}, value);");
     }
 
-    private static string EnteringArm(string name, UnionType union, UnionStorage.Entry entry)
+    private static string EnteringArm(UnionCarriers.Carrier carrier, UnionStorage.Entry entry)
     {
         var test = UnknownClosings.Of(entry.Member) is { } unknown ? UnknownClosings.Test(unknown, "value")
-            : TestsPayload(union, entry.Member) ? $"value is {PayloadPattern(union, entry.Member)}" : null;
-        return test is null ? "" : $"{test} ? new {name}({entry.Tag}, ({TypeNameEmitter.EmitErased(entry.Member)})value) : ";
+            : TestsPayload(carrier.Union, entry.Member) ? $"value is {PayloadPattern(carrier, entry.Member, entry.Tag)}" : null;
+        return test is null ? "" : $"{test} ? new {carrier.Name}({entry.Tag}, ({TypeNameEmitter.EmitErased(entry.Member)})value) : ";
     }
 
     private static List<WideningArm>? WideningArms(

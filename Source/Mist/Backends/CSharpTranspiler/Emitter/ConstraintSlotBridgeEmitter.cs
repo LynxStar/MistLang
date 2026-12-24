@@ -32,6 +32,7 @@ internal static class ConstraintSlotBridgeEmitter
         foreach(var (reached, definition, substitution) in listed.Concat(relisted))
         {
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
+            var forwarded = new Dictionary<Method, Method>();
 
             foreach(var slot in definition.MethodsList)
             {
@@ -79,10 +80,12 @@ internal static class ConstraintSlotBridgeEmitter
                 }
 
                 var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
-                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution) || MemberAccessibility.Confines(source, type)
+                var retupled = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution);
+                var renamed = retupled || MemberAccessibility.Confines(source, type)
                     || (hidden && OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null);
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && (!renamed || relisted.Exists(entry => ReferenceEquals(entry.Type, reached))) && (SamePassing(slot, source)
+                var kept = relisted.Exists(entry => ReferenceEquals(entry.Type, reached)) && !(retupled && ReferenceEquals(source.DeclaringType, type));
+                if(same && (!renamed || kept) && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
@@ -91,10 +94,29 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses,
+                        spell: parameter => PassedView(slot, source, parameter, filler.Substitution));
+                    forwarded[slot] = source;
                 }
             }
+
+            ViewSlots.EmitAnswers(type, definition, interfaceName, substitution, forwarded.GetValueOrDefault, writer, ref anyEmitted);
         }
+    }
+
+    private static string? PassedView(Method slot, Method answer, Parameter parameter, TypeSubstitution inherited)
+    {
+        var target = answer.ParametersList[slot.ParametersList.IndexOf(parameter)];
+        if(parameter.Modifier.IsRef || target.Modifier.IsRef || !IsNominalOnly(parameter.Type, target.Type, inherited))
+        {
+            return null;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var name = IdentifierSpelling.Of(parameter.Name);
+        return DynamicOperands.Spells(target.Type) ? $"(object){name}"
+            : BodyEmitter.Unaliased(TypeNameEmitter.Closed(target.Type)) is var taken && (taken is ITupleType || Indexability.ArrayElement(taken) is not null)
+                ? $"({TypeNameEmitter.Emit(target.Type)}){name}" : null;
     }
 
     private static bool HiddenBelow(Method slot, Method source, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
@@ -104,12 +126,13 @@ internal static class ConstraintSlotBridgeEmitter
                 && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }
 
+    /// <summary>Whether a forwarder answers the slot, other than one <see cref="ReplacesDefault"/> writes only because the abstract has no copy.</summary>
     public static bool Forwards(ConcreteType type, Method slot, ConformanceAnalyzer.Filler answer, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
     {
         return answer.Method is { } source
             && ((AsyncPromotion.IsPromoted(source) && !slot.Modifiers.IsAsync)
                 || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-                || Diverges(slot, source, substitution, answer.Substitution)
+                || BridgesCopied(slot, source, substitution, answer.Substitution) || !SamePassing(slot, source)
                 || HiddenBelow(slot, source, substitution, fillers)
                 || MemberAccessibility.Confines(source, type)
                 || (slot.DeclaringType is AbstractType definition
@@ -123,9 +146,28 @@ internal static class ConstraintSlotBridgeEmitter
 
     public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
     {
+        return BridgesCopied(slot, source, substitution, inherited) || ReplacesDefault(slot, source, inherited);
+    }
+
+    private static bool BridgesCopied(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
         var renaming = SlotSignatures.Closing(slot, source, substitution);
         return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming)
             || NeedsNominalBridge(slot, source, renaming, inherited);
+    }
+
+    public static bool ReplacesDefault(Method slot, Method source, TypeSubstitution inherited)
+    {
+        return slot.Body is not null && slot.DeclaringType is { } contract && !UnionSpecialization.Specializes(contract) && TakesOnlyViews(slot, source, inherited);
+    }
+
+    private static bool TakesOnlyViews(Method slot, Method answer, TypeSubstitution inherited)
+    {
+        var respelled = slot.ParametersList.Zip(answer.ParametersList).Where(pair => IsNominalOnly(pair.First.Type, pair.Second.Type, inherited)).ToList();
+        using var closing = TypeNameEmitter.Substituting(inherited);
+
+        return respelled.Count > 0 && respelled.TrueForAll(pair => !pair.Second.Modifier.IsRef && DynamicOperands.Spells(pair.Second.Type))
+            && !IsNominalOnly(slot.ReturnType, answer.ReturnType, inherited);
     }
 
     internal static bool NeedsNominalBridge(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
@@ -140,17 +182,40 @@ internal static class ConstraintSlotBridgeEmitter
 
         bool differs(IMistType declared, IMistType supplied)
         {
-            if(TypeParameterOccurrences.BearsUnknown(declared) || !TypeParameterOccurrences.BearsUnknown(supplied))
-            {
-                return false;
-            }
-
-            using var closing = TypeNameEmitter.Substituting(inherited);
-            var promised = substitution.Apply(declared, interner: null);
-            var copied = slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract);
-            return TypeNameEmitter.Emit(supplied) == "dynamic"
-                && (copied ? TypeNameEmitter.Emit(promised) : TypeNameEmitter.EmitNominal(promised)) != "dynamic";
+            return IsProjectedNominally(slot.DeclaringType, declared, supplied, inherited) || IsRespelled(slot, declared, supplied, substitution, inherited);
         }
+    }
+
+    /// <summary>An abstract no copy can be made of, being declared outside the program, spells its slot with the nominal closing.</summary>
+    internal static bool IsProjectedNominally(MemberType? contract, IMistType declared, IMistType supplied, TypeSubstitution inherited)
+    {
+        return contract is not null && (contract.Assembly.Kind == MistAssemblyKind.Ambient || ClrProjection.Projects(contract)) && IsNominalOnly(declared, supplied, inherited);
+    }
+
+    private static bool IsNominalOnly(IMistType declared, IMistType supplied, TypeSubstitution inherited)
+    {
+        if(declared is AssociatedType or TypeSlot || TypeParameterOccurrences.BearsUnknown(declared))
+        {
+            return false;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var closed = TypeNameEmitter.Closed(supplied);
+        return TypeParameterOccurrences.BearsUnknown(closed) && DynamicOperands.Respells(closed);
+    }
+
+    private static bool IsRespelled(Method slot, IMistType declared, IMistType supplied, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        if(TypeParameterOccurrences.BearsUnknown(declared) || !TypeParameterOccurrences.BearsUnknown(supplied))
+        {
+            return false;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var promised = substitution.Apply(declared, interner: null);
+        var copied = slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract);
+        return TypeNameEmitter.Emit(supplied) == "dynamic"
+            && (copied ? TypeNameEmitter.Emit(promised) : TypeNameEmitter.EmitNominal(promised)) != "dynamic";
     }
 
     private static bool SamePassing(Method slot, Method answer)

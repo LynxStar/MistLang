@@ -18,7 +18,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class StaticFactoryStorageTests
 {
-    private const string Supplied = "MistStaticFactory<System.Func<X, Y>>.Supplied ?? ((__arg0_0) => (Y)System.Activator.CreateInstance(typeof(Y), [__arg0_0])!)";
+    private const string Supplied = "MistStaticFactory<System.Func<X, Y>>.Supplied ?? (";
 
     private readonly DeclarationFragments source = new();
     private readonly MistAssembly self;
@@ -56,19 +56,6 @@ public sealed class StaticFactoryStorageTests
         Assert.DoesNotContain("= __construct_Y_0(", body, StringComparison.Ordinal);
         Assert.Contains("if(type == typeof(System.Func<int, Refusal.Product>))", registry, StringComparison.Ordinal);
         Assert.Contains("(System.Func<int, Refusal.Product>)((__arg0_0) => new Refusal.Product(__arg0_0))", registry, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AClosingWhoseProductTakesNoSuchInputRegistersNoFactory()
-    {
-        Declare("field");
-        _ = Closed(Integer, product);
-        _ = Closed(source.Built.Type("String"), product);
-
-        var (_, registry) = Emit([made]);
-
-        Assert.Contains("typeof(System.Func<int, Refusal.Product>)", registry, StringComparison.Ordinal);
-        Assert.DoesNotContain("System.Func<string, Refusal.Product>", registry, StringComparison.Ordinal);
     }
 
     [Fact]

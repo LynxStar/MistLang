@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -97,7 +98,8 @@ internal static partial class DefaultWitnesses
     }
 
     public static List<string?> MethodArguments(
-        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null, bool typed = false)
+        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null, bool typed = false,
+        TypeSubstitution? defaultClosing = null)
     {
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
@@ -116,11 +118,28 @@ internal static partial class DefaultWitnesses
 
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed)));
+            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed).Extend(defaultClosing ?? TypeSubstitution.Empty)));
         }
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
         return arguments;
+    }
+
+    /// <summary>
+    /// What a call closes the abstract declaring a default on: the closing the binder selected, or the one the receiver
+    /// reaches, with the types that fill the abstract's slots.
+    /// </summary>
+    public static TypeSubstitution? DefaultClosing(Method method, IMistType? receiver, IMistType? selected)
+    {
+        if(method is not { Body: not null, DeclaringType: AbstractType declaring } || ConstructorWitnesses.Of(method.TypeParametersList).Count == 0
+            || (receiver ?? BodyEmitter.EnclosingType) is not { } source)
+        {
+            return null;
+        }
+
+        var held = OptionalUnion.InnerType(source) ?? source;
+        return (selected is ConstructedType closing ? TypeSubstitution.ForReceiver(closing) : Ancestry.SubstitutionTo(held, declaring, interner: null))?
+            .WithAssociatedTypes(held, method, interner: null);
     }
 
     private static TypeSubstitution Enclosing(Method method, IMistType? owner)
@@ -157,17 +176,17 @@ internal static partial class DefaultWitnesses
             : null;
     }
 
-    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type, bool typed = false)
+    public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type, bool typed = false, bool forBase = false)
     {
-        return ConstructionDefaults(declaration, type, typed: typed) is { } defaults
+        return ConstructionDefaults(declaration, type, typed: typed, forBase: forBase) is { } defaults
             ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type, typed: typed)).ToList()
             : null;
     }
 
-    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null, bool typed = false)
+    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null, bool typed = false, bool forBase = false)
     {
         return Arguments(ConstructionOf(declaration), type, witnessReceiver,
-            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration), typed);
+            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration), typed, forBase);
     }
 
     public static List<string> CompatibilityArguments(ConcreteType declaration, bool factory)
@@ -204,8 +223,20 @@ internal static partial class DefaultWitnesses
     public static bool DefaultsInStaticStorage(ConcreteType declaration)
     {
         return ConstructorWitnesses.StaticStorage(declaration).Any(body => BodyEmitter.ReadsStoredDefaults(body, declaration))
-            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Select(ancestor => ancestor.Definition)
-                .Any(ancestor => ConstructorWitnesses.StaticStorage(ancestor).Any(body => BodyEmitter.ReadsStoredDefaults(body, ancestor))));
+            || (declaration is StructType absorbing && StructFlattener.CollectAncestors(absorbing).Any(ancestor => ReadsAbsorbed(ancestor, absorbing)));
+    }
+
+    private static bool ReadsAbsorbed(AbsorbedAncestor ancestor, StructType absorbing)
+    {
+        var bodies = ConstructorWitnesses.StaticStorage(ancestor.Definition).ToList();
+
+        if(bodies.Exists(body => BodyEmitter.ReadsStoredDefaults(body, ancestor.Definition)))
+        {
+            return true;
+        }
+
+        using var closed = TypeEmitter.Substituting(ancestor.Path);
+        return bodies.Exists(body => BodyEmitter.ReadsStoredDefaults(body, absorbing));
     }
 
     public static IEnumerable<FactorySupply> SuppliesStatic(IMistType holder)
@@ -271,13 +302,27 @@ internal static partial class DefaultWitnesses
         return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
+    public static IMistType Unfilled(IMistType closed)
+    {
+        return UnionSpecialization.FilledFromSite(closed).FirstOrDefault(IsWitnessed) ?? closed;
+    }
+
+    /// <summary>
+    /// The default a copy reads where its argument has none of its own: the witness the generic reads for the parameter.
+    /// </summary>
+    public static string? CopiedDefault(IMistType closed)
+    {
+        return closed is not TypeParameter && witnessed?.FirstOrDefault(parameter => ConversionRelation.IsIdentity(TypeNameEmitter.Closed(parameter), closed)) is { } copied
+            ? $"{Callable(copied)}()" : null;
+    }
+
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(Of(declaration), type, requireZeroes: true);
     }
 
     public static List<string>? Arguments(
-        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false, bool typed = false)
+        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false, bool typed = false, bool forBase = false)
     {
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
@@ -288,14 +333,15 @@ internal static partial class DefaultWitnesses
             var argument = Argument(product, witnessReceiver);
             if(argument is null)
             {
-                if(DefaultConstraintWitness.Constrains(parameter)
-                    || (requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter)))
+                var zeroes = requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter);
+                if(DefaultConstraintWitness.Constrains(parameter) || (zeroes && !forBase))
                 {
                     return null;
                 }
 
-                // Retaining a witness for a nested type does not require the enclosing instance to use it.
-                argument = CompatibilityArgument(TypeNameEmitter.Closed(product));
+                // Retaining a witness for a nested type does not require the enclosing instance to use it, and a slot
+                // without a default is owed by the constructor that chains to the base, so it starts as C# leaves it.
+                argument = zeroes ? $"() => default({TypeNameEmitter.Emit(TypeNameEmitter.Closed(product))})!" : CompatibilityArgument(TypeNameEmitter.Closed(product));
             }
 
             arguments.Add(typed ? $"({DefaultConstraintWitness.DelegateType(TypeNameEmitter.Closed(product))})({argument})" : argument);
@@ -408,7 +454,12 @@ internal static partial class DefaultWitnesses
 
     private static string? Argument(IMistType type, string? witnessReceiver = null)
     {
-        type = TypeNameEmitter.Closed(type);
+        type = Unfilled(TypeNameEmitter.Closed(type));
+
+        if(type is TypeParameter lent && ClosingWitnesses.IsLent(lent) && SlotReach.Held(type, FieldReceiver.Emitting, () => StructStamp.Supplied(type)) is { } supplied)
+        {
+            return supplied;
+        }
 
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {
@@ -416,8 +467,8 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return RestatedSource(type)
-            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
+        return NestedFactories.Of(type, () => RestatedSource(type)
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type))));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

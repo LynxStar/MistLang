@@ -38,6 +38,12 @@ internal static class ConstructorEmitter
             return;
         }
 
+        if(UnionSpecialization.IsSharedBase(declaringType))
+        {
+            SharedBases.EmitConstructor(constructor, writer, diagnostics);
+            return;
+        }
+
         if(AsyncConstruction.Applies(constructor))
         {
             AsyncConstructorEmitter.Emit(constructor, (ConcreteType)declaringType, writer, diagnostics);
@@ -167,14 +173,14 @@ internal static class ConstructorEmitter
             writer.Append($" : {target}(");
             var targetType = constructor.ChainKind == ConstructorChainKind.This ? concrete : concrete?.BaseType;
             var targetDeclaration = targetType is null ? null : ProgramModel.Construction.Defaultability.DeclarationOf(targetType);
-            var forwarded = targetDeclaration is null ? [] : DefaultWitnesses.ConstructionArguments(targetDeclaration, targetType!);
+            var forwarded = targetDeclaration is null ? [] : DefaultWitnesses.ConstructionArguments(targetDeclaration, targetType!, forBase: constructor.ChainKind == ConstructorChainKind.Base);
             var throughBase = TypeSubstitution.ForReceiver(constructor.ChainKind == ConstructorChainKind.Base ? targetType as ConstructedType : null);
             forwarded?.AddRange(constructor.ChainedConstructor is { } reached
                 ? ContextKeyWitnesses.Arguments(reached, ContextBinding.TypesOf(reached, key => throughBase.Apply(key, interner: null)))
                 : []);
             forwarded?.InsertRange(0, constructor.ChainKind == ConstructorChainKind.This
                 ? SlotRoutes.HiddenNames(routed)
-                : BodyEmitter.SlotValues(targetType, diagnostics));
+                : BodyEmitter.BaseSlotValues(targetType, diagnostics));
 
             if(OverloadNames.Marker(constructor.ChainedConstructor) is { } chainedMarker)
             {
@@ -354,13 +360,13 @@ internal static class ConstructorEmitter
         var reached = ImplicitChains.Of(derived) as Constructor;
         var closing = TypeSubstitution.ForReceiver(baseType as ConstructedType);
         var forwarded = ProgramModel.Construction.Defaultability.DeclarationOf(baseType) is { } baseDeclaration
-            ? DefaultWitnesses.ConstructionArguments(baseDeclaration, baseType) ?? []
+            ? DefaultWitnesses.ConstructionArguments(baseDeclaration, baseType, forBase: true) ?? []
             : [];
         forwarded.AddRange(reached is null
             ? []
             : ContextKeyWitnesses.Arguments(reached, ContextBinding.TypesOf(reached, key => closing.Apply(key, interner: null))));
         var packs = reached?.ParametersList is [{ IsFlattened: true, Type: var pack }] && (ends is not null || pack is TupleType or NamedTupleType);
-        forwarded.InsertRange(0, BodyEmitter.SlotValues(baseType, diagnostics));
+        forwarded.InsertRange(0, BodyEmitter.BaseSlotValues(baseType, diagnostics));
         if(ends is not null && UntrackedCall(reached!) is { } untracked)
         {
             forwarded.Insert(0, untracked);
@@ -405,8 +411,7 @@ internal static class ConstructorEmitter
             ;
 
 
-        return MemberModifierEmitter.Emit(
-            new MemberModifiers { Accessibility = accessibility }, emitReadonly: false);
+        return MemberAccessibility.Spell(accessibility, declaringType, constructor);
     }
 
     /// <summary>

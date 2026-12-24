@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -140,6 +141,27 @@ public sealed class InheritedSlotDecisionTests
             inherited);
     }
 
+    [Theory]
+    [InlineData(false, "__M", "@this.Value.__M")]
+    [InlineData(true, "__Mǀ0", "@this.Value.__Mǀ0")]
+    public void AnAbsorbedMemberHoldingItsStructInACellReadsTheBaseSlotThroughTheCell(bool renamed, string bare, string carried)
+    {
+        var baseType = Struct("Base<>", "M");
+        var outer = Struct("Outer<>", renamed ? "M" : "N");
+        outer.BaseType = slots.Closed(baseType, renamed ? slots.Literal(5) : outer.TypeParametersList[0]);
+        var baseM = baseType.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([baseM, outer.TypeParametersList[0]]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(outer, new DiagnosticBag()));
+
+        Assert.Equal(bare, SlotReach.Read(baseM));
+
+        using(ReceiverSpelling.Enter(RespelledGroups.OpenOwner(outer), qualifiesEveryMember: true, hasCell: true))
+        {
+            Assert.Equal(carried, SlotReach.Read(baseM));
+            Assert.Equal($"@this.Value.__{outer.TypeParametersList[0].Name}", SlotReach.Read(outer.TypeParametersList[0]));
+        }
+    }
+
     [Fact]
     public void AStructAnswersAnAncestorsWitnessWithTheClosingItAbsorbsItAt()
     {
@@ -153,12 +175,105 @@ public sealed class InheritedSlotDecisionTests
         using var routes = SlotRoutes.Enter([]);
         using var witnesses = ClosingWitnesses.Enter([baseT, outerT], sizedParameters: [baseT, outerT], plainParameters: [baseT, outerT]);
 
-        Assert.Equal([new InheritedSlot(baseT, "__closing_T", "MistClosing<int>.Plain", Written: true)], InheritedSlots.Of(plain, new DiagnosticBag()));
+        Assert.Equal([new InheritedSlot(baseT, "__closing_T", "MistClosing<int>.Plain", Written: true) { Witnessed = slots.Int }], InheritedSlots.Of(plain, new DiagnosticBag()));
 
         var renamed = Assert.Single(InheritedSlots.Of(outer, new DiagnosticBag()));
 
         Assert.Equal(("__closing_T\u01C00", true), (renamed.Name, renamed.Written));
         Assert.Contains("[..__closing_T.Lengths, (int)(3)]", renamed.Value, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructDeclaresAWitnessOfItsBasesEnclosingTypeOnlyWhereItCarriesNoneOfItsOwn(bool shared)
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        var y = Ordinary(holder);
+        var other = HandBuiltModel.Class("Other<>");
+        var z = Ordinary(other);
+        var basis = new StructType("Basis", "Probe", holder.Scope, holder, null);
+        var sub = new StructType("Sub", "Probe", new Scope(null), shared ? holder : other, null)
+        {
+            BaseType = new ConstructedType(basis, [], new ConstructedType(holder, [new TupleType([shared ? y : z, slots.Int])])),
+        };
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([y, z]);
+        var writer = new CSharpWriter();
+        var inherited = InheritedSlots.Of(sub, new DiagnosticBag());
+
+        _ = ValueRouteEmitter.EmitMembers(sub, inherited, [], writer, new DiagnosticBag());
+
+        Assert.Equal(shared ? 0 : 1, inherited.Count);
+        Assert.Equal(!shared, writer.ToString().Contains("internal readonly MistClosing<(T, int)> __closing_Tǀ0 => ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AStructNestedBesideItsBaseCarriesTheEnclosingSlotOnceAndTheBasesOwnSlotApart()
+    {
+        var (holder, basis, derived) = Nested();
+        var m = Dependent(basis, "M");
+        var q = Dependent(derived, "Q");
+        derived.BaseType = slots.Closed(basis, q);
+        var n = holder.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([n, m, q]);
+
+        var inherited = InheritedSlots.Of(derived, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(n, "__N", "__N", Written: false), new InheritedSlot(m, "__M", "__Q", Written: true)], inherited);
+        Assert.Null(SlotReach.OfInherited(inherited));
+    }
+
+    [Fact]
+    public void OneParameterCarriedWithTwoValuesIsReadByEachBodyAsItsOwnClosingGivesIt()
+    {
+        var (holder, basis, derived) = Nested();
+        var n = holder.TypeParametersList[0];
+        var m = Dependent(basis, "M");
+        var closing = new ConstructedType(basis, [n], slots.Closed(holder, slots.Literal(7)));
+        derived.BaseType = closing;
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var inherited = InheritedSlots.Of(derived, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(n, "__N\u01C00", "7", Written: true) { Contested = true }, new InheritedSlot(m, "__M", "__N", Written: true)], inherited);
+
+        using var reach = SlotReach.OfInherited(inherited);
+        Assert.Equal("__N", SlotReach.Read(n));
+
+        using(TypeEmitter.Substituting([closing]))
+        {
+            Assert.Equal("((int)(7))", SlotReach.Read(n));
+            Assert.Equal("__N", SlotReach.Read(n.Settled));
+        }
+
+        using(SlotReach.OfInheritedStatics(inherited))
+        {
+            Assert.Equal("__N", SlotReach.Read(n));
+
+            using(TypeEmitter.Substituting([closing]))
+            {
+                Assert.Equal("((int)(7))", SlotReach.Read(n));
+            }
+        }
+    }
+
+    [Fact]
+    public void AnAbsorbedStaticCannotReadTheStructsOwnValueOfAParameterBothCarry()
+    {
+        var (holder, basis, derived) = Nested();
+        var n = holder.TypeParametersList[0];
+        derived.BaseType = new ConstructedType(basis, [], slots.Closed(holder, slots.Literal(7)));
+        using var routes = SlotRoutes.Enter([n]);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(derived, diagnostics));
+        using var absorbed = SlotReach.OfAbsorbedStatic(Static("S", basis), derived);
+
+        Assert.Equal("__N", SlotReach.Read(n));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("default", SlotReach.Read(n.Settled));
+        Assert.Equal("MIST0499", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
@@ -239,7 +354,21 @@ public sealed class InheritedSlotDecisionTests
         return new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring };
     }
 
-    private static TypeParameter Ordinary(StructType type)
+    private (ClassType Holder, StructType Basis, StructType Derived) Nested()
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        _ = Dependent(holder, "N");
+        return (holder, new StructType("Basis", "Probe", new Scope(holder.Scope), holder, null), new StructType("Derived", "Probe", new Scope(holder.Scope), holder, null));
+    }
+
+    private TypeParameter Dependent(MemberType type, string name)
+    {
+        var parameter = new TypeParameter(name, type.TypeParametersList.Count, type.Scope, type) { IsDependent = true, Domain = (MistType)slots.Int };
+        type.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+
+    private static TypeParameter Ordinary(MemberType type)
     {
         var parameter = new TypeParameter("T", 0, type.Scope, type);
         type.TypeParametersList.Add(parameter);

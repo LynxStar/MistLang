@@ -32,10 +32,12 @@ internal sealed class ConstraintClosureRegistry
     private readonly List<MemberClosing> memberClosings = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
+    private readonly Dictionary<TypeAlias, SyntaxNode> namedAliases = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
-    public IEnumerable<ConstraintClosure> Closures => closures.Values.Concat(AliasTargetClosures()).DistinctBy(Key);
+    public IEnumerable<ConstraintClosure> Closures => closures.Values.Concat(AliasTargetClosures()).GroupBy(Key)
+        .Select(same => same.First() with { Parameters = [.. same.SelectMany(closure => closure.Parameters)] });
 
     public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
@@ -88,6 +90,12 @@ internal sealed class ConstraintClosureRegistry
 
         if(definition is TypeAlias alias)
         {
+            // An alias no declaration names is never spelled in C#, so its target closes nothing there.
+            if(alias.TypeParametersList.Count == 0 && boundIn is not TypeScope { Type: TypeAlias })
+            {
+                _ = namedAliases.TryAdd(alias, node);
+            }
+
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArguments));
             RecordArguments(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
@@ -139,7 +147,7 @@ internal sealed class ConstraintClosureRegistry
 
     public void RecordMethod(
         Method method, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn = null,
-        ConstructedType? adaptedStorage = null)
+        ConstructedType? adaptedStorage = null, IMistType? source = null)
     {
         if(adaptedStorage is not null)
         {
@@ -148,7 +156,17 @@ internal sealed class ConstraintClosureRegistry
 
         var substitution = method.BlockClosing.Extend(closing);
         RecordCallable(method, substitution, node, boundIn, adaptedStorage is not null);
-        Record(method.TypeParametersList, typeArguments, substitution, node, boundIn, SiteAt(node));
+        Record(method.TypeParametersList, typeArguments, substitution, node, boundIn, SiteAt(node), Filling(method, source, substitution));
+    }
+
+    private static SlotFilling? Filling(Method method, IMistType? source, TypeSubstitution substitution)
+    {
+        return method is { Body: not null, DeclaringType: AbstractType definition }
+            && method.TypeParametersList.Exists(parameter => Parameterized(parameter).Exists(signature => signature.Any(TypeSlots.IsApplied)))
+            && TypeSubstitution.Conformer(source) is { } conformer
+                ? new SlotFilling(definition.TypeParametersList.Count == 0 ? definition
+                    : new ConstructedType(definition, [.. definition.TypeParametersList.Select(parameter => substitution.Apply(parameter, interner: null))]), conformer)
+                : null;
     }
 
     public void RecordCallable(Method method, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
@@ -216,12 +234,17 @@ internal sealed class ConstraintClosureRegistry
     {
         foreach(var (key, closure) in attempted.closures)
         {
-            _ = closures.TryAdd(key, closure);
+            Add(key, closure);
         }
 
         foreach(var (node, site) in attempted.sites)
         {
             sites[node] = site;
+        }
+
+        foreach(var (alias, node) in attempted.namedAliases)
+        {
+            _ = namedAliases.TryAdd(alias, node);
         }
 
         typeClosings.AddRange(attempted.typeClosings);
@@ -250,25 +273,31 @@ internal sealed class ConstraintClosureRegistry
 
     private void Record(
         IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
-        (ClosingSite Site, MistType? Subject) location)
+        (ClosingSite Site, MistType? Subject) location, SlotFilling? filling = null)
     {
-        RecordArguments(parameters, typeArguments, closing, node, boundIn, location);
+        RecordArguments(parameters, typeArguments, closing, node, boundIn, location, filling);
 
-        foreach(var witness in ConstructorClosures(parameters, typeArguments, closing, node))
+        foreach(var witness in ConstructorClosures(parameters, typeArguments, closing, node, filling))
         {
-            _ = closures.TryAdd(Key(witness), witness);
+            Add(Key(witness), witness);
         }
+    }
+
+    private void Add((IMistType, string) key, ConstraintClosure closure)
+    {
+        closures[key] = closures.TryGetValue(key, out var recorded)
+            ? recorded with { Parameters = [.. recorded.Parameters.Union(closure.Parameters)] } : closure;
     }
 
     private void RecordArguments(
         IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
-        (ClosingSite Site, MistType? Subject) location)
+        (ClosingSite Site, MistType? Subject) location, SlotFilling? filling = null)
     {
         var (site, subject) = location;
 
         for(var i = 0; i < parameters.Count && i < typeArguments.Count; i++)
         {
-            var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject);
+            var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject, filling);
             (typeArguments[i] is TypeParameter ? openClosings : closings).Add(recorded);
         }
     }
@@ -286,9 +315,17 @@ internal sealed class ConstraintClosureRegistry
                 }
             }
         }
+
+        foreach(var (alias, node) in namedAliases)
+        {
+            foreach(var witness in alias.AliasedType is { } aliased ? TargetClosures(aliased, node) : [])
+            {
+                yield return witness;
+            }
+        }
     }
 
-    private static IEnumerable<ConstraintClosure> TargetClosures(IMistType type, SyntaxNode node)
+    internal static IEnumerable<ConstraintClosure> TargetClosures(IMistType type, SyntaxNode node)
     {
         return type switch
         {
@@ -305,7 +342,7 @@ internal sealed class ConstraintClosureRegistry
     }
 
     private static IEnumerable<ConstraintClosure> ConstructorClosures(
-        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution closing, SyntaxNode node)
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution closing, SyntaxNode node, SlotFilling? filling = null)
     {
         for(var i = 0; i < parameters.Count && i < arguments.Count; i++)
         {
@@ -316,9 +353,10 @@ internal sealed class ConstraintClosureRegistry
 
             foreach(var signature in Parameterized(parameters[i]))
             {
-                var closed = signature.Select(type => closing.Apply(type, interner: null)).ToList();
+                var closed = signature.Select(type => filling is not null && TypeSlots.IsApplied(type)
+                    ? TypeSlots.Applied(closing.Apply(type, interner: null), filling.Closing, filling.Conformer) : closing.Apply(type, interner: null)).ToList();
                 var bounds = signature.Select(type => closing.Apply(TypeSlots.Bound(type) ?? type, interner: null)).ToList();
-                yield return new ConstraintClosure(arguments[i], signature, closed, bounds, node);
+                yield return new ConstraintClosure(arguments[i], signature, closed, bounds, node, [parameters[i]]);
             }
         }
     }
@@ -371,7 +409,8 @@ internal sealed record MemberClosing(
 
 /// <param name="Bounds">The closed signature with each slot that has type parameters as its bound, which is how C# spells one.</param>
 internal sealed record ConstraintClosure(
-    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Bounds, SyntaxNode Node);
+    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Bounds, SyntaxNode Node,
+    IReadOnlyList<TypeParameter> Parameters);
 
 /// <param name="Closing">
 /// The whole site's substitution rather than this one pair, because a constraint may name a sibling
@@ -380,7 +419,9 @@ internal sealed record ConstraintClosure(
 /// </param>
 internal sealed record TypeArgumentClosing(
     TypeParameter Parameter, IMistType Argument, SyntaxNode Node, TypeSubstitution Closing, Scope? BoundIn = null,
-    ClosingSite Site = ClosingSite.Written, MistType? Subject = null);
+    ClosingSite Site = ClosingSite.Written, MistType? Subject = null, SlotFilling? Filling = null);
+
+internal sealed record SlotFilling(IMistType Closing, IMistType Conformer);
 
 internal enum ClosingSite
 {

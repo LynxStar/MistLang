@@ -196,7 +196,7 @@ internal sealed partial class SlotSensitivity
         return changed;
     }
 
-    private HashSet<TypeParameter> Reaching(Kind kind)
+    internal HashSet<TypeParameter> Reaching(Kind kind)
     {
         var reaching = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var changed = true;

@@ -56,9 +56,15 @@ internal sealed partial class SlotSensitivity
             && !(SlotReach.IsKey && ClosingWitnesses.IsPassedToCopy(nested));
     }
 
+    internal static IEnumerable<StructType> Bare(IMistType type)
+    {
+        return Named(type).Select(named => named is ConstructedType { Enclosing: null } closing ? closing.Definition : named)
+            .OfType<StructType>().Where(nested => nested.DeclaringType is MemberType);
+    }
+
     internal static IMistType WithEnclosing(IMistType type)
     {
-        return type is ConstructedType || (ReachesEnclosing(type) && !ClosingWitnesses.IsPassedToCopy(type)) ? SlotRoutes.Closing(type) ?? type : type;
+        return ClosingWitnesses.LendsTo(type) ? SlotRoutes.Enclosed(type)! : type is ConstructedType || (ReachesEnclosing(type) && !ClosingWitnesses.IsPassedToCopy(type)) ? SlotRoutes.Closing(type) ?? type : type;
     }
 
     internal static bool CapturesEnclosing(IMistType type)

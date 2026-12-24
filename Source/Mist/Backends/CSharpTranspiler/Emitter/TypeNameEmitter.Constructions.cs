@@ -339,6 +339,7 @@ internal static partial class TypeNameEmitter
     private static string SpellSpecialization(
         ConstructedType instance, string name, IReadOnlyList<string> arguments, string? outer = null, string suffix = "")
     {
+        arguments = [.. arguments, .. UnionSpecialization.OpenedIn(instance).Select(Emit)];
         var args = arguments.Count == 0 ? "" : $"<{string.Join(", ", arguments)}>";
         if(NestedUnionPlacement.For(instance) is { } placement)
         {

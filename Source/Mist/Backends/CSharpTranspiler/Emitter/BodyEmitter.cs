@@ -3469,15 +3469,17 @@ internal static partial class BodyEmitter
     internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
+        IReadOnlyList<IMistType> opened = [];
         if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out var specializedCount) is not null)
         {
+            opened = UnionSpecialization.OpenedIn(UnionSpecialization.MethodDeclaring(parameters)!, [.. typeArguments.TakeLast(specializedCount).Select(TypeNameEmitter.Closed)]);
             typeArguments = [.. typeArguments.SkipLast(specializedCount)];
             parameters = [.. parameters!.SkipLast(specializedCount)];
         }
 
         if(typeArguments.Count == 0)
         {
-            return "";
+            return ConfinedParts.Arguments(opened);
         }
 
         // A pack argument is not written: the specialization already fixed the width, and its
@@ -3508,7 +3510,7 @@ internal static partial class BodyEmitter
         var fillers = parameters is null
             ? []
             : SlotLift.Fillers(typeArguments, parameters).Select(TypeNameEmitter.Emit);
-        var written = spelled.Concat(fillers).ToList();
+        var written = spelled.Concat(fillers).Concat(opened.Select(TypeNameEmitter.Emit)).ToList();
 
         return written.Count == 0 ? "" : $"<{string.Join(", ", written)}>";
     }

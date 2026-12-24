@@ -29,10 +29,27 @@ internal static class ErasedAnswers
     public static bool Takes(Method slot, TypeSubstitution slotSubstitution, Method member, TypeSubstitution substitution)
     {
         return member is { ImplementedClosing: null, Modifiers.IsStatic: false }
-            && InterfaceHiding.SameMethodSignature(slot, slotSubstitution, member, substitution)
+            && slot.Name == member.Name
             && OverloadSignature.Of(slot, slotSubstitution, interner: null, exactPassing: true) is { } wanted
             && OverloadSignature.Of(member, substitution, interner: null, exactPassing: true) is { } written && wanted != written
-            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(member);
+            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(member)
+            && (ReadsAlike(slot, slotSubstitution, member, substitution) || InterfaceHiding.SameOverload(slot, slotSubstitution, member, substitution));
+    }
+
+    /// <summary>
+    /// Whether C# could resolve a struct's calls by one name differently from the binder, because an overload beside the
+    /// default, or the default itself, leaves a slot out of its C# signature. A generic struct meets that only at some closings.
+    /// </summary>
+    public static bool Rechosen(StructType type, Method slot, IEnumerable<Method> publicDefaults)
+    {
+        return ConformanceAnalyzer.ReceiverChain(type).SelectMany(link => link.Type.MethodsList).Concat(publicDefaults).Any(method =>
+            AbsorbedOverloads.Rivals(method, slot) && ErasedSlots.Rechosen(method, slot) && OverloadNames.Spelled(method) == OverloadNames.Spelled(slot));
+    }
+
+    private static bool ReadsAlike(Method slot, TypeSubstitution slotSubstitution, Method member, TypeSubstitution substitution)
+    {
+        using var signing = TypeNameEmitter.Signing();
+        return InterfaceHiding.SameMethodSignature(slot, slotSubstitution, member, substitution);
     }
 
     /// <summary>

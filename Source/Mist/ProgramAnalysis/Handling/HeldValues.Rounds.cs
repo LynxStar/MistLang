@@ -61,4 +61,9 @@ internal sealed partial class HeldValues
     {
         return outliving.Contains(function is FunctionReferenceExpression group ? CalledMember.ClosedAt(group, null).First().LocalFunction ?? function : function);
     }
+
+    private Holdings WithoutRenewed(Holdings state)
+    {
+        return IsAwaited(state) ? state : renewed.Aggregate(state, (current, local) => current.SetItem(local, Held.Nothing).SetItem(SlotOf(local), [new Held(Held.Anything)]));
+    }
 }

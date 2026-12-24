@@ -19,8 +19,8 @@ namespace Mist.ProgramAnalysis.Handling;
 /// that changes nothing. One reached through too many others waits for the end of the round, so the stack stays small. Each
 /// function has a state of its own, and past <see cref="StatesFollowed"/> more in one body the rest are joined, since functions
 /// that hand functions to one another can meet as many states as there are sets of them. Functions that leave one another
-/// different functions in a local do so soonest: past <see cref="RelaysFollowed"/> such states, what the local holds
-/// is unknown to the next.
+/// different functions in a local or a field do so soonest: past <see cref="RelaysFollowed"/> such states, what the local or the
+/// field holds is unknown to the next.
 /// </summary>
 internal sealed partial class HeldValues
 {
@@ -328,7 +328,7 @@ internal sealed partial class HeldValues
         if(known.Count == 0 || (known.Count < RunsFollowed && extraStates < StatesFollowed))
         {
             extraStates += known.Count == 0 ? 0 : 1;
-            relayedStates += known.Count > 0 && entry.Keys.Any(IsRelayed) ? 1 : 0;
+            relayedStates += known.Count > 0 && entry.Keys.Any(IsRelay) ? 1 : 0;
             known.Add(new Summary(run, entry));
             return known[^1];
         }
@@ -339,9 +339,15 @@ internal sealed partial class HeldValues
         return known[^1];
     }
 
+    private bool IsRelay(LocalVariable local)
+    {
+        return IsRelayed(local) || IsOfFunctions(local);
+    }
+
     private Holdings WithoutRelays(Holdings entry)
     {
-        return entry.Where(relay => IsRelayed(relay.Key)).Aggregate(entry, (current, relay) => LetGoOf(current.SetItem(relay.Key, [new Held(Held.Anything)]), relay.Value.Where(held => held.Source is Expression && MayReachInstance(held.Source))));
+        return entry.Where(relay => IsRelay(relay.Key)).Aggregate(entry, (current, relay) => IsOfFunctions(relay.Key) ? current.SetItem(relay.Key, Held.Nothing)
+            : LetGoOf(current.SetItem(relay.Key, [new Held(Held.Anything)]), relay.Value.Where(held => held.Source is Expression && MayReachInstance(held.Source))));
     }
 
     private bool MayReachInstance(object function)

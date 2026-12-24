@@ -109,16 +109,18 @@ public sealed class HeldFunctionWorkTests
     [InlineData("run a local, then leave one in it", 48)]
     [InlineData("each leave one in a local of its own", 16)]
     [InlineData("each leave one in a local of its own", 48)]
+    [InlineData("run a field, then leave one in it", 48)]
     public void WorkDoesNotGrowWithTheSetsOfFunctionsThatFunctionsLeaveOneAnother(string shape, int count)
     {
         var runs = new FunctionType([], f.Void);
+        var kept = OwnedSlotFragments.Hold(f.Host, "Kept", runs);
         var own = Enumerable.Range(0, count).Select(index => Named($"go{index}", runs)).ToList();
         var functions = own.ConvertAll(local => new Method($"F{local.Name}", f.Void, [], default) { Body = Block() });
         var asked = 0;
 
         for(var i = 0; i < count; i++)
         {
-            Expression place() => Use(own[shape.StartsWith("each", StringComparison.Ordinal) ? i : 0]);
+            Expression place() => shape.Contains("field", StringComparison.Ordinal) ? Static(kept) : Use(own[shape.StartsWith("each", StringComparison.Ordinal) ? i : 0]);
             var leaves = Set(place(), new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs));
             functions[i].Body!.Statements =
             [

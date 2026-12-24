@@ -24,21 +24,28 @@ internal sealed partial class HeldValues
     private readonly List<(string Place, Holdings State)> ranKept = [];
     private bool? mayFinishLater;
 
+    private IEnumerable<object> Nodes => roots.SelectMany(BodyWalker.DescendantsAndSelf);
+
     private IEnumerable<(string Place, Leaving Before)> KeptRuns => ranKept.Select(ran => (ran.Place, LeavingAt(ran.State)));
 
-    private bool MayFinishLater
-    {
-        get
-        {
-            if(mayFinishLater is not { } known)
-            {
-                mayFinishLater = true;
-                mayFinishLater = known = member is Method { Modifiers.IsAsync: true } || roots.SelectMany(BodyWalker.DescendantsAndSelf).Any(node =>
-                    node is AsyncBlockExpression or AsyncExpression or LambdaExpression { IsAsync: true } or LocalFunctionStatement { Function.Modifiers.IsAsync: true }
-                    || CallsAt(node).Any(called => BodyOnInstance(called) is { MayFinishLater: true }));
-            }
+    private bool MayFinishLater => mayFinishLater ??= OnInstance().Any(body => body.IsAsync);
 
-            return known;
+    private bool IsAsync => member is Method { Modifiers.IsAsync: true } || Nodes.Any(node =>
+        node is AsyncBlockExpression or AsyncExpression or LambdaExpression { IsAsync: true } or LocalFunctionStatement { Function.Modifiers.IsAsync: true });
+
+    private IEnumerable<HeldValues> OnInstance()
+    {
+        var found = new HashSet<HeldValues>(ReferenceEqualityComparer.Instance) { this };
+        var pending = new Stack<HeldValues>([this]);
+
+        while(pending.TryPop(out var body))
+        {
+            yield return body;
+
+            foreach(var next in body.Nodes.SelectMany(body.CallsAt).Select(body.BodyOnInstance).OfType<HeldValues>().Where(found.Add))
+            {
+                pending.Push(next);
+            }
         }
     }
 
@@ -110,7 +117,7 @@ internal sealed partial class HeldValues
 
             if(function is not null && written.ContainsKey(function))
             {
-                after = WithLocals(after, Within(at, function, InPlace, Seen(at), run: null, isKept: true).State);
+                after = WithLocals(after, WithoutRenewed(Within(at, function, InPlace, Seen(WithoutRenewed(at)), run: null, isKept: true).State));
             }
         }
 

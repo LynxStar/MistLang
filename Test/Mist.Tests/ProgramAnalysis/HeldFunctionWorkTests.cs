@@ -120,12 +120,11 @@ public sealed class HeldFunctionWorkTests
 
         for(var i = 0; i < count; i++)
         {
-            Expression place() => shape.Contains("field", StringComparison.Ordinal) ? Static(kept) : Use(own[shape.StartsWith("each", StringComparison.Ordinal) ? i : 0]);
-            var leaves = Set(place(), new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs));
+            var leaves = Set(placeOf(i), new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs));
             functions[i].Body!.Statements =
             [
                 new IfStatement(f.Number(1), Block(Do(Calling(functions[(i + 1) % count])), Do(Calling(functions[(i + 7) % count]))), null),
-                .. shape.StartsWith("run", StringComparison.Ordinal) ? [Do(new InvocationExpression(Node(), place(), [], f.Void, null, [])), leaves] : new[] { leaves },
+                .. shape.StartsWith("run", StringComparison.Ordinal) ? [Do(new InvocationExpression(Node(), placeOf(i), [], f.Void, null, [])), leaves] : new[] { leaves },
             ];
         }
 
@@ -138,6 +137,11 @@ public sealed class HeldFunctionWorkTests
         _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
 
         Assert.InRange(asked, count, 400 * count);
+
+        Expression placeOf(int index)
+        {
+            return shape.Contains("field", StringComparison.Ordinal) ? Static(kept) : Use(own[shape.StartsWith("each", StringComparison.Ordinal) ? index : 0]);
+        }
 
         HandlingSignature? signatureOf(CalledMember called)
         {

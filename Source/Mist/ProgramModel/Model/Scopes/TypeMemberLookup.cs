@@ -64,7 +64,7 @@ internal static class TypeMemberLookup
             {
                 if(reach.FirstVisit)
                 {
-                    AddState(reach.Type, request, reach.Depth, reach.Path, candidates);
+                    AddState(reach.Type, request, reach.Depth, reach.Path, candidates, type);
                 }
 
                 var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
@@ -242,7 +242,8 @@ internal static class TypeMemberLookup
         LookupRequest request,
         int depth,
         IReadOnlyList<ConstructedType> path,
-        CandidateSet candidates)
+        CandidateSet candidates,
+        MistType asking)
     {
         foreach(var field in FieldsOf(type))
         {
@@ -264,7 +265,7 @@ internal static class TypeMemberLookup
         }
 
         AddFixedArityProjections(type, request, candidates, depth, path);
-        AddValueProperties(type, request, candidates, depth, path);
+        AddValueProperties(type, request, candidates, depth, path, asking);
 
         // An enum variant is named through the enum type, never through an instance, so it answers
         // to the same request a static member does.
@@ -330,13 +331,14 @@ internal static class TypeMemberLookup
 
     /// <summary>
     /// The value a dependent parameter projects, met by a qualified name on the type or any type
-    /// deriving from it, and unqualified only from a deriving type, the declaring type's own body
-    /// reading the parameter itself.
+    /// deriving from it, and unqualified only from a deriving type, the declaring type's own body, with
+    /// every type nested in it, reading the parameter itself.
     /// </summary>
     private static void AddValueProperties(
-        MistType type, LookupRequest request, CandidateSet candidates, int depth, IReadOnlyList<ConstructedType> path)
+        MistType type, LookupRequest request, CandidateSet candidates, int depth, IReadOnlyList<ConstructedType> path, MistType asking)
     {
-        if(type is not IHasTypeParameters generic || !request.Permits(isStatic: true) || (depth == 0 && !request.IsQualified))
+        if(type is not IHasTypeParameters generic || !request.Permits(isStatic: true)
+            || (!request.IsQualified && (depth == 0 || IsWrittenInside(asking, type))))
         {
             return;
         }
@@ -349,6 +351,19 @@ internal static class TypeMemberLookup
                 candidates.Add(new PropertyResult(property, type, path), depth);
             }
         }
+    }
+
+    private static bool IsWrittenInside(MistType type, MistType declaring)
+    {
+        for(var outer = (type as ConcreteType)?.CloneSource?.DeclaringType ?? type.DeclaringType; outer is not null; outer = outer.DeclaringType)
+        {
+            if(ReferenceEquals(outer, declaring))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IHasTypeParameters? NamesParameters(MistType type)

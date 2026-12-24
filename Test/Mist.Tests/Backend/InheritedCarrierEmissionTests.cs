@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -62,6 +63,36 @@ public sealed class InheritedCarrierEmissionTests
         Assert.Contains($"\n    {spelled} readonly struct Union_Held_Part", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public, "protected")]
+    [InlineData(Accessibility.Internal, "private protected")]
+    public void AProtectedMemberIsNoWiderThanTheCarrierItNames(Accessibility other, string spelled)
+    {
+        var (native, part) = DeclareNative();
+        var (entry, leaf, held) = (Declare("Entry"), Declare("Leaf"), Declare("Held"));
+        (entry.BaseType, leaf.BaseType) = (native, entry);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Internal };
+        held.Modifiers = Public with { Accessibility = other };
+        var union = built.Interner.GetOrCreateUnionType([part, held]);
+        var level = Public with { Accessibility = Accessibility.Protected };
+        leaf.FieldsList.Add(new Field("Kept", union, OwnershipKind.Unrestricted, level) { DeclaringType = leaf });
+        leaf.PropertiesList.Add(new Property("Shown", union, level)
+        {
+            DeclaringType = leaf,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+        });
+        leaf.MethodsList.Add(new Method("Make", union, [new Parameter("taken", union)], level) { DeclaringType = leaf, Body = Returning(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("taken", union))) });
+        leaf.ConstructorsList.Add(new Constructor("Leaf", leaf, [new Parameter("taken", union)], level) { DeclaringType = leaf, Body = HandBuiltModel.Block() });
+
+        var emitted = EmitCarriers([[part, held]], [entry, leaf], leaf);
+
+        Assert.Contains($"\n    {spelled} Union_Held_Part Kept;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Union_Held_Part Shown {{ get; private set; }}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Union_Held_Part Make(Union_Held_Part taken)", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {spelled} Leaf(Union_Held_Part taken)", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ACarrierConfinedToTheAssemblyDeclaresTheConversionToAWiderOne()
     {
@@ -84,27 +115,36 @@ public sealed class InheritedCarrierEmissionTests
     [InlineData(Accessibility.Public, "nothing", false)]
     [InlineData(Accessibility.Public, "a private field", false)]
     [InlineData(Accessibility.Public, "a protected field", true)]
-    [InlineData(Accessibility.Public, "a protected field of a derived class", true)]
+    [InlineData(Accessibility.Public, "a protected field of a derived class", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a class nothing derives from", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a protected class nested in one nothing derives from", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a class nested in one nothing derives from", false, "private")]
+    [InlineData(Accessibility.Public, "a protected field of a nested class another derives from", true)]
     [InlineData(Accessibility.Protected, "a protected field", false)]
-    public void AClassNestedInAnotherHolderDeclaresItsOwnCarrierOnlyWhereItExposesIt(Accessibility access, string exposing, bool declares)
+    [InlineData(Accessibility.Protected, "a protected field of a class nothing derives from", false)]
+    public void AClassNestedInAnotherHolderDeclaresItsOwnCarrierOnlyWhereItExposesIt(Accessibility access, string exposing, bool declares, string spelled = "protected")
     {
         var (native, part) = DeclareNative();
         var entry = Declare("Entry");
         var (inner, derived) = (Declare("Inner", entry), Declare("Derived", entry));
-        (entry.BaseType, inner.BaseType, derived.BaseType) = (native, native, inner);
+        var within = Declare("Within", inner);
+        within.Modifiers = Public with { Accessibility = exposing.Contains("a protected class", StringComparison.Ordinal) ? Accessibility.Protected : Accessibility.Public };
+        (entry.BaseType, inner.BaseType, within.BaseType, derived.BaseType) = (native, native, native, exposing.EndsWith("nothing derives from", StringComparison.Ordinal) ? native
+            : exposing.EndsWith("another derives from", StringComparison.Ordinal) ? within : inner);
         inner.Modifiers = Public with { Accessibility = access };
         IMistType[] parts = [part, built.Type("String")];
         if(exposing != "nothing")
         {
-            var holder = exposing.EndsWith("derived class", StringComparison.Ordinal) ? derived : inner;
+            var holder = exposing.EndsWith("derived class", StringComparison.Ordinal) ? derived : exposing.Contains("nested", StringComparison.Ordinal) ? within : inner;
             var level = Public with { Accessibility = exposing == "a private field" ? Accessibility.Private : Accessibility.Protected };
             holder.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType(parts), OwnershipKind.Unrestricted, level) { DeclaringType = holder });
         }
 
-        var emitted = EmitCarriers([parts], [entry, inner, derived], entry);
+        var emitted = EmitCarriers([parts], [entry, inner, within, derived], entry);
 
         Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
         Assert.Equal(declares, emitted.Contains("\n        protected readonly struct Union_Part_String", StringComparison.Ordinal));
+        Assert.Equal(exposing.Contains("a protected", StringComparison.Ordinal), emitted.Contains($" {spelled} Union_Part_String Held;", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -159,6 +199,27 @@ public sealed class InheritedCarrierEmissionTests
 
         Assert.Contains($"\n        {spelled} Union_Hidden_Part", emitted, StringComparison.Ordinal);
         Assert.Contains($"{(named ? "internal" : "private")} class Hidden", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("the holder", "private readonly struct", "private class Hidden")]
+    [InlineData("a derived class", "private protected readonly struct", "internal class Hidden")]
+    public void ACarrierOfAProtectedTypeAndAPrivateOneAroundItsHolderReachesADerivedClassThatNamesIt(string naming, string spelled, string hiddenPart)
+    {
+        var outer = Declare("Outer");
+        var (hidden, root, leaf) = (Declare("Hidden", outer), Declare("Root", outer), Declare("Leaf", outer));
+        var part = Declare("Part", root);
+        hidden.Modifiers = Public with { Accessibility = Accessibility.Private };
+        part.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        leaf.BaseType = root;
+        AddToSelf(outer);
+        var holder = naming == "the holder" ? root : leaf;
+        holder.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType([part, hidden]), OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Private }) { DeclaringType = holder });
+
+        var emitted = EmitCarriers([[part, hidden]], [], outer);
+
+        Assert.Contains($"\n        {spelled} Union_Hidden_Part", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {hiddenPart}", emitted, StringComparison.Ordinal);
     }
 
     /// <summary>

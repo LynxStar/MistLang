@@ -119,6 +119,67 @@ public sealed class ZeroedClosingWitnessTests
         Assert.DoesNotContain(Carrier(plain).Concat(Carrier(refined)).Concat(Carrier(routed)), line => line.Contains("MistDescribes", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCarrierOfAUnionAViewHidesAnswersOnlyForOneUnion(bool shared)
+    {
+        using var routes = SlotRoutes.Enter([]);
+        var plain = new UnionType([slots.Int, Text]);
+        var refined = new UnionType([slots.ZeroOrPositive, Text]);
+        using var witnesses = ClosingWitnesses.Enter([], hiddenArguments: () => shared ? [plain, refined] : [plain]);
+        ClosingWitnesses.DescribeHidden();
+
+        var carrier = Carrier(plain);
+
+        Assert.Equal(!shared, carrier.Exists(line => line.StartsWith("object MistDescribes.DescribeHidden() => new MistClosing<Union_Int32_String>([], static (__v, __s) => ", StringComparison.Ordinal)));
+        Assert.Contains($"public static readonly MistClosing<T> Hidden = {(shared ? "" : "default(T) is MistDescribes described ? (MistClosing<T>)described.DescribeHidden() ?? Plain : ")}Plain;", Runtime());
+        Assert.DoesNotContain(Runtime().Concat(carrier), line => line.Contains("Describe()", StringComparison.Ordinal) || line.Contains("MistDescribed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AUnionFillingAClrGenericIsDescribedWhereAMethodIsCalledOnAViewOfIt()
+    {
+        using var routes = SlotRoutes.Enter([]);
+        var union = new UnionType([slots.Int, Text]);
+        var list = HandBuiltModel.Class("List<>");
+        list.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        list.TypeParametersList.Add(new TypeParameter("E", 0, list.Scope, list));
+        var program = HandBuiltModel.Class("Program");
+        var view = slots.Refinements.Built.Interner.GetOrCreateConstructedType(list, [UnknownType.Instance]);
+        var t = new TypeParameter("T", 0, program.Scope, null);
+        var via = new Method("Via", slots.Refinements.Bool, [new Parameter("list", new ConstructedType(list, [t])), new Parameter("x", UnknownType.Instance)],
+            new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = program,
+            Scope = program.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(Is(slots, HandBuiltRefinements.Local(UnknownType.Instance, "x"), Tested(t, null)), slots.Refinements.Bool)),
+        };
+        t.DeclaringMethod = via;
+        via.TypeParametersList.Add(t);
+        program.MethodsList.Add(via);
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), via, [UnknownType.Instance]),
+            [HandBuiltRefinements.Local(view, "view"), HandBuiltRefinements.Local(UnknownType.Instance, "u")], slots.Refinements.Bool, via, [view, UnknownType.Instance]);
+        using var witnesses = Decided(program, [slots.Closed(list, union)], call);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        Assert.Contains(Carrier(union), line => line.StartsWith("object MistDescribes.DescribeHidden() => new MistClosing<Union_Int32_String>(", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AUnionOnlyAViewHidesLeavesTheAnswerOfAZeroedStructAsItIs()
+    {
+        using var routes = SlotRoutes.Enter([]);
+        var plain = new UnionType([slots.Int, Text]);
+        using var witnesses = ClosingWitnesses.Enter([tester.TypeParametersList[0]], arguments: () => [plain], hiddenArguments: () => [new UnionType([slots.ZeroOrPositive, Text])]);
+        ClosingWitnesses.DescribeHidden();
+
+        var carrier = Carrier(plain);
+
+        Assert.Contains(carrier, line => line.StartsWith("object MistDescribes.Describe() => new MistClosing<Union_Int32_String>(", StringComparison.Ordinal));
+        Assert.Contains("object MistDescribes.DescribeHidden() => null;", carrier);
+    }
+
     [Fact]
     public void AClassWhichClrCodeDoesNotZeroKeepsItsWitnessInAField()
     {
@@ -160,12 +221,16 @@ public sealed class ZeroedClosingWitnessTests
 
     private IDisposable Decided(params ConstructedType[] created)
     {
-        var program = HandBuiltModel.Class("Program");
+        return Decided(HandBuiltModel.Class("Program"), created);
+    }
+
+    private IDisposable Decided(ClassType program, ConstructedType[] created, params Expression[] evaluated)
+    {
         program.MethodsList.Add(new Method("Main", slots.Int, [], new MemberModifiers { IsStatic = true })
         {
             DeclaringType = program,
             Scope = program.Scope,
-            Body = HandBuiltModel.Block([.. created.Select(type => HandBuiltRefinements.Evaluate(new NewExpression(HandBuiltModel.Node(), type, [], null, [], null)))]),
+            Body = HandBuiltModel.Block([.. created.Select(type => new NewExpression(HandBuiltModel.Node(), type, [], null, [], null)).Concat(evaluated).Select(HandBuiltRefinements.Evaluate)]),
         });
         var unit = new CompilationUnit { SourcePath = "Program.mist" };
         unit.Types.AddRange([ring, .. created.Select(type => (DeclaredType)type.Definition).Distinct(), program]);

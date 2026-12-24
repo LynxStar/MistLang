@@ -289,6 +289,60 @@ The `SemanticModelBuilder` registration pass for abstract types is extended:
 
 **Design rationale:** C# DIM requires casting to the interface type to call the default. The forwarding stub ensures Rust-style semantics where the default is accessible directly on the concrete type without casting. This matches the requirement that calling through concrete type and abstract type reference produces identical behavior.
 
+#### CSharpEmitter — the member a class answers a slot with
+
+> **Status.** Built on the branch `capacity/chosen-member` (2026-12-24). The owner has not looked at it. It records what
+> the branch does, and is no ruling.
+
+Requirements 14.9 and 15.3 name the member that answers a slot. `ConformanceAnswers.Method` computes it. The emitted
+class, though, hands the question to C# a second time: a class that lists an interface gets each interface member mapped
+to the first public member of the same name and C# signature that C# meets walking from the class up its base classes,
+and where it meets none it keeps a base class's answer or the interface's own body. The two answers differ wherever the
+C# signature is not the Mist signature:
+
+| What differs | Example | What C# took |
+|---|---|---|
+| A slot C# drops from a type | `Go(int[2])` and `Go(int[3])` are both `Go(int[])` | the nearer member, which answers another slot |
+| The result of a promoted body | a derived class's `T(int)` whose body awaits is `Task<int> T(int)` | the base class's copy of the default |
+| A parameter the slot carries and the member does not | a slot of `abstract IV<N:int>` is `A(int __N)` | the base class's dispatcher, so the default |
+
+`ChosenAnswerEmitter` makes the same walk over the names and signatures the emitter writes, for every method slot of
+every abstract a class lists or lists again, after the other slot emitters have run. Where the walk does not end at the
+member Mist chose, the class answers the slot with an explicit implementation that forwards to that member
+(`SlotBridgeBody.EmitForwarder`, the writer the other bridges use). The rule is stated over the outcome of the walk and
+not over a cause, so a new way for the two signatures to differ needs no new case.
+
+Its limits, as built:
+
+- **Classes only.** A struct has no C# base class, so it has no inherited mapping to disagree with. Its base's members
+  are written into it, and the names that keep those apart are `OverloadNames`'.
+- **Slots answered by a member.** A slot answered by a default, a `with` mapping or a qualified member is left to the
+  emitters that write those.
+- **Abstracts the program wrote.** A .NET interface is not walked. Which member fills a .NET slot is decided by the CLR
+  signature (`specs/clr-slot-filling`), and its emitters are unchanged. An explicit implementation of a .NET interface
+  member is expressible, so the same walk could cover them, but nothing here does.
+- **One answer per slot per class body.** A slot a value-route dispatcher, a pack bridge or an erased-result bridge
+  already answers is skipped, by the dispatcher set and by looking for the forwarder's signature in the class body
+  written so far. A walk that is wrong in the safe direction writes a forwarder C# did not need. A walk that misses a
+  rival leaves the program as it was.
+
+Two calls by name follow the same idea, that the emitted call names the member Mist selected:
+
+- A member inherited from a base class is called through that class (`HiddenBaseCall`) whenever a nearer class shows the
+  name, whether it declares a member of that name or holds a public copy of a default. The second half used to apply
+  only where the inherited member filled a slot.
+- A default that the class listing it keeps only as the answer to its closing, with no public copy, is called on a
+  derived class through that closing (`ErasedAnswers.Closing`). This used to apply only where a member of the listing
+  class or above took the default's place. The call is dispatched through the interface, so a class further down that
+  fills the slot itself is still reached where the rule of static dispatch says the default runs.
+
+Not built, and the reason the last point is only half an answer: a default a type holds has no single C# form. It is a
+public copy, a copy under a generated name, an explicit implementation, or only the interface's own body, by the case
+`DefaultMemberDuplication` falls in. Only the first two can be called statically, and only the second cannot be confused
+with another member. Giving every default a type holds one copy under a name of its own, with the public member and the
+slot's answer both forwarding to it, would let every call Mist resolved to a default name it, and would replace those
+cases.
+
 ---
 
 ### Phase 4 — Late Binding via With Blocks (New Functionality)

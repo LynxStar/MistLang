@@ -53,8 +53,8 @@ internal static class ErasedAnswers
     }
 
     /// <summary>
-    /// The closing a call on a class reaches a default through where the class that lists it keeps no public copy, since
-    /// an inherited member has the copy's C# signature.
+    /// The closing a call on a class reaches a default through where the class that lists it keeps no public copy, so that
+    /// the name on the class binds, in C#, to whichever other member has it.
     /// </summary>
     public static IMistType? Closing(IMistType? receiver, Method? selected)
     {
@@ -69,7 +69,7 @@ internal static class ErasedAnswers
         {
             if(DefaultMemberDuplication.For(type, type.MethodsList).Find(entry => !entry.RoutedClosing && ReferenceEquals(entry.Method, slot)) is { } copy)
             {
-                return copy.Explicit && TakeOver(type, slot, DefaultMemberDuplication.Closing(type, copy)) ? substitution.Apply(copy.Closing, interner: null) : null;
+                return copy.Explicit ? substitution.Apply(copy.Closing, interner: null) : null;
             }
         }
 

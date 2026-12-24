@@ -248,6 +248,20 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         Assert.Equal(expected, writer.ToString());
     }
 
+    [Fact]
+    public void ACreationFromALengthNoConstraintNames_NamesTheMemberTheConstraintDeclares()
+    {
+        var product = Assert.Single(Requiring("Top<>", [SizedSequenceTypes.ArrayOf(integer, null)], [text]).TypeParametersList);
+        var sized = SizedSequenceTypes.ArrayOf(integer, 3);
+        var creation = new NewExpression(HandBuiltModel.Node(), product, [new DefaultExpression(HandBuiltModel.Node(), sized)], null, [], [sized]);
+        var writer = new CSharpWriter();
+        using var native = ConstructorWitnesses.NativeScope();
+
+        BodyEmitter.EmitExpression(creation, writer, new DiagnosticBag());
+
+        Assert.Contains("T.__New)(", writer.ToString());
+    }
+
     private static ClassType Requiring(string name, params IMistType[][] signatures)
     {
         var declaration = HandBuiltModel.Class(name);

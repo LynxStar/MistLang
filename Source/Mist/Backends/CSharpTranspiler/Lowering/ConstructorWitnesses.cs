@@ -310,10 +310,24 @@ internal static partial class ConstructorWitnesses
 
     private static string Member(IMistType product, IReadOnlyList<IMistType> signature)
     {
-        var written = product is TypeParameter parameter && Select(parameter, signature) is { } selected
-            ? ((parameter as AssociatedType)?.Slot.ConstraintsList ?? parameter.ConstraintsList).OfType<ConstructorConstraint>().ElementAt(selected.Index).ParameterTypes
-            : signature;
-        return ConstructorConstraintInterfaces.Member(written);
+        if(product is not TypeParameter parameter)
+        {
+            return ConstructorConstraintInterfaces.Member(signature);
+        }
+
+        var required = ((parameter as AssociatedType)?.Slot.ConstraintsList ?? parameter.ConstraintsList).OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
+
+        if(Select(parameter, signature) is { } selected)
+        {
+            return ConstructorConstraintInterfaces.Member(required[selected.Index]);
+        }
+
+        // The selection declines conversions it does not know, as int[3] to int[], and leaves those to C#. A name spelled
+        // from the arguments is then one no constraint declares.
+        var offered = required.Where(types => types.Count == signature.Count).Select(ConstructorConstraintInterfaces.Member).Distinct(StringComparer.Ordinal).ToList();
+        return offered.Count == 1 ? offered[0]
+            : offered.Contains(ConstructorConstraintInterfaces.MemberName) ? ConstructorConstraintInterfaces.MemberName
+            : ConstructorConstraintInterfaces.Member(signature);
     }
 
     private static string FromConstraint(ConstructorFactoryWitness witness)

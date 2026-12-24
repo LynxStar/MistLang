@@ -13,14 +13,14 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// Which stampable type parameters C# cannot bound by <c>unmanaged</c>. A struct with no Mist storage is stampable
-/// whatever its parameters are, yet one with a constructor constraint keeps its construction factory in a hidden
-/// delegate field, so C# calls it managed. A parameter some closing fills with such a struct, or with a type
+/// whatever its parameters are, yet one that keeps a construction factory, a default witness or a closing witness
+/// keeps it in a hidden field, so C# calls it managed. A parameter some closing fills with such a struct, or with a type
 /// mentioning a parameter so filled, is bounded by <c>struct</c> instead, and its storage starts from the default
-/// that carries the factory (<see cref="StorageStamping"/>). A parameter whose every use is a plain bit pattern
+/// that carries the hidden fields, registered (<see cref="StorageStamping"/>) or, where only the writer can name the
+/// closing, in the parameter's witness. A parameter whose every use is a plain bit pattern
 /// keeps <c>unmanaged</c>, and so does one that leads to a <c>stackalloc</c>, to a CLR parameter declared
-/// <c>unmanaged</c>, or to a closing whose hidden fields no registered default can supply: a default or closing
-/// witness, a factory of a value-routed product, or one whose
-/// products no finite list names, coming from a pack or from a closing that nests itself.
+/// <c>unmanaged</c>, or to a closing whose products no finite list names, coming from a pack or from a closing that
+/// nests itself.
 /// </summary>
 internal sealed class StampRepresentation : IDisposable
 {
@@ -29,9 +29,12 @@ internal sealed class StampRepresentation : IDisposable
 
     private readonly HashSet<TypeParameter> managed;
 
-    private StampRepresentation(HashSet<TypeParameter> managed)
+    private readonly bool holdsWitnesses;
+
+    private StampRepresentation(HashSet<TypeParameter> managed, bool holdsWitnesses)
     {
         this.managed = managed;
+        this.holdsWitnesses = holdsWitnesses;
     }
 
     public static bool AnyManaged => current?.managed.Count > 0;
@@ -40,13 +43,15 @@ internal sealed class StampRepresentation : IDisposable
     {
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var allocated = roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
-        return Enter(Decide(
-            SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0), allocated));
+        var closings = SlotSensitivity.Closings(model, roots).ToList();
+        var managed = Decide(closings, SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0), allocated);
+        return Enter(managed, managed.Any(ClosingWitnesses.IsWitnessed) || closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
+            .Any(fill => managed.Contains(fill.First) && KeepsWitness(fill.Second)));
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, bool holdsWitnesses = false)
     {
-        current = new StampRepresentation(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance));
+        current = new StampRepresentation(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance), holdsWitnesses);
         return current;
     }
 
@@ -67,7 +72,7 @@ internal sealed class StampRepresentation : IDisposable
     {
         var every = closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments)).ToList();
         var fills = every.Where(fill => Represented(fill.First)).ToList();
-        var seeds = fills.Where(fill => KeepsFactory(fill.Second)).Select(fill => fill.First).ToList();
+        var seeds = fills.Where(fill => KeepsHidden(fill.Second)).Select(fill => fill.First).ToList();
 
         if(seeds.Count == 0)
         {
@@ -80,9 +85,9 @@ internal sealed class StampRepresentation : IDisposable
             .Concat(linked.Select(link => (Source: link.First, Target: link.Second)))
             .Concat(linked.Select(link => (Source: link.Second, Target: link.First)))
             .ToList();
-        var untraced = Untraced(every, fills.Where(fill => KeepsFactory(fill.Second)).ToList());
+        var untraced = Untraced(every, fills.Where(fill => KeepsHidden(fill.Second)).ToList());
         var bound = Closure(
-            fills.Where(fill => KeepsMore(fill.Second) || (KeepsFactory(fill.Second) && TypeParameterReach.Collect(fill.Second).Any(untraced.Contains)))
+            fills.Where(fill => KeepsHidden(fill.Second) && TypeParameterReach.Collect(fill.Second).Any(untraced.Contains))
                 .Select(fill => fill.First)
                 .Concat(untraced.Where(Represented))
                 .Concat(stackAllocated.SelectMany(TypeParameterReach.Collect))
@@ -104,12 +109,31 @@ internal sealed class StampRepresentation : IDisposable
         return Closure(reaching.Where(parameter => parameter.IsPack).Concat(growing.Select(fill => fill.Target)), flows);
     }
 
-    public static bool KeepsFactory(IMistType type)
+    /// <summary>
+    /// Whether storage of the type starts from a default that carries its hidden fields. One that keeps a witness is
+    /// asked only where a parameter admits such a struct, since C# refuses every other program that stores one.
+    /// </summary>
+    public static bool Supplies(IMistType type)
     {
-        return Holds(type, held => ConstructorWitnesses.RequiredBy(held).Count > 0) && !KeepsMore(type);
+        return current?.holdsWitnesses == true ? KeepsHidden(type) : KeepsFactory(type);
     }
 
-    private static bool KeepsMore(IMistType type)
+    public static bool SuppliesWitnessed(IMistType type)
+    {
+        return current?.holdsWitnesses == true && KeepsHidden(type);
+    }
+
+    private static bool KeepsHidden(IMistType type)
+    {
+        return Holds(type, held => ConstructorWitnesses.RequiredBy(held).Count > 0) || KeepsWitness(type);
+    }
+
+    public static bool KeepsFactory(IMistType type)
+    {
+        return Holds(type, held => ConstructorWitnesses.RequiredBy(held).Count > 0) && !KeepsWitness(type);
+    }
+
+    private static bool KeepsWitness(IMistType type)
     {
         return Holds(type, held => Defaultability.DeclarationOf(held) is StructType declaration
             && (DefaultWitnesses.Stored(declaration).Count > 0 || ClosingWitnesses.Stored(declaration).Count > 0
@@ -161,9 +185,9 @@ internal sealed class StampRepresentation : IDisposable
             || parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
     }
 
-    private static bool Fixed(TypeParameter parameter)
+    internal static bool Fixed(TypeParameter parameter)
     {
-        return parameter.ClrDeclaresUnmanaged || parameter.IsPack || ClosingWitnesses.IsWitnessed(parameter)
+        return parameter.ClrDeclaresUnmanaged || parameter.IsPack
             || parameter.DeclaringMethod is { SlotKind: not NativeSlotKind.None };
     }
 

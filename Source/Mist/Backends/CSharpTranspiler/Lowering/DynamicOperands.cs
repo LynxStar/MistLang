@@ -74,6 +74,11 @@ internal static class DynamicOperands
         return closed is not null && (TakesNominalClosing(parameter, callee) || (Spells(closed) && ClosesParameter(parameter.Type))) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
     }
 
+    public static string? StaticType(Expression receiver, IMistType extended)
+    {
+        return Is(receiver) ? StaticType(extended) : null;
+    }
+
     /// <summary>
     /// The lambdas a constructor of a generic emitted once is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
     /// </summary>

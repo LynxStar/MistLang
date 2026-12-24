@@ -1495,7 +1495,7 @@ internal static partial class BodyEmitter
                     {
                         var (operand, entered) = Converted(cast.Operator, cast.Operand, cast.ParameterType, () => LentOperand(cast.Operator, cast.Operand, diagnostics), diagnostics);
                         var argument = CastLowering.Argument(cast, operand, entered);
-                        return CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
+                        return ViewConversions.Leave(cast.Operator, cast.Type, cast.ParameterType, argument) ?? CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
                             ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({argument}))";
                     }, diagnostics));
                 break;

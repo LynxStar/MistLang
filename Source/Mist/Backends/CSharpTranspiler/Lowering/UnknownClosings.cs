@@ -27,6 +27,9 @@ internal static class UnknownClosings
     private static SortedSet<DependentKind>? standIns;
 
     [ThreadStatic]
+    private static bool marks;
+
+    [ThreadStatic]
     private static bool exact;
 
     [ThreadStatic]
@@ -43,6 +46,7 @@ internal static class UnknownClosings
         Used = false;
         records = false;
         standIns = null;
+        marks = false;
         exact = false;
         implementing = false;
     }
@@ -145,6 +149,23 @@ internal static class UnknownClosings
         }
     }
 
+    public static string Mark(IMistType converted, string value)
+    {
+        if(Of(TypeNameEmitter.Closed(converted)) is not { } closing || (closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)))
+        {
+            return value;
+        }
+
+        Used = marks = true;
+        return $"{TypeNames.Of(Runtime)}.Mark({value}, typeof({TypeNameEmitter.EmitAsked(Unanchored(closing))}))";
+    }
+
+    public static string Copier()
+    {
+        Used = marks = true;
+        return $"{TypeNames.Of(Runtime)}.Copy";
+    }
+
     public static (string Open, string Close)? Recorded(ConstructedType closing)
     {
         var made = Unanchored(closing);
@@ -210,7 +231,38 @@ internal static class UnknownClosings
                 writer.WriteLine("foreach (var closing in closings) { if (Fits(held, closing)) return true; }");
             }
 
+            if(marks)
+            {
+                writer.WriteLine("if (value is null || !converted.TryGetValue(value, out var marked)) return false;");
+                writer.WriteLine("for (var held = marked; held is not null; held = held.BaseType)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("foreach (var closing in closings) { if (Fits(held, closing)) return true; }");
+                }
+            }
+
             writer.WriteLine("return false;");
+        }
+
+        if(marks)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static readonly {TypeNames.Of("System.Runtime.CompilerServices.ConditionalWeakTable")}<object, {type}> converted = new();");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static object? Mark(object? value, {type} closing)");
+            using(writer.Block())
+            {
+                writer.WriteLine("if (value is not null && !Is(value, closing)) converted.AddOrUpdate(value, closing);");
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static object? Copy(object? value)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var copy = {TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue(value);");
+                writer.WriteLine("return value is not null && converted.TryGetValue(value, out var marked) ? Mark(copy, marked) : copy;");
+            }
         }
 
         writer.WriteBlankLine();

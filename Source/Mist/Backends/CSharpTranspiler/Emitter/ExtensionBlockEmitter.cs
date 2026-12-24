@@ -234,7 +234,7 @@ internal static class ExtensionBlockEmitter
         if(!isStatic)
         {
             var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
-            parts.Insert(0, $"{(isNested ? "" : "this ")}{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            parts.Insert(0, $"{(isNested || spelled == TypeNameEmitter.Dynamic ? "" : "this ")}{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
         }
 
         return string.Join(", ", parts);

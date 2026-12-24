@@ -94,7 +94,8 @@ internal static partial class BodyEmitter
     {
         return part switch
         {
-            { Spread: { } spread } => $"..{SlotReach.Read(spread)}.Lengths",
+            { Spread: { } spread } => $"..{AbsentClosings.Within(part.Path, $"{SlotReach.Read(spread)}.Lengths", part.IsAbsent)}",
+            { IsAbsent: true } => AbsentClosings.Place(part.Path),
             { Argument: CapturedValue or LiftedType or TypeParameter } => $"({SlotRoutes.Keyword(part.Slot!)})({ReadValue(part.Argument, diagnostics, read)})",
             _ => SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
                 ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
@@ -545,7 +546,7 @@ internal static partial class BodyEmitter
         return storedValues?.GetValueOrDefault(argument);
     }
 
-    private sealed record WitnessPart(TypeParameter? Slot, IMistType? Argument, TypeParameter? Spread);
+    private sealed record WitnessPart(TypeParameter? Slot, IMistType? Argument, TypeParameter? Spread, string Path = "", bool IsAbsent = false);
 
     private sealed class WitnessLayout
     {
@@ -557,7 +558,7 @@ internal static partial class BodyEmitter
 
         public bool Captures { get; private set; }
 
-        public void Walk(IMistType type, bool unionMember = false)
+        public void Walk(IMistType type, bool unionMember = false, string path = "", bool isAbsent = false)
         {
             var closed = Unaliased(TypeNameEmitter.Closed(type));
 
@@ -567,7 +568,7 @@ internal static partial class BodyEmitter
                     Parts.Add(new WitnessPart(null, null, parameter));
                     if(ClosingWitnesses.HoldsLengths)
                     {
-                        Lengths.Add(Parts[^1]);
+                        Lengths.Add(Parts[^1] with { Path = path, IsAbsent = isAbsent });
                     }
 
                     break;
@@ -583,7 +584,7 @@ internal static partial class BodyEmitter
                         }
                         else
                         {
-                            Walk(constructed.TypeArguments[i]);
+                            Walk(constructed.TypeArguments[i], path: Inside(path, i));
                         }
                     }
 
@@ -598,7 +599,7 @@ internal static partial class BodyEmitter
 
                     if(constructed.Enclosing is { } enclosing)
                     {
-                        Walk(enclosing);
+                        Walk(enclosing, path: Inside(path, -1));
                     }
 
                     break;
@@ -611,9 +612,17 @@ internal static partial class BodyEmitter
 
                     Captures |= SlotSensitivity.CapturesEnclosing(closed);
                     var testsPayload = unionMember || (closed is UnionType && !OptionalUnion.IsOptional(closed));
-                    foreach(var part in WitnessParts(closed))
+                    var erased = ClosingWitnesses.HoldsAbsences && AbsentClosings.IsErased(closed);
+                    var passed = erased && Unaliased(OptionalUnion.InnerType(closed)!) is TypeParameter inner && ClosingWitnesses.IsWitnessed(inner);
+
+                    if(erased && !passed)
                     {
-                        Walk(part, testsPayload);
+                        Lengths.Add(new WitnessPart(null, null, null, path, IsAbsent: true));
+                    }
+
+                    foreach(var (i, part) in WitnessParts(closed).Index())
+                    {
+                        Walk(part, testsPayload, OptionalUnion.IsOptional(closed) ? path : Inside(path, i), passed);
                     }
 
                     _ = active.Remove(closed);
@@ -621,6 +630,10 @@ internal static partial class BodyEmitter
             }
         }
 
+        private static string Inside(string path, int position)
+        {
+            return ClosingWitnesses.HoldsAbsences ? $"{path}{position}." : "";
+        }
     }
 
     private static IEnumerable<IMistType> WitnessParts(IMistType type)

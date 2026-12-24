@@ -194,6 +194,11 @@ internal sealed partial class ClosingWitnesses
             }
         }
 
+        if(HoldsAbsences)
+        {
+            AbsentClosings.Emit(writer);
+        }
+
         if(ReadsZeroed)
         {
             EmitMarker(writer);

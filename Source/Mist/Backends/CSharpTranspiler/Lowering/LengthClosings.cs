@@ -30,6 +30,8 @@ internal sealed class LengthClosings
 
     private readonly HashSet<TypeParameter> skipping = new(ReferenceEqualityComparer.Instance);
 
+    private bool holdsAbsences;
+
     public LengthClosings(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
     {
@@ -207,17 +209,33 @@ internal sealed class LengthClosings
 
     public bool Mentions(IMistType type)
     {
-        return Mentions(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        return Mentions(type, HoldsLength) || (holdsAbsences && MentionsAbsence(type));
     }
 
-    private bool Mentions(IMistType type, HashSet<IMistType> seen)
+    public bool MentionsAbsence(IMistType type)
     {
-        if(SlotSensitivity.Constructed(type).Any(LengthErasure.IsLengthIndexed))
-        {
-            return true;
-        }
+        return Mentions(type, AbsentClosings.Holds);
+    }
 
-        return SlotSensitivity.Parameters(type).Any(parameter => seen.Add(parameter) && Fills(parameter).Any(fill => Mentions(fill, seen)));
+    public void HoldAbsences()
+    {
+        holdsAbsences = true;
+    }
+
+    private bool Mentions(IMistType type, Func<IMistType, bool> holds)
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        return mentions(type);
+
+        bool mentions(IMistType mentioned)
+        {
+            return holds(mentioned) || SlotSensitivity.Parameters(mentioned).Any(parameter => seen.Add(parameter) && Fills(parameter).Any(mentions));
+        }
+    }
+
+    private static bool HoldsLength(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type).Any(LengthErasure.IsLengthIndexed);
     }
 
     private IReadOnlyCollection<IMistType> Fills(TypeParameter parameter)

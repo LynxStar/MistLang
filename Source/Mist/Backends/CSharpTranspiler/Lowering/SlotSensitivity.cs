@@ -480,7 +480,7 @@ internal sealed partial class SlotSensitivity
             || ClrProjection.Projects(constructed.Definition);
     }
 
-    private static bool HasHeldStatics(MemberType type)
+    internal static bool HasHeldStatics(MemberType type)
     {
         if(type is ConcreteType concrete)
         {

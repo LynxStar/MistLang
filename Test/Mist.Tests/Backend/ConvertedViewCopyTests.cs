@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -45,6 +46,28 @@ public sealed partial class ConvertedViewCopyTests
         HoldAnother(another);
 
         Assert.Equal(another, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("function answering it", true)]
+    [InlineData("function answering a tuple of it", true)]
+    [InlineData("function taking one that takes it", true)]
+    [InlineData("function taking it", false)]
+    [InlineData("group answering it", true)]
+    [InlineData("group through a view", true)]
+    [InlineData("group taking it", false)]
+    [InlineData("group answering a parameter", false)]
+    [InlineData("group answering a parameter closed with the view", true)]
+    [InlineData("group answering its own parameter closed with the view", true)]
+    [InlineData("function answering a fixed view", false)]
+    [InlineData("group answering a fixed view", false)]
+    [InlineData("function that is void", false)]
+    [InlineData("function that is a default", false)]
+    public void ABaseConstructorHandedADelegateIsCopiedWhereCSharpHasNoConversionToTheClosing(string handed, bool copied)
+    {
+        _ = Chain(parent, handed);
+
+        Assert.Equal(copied, Copied(parent));
     }
 
     [Theory]
@@ -499,6 +522,125 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal($"Probe.{name}", self);
     }
 
+    [Theory]
+    [InlineData("an extension method", true, "((Probe.Shelf<dynamic>)l).Same(")]
+    [InlineData("a method", true, "((Probe.Shelf<dynamic>)l).Same(")]
+    [InlineData("an extension method", false, "l.Same(")]
+    public void ACopyNamesTheClassOfAReceiverItHandsALambda(string called, bool handsLambda, string expected)
+    {
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), parent.TypeParametersList[0]), "l");
+        var written = "";
+
+        _ = InTheCopy(() => written = BodyEmitter.Render(Projected(list, called, handsLambda), new DiagnosticBag()));
+
+        Assert.StartsWith(expected, written, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyNamesTheClassOfAListHandedToWhatSuchACallAnswers(bool throughLocal)
+    {
+        var element = parent.TypeParametersList[0];
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var sight = slots.Closed(Sight(), element);
+        var joining = new Method("Join", sight, [new Parameter("k", sight)], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Tool"),
+            ClrReceiver = default(ParameterModifier),
+        };
+        var answered = Projected(list, "an extension method", handsLambda: true, sight);
+        var local = new LocalVariable("w", sight);
+        var joined = Call(throughLocal ? new LocalReferenceExpression(HandBuiltModel.Node(), local) : answered, joining, list);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, answered));
+        var written = "";
+        var isDynamic = true;
+
+        _ = InTheCopy(() =>
+        {
+            using var names = LocalNames.Enter(body, []);
+            BodyEmitter.EmitBlock(body, [], new CSharpWriter(), new DiagnosticBag());
+            (written, isDynamic) = (BodyEmitter.Render(joined, new DiagnosticBag()), DynamicOperands.Is(joined));
+        });
+
+        Assert.EndsWith(".Join((Probe.Shelf<dynamic>)(l))", written, StringComparison.Ordinal);
+        Assert.False(isDynamic);
+    }
+
+    [Theory]
+    [InlineData(true, "var w = ")]
+    [InlineData(false, "Probe.ISight<Probe.Box<object>> w = ")]
+    public void ALocalHoldingWhatSuchACallAnswersTakesItsTypeFromTheCall(bool handsLambda, string expected)
+    {
+        var element = parent.TypeParametersList[0];
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var local = new LocalVariable("w", slots.Closed(Sight(), element));
+        var writer = new CSharpWriter();
+
+        _ = InTheCopy(() => BodyEmitter.EmitBlock(
+            HandBuiltModel.Block(new LocalDeclarationStatement(local, Projected(list, "an extension method", handsLambda, local.Type))), [], writer, new DiagnosticBag()));
+
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("the parameter", true, "dynamic")]
+    [InlineData("the parameter", false, "dynamic")]
+    [InlineData("an array", true, "dynamic[]")]
+    [InlineData("an array of functions that answer", true, "System.Func<dynamic>[]")]
+    [InlineData("a function that answers", true, "System.Func<dynamic>")]
+    [InlineData("a sequence", true, "System.Collections.Generic.IEnumerable<Probe.Box<object>>")]
+    [InlineData("a function that takes", false, null)]
+    [InlineData("an array of functions that take", false, null)]
+    [InlineData("a function that takes a function that takes", true, "System.Func<System.Action<dynamic>, int>")]
+    [InlineData("a function that takes an array of functions that take", true, "System.Func<System.Action<dynamic>[], int>")]
+    [InlineData("a function that takes a function that answers", false, null)]
+    public void ACopyHandsASequenceExtensionTheElementsOfAListAsItHoldsThem(string held, bool handsLambda, string? expected)
+    {
+        var sequence = new AbstractType(WellKnownTypes.IEnumerable.Name, WellKnownTypes.IEnumerable.Namespace, new Scope(null), null, null);
+        sequence.TypeParametersList.Add(new TypeParameter("T", 0, sequence.Scope, sequence));
+        var block = new ExtensionBlock("self", "System.Linq", new Scope(null), null) { CarrierName = "Enumerable" };
+        var source = new TypeParameter("TSource", 0, block.Scope, null);
+        block.TypeParametersList.Add(source);
+        block.ResolvedReceiverType = slots.Closed(sequence, source);
+        var parameter = parent.TypeParametersList[0];
+        IMistType element = held switch
+        {
+            "an array" => SizedSequenceTypes.ArrayOf(parameter, null),
+            "an array of functions that answer" => SizedSequenceTypes.ArrayOf(new FunctionType([], parameter), null),
+            "a function that answers" => new FunctionType([], parameter),
+            "a sequence" => slots.Closed(sequence, parameter),
+            "a function that takes" => new FunctionType([parameter], slots.Int),
+            "an array of functions that take" => SizedSequenceTypes.ArrayOf(new FunctionType([parameter], slots.Int), null),
+            "a function that takes a function that takes" => new FunctionType([new FunctionType([parameter], SizedSequenceTypes.VoidType)], slots.Int),
+            "a function that takes an array of functions that take" => new FunctionType([SizedSequenceTypes.ArrayOf(new FunctionType([parameter], SizedSequenceTypes.VoidType), null)], slots.Int),
+            "a function that takes a function that answers" => new FunctionType([new FunctionType([], parameter)], slots.Int),
+            _ => parameter,
+        };
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var call = Projected(list, "an extension method", handsLambda, block: block, closing: TypeSubstitution.ForParameters([source], [element]));
+        var written = "";
+
+        _ = InTheCopy(() => written = BodyEmitter.Render(call, new DiagnosticBag()));
+
+        Assert.StartsWith(expected is null ? "System.Linq.Enumerable.Same(l"
+            : $"System.Linq.Enumerable.Same<{expected}>(System.Linq.Enumerable.Cast<{expected}>((System.Collections.IEnumerable)l)", written, StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Projected(Expression receiver, string called, bool handsLambda, IMistType? answered = null, ExtensionBlock? block = null, TypeSubstitution? closing = null)
+    {
+        var taken = new FunctionType([], slots.Int);
+        var method = new Method("Same", answered ?? slots.Int, handsLambda ? [new Parameter("f", taken)] : [], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Tool"),
+            ClrReceiver = called == "a method" ? null : default(ParameterModifier),
+            DeclaringBlock = block,
+            ClosedBlock = block,
+            BlockClosing = closing ?? TypeSubstitution.Empty,
+        };
+        return Call(receiver, method, handsLambda ? [Lambda(HandBuiltModel.Literal(slots.Int, 1L), null)] : []);
+    }
+
     private string? InTheCopy(Action emit)
     {
         _ = Chain(parent, "tuple");
@@ -564,6 +706,8 @@ public sealed partial class ConvertedViewCopyTests
         var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [held, HandBuiltModel.Literal(slots.Int, 3L)], [null, null], pair);
         (IMistType Taken, IMistType Target, Expression Value) chained = handed switch
         {
+            _ when handed.StartsWith("function", StringComparison.Ordinal) || handed.StartsWith("group", StringComparison.Ordinal)
+                => (Delegate(handed, element), Delegate(handed, view), Handed(handed, Delegate(handed, view))),
             "tuple" => (new TupleType([element, slots.Int]), pair, tuple),
             "lambda of a tuple" => (new FunctionType([], new TupleType([element, slots.Int])), new FunctionType([], pair), Lambda(tuple, null)),
             "lambda" => (new FunctionType([], element), new FunctionType([], view), Lambda(held, null)),
@@ -582,6 +726,45 @@ public sealed partial class ConvertedViewCopyTests
         chaining.ChainArgumentsList.Add(chained.Value);
         derived.ConstructorsList.Add(chaining);
         return derived;
+    }
+
+    private FunctionType Delegate(string handed, IMistType over)
+    {
+        return handed switch
+        {
+            "function answering a tuple of it" => new FunctionType([], new TupleType([over, slots.Int])),
+            "function taking one that takes it" => new FunctionType([new FunctionType([over], slots.Int)], slots.Int),
+            "function taking it" or "group taking it" => new FunctionType([over], slots.Int),
+            "function answering a fixed view" or "group answering a fixed view" => new FunctionType([over], view),
+            _ => new FunctionType([], over),
+        };
+    }
+
+    private Expression Handed(string handed, FunctionType type)
+    {
+        if(handed is "function that is void" or "function that is a default")
+        {
+            return handed == "function that is void" ? new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, type) : new DefaultExpression(HandBuiltModel.Node(), type);
+        }
+
+        var tool = Generic("Tool<>");
+        var answering = new TypeParameter("U", 0, new Scope(null), null!);
+        var own = handed == "group answering its own parameter closed with the view" ? answering
+            : handed == "group through a view" || handed.StartsWith("group answering a parameter", StringComparison.Ordinal) ? tool.TypeParametersList[0] : type.ReturnType;
+        var method = new Method("Make", own, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))],
+            new MemberModifiers { IsStatic = handed != "group through a view" })
+        {
+            DeclaringType = tool,
+        };
+        if(own == answering)
+        {
+            method.TypeParametersList.Add(answering);
+        }
+
+        Expression? receiver = handed == "group through a view" ? HandBuiltRefinements.Local(slots.Closed(tool, view), "t")
+            : handed == "group answering a parameter closed with the view" ? new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(tool, view)) : null;
+        return handed.StartsWith("function", StringComparison.Ordinal) ? HandBuiltRefinements.Local(type, "f")
+            : new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, type) { TypeArguments = own == answering ? [view] : [] };
     }
 
     private static LambdaExpression Lambda(Expression? result, Expression? returned)

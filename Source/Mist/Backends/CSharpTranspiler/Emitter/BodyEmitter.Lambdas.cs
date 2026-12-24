@@ -23,32 +23,44 @@ internal static partial class BodyEmitter
     private static HashSet<LambdaExpression>? nominalLambdas;
 
     [ThreadStatic]
-    private static Expression? nominalArgument;
+    private static NominalSlot? nominalSlot;
 
-    private static NominalScope? HandingNominally(Expression argument, Parameter parameter, Method? callee)
+    private static NominalScope HandingNominally(Expression argument, IMistType? declared, bool initializes, bool isBoundLate)
     {
-        if(!DynamicOperands.TakesNominalClosing(parameter, callee))
-        {
-            return null;
-        }
-
-        var scope = new NominalScope(nominalLambdas, nominalArgument);
-        nominalLambdas = new HashSet<LambdaExpression>(DynamicOperands.NominalLambdas(argument), ReferenceEqualityComparer.Instance);
-        nominalArgument = argument;
+        var scope = new NominalScope(nominalLambdas, nominalSlot);
+        nominalLambdas = new HashSet<LambdaExpression>(DynamicOperands.NominalLambdas(argument, declared), ReferenceEqualityComparer.Instance);
+        nominalSlot = new NominalSlot(argument, declared, initializes, isBoundLate);
         return scope;
     }
 
     private static string PinnedNominally(Expression argument, IMistType slot, string pinned)
     {
-        return ReferenceEquals(argument, nominalArgument) && pinned == TypeNameEmitter.Emit(slot) ? TypeNameEmitter.EmitNominal(slot) : pinned;
+        var isWhole = pinned == TypeNameEmitter.Emit(slot);
+        slot = isWhole ? slot : UnionSpecialization.Present(slot);
+        if(nominalSlot is not { } handed || !ReferenceEquals(argument, handed.Argument) || (!isWhole && pinned != TypeNameEmitter.Emit(slot)))
+        {
+            return pinned;
+        }
+
+        var closed = TypeNameEmitter.Closed(slot);
+        if(!handed.Initializes && !NominalDelegates.Lacks(handed.Declared, closed, closed, convertsTuples: !handed.IsBoundLate))
+        {
+            nominalLambdas = null;
+            return pinned;
+        }
+
+        return handed.Declared is { } declared && !(handed.Initializes && NominalDelegates.Carries(declared, closed, argument))
+            ? TypeNameEmitter.EmitDeclared(isWhole ? declared : UnionSpecialization.Present(declared), slot) : TypeNameEmitter.EmitNominal(slot);
     }
 
-    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing, Expression? enclosingArgument) : IDisposable
+    private sealed record NominalSlot(Expression Argument, IMistType? Declared, bool Initializes, bool IsBoundLate);
+
+    private sealed class NominalScope(HashSet<LambdaExpression>? enclosing, NominalSlot? enclosingSlot) : IDisposable
     {
         public void Dispose()
         {
             nominalLambdas = enclosing;
-            nominalArgument = enclosingArgument;
+            nominalSlot = enclosingSlot;
         }
     }
 

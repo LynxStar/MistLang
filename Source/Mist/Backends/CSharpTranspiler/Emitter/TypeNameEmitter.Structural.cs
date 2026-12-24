@@ -222,16 +222,33 @@ internal static partial class TypeNameEmitter
         var parameters = Expand(types).Select(Emit).ToList();
         DelegateCeiling.Spelled(function, parameters.Count);
 
-        if(OptionalUnion.IsVoid(closedReturn ?? function.ReturnType))
-        {
-            return parameters.Count == 0
-                ? TypeNames.Of("System.Action")
-                : $"{TypeNames.Of("System.Action")}<{string.Join(", ", parameters)}>"
-                ;
-        }
+        return SpellDelegate(parameters, OptionalUnion.IsVoid(closedReturn ?? function.ReturnType) ? null : Emit(function.ReturnType));
+    }
 
-        parameters.Add(Emit(function.ReturnType));
-        return $"{TypeNames.Of("System.Func")}<{string.Join(", ", parameters)}>";
+    private static string SpellDelegate(IReadOnlyList<string> parameters, string? result)
+    {
+        return result is not null ? $"{TypeNames.Of("System.Func")}<{string.Join(", ", parameters.Append(result))}>"
+            : parameters.Count == 0 ? TypeNames.Of("System.Action")
+            : $"{TypeNames.Of("System.Action")}<{string.Join(", ", parameters)}>";
+    }
+
+    /// <summary>
+    /// The C# type a generic emitted once declares for a slot of one closing: the nominal closing where the slot names a
+    /// parameter of the generic, and what every caller spells anywhere else, as for a closing with <c>unknown</c> written out there.
+    /// </summary>
+    public static string EmitDeclared(IMistType declared, IMistType closed)
+    {
+        return (Unaliased(declared), Unaliased(Closed(closed))) switch
+        {
+            (FunctionType written, FunctionType function) when written.ParameterTypes.Count == function.ParameterTypes.Count
+                => SpellDelegate([.. written.ParameterTypes.Zip(function.ParameterTypes, EmitDeclared)],
+                    OptionalUnion.IsVoid(function.ReturnType) ? null : EmitDeclared(written.ReturnType, function.ReturnType)),
+            (ITupleType written, ITupleType tuple) when written.ElementTypes.Count == tuple.ElementTypes.Count && tuple.ElementTypes.Count > 1
+                => $"({string.Join(", ", written.ElementTypes.Zip(tuple.ElementTypes, EmitDeclared))})",
+            (UnionType written, UnionType union) when OptionalUnion.InnerType(written) is { } slot && OptionalUnion.InnerType(union) is { } inner && Unaliased(slot) is IFunctionType or ITupleType
+                => $"{EmitDeclared(slot, inner)}?",
+            var (written, held) => DynamicOperands.TakesNominal(written) ? EmitNominal(held) : Emit(held),
+        };
     }
 
     /// <summary>

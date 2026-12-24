@@ -23,7 +23,7 @@ internal static class DynamicOperands
             MemberAccessExpression access => Is(access.Receiver),
             ExtensionPropertyAccessExpression access => Is(access.Receiver),
             IndexExpression index => Is(index.Receiver) || Is(index.Index),
-            InvocationExpression call => Dispatches(call),
+            InvocationExpression call => !NamesReceiver(call) && (ExtendedNamed(call) is { } named ? Is(named) : Dispatches(call)),
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => false,
             BinaryExpression binary => Is(binary.Left) || Is(binary.Right),
             UnaryExpression unary => Is(unary.Operand),
@@ -33,6 +33,7 @@ internal static class DynamicOperands
             ImplicitConversionExpression conversion => Is(conversion.Operand),
             ResultIdentityExpression identity => Is(identity.Operand),
             CloneExpression clone => Is(clone.Source),
+            FunctionReferenceExpression { Receiver: { } view, Method.Modifiers.IsStatic: false } => Spells(view.Type),
             _ => false,
         };
     }
@@ -47,16 +48,63 @@ internal static class DynamicOperands
         return method is { ClrReceiver.IsRef: false } && Is(receiver) && !Spells(receiver.Type) ? receiver.Type : null;
     }
 
+    /// <summary>
+    /// Whether a .NET method called in a copy names the class of a receiver spelled <c>dynamic</c>, which is the class a creation
+    /// over the parameter makes there. C# finds no extension method on <c>dynamic</c> and gives a lambda handed to it no type.
+    /// </summary>
+    public static bool NamesReceiver(InvocationExpression call)
+    {
+        return call is { Receiver: MemberAccessExpression { Receiver.Type: { } viewed and not TypeParameter }, Method: { ClrReceiver: null or { IsRef: false }, Modifiers: { IsRef: false } and ({ IsClrProjected: true } or { IsIntrinsic: true }) } }
+            && call.Arguments.Any(OverloadPinning.LacksType) && TypeParameterReach.Carried(viewed).Count > 0 && Spells(viewed);
+    }
+
+    private static Expression? ExtendedNamed(InvocationExpression call)
+    {
+        return call is { Method.ClrReceiver: not null, Receiver: MemberAccessExpression { Receiver: var extended } } && IsNamedClosing(extended) ? extended : null;
+    }
+
+    public static bool NamesArgument(Expression argument, Expression? receiver)
+    {
+        return argument.Type is not TypeParameter && TypeParameterReach.Carried(argument.Type).Count > 0 && Spells(argument.Type) && IsNamedClosing(receiver);
+    }
+
+    public static bool IsNamedClosing(Expression? expression)
+    {
+        return expression is LocalReferenceExpression held ? LocalNames.TakesInitializerType(held.Local)
+            : expression is InvocationExpression call && (NamesReceiver(call) || (call.Receiver is MemberAccessExpression access && IsNamedClosing(access.Receiver)));
+    }
+
     public static bool Spells(IMistType type)
     {
         using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
         return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
     }
 
+    public static bool NamesOwner(IMistType declared)
+    {
+        return TypeParameterReach.Carried(declared).Any(parameter => TypeParameterReach.Source(parameter).DeclaringMethod is null);
+    }
+
+    public static bool TakesNominal(IMistType declared)
+    {
+        using var open = TypeNameEmitter.Unsubstituted();
+        return NamesOwner(declared) && !Spells(declared);
+    }
+
     public static bool Respells(IMistType type)
     {
+        return Respells(type, TypeNameEmitter.EmitNominal);
+    }
+
+    public static bool Respells(IMistType declared, IMistType closed)
+    {
+        return Respells(closed, type => TypeNameEmitter.EmitDeclared(declared, type));
+    }
+
+    private static bool Respells(IMistType type, Func<IMistType, string> spell)
+    {
         using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
-        return rooted(TypeNameEmitter.Emit(type)) != rooted(TypeNameEmitter.EmitNominal(type));
+        return rooted(TypeNameEmitter.Emit(type)) != rooted(spell(type));
 
         static string rooted(string spelled)
         {
@@ -82,13 +130,16 @@ internal static class DynamicOperands
     /// <summary>
     /// The lambdas a constructor of a generic emitted once is handed that spell a parameter <c>dynamic</c>, where C# asks a lambda for the delegate's own types.
     /// </summary>
-    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument)
+    public static IEnumerable<LambdaExpression> NominalLambdas(Expression argument, IMistType? declared)
     {
+        var written = declared is null ? null : UnionSpecialization.Present(declared);
         return Operands.Selected(argument).SelectMany(each => each switch
         {
-            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda
-                when !DelegateShape.UsesReferences(function) && function.ParameterTypes.Any(Respells) => [lambda],
-            TupleLiteralExpression tuple => tuple.Elements.SelectMany(NominalLambdas),
+            LambdaExpression { UnionCarrierDelegateType: null, Type: IFunctionType function } lambda when !DelegateShape.UsesReferences(function)
+                && function.ParameterTypes.Index().Any(taken => written is IFunctionType slot && slot.ParameterTypes.Count == function.ParameterTypes.Count
+                    ? Respells(slot.ParameterTypes[taken.Index], taken.Item) : Respells(taken.Item)) => [lambda],
+            TupleLiteralExpression tuple => tuple.Elements.Index().SelectMany(element
+                => NominalLambdas(element.Item, written is ITupleType slot && slot.ElementTypes.Count == tuple.Elements.Count ? slot.ElementTypes[element.Index] : null)),
             _ => Enumerable.Empty<LambdaExpression>(),
         });
     }
@@ -103,6 +154,13 @@ internal static class DynamicOperands
     {
         return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring) && !UnionSpecialization.Opens(declaring)
             && TypeParameterReach.Carried(parameter.Type).Count > 0;
+    }
+
+    public static bool TakesInheritedClosing(Parameter parameter, Method? callee, Expression? receiver)
+    {
+        return callee is { DeclaringType: { } declaring, ReceiverBlock: null } and not Constructor && !UnionSpecialization.Specializes(declaring)
+            && NamesOwner(parameter.Type)
+            && (receiver is null || !Is(receiver));
     }
 
     private static bool ClosesParameter(IMistType declared)

@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
 using Mist.Generated;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Generators;
 
@@ -99,7 +100,7 @@ public static class MistAsExpressionGenerator
 
     private static ExpressionNode WrapAsExpression(AdditiveNode left, TypeReferenceNode targetType)
     {
-        var rel = new AsExpressionRelationalNode { Left = left, TargetType = targetType };
+        var rel = new AsExpressionRelationalNode { Left = BitwiseSyntax.Wrap(left), TargetType = targetType };
         var eq = new EqualityNode { Left = rel };
         var logAnd = new LogicalAndNode { Left = eq };
         var logOr = new LogicalOrNode { Left = logAnd };

@@ -771,7 +771,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         static AdditiveNode additiveOf(ExpressionNode expression)
         {
-            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left;
+            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
         }
     }
 

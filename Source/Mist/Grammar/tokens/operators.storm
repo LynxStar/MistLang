@@ -6,6 +6,13 @@ hidden token LINE_COMMENT = "//" `[^\n]*`;
 // ─── Operators and Punctuation ───────────────────────────────────────────────
 
 token LOGICAL_AND           = "&&";
+token AMPERSAND             = "&";
+token TILDE                 = "~";
+token AMPERSAND_EQUAL       = "&=";
+token PIPE_EQUAL            = "|=";
+token CARET_EQUAL           = "^=";
+token LEFT_SHIFT_EQUAL      = "<<=";
+token RIGHT_SHIFT_EQUAL     = ">>=";
 token PIPE                  = "|";
 token LOGICAL_OR            = "||";
 token EQUAL_EQUAL           = "==";

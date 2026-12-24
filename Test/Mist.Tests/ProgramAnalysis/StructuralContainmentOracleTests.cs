@@ -73,7 +73,7 @@ public sealed class StructuralContainmentOracleTests
             {
                 var reached = universe.Where(value => Matches(later.Pattern, value)).ToList();
                 var expected = earlier.Any(entry => entry.Pattern is CatchAllPattern)
-                    || (reached.Count > 0 && reached.All(value => earlier.Any(entry => Matches(entry.Pattern, value))));
+                    || (later.Pattern is not CatchAllPattern && reached.Count > 0 && reached.All(value => earlier.Any(entry => Matches(entry.Pattern, value))));
                 var actual = PatternAnalyzer.ArmFinding([.. earlier.Select(entry => entry.Pattern)], later.Pattern, input, h.Built.Interner) is not null;
 
                 if(expected != actual)

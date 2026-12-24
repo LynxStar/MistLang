@@ -97,7 +97,7 @@ internal sealed class BindingFragments
                             {
                                 Left = new RelationalComparisonRelationalNode
                                 {
-                                    Left = new AdditiveNode { Left = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } } },
+                                    Left = BitwiseSyntax.Wrap(new AdditiveNode { Left = new MultiplicativeNode { Left = new NonRangeRangeNode { Operand = unary } } }),
                                 },
                             },
                         },

@@ -625,7 +625,7 @@ rule WithClause
 // ─── Parser Rules — Expressions (Precedence Climbing) ───────────────────────
 // Precedence is structural, from loosest to tightest binding:
 //   Lambda < Assignment < VoidCoalescing < LogicalOr < LogicalAnd < Equality
-//   < Relational < Additive < Multiplicative < Range < Unary < Postfix < Primary
+//   < Relational < BitwiseOr < BitwiseXor < BitwiseAnd < Shift < Additive < Multiplicative < Range < Unary < Postfix < Primary
 // Expression tries LambdaExpression first; it matches only a parameter list followed by `=>`, so a
 // lambda binds looser than every operator including `=`, and anything else backtracks to Assignment.
 
@@ -637,7 +637,7 @@ rule Expression
 
 // The value is a full Expression so a lambda is reachable on the right, and assignment is right-associative.
 rule Assignment = target:VoidCoalescing (operator:(EQUAL | EQUAL_COLON | QUESTION_QUESTION_EQUAL | PLUS_EQUAL | MINUS_EQUAL
-                                                   | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL) value:Expression)?;
+                                                   | STAR_EQUAL | SLASH_EQUAL | PERCENT_EQUAL | AMPERSAND_EQUAL | PIPE_EQUAL | CARET_EQUAL | LEFT_SHIFT_EQUAL | RIGHT_SHIFT_EQUAL) value:Expression)?;
 
 rule VoidCoalescing = left:LogicalOr (QUESTION_QUESTION right:LogicalOr)*;
 
@@ -645,10 +645,18 @@ rule LogicalOr  = left:LogicalAnd (LOGICAL_OR right:LogicalAnd)*;
 rule LogicalAnd = left:Equality   (LOGICAL_AND right:Equality)*;
 rule Equality   = left:Relational (operator:(EQUAL_EQUAL | NOT_EQUAL) right:Relational)*;
 rule Relational
-    = left:Additive IS pattern:Pattern                                          as IsExpression
-    | left:Additive AS targetType:TypeReference                                 as AsExpression
-    | left:Additive (operator:(LESS_THAN | GREATER_THAN | LESS_THAN_OR_EQUAL
-                              | GREATER_THAN_OR_EQUAL) right:Additive)*         as RelationalComparison
+    = left:BitwiseOr IS pattern:Pattern                                          as IsExpression
+    | left:BitwiseOr AS targetType:TypeReference                                 as AsExpression
+    | left:BitwiseOr (operator:(LESS_THAN | GREATER_THAN | LESS_THAN_OR_EQUAL
+                              | GREATER_THAN_OR_EQUAL) right:BitwiseOr)*         as RelationalComparison
+    ;
+rule BitwiseOr = left:BitwiseXor (PIPE right:BitwiseXor)*;
+rule BitwiseXor = left:BitwiseAnd (CARET right:BitwiseAnd)*;
+rule BitwiseAnd = left:Shift (AMPERSAND right:Shift)*;
+rule Shift = left:Additive (operator:ShiftOperator right:Additive)*;
+rule ShiftOperator
+    = first:LESS_THAN second:LESS_THAN as LeftShift
+    | first:GREATER_THAN second:GREATER_THAN as RightShift
     ;
 rule Additive   = left:Multiplicative (operator:(PLUS | MINUS) right:Multiplicative)*;
 rule Multiplicative = left:Range (operator:(STAR | SLASH | MODULO) right:Range)*;
@@ -668,6 +676,7 @@ rule Unary
     | ASYNC body:Block                                                            as AsyncBlockExpression
     | ASYNC operand:Unary                                                         as AsyncExpression
     | AWAIT operand:Unary                                                         as AwaitExpression
+    | TILDE operand:Unary          as BitwiseNot
     | EXCLAMATION operand:Unary    as LogicalNot
     | operator:(PLUS_PLUS | MINUS_MINUS) operand:Unary  as PrefixIncrement
     | MINUS operand:Unary          as Negate

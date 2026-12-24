@@ -114,7 +114,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant));
     }
 
-    private static bool CoversAll(Pattern pattern, IMistType scrutinee)
+    internal static bool CoversAll(Pattern pattern, IMistType scrutinee)
     {
         return pattern is CatchAllPattern
             || (pattern is TypeTestPattern { Refinement: null } test

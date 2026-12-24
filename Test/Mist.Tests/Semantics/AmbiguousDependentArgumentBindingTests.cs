@@ -46,11 +46,11 @@ public sealed class AmbiguousDependentArgumentBindingTests
             expression.Assignment.Target.Left.Left.Left.Left);
         if(withAddition)
         {
-            comparison.Left = new AdditiveNode
+            comparison.Left = BitwiseSyntax.Wrap(new AdditiveNode
             {
                 Left = Operand("2").Left,
-                Group0 = [new() { Operator = BindingFragments.Token("+"), Right = comparison.Left.Left }],
-            };
+                Group0 = [new() { Operator = BindingFragments.Token("+"), Right = comparison.Left.Left.Left.Left.Left.Left }],
+            });
         }
 
         comparison.Left.Span = new SourceSpan(0, callee.Span.End);
@@ -58,9 +58,9 @@ public sealed class AmbiguousDependentArgumentBindingTests
         comparison.Left.Origin = origin with { AmbiguousTypeArgumentSpans = [new SourceSpan(prefix.Length + 4, 5)] };
         comparison.Group0 =
         [
-            new() { Operator = BindingFragments.Token("<"), Right = Operand("1") },
-            new() { Operator = BindingFragments.Token(">"), Right = Operand("2") },
-            new() { Operator = BindingFragments.Token(">"), Right = Operand("0") },
+            new() { Operator = BindingFragments.Token("<"), Right = BitwiseSyntax.Wrap(Operand("1")) },
+            new() { Operator = BindingFragments.Token(">"), Right = BitwiseSyntax.Wrap(Operand("2")) },
+            new() { Operator = BindingFragments.Token(">"), Right = BitwiseSyntax.Wrap(Operand("0")) },
         ];
 
         _ = Assert.IsType<ErrorExpression>(ExpressionBinder.BindExpression(expression, fragments.Binding, fragments.Builder));
@@ -114,11 +114,11 @@ public sealed class AmbiguousDependentArgumentBindingTests
         var left = Assert.IsType<RelationalComparisonRelationalNode>(equality.Left);
         left.Left.Span = callee.Span;
         left.Left.Origin = origin with { AmbiguousTypeArgumentSpans = [new SourceSpan(4, slotText.Length)] };
-        left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = Operand("1") }];
+        left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = BitwiseSyntax.Wrap(Operand("1")) }];
         var right = new RelationalComparisonRelationalNode
         {
-            Left = Operand("2"),
-            Group0 = [new() { Operator = BindingFragments.Token(">"), Right = Operand("2") }],
+            Left = BitwiseSyntax.Wrap(Operand("2")),
+            Group0 = [new() { Operator = BindingFragments.Token(">"), Right = BitwiseSyntax.Wrap(Operand("2")) }],
         };
         var rightEquality = new EqualityNode { Left = right };
         var rightLogicalAnd = new LogicalAndNode { Left = rightEquality };
@@ -218,8 +218,8 @@ public sealed class AmbiguousDependentArgumentBindingTests
         };
         var slot = Operand("2");
         slot.Group0 = [new() { Operator = BindingFragments.Token("+"), Right = Operand("1").Left }];
-        left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = slot }];
-        right.Group0 = [new() { Operator = BindingFragments.Token(">"), Right = Operand("1") }];
+        left.Group0 = [new() { Operator = BindingFragments.Token("<"), Right = BitwiseSyntax.Wrap(slot) }];
+        right.Group0 = [new() { Operator = BindingFragments.Token(">"), Right = BitwiseSyntax.Wrap(Operand("1")) }];
 
         var bound = ArgumentBinder.BindTargeted(BindingFragments.Arguments(first, second, trailing), null,
             fragments.Binding, fragments.Builder, settlesMethodGroups: true).Arguments;

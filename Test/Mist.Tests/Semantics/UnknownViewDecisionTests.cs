@@ -327,6 +327,6 @@ public sealed class UnknownViewDecisionTests
 
     private static AdditiveNode Additive(VoidCoalescingNode target)
     {
-        return ((RelationalComparisonRelationalNode)target.Left.Left.Left.Left).Left;
+        return ((RelationalComparisonRelationalNode)target.Left.Left.Left.Left).Left.Left.Left.Left.Left;
     }
 }

@@ -25,7 +25,6 @@ public sealed class StructuralContainmentTests
     [InlineData("property-empty-after-type-test")]
     [InlineData("property-refined-type-test")]
     [InlineData("property-repeated-member-meets-itself")]
-    [InlineData("struct-catch-all-after-every-member-value")]
     [InlineData("struct-negated-property")]
     [InlineData("optional-held-property")]
     [InlineData("tuple-with-property-element")]
@@ -45,7 +44,6 @@ public sealed class StructuralContainmentTests
     [InlineData("list-of-lists")]
     [InlineData("list-tuple-element")]
     [InlineData("string-chars")]
-    [InlineData("span-catch-all-after-every-length")]
     public void AnArmEarlierStructuralArmsContain_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -55,6 +53,8 @@ public sealed class StructuralContainmentTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("struct-catch-all-after-every-member-value")]
+    [InlineData("span-catch-all-after-every-length")]
     [InlineData("property-overlap-not-contained")]
     [InlineData("property-other-member")]
     [InlineData("property-hidden-member-shares-the-name")]

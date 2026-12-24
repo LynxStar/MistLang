@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -348,6 +349,11 @@ internal static partial class BodyEmitter
 
     private static string CompoundValue(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(BitwiseOperators.IsShift(compound.OperatorKind))
+        {
+            return $"((int)({Render(compound.Value, diagnostics)}))";
+        }
+
         var divisor = compound.GuardsRemainder ? TemporaryName() : null;
 
         return divisor is not null

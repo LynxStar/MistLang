@@ -216,7 +216,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     Need(state, value, target, value, meeting: SlotMeeting.Fit with { Declared = target, TargetSite = returnSite });
                     break;
 
-                case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation }:
+                case { Kind: FlowStepKind.Evaluate, Node: BinaryExpression operation } when Operates(operation):
                     _ = NeedOperands(state, operation);
                     break;
 

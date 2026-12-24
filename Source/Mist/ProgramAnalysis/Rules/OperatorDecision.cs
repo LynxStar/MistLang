@@ -28,6 +28,11 @@ internal static class OperatorDecision
 
     public static OptionalValue Remedy(BinaryOperatorKind kind, IMistType left, IMistType right, TypeInterner interner)
     {
+        if(BitwiseOperators.IsBinary(kind) && (EnumClosings.Declared(OperatorAdmissibility.Underlying(left)) is not null || EnumClosings.Declared(OperatorAdmissibility.Underlying(right)) is not null))
+        {
+            return new OptionalValue(SlotKind.Text, new TextValue("Use a packed enum for flags"));
+        }
+
         if(kind is not (BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual))
         {
             return new OptionalValue(SlotKind.Text, null);

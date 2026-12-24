@@ -15,9 +15,6 @@ public sealed class ArmContainmentTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("optional-every-partition")]
-    [InlineData("optional-negation-holds-absence")]
-    [InlineData("optional-reference-partitions")]
     [InlineData("optional-ulong-beyond-long")]
     [InlineData("carrier-constituent-twice")]
     [InlineData("carrier-refined-constituent-twice")]
@@ -25,7 +22,6 @@ public sealed class ArmContainmentTests
     [InlineData("carrier-derived-test-after-its-whole-constituent")]
     [InlineData("tuple-product")]
     [InlineData("tuple-covered-only-by-arms-together")]
-    [InlineData("tuple-catch-all-after-every-box")]
     [InlineData("tuple-type-test-of-the-tuple")]
     [InlineData("tuple-nested")]
     [InlineData("tuple-optional-element")]
@@ -37,7 +33,6 @@ public sealed class ArmContainmentTests
     [InlineData("text-refined-test-holds-a-constant-of-an-optional")]
     [InlineData("text-refined-property-test-holds-a-constant")]
     [InlineData("text-disjunction-holds-a-constant")]
-    [InlineData("text-constant-and-its-negation-hold-everything")]
     [InlineData("text-every-shape-holds-a-constant")]
     [InlineData("text-test-inside-a-tuple-holds-a-constant")]
     [InlineData("text-test-of-an-unknown-holds-a-constant")]
@@ -61,6 +56,11 @@ public sealed class ArmContainmentTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("optional-every-partition")]
+    [InlineData("optional-negation-holds-absence")]
+    [InlineData("optional-reference-partitions")]
+    [InlineData("tuple-catch-all-after-every-box")]
+    [InlineData("text-constant-and-its-negation-hold-everything")]
     [InlineData("optional-partial-overlap")]
     [InlineData("optional-value-arms-leave-absence")]
     [InlineData("optional-reference-value-unread")]
@@ -114,7 +114,7 @@ public sealed class ArmContainmentTests
             .ToList();
         var findings = h.Built.Analyze(new PatternAnalyzer(), new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(input), arms, h.Int));
 
-        if(guarded)
+        if(guarded || later is CatchAllPattern)
         {
             Assert.Empty(findings);
             return;

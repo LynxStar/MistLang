@@ -214,6 +214,13 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
 
     public static long? Constant(Expression expression)
     {
+        if(((expression is BinaryExpression binary && BitwiseOperators.IsBinary(binary.OperatorKind))
+                || expression is UnaryExpression { OperatorKind: UnaryOperatorKind.BitwiseNot })
+            && IntegralConstant.Fold(expression) is { } folded && folded >= long.MinValue && folded <= long.MaxValue)
+        {
+            return (long)folded;
+        }
+
         return expression switch
         {
             LiteralExpression literal when IntegralConstant.Of(literal.Value) is { } value

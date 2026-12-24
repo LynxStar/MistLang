@@ -43,8 +43,8 @@ public sealed class StructAncestorArmTests
     [InlineData("abstract-in-a-tuple-element")]
     public void AnArmAfterAnUnrefinedStructAncestorTest_IsUnreachable(string shape)
     {
-        var (input, earlier, later) = Arms(shape);
-        var finding = PatternAnalyzer.ArmFinding(earlier, later, input, slots.Refinements.Built.Interner);
+        var (input, earlier, _) = Arms(shape);
+        var finding = PatternAnalyzer.ArmFinding(earlier, Test(input), input, slots.Refinements.Built.Interner);
         Assert.True(finding?.Number.Value == "MIST0199", $"{shape}: {finding?.Number.Value ?? "silence"}");
     }
 

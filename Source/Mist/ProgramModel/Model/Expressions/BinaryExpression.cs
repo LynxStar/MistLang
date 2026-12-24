@@ -42,6 +42,12 @@ internal enum BinaryOperatorKind
     Divide,
     Modulo,
 
+    BitwiseAnd,
+    BitwiseOr,
+    ExclusiveOr,
+    LeftShift,
+    RightShift,
+
     Equal,
     NotEqual,
     LessThan,

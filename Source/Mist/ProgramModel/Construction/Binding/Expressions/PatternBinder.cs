@@ -158,6 +158,8 @@ internal static partial class PatternBinder
             ListPatternPrimaryPatternNode listPattern => BindListPattern(listPattern, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
             ParenthesizedPatternPrimaryPatternNode paren => Bind(paren.Inner, scrutineeType, bindingsPermitted, ctx, context, scrutineeFailed),
             ConstantPatternPrimaryPatternNode constant => BindConstant(constant, scrutineeType, context),
+            EqualRelationalPatternPrimaryPatternNode equal => BindComparison(
+                node, equal.Constant, ComparisonKind.Equal, scrutineeType, ctx, context),
             LessThanRelationalPatternPrimaryPatternNode lessThan => BindComparison(
                 node, lessThan.Constant, ComparisonKind.LessThan, scrutineeType, ctx, context),
             GreaterThanRelationalPatternPrimaryPatternNode greaterThan => BindComparison(
@@ -222,6 +224,8 @@ internal static partial class PatternBinder
 
     private static Pattern? Predicate(RefinedType refined, BindingContext ctx, BuilderContext context)
     {
+        RejectEqualityBounds(refined.PredicateNode, context);
+
         return refined.PredicateNode switch
         {
             SimpleRefinementPredicateRefinementPredicateNode simple => BindAnd(simple.Predicate, refined.BaseType, bindingsPermitted: false, ctx, context, false),
@@ -234,6 +238,7 @@ internal static partial class PatternBinder
 
     internal static Pattern? BindPredicate(AndPatternNode predicate, IMistType baseType, BindingContext ctx, BuilderContext context)
     {
+        RejectEqualityBounds(predicate, context);
         return BindAnd(predicate, baseType, bindingsPermitted: false, ctx, context, false);
     }
 
@@ -645,57 +650,6 @@ internal static partial class PatternBinder
         }
 
         return union.Constituents.FirstOrDefault(constituent => ConversionClassifier.AgreesUpToProof(tested, constituent));
-    }
-
-    private static Pattern? BindConstant(
-        ConstantPatternPrimaryPatternNode node, IMistType scrutineeType, BuilderContext context)
-    {
-        // Not a comparison like every other constant: a regex says how a value must LOOK, and
-        // nothing it could be compared against exists.
-        if(node.Literal is RegexConstantConstantLiteralNode regex)
-        {
-            var lexeme = regex.Value.Lexeme;
-            var raw = lexeme.Length >= 2 ? lexeme[1..^1] : lexeme;
-            return new RegexPattern(node, scrutineeType, LiteralBinder.Quoted(raw));
-        }
-
-        var bound = node.Literal switch
-        {
-            IntegerConstantConstantLiteralNode integer =>
-                LiteralBinder.BindIntegerLiteral(node, integer.Value.Lexeme, context),
-            FloatConstantConstantLiteralNode floatConstant =>
-                LiteralBinder.BindFloatLiteral(node, floatConstant.Value.Lexeme, context),
-            StringConstantConstantLiteralNode stringConstant =>
-                LiteralBinder.BindStringLiteral(node, stringConstant.Value.Lexeme, context),
-            CharConstantConstantLiteralNode charConstant =>
-                LiteralBinder.BindCharLiteral(node, charConstant.Value.Lexeme, context),
-            TrueConstantConstantLiteralNode => LiteralBinder.BindBoolLiteral(node, true, context),
-            FalseConstantConstantLiteralNode => LiteralBinder.BindBoolLiteral(node, false, context),
-            _ => null,
-        };
-
-        return bound is null
-            ? null
-            : new ComparisonPattern(node, scrutineeType, ComparisonKind.Equal, bound)
-            ;
-    }
-
-    private static Pattern BindComparison(
-        SyntaxNode node,
-        VoidCoalescingNode constant,
-        ComparisonKind kind,
-        IMistType scrutineeType,
-        BindingContext ctx,
-        BuilderContext context)
-    {
-        Expression bound;
-        using(ctx.PushTargetType(scrutineeType))
-        using(ctx.PushOperand(true))
-        {
-            bound = OperatorBinder.BindVoidCoalescing(constant, ctx, context);
-        }
-
-        return new ComparisonPattern(node, scrutineeType, kind, bound);
     }
 
 }

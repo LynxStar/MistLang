@@ -74,10 +74,11 @@ rule PrimaryPattern
     | type:TypeReference                                                    as BareTypePattern
     | VAR name:(IDENTIFIER | DISCARD)                                       as VarPattern
     | DISCARD                                                               as DiscardPattern
-    | LESS_THAN constant:VoidCoalescing                                     as LessThanRelationalPattern
-    | GREATER_THAN constant:VoidCoalescing                                  as GreaterThanRelationalPattern
-    | LESS_THAN_OR_EQUAL constant:VoidCoalescing                            as LessThanOrEqualRelationalPattern
-    | GREATER_THAN_OR_EQUAL constant:VoidCoalescing                         as GreaterThanOrEqualRelationalPattern
+    | EQUAL_EQUAL constant:BitwiseXor                                         as EqualRelationalPattern
+    | LESS_THAN constant:BitwiseXor                                     as LessThanRelationalPattern
+    | GREATER_THAN constant:BitwiseXor                                  as GreaterThanRelationalPattern
+    | LESS_THAN_OR_EQUAL constant:BitwiseXor                            as LessThanOrEqualRelationalPattern
+    | GREATER_THAN_OR_EQUAL constant:BitwiseXor                         as GreaterThanOrEqualRelationalPattern
     | LEFT_BRACKET elements:ListPatternElementList? RIGHT_BRACKET           as ListPattern
     | literal:ConstantLiteral                                               as ConstantPattern
     ;

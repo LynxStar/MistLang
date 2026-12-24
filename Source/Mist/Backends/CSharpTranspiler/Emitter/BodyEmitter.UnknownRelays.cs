@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -23,7 +24,14 @@ internal static partial class BodyEmitter
 
         if(invocation.Receiver is not MemberAccessExpression callee)
         {
-            EmitMethodReference((MethodReferenceExpression)invocation.Receiver, writer, relay.Name);
+            var reference = (MethodReferenceExpression)invocation.Receiver;
+            if(relay.Method.DeclaringType is AbstractType)
+            {
+                writer.Append($"{HandedReceiver(reference, ReceiverSpelling.This)}.{relay.Name}");
+                return relay;
+            }
+
+            EmitMethodReference(reference, writer, relay.Name);
             return relay;
         }
 
@@ -35,7 +43,7 @@ internal static partial class BodyEmitter
 
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
     {
-        var nativeBase = EnclosingType is { } enclosing
+        var nativeBase = (EnclosingType ?? OvertakenDefaults.AccessorOwner(methodRef.Method, methodRef.DefaultClosing)) is { } enclosing
             ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
                 ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;
@@ -64,7 +72,8 @@ internal static partial class BodyEmitter
         var colliding = closingBase is null
             ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
             : OverloadNames.Of(methodRef.Method);
-        var qualifiedCallee = QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
+        var qualifiedCallee = closingBase is not null && colliding is not null ? null
+            : QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
         writer.Append(
             CalleeName(qualifiedCallee ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
             + AbstractDispatch.RouteTypeArguments(ConfinedDefaultRelays.IsOpen(qualifiedCallee) ? qualifiedCallee : colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));

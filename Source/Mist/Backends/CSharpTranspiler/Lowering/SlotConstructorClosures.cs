@@ -10,30 +10,49 @@ using Storm.Runtime;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The parameterized constructor constraints an associated type slot puts on the type that fills it. No type argument is
-/// written for a slot, so <see cref="ConstraintClosureRegistry"/> never sees these closings.
+/// The parameterized constructor constraints an associated type slot puts on the type that fills it, and those the filler's
+/// own type arguments answer. No type argument is written for a slot, and the target of an alias is bound before any
+/// constraint is, so <see cref="ConstraintClosureRegistry"/> never sees these closings.
 /// </summary>
 internal static class SlotConstructorClosures
 {
     public static IEnumerable<ConstraintClosure> Of(ProgramModel.Model.ProgramModel model)
     {
-        return Fills(model).Where(fill => fill.Filler is not TypeParameter).SelectMany(fill => ConstraintClosureRegistry.Parameterized(fill.Slot)
-            .Select(signature => new ConstraintClosure(
-                fill.Filler, signature, [.. signature.Select(fill.Close)], [.. signature.Select(type => fill.Close(TypeSlots.Bound(type) ?? type))], fill.Node, [fill.Slot])));
+        foreach(var (slot, filler, close, node) in Fills(model, _ => true).Where(fill => fill.Filler is not TypeParameter))
+        {
+            foreach(var named in ConstraintClosureRegistry.TargetClosures(filler, node))
+            {
+                if(slot.TypeParametersList.Count == 0 || SlotLift.Definition(named.TypeArgument) is MemberType { Assembly.HasMistSource: true })
+                {
+                    yield return named;
+                }
+            }
+
+            foreach(var signature in ConstraintClosureRegistry.Parameterized(slot))
+            {
+                yield return new ConstraintClosure(
+                    filler, signature, [.. signature.Select(close)], [.. signature.Select(type => close(TypeSlots.Bound(type) ?? type))], node, [slot]);
+            }
+        }
     }
 
-    public static IEnumerable<SlotFill> Fills(ProgramModel.Model.ProgramModel model)
+    public static IEnumerable<SlotFill> Constructed(ProgramModel.Model.ProgramModel model)
+    {
+        return Fills(model, slot => slot.ConstraintsList.Exists(constraint => constraint is ConstructorConstraint));
+    }
+
+    private static IEnumerable<SlotFill> Fills(ProgramModel.Model.ProgramModel model, Func<TypeSlot, bool> isRead)
     {
         var types = SourceTypes.Of(model).ToList();
-        var constrained = types.OfType<AbstractType>()
+        var slots = types.OfType<AbstractType>()
             .SelectMany(type => type.TypeSlotsList)
-            .Where(slot => !slot.HasInvalidConstraints && slot.ConstraintsList.Exists(constraint => constraint is ConstructorConstraint))
+            .Where(slot => !slot.HasInvalidConstraints && isRead(slot))
             .ToLookup(slot => slot.DeclaringType);
 
-        return constrained.Count == 0 ? [] : types.OfType<ConcreteType>().SelectMany(type => Filled(type, constrained));
+        return slots.Count == 0 ? [] : types.OfType<ConcreteType>().SelectMany(type => Filled(type, slots));
     }
 
-    private static IEnumerable<SlotFill> Filled(ConcreteType conformer, ILookup<MistType?, TypeSlot> constrained)
+    private static IEnumerable<SlotFill> Filled(ConcreteType conformer, ILookup<MistType?, TypeSlot> slots)
     {
         if(conformer.DeclarationNode is not { } node)
         {
@@ -45,7 +64,7 @@ internal static class SlotConstructorClosures
 
         foreach(var (closing, definition, substitution) in AbstractInheritance.Reached(listed, interner: null))
         {
-            foreach(var slot in constrained[definition])
+            foreach(var slot in slots[definition])
             {
                 if(Closing(slot, conformer) is { } filler)
                 {

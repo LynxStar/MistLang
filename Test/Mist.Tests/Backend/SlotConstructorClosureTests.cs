@@ -159,6 +159,35 @@ public sealed class SlotConstructorClosureTests
         Assert.Equal(!second, Emit(word).Contains("public static Word __New(Probe.IHeld arg0)"));
     }
 
+    [Theory]
+    [InlineData("Item", true, true)]
+    [InlineData("Item", false, false)]
+    [InlineData("Item<>", true, true)]
+    [InlineData("Item<>", false, true)]
+    public void AFillerClosesItsOwnConstructorConstraint_AndOnlyAPlainSlotRefusesAForeignArgument(string slotName, bool declaredInMist, bool admitted)
+    {
+        contract.TypeSlotsList.Clear();
+        var slot = new TypeSlot(slotName, 0, contract.Scope, contract);
+        contract.TypeSlotsList.Add(slot);
+        var pair = Declare("Pair<>");
+        DeclarationFragments.Parameter(pair, pair.Scope, "K").ConstraintsList.Add(new ConstructorConstraint([built.Type("Int32")]));
+        var words = Declare("Words");
+        words.BaseAbstractTypes.Add(closed);
+        var alias = new TypeAlias(slotName, "Probe", new Scope(null), words, null!) { AliasedType = new ConstructedType(pair, [declaredInMist ? word : built.Type("String")]) };
+        words.NestedTypes.Add(alias);
+        if(slotName == "Item<>")
+        {
+            _ = DeclarationFragments.Parameter(slot, contract.Scope, "X");
+            _ = DeclarationFragments.Parameter(alias, alias.Scope, "Y");
+        }
+
+        var diagnostics = new DiagnosticBag();
+        var closures = ConstraintClosureMap.Build(built.Model, diagnostics);
+
+        Assert.Equal(declaredInMist ? 1 : 0, closures.For(word).Count);
+        Assert.Equal(admitted ? [] : ["MIST0016"], diagnostics.ToImmutableArray().Select(finding => finding.Number.Value));
+    }
+
     private ClassType Declare(string name)
     {
         var type = new ClassType(name, "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()) { Assembly = source, Modifiers = DeclarationFragments.Public };

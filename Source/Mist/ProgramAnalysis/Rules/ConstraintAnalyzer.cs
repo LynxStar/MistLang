@@ -60,7 +60,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                         continue;
                     }
 
-                    Judge(context, At(closing, argument), constraint);
+                    Judge(context, At(closing, argument), closing.Filling is { } filling
+                        ? AppliedSlotConstraints.Closed(constraint, argument, filling.Closing, closing.Closing, filling.Conformer, context.Model.TypeInterner, fillsSlot: false) : constraint);
                 }
             }
         }

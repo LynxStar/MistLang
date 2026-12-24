@@ -19,7 +19,7 @@ internal static class ExtensionBlockEmitter
 {
     public static void Emit(
         ExtensionBlock block, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        VariadicUseRegistry? uses = null)
+        VariadicUseRegistry? uses = null, MemberType? holder = null)
     {
         if(block.ResolvedReceiverType is not { } receiver)
         {
@@ -35,7 +35,7 @@ internal static class ExtensionBlockEmitter
 
         // NON-GENERIC, always. C# requires an extension method's containing class to be non-generic,
         // so a block's own type parameters cannot live here; they are hoisted onto each member below.
-        writer.WriteLine($"public static class {block.CarrierName}");
+        writer.WriteLine($"{(holder is null ? "public" : "private protected")} static class {block.CarrierName}");
         using var relaying = HiddenSlotRelays.Enter();
         using(writer.Block())
         {
@@ -45,12 +45,17 @@ internal static class ExtensionBlockEmitter
             {
                 if(UnionSpecialization.Specializes(method))
                 {
-                    foreach(var arguments in UnionSpecialization.InstancesOf(method))
+                    foreach(var arguments in heldHere(method))
                     {
                         using var specializing = TypeEmitter.Specializing(method, arguments);
-                        EmitMember(method, block, receiver, writer, diagnostics, ref first);
+                        EmitMember(method, block, receiver, writer, diagnostics, ref first, isNested: holder is not null);
                     }
 
+                    continue;
+                }
+
+                if(holder is not null)
+                {
                     continue;
                 }
 
@@ -73,18 +78,27 @@ internal static class ExtensionBlockEmitter
                 var getter = ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null);
                 if(!UnionSpecialization.Specializes(getter))
                 {
-                    EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                    if(holder is null)
+                    {
+                        EmitProperty(property, block, receiver, writer, diagnostics, ref first);
+                    }
+
                     continue;
                 }
 
-                foreach(var arguments in UnionSpecialization.InstancesOf(getter))
+                foreach(var arguments in heldHere(getter))
                 {
                     using var specializing = TypeEmitter.Specializing(getter, arguments);
-                    EmitProperty(property, block, receiver, writer, diagnostics, ref first, UnionSpecialization.Name(getter, arguments));
+                    EmitProperty(property, block, receiver, writer, diagnostics, ref first, UnionSpecialization.Name(getter, arguments), isNested: holder is not null);
                 }
             }
 
             HiddenSlotRelays.Emit(writer);
+        }
+
+        IEnumerable<IReadOnlyList<IMistType>> heldHere(Method method)
+        {
+            return UnionSpecialization.InstancesOf(method).Where(arguments => ReferenceEquals(UnionSpecialization.HolderOf(method, arguments), holder));
         }
     }
 
@@ -94,7 +108,8 @@ internal static class ExtensionBlockEmitter
         IMistType receiver,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool first)
+        ref bool first,
+        bool isNested = false)
     {
         Separate(writer, ref first);
 
@@ -128,7 +143,7 @@ internal static class ExtensionBlockEmitter
         var located = StructReceivers.ByLocation(method);
         var target = name + TypeParameters(typeParameters, liftSlots: true);
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
-        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
+        var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located, isNested);
         var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature})");
@@ -155,7 +170,8 @@ internal static class ExtensionBlockEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics,
         ref bool first,
-        string? copied = null)
+        string? copied = null,
+        bool isNested = false)
     {
         AttributeEmitter.RefuseFlags(property.DeclaredAttributesList, diagnostics);
         if(AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter))
@@ -175,7 +191,7 @@ internal static class ExtensionBlockEmitter
         writer.WriteLine(
             $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} {copied ?? $"get_{property.Name}"}"
             + $"{TypeParameters(typeParameters)}"
-            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property))})");
+            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property), isNested)})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
@@ -210,14 +226,15 @@ internal static class ExtensionBlockEmitter
         bool isStatic,
         ExtensionBlock block,
         IMistType receiver,
-        bool located = false)
+        bool located = false,
+        bool isNested = false)
     {
         var parts = declared.Where(part => part.Length > 0).ToList();
 
         if(!isStatic)
         {
             var spelled = SlotBases.Answered(receiver) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.Emit(receiver);
-            parts.Insert(0, $"this {(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
+            parts.Insert(0, $"{(isNested ? "" : "this ")}{(located ? "ref " : "")}{spelled} {IdentifierSpelling.Of(block.ReceiverParameterName)}");
         }
 
         return string.Join(", ", parts);

@@ -179,7 +179,8 @@ internal static class RespelledGroups
 
         if(carrier is not null)
         {
-            target = carrier;
+            var (closing, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, reference.TypeArguments);
+            target = ExtensionCalls.HeldCarrier(method, closing, parameters) ?? carrier;
             if(!method.Modifiers.IsStatic)
             {
                 var receiver = captured ?? ReceiverSpelling.This;
@@ -210,7 +211,8 @@ internal static class RespelledGroups
         var method = reference.Method;
         var packed = PackArguments(reference, arguments);
         return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
-            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? BodyEmitter.BareOwner(method), reference.ContextTypes)
+            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? BodyEmitter.BareOwner(method), reference.ContextTypes,
+                    defaultClosing: DefaultWitnesses.DefaultClosing(method, reference.Receiver?.Type, reference.DefaultClosing))
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed.Select((argument, index) => Forward(reference, argument, index)));
     }

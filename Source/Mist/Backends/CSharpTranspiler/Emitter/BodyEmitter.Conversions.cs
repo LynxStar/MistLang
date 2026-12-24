@@ -228,9 +228,20 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitArmResult(SwitchArm arm, SwitchExpression choice, bool isWidened, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
+        var type = choice.Type;
+        if(arm.Result is LambdaExpression && IsTypeless(choice))
+        {
+            using var spelled = SpellingSlots(arm.Result);
+            var (opening, closing) = Typed(arm.Result, type)!.Value;
+            writer.Append(opening);
+            EmitEntering(arm.Result, type, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
+        if(!isWidened && !SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;
@@ -324,12 +335,6 @@ internal static partial class BodyEmitter
         {
             case TupleLiteralExpression:
                 EmitCoerced(argument, target, writer, diagnostics);
-                break;
-
-            case LambdaExpression:
-                writer.Append("(");
-                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-                writer.Append(")");
                 break;
 
             case var _ when OverloadPinning.IntegralSwitch(argument) is not null:

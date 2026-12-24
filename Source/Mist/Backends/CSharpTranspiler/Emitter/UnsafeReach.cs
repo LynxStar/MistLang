@@ -164,8 +164,7 @@ internal sealed partial class UnsafeReach : IDisposable
         }
 
         var witnesses = PassesWitnesses(invocation);
-        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result), witnessed: witnesses)
-            + (typeArguments.Count == 0 ? "" : $"<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>");
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result), witnessed: witnesses, typeArguments: typeArguments);
         var separator = invocation.Arguments.Count > 0 && !witnesses ? ", " : "";
 
         if(explicitReceiver is not { IsConditional: true })
@@ -440,8 +439,7 @@ internal sealed partial class UnsafeReach : IDisposable
             return null;
         }
 
-        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType ?? reach.receiver, reach.result))
-            + (function.TypeArguments.Count == 0 ? "" : $"<{string.Join(", ", function.TypeArguments.Select(TypeNameEmitter.Emit))}>");
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType ?? reach.receiver, reach.result), typeArguments: function.TypeArguments);
         var parameters = string.Join(", ", method.ParametersList.Select((_, i) => $"__p{i}"));
         var delegateType = TypeNameEmitter.Emit(function.Type);
         var completion = AsyncPromotion.IsPromoted(method) ? ".GetAwaiter().GetResult()" : "";

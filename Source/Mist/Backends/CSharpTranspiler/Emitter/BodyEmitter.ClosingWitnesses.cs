@@ -28,7 +28,7 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<IMistType, string>? storedValues;
 
-    internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null)
+    internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null, IMistType? nominal = null)
     {
         using var leaving = SlotReach.OfPassed(argument);
         var closed = Unaliased(TypeNameEmitter.Closed(argument));
@@ -38,7 +38,7 @@ internal static partial class BodyEmitter
             return SlotReach.Read(parameter);
         }
 
-        var spelled = TypeNameEmitter.Emit(closed);
+        var spelled = nominal is null ? TypeNameEmitter.Emit(closed) : TypeNameEmitter.EmitNominal(nominal);
 
         var layout = new WitnessLayout();
         layout.Walk(closed);
@@ -50,9 +50,9 @@ internal static partial class BodyEmitter
         }
 
         using var holding = SlotReach.OfStructWitness(closed, EnclosingType ?? FieldReceiver.Emitting, out var held);
-        var (answers, stamps) = WitnessAnswers(closed, layout, diagnostics);
+        var (answers, declares) = WitnessAnswers(closed, layout, diagnostics);
         var created = $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", WitnessValues(layout, diagnostics, read))}], {answers})";
-        created += !stamps && WitnessDefault(closed, layout, diagnostics) is { } declared ? ClosingWitnesses.Declaring($"__s => {declared}") : "";
+        created += declares && WitnessDefault(closed, layout, diagnostics) is { } declared ? ClosingWitnesses.Declaring($"__s => {declared}") : "";
         using(var key = SlotReach.OfKey(layout.Parts.Select(part => part.Spread).OfType<TypeParameter>()))
         {
             if(key is not null && WitnessAnswers(closed, layout, diagnostics).Text is var keyed && keyed != answers)
@@ -66,15 +66,18 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<string> WitnessValues(WitnessLayout layout, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
     {
-        return layout.Parts.Select(part => part.Slot is { } slot
-            ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
-            : $"..{SlotReach.Read(part.Spread!)}.Values");
+        return layout.Parts.Select(part => part switch
+        {
+            { Argument: RefinementArgument } => Admitted(part),
+            { Slot: { } slot } => $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})",
+            _ => $"..{SlotReach.Read(part.Spread!)}.Values",
+        });
     }
 
-    private static (string Text, bool Stamps) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
+    private static (string Text, bool Declares) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
         var test = WitnessTest(closed, "__v", new WitnessCursor());
-        var stamp = WitnessStamp(closed, layout, diagnostics);
+        var stamp = WitnessStamp(closed, layout, diagnostics, out var omitsDefault);
         var modifier = LambdaModifier(layout, test);
 
         var present = OptionalUnion.InnerType(closed) ?? closed;
@@ -82,7 +85,7 @@ internal static partial class BodyEmitter
             : UnknownUnions.Carrier(present) is { } union ? WitnessEntry(union, "__v", new WitnessCursor())
             : TypeNameEmitter.HasView(present) ? $"__v is {TypeNameEmitter.EmitView((ConstructedType)Unaliased(present))} ? (object){Unboxed(present, "__v", erasing: false)} : __v" : null;
         var enter = entry is null ? "" : $", {modifier}(__v, __s) => {entry}";
-        return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is not null);
+        return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is null || omitsDefault);
     }
 
     internal static string? ValuelessWitness(UnionType union)
@@ -99,10 +102,15 @@ internal static partial class BodyEmitter
         {
             { Spread: { } spread } => $"..{SlotReach.Read(spread)}.Lengths",
             { Argument: CapturedValue or LiftedType or TypeParameter } => $"({SlotRoutes.Keyword(part.Slot!)})({ReadValue(part.Argument, diagnostics, read)})",
-            _ => SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
-                ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
-                : TypeDisplay.Mist(part.Argument!), quote: true),
+            _ => Admitted(part),
         };
+    }
+
+    private static string Admitted(WitnessPart part)
+    {
+        return SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
+            ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
+            : TypeDisplay.Mist(part.Argument!), quote: true);
     }
 
     internal static bool WitnessAsked(IMistType tested)
@@ -489,24 +497,29 @@ internal static partial class BodyEmitter
         return reads;
     }
 
-    private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
+    private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics, out bool omitsDefault)
     {
-        return StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        var omits = false;
+        var zeroed = StructStamp.KeepsWitnessInStatics(type);
+        var unstamped = (!zeroed && StructStamp.HeldByValue(type) is null) || layout.Parts.Any(part => part.Argument is RefinementArgument);
+        var written = unstamped ? null : ReadingStored(layout, () =>
         {
-            var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
+            var stamp = zeroed ? StructStamp.OfStatics(type, diagnostics ?? new DiagnosticBag()) : StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out omits);
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
         });
+        omitsDefault = zeroed || omits;
+        return written;
     }
 
     private static string? WitnessDefault(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
-        if(!Stampability.IsStampable(type) || DeclaredZero.Holds(type) || StampRepresentation.KeepsFactory(type)
-            || (EnclosingType is StructType && TypeParameterReach.Collect(type).Any(DefaultWitnesses.IsWitnessed)))
-        {
-            return null;
-        }
+        return !DeclaresDefault(type) ? null : ReadingStored(layout, () => StructStamp.Of(type, diagnostics ?? new DiagnosticBag()) ?? StorageStamping.Declared(type));
+    }
 
-        return ReadingStored(layout, () => StructStamp.Of(type, diagnostics ?? new DiagnosticBag()) ?? StorageStamping.Declared(type));
+    private static bool DeclaresDefault(IMistType type)
+    {
+        return Stampability.IsStampable(type)
+            && (StampRepresentation.SuppliesWitnessed(type) || !(DeclaredZero.Holds(type) || StampRepresentation.KeepsFactory(type)));
     }
 
     private static string? ReadingStored(WitnessLayout layout, Func<string?> build)

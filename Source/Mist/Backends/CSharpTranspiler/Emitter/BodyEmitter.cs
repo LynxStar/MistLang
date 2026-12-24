@@ -725,7 +725,8 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type, invocation.DefaultClosing));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -2035,7 +2036,8 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(hiddenCallee,
                 ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
+                writer, diagnostics,
+                QualifiedCall.PlainName(QualifiedCall.Receiver(hiddenCallee.Receiver), invocation.Method) ?? CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
@@ -2302,6 +2304,7 @@ internal static partial class BodyEmitter
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
+        var widened = WidenedArms.Of(switchExpression);
         writer.Append(" switch { ");
         EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
@@ -2313,7 +2316,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, widened.Contains(arm), writer, diagnostics);
             }
         });
 
@@ -2598,7 +2601,8 @@ internal static partial class BodyEmitter
 
         if(typeTest is { Constituent: null, Binding: null } && OptionalUnion.IsVoid(typeTest.NarrowedType))
         {
-            writer.Append($"(null or {TypeNames.Of("Standard.Void")})");
+            var holdsUnit = heldSubject is { } held && OptionalUnion.IsVoid(Unaliased(TypeNameEmitter.Closed(held)));
+            writer.Append(holdsUnit ? TypeNames.Of("Standard.Void") : $"(null or {TypeNames.Of("Standard.Void")})");
             return;
         }
 
@@ -3024,6 +3028,8 @@ internal static partial class BodyEmitter
     private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
         bool initialize = true, string? constructionAccessor = null)
     {
+        using var recording = MadeClosings.Recording(newExpression, writer);
+
         if(AsyncConstruction.Applies(newExpression.Constructor))
         {
             if(newExpression.Initializer.Count > 0)
@@ -3598,7 +3604,7 @@ internal static partial class BodyEmitter
             CoalesceExpression => CoalescePrecedence,
             FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
-            AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
+            LambdaExpression or AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,
         };

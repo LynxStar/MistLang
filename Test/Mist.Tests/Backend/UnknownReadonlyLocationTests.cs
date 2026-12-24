@@ -55,6 +55,33 @@ public sealed class UnknownReadonlyLocationTests
     }
 
     [Fact]
+    public void AViewWhoseClosingIsInferredKeepsTheCallAtRunTimeBesideAReadonlyLocation()
+    {
+        var known = shape.Fragment.Class("Known");
+        var (take, taken) = Generic(known);
+        take.ParametersList.AddRange([new Parameter("held", new ConstructedType(box, [taken])), new Parameter("other", View())]);
+        var call = Infer(known, take, Local("lent", shape.Integer), Local("view", View()), Local("second", View()));
+        using var relays = UnknownLocationRelays.Enter([call]);
+        var name = UnknownLocationRelays.Of(call)?.Name;
+
+        Assert.NotNull(name);
+        Assert.Equal($"known.{name}(ref {Access}.AsRef<{TypeNameEmitter.Emit(shape.Integer)}>(in lent), view, second)", Render(call));
+        Assert.EndsWith("this.Take<U>(in item, held, (object)other);", Emit(known), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOptionalViewThatStatesNoClosingIsCastToItsParametersTypeBesideAReadonlyLocation()
+    {
+        var known = shape.Fragment.Class("Known");
+        var (take, taken) = Generic(known);
+        var absent = shape.Fragment.Built.Type("Void");
+        take.ParametersList.Add(new Parameter("held", new UnionType([new ConstructedType(box, [taken]), absent])));
+        var call = Infer(known, take, Local("lent", shape.Integer), Local("view", new UnionType([View(), absent])));
+
+        Assert.Equal($"known.Take<object>(in lent, ({TypeNameEmitter.EmitNominal(new UnionType([View(), absent]))})(view))", Render(call));
+    }
+
+    [Fact]
     public void AViewLentToAGenericReadonlyParameterIsNotCastBesideALocation()
     {
         var known = shape.Fragment.Class("Known");
@@ -150,6 +177,20 @@ public sealed class UnknownReadonlyLocationTests
         return take;
     }
 
+    private (Method Take, TypeParameter Taken) Generic(ClassType owner)
+    {
+        var take = DeclarationFragments.Method(owner, "Take", shape.Integer);
+        take.ParametersList.Add(new Parameter("item", shape.Integer, new ParameterModifier(true, true, OwnershipKind.Unrestricted, ByRefDirection.In)));
+        return (take, DeclarationFragments.Parameter(take, owner.Scope, "U"));
+    }
+
+    private InvocationExpression Infer(ClassType owner, Method method, params Expression[] arguments)
+    {
+        var closing = TypeSubstitution.ForParameters(method.TypeParametersList, [UnknownType.Instance]);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("known", owner), method.Name, shape.Integer, [UnknownType.Instance]);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null)));
+    }
+
     private ConstructedType View()
     {
         return new ConstructedType(box, [UnknownType.Instance]);
@@ -172,12 +213,12 @@ public sealed class UnknownReadonlyLocationTests
         return BodyEmitter.Render(expression, new DiagnosticBag());
     }
 
-    private string Emit()
+    private string Emit(ClassType? type = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         var emitted = false;
-        UnknownLocationRelays.Emit(box, writer, diagnostics, ref emitted);
+        UnknownLocationRelays.Emit(type ?? box, writer, diagnostics, ref emitted);
         Assert.Empty(diagnostics.ToImmutableArray());
         return writer.ToString().Trim();
     }

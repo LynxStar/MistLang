@@ -144,7 +144,7 @@ public sealed class DuplicateNameTests
         var repeats = DuplicateNames.InParameters([first, Declared("N", 15), second, Declared("m", 25), third, new Parameter("m", fragment.Built.Type("Int32"))]);
 
         Assert.Equal(
-            [("n", second.DeclarationNode!, (SyntaxNode?)first.DeclarationNode), ("n", third.DeclarationNode!, first.DeclarationNode)],
+            [("n", second.DeclarationNode!, first.DeclarationNode), ("n", third.DeclarationNode!, first.DeclarationNode)],
             repeats.Select(repeat => (repeat.Name, repeat.Later, repeat.Earlier)));
     }
 

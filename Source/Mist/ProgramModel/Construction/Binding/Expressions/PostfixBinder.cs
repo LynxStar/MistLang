@@ -541,9 +541,9 @@ internal static partial class PostfixBinder
         if(found is TypeResult { Type: DeclaredType nested } typeResult)
         {
             context.ProgramModel.TypeNamings.Record(nested, ctx.Scope, node);
-            var carried = receiver is TypeReferenceExpression { ReferencedType: ConstructedType instantiation }
+            var carried = receiver is TypeReferenceExpression
                 ? TypeSubstitution
-                    .ForPath(instantiation, typeResult.BaseConstructions, context.ProgramModel.TypeInterner)
+                    .ForPath(constructed, typeResult.BaseConstructions, context.ProgramModel.TypeInterner)
                     .Apply(nested, context.ProgramModel.TypeInterner)
                 : nested;
 

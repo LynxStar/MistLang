@@ -201,10 +201,12 @@ internal static class UnknownClosingRelays
         var leading = construction is null ? UnknownLocationRelays.StatedParameters(stated ?? []) : $"{ConstructionLowering.Runtime()}.Call {construction}";
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: leading, trackConstruction: construction is not null, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
+        var bindsHere = BodyEmitter.BindsAtCompileTime(method.ParametersList, method);
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
         {
             var spelled = lent.TryGetValue(parameter, out var entered) ? Lend(entered, method)
-                : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null;
+                : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}"
+                : bindsHere && DynamicOperands.Spells(parameter.Type) ? DynamicOperands.Forwarded(parameter, method) : null;
             return construction is not null && ConstructionLowering.RefParameter(parameter) is { } state
                 ? $"{spelled ?? MethodEmitter.ForwardArgument(method, parameter, null, method.ParametersList.IndexOf(parameter))}, ref {state}" : spelled;
         });

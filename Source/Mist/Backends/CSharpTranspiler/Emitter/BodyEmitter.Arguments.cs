@@ -47,7 +47,8 @@ internal static partial class BodyEmitter
             : relay?.Exact.Contains(gathering) == true ? $"{TypeNameEmitter.Emit(gathers)}[]"
             : packs ? TypeNameEmitter.Emit(CollectionType(parameters!, parameterTypes)) : null;
         var count = flattened is null ? arguments.Count : parameters!.Count;
-        var bindsLate = LendsReadonly(parameters) && receiver is not null && DynamicOperands.Is(receiver);
+        var received = receiver is not null && DynamicOperands.Is(receiver);
+        var bindsLate = LendsReadonly(parameters) && (received || relay?.Stated is not null);
         var casts = initializes || (!bindsLate && BindsAtCompileTime(parameters, callee));
         var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;

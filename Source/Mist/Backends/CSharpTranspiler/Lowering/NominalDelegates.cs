@@ -31,7 +31,9 @@ internal static class NominalDelegates
             return group.Type;
         }
 
-        return new FunctionType([.. group.Method.ParametersList.Select(parameter => parameter.Type)], group.Method.ReturnType);
+        var named = group.Receiver?.Type is ConstructedType receiver && ReferenceEquals(receiver.Definition, group.Method.DeclaringType) ? receiver : null;
+        var closing = TypeSubstitution.ForReceiver(named).Extend(TypeSubstitution.ForMethod(group.Method, group.TypeArguments));
+        return new FunctionType([.. group.Method.ParametersList.Select(parameter => closing.Apply(parameter.Type, interner: null))], closing.Apply(group.Method.ReturnType, interner: null));
     }
 
     private static bool Refuses(Expression argument, IMistType closed)

@@ -56,6 +56,8 @@ public sealed partial class ConvertedViewCopyTests
     [InlineData("group through a view", true)]
     [InlineData("group taking it", false)]
     [InlineData("group answering a parameter", false)]
+    [InlineData("group answering a parameter closed with the view", true)]
+    [InlineData("group answering its own parameter closed with the view", true)]
     [InlineData("function answering a fixed view", false)]
     [InlineData("group answering a fixed view", false)]
     [InlineData("function that is void", false)]
@@ -688,14 +690,23 @@ public sealed partial class ConvertedViewCopyTests
         }
 
         var tool = Generic("Tool<>");
-        var own = handed is "group through a view" or "group answering a parameter" ? tool.TypeParametersList[0] : type.ReturnType;
+        var answering = new TypeParameter("U", 0, new Scope(null), null!);
+        var own = handed == "group answering its own parameter closed with the view" ? answering
+            : handed == "group through a view" || handed.StartsWith("group answering a parameter", StringComparison.Ordinal) ? tool.TypeParametersList[0] : type.ReturnType;
         var method = new Method("Make", own, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))],
             new MemberModifiers { IsStatic = handed != "group through a view" })
         {
             DeclaringType = tool,
         };
+        if(own == answering)
+        {
+            method.TypeParametersList.Add(answering);
+        }
+
+        Expression? receiver = handed == "group through a view" ? HandBuiltRefinements.Local(slots.Closed(tool, view), "t")
+            : handed == "group answering a parameter closed with the view" ? new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(tool, view)) : null;
         return handed.StartsWith("function", StringComparison.Ordinal) ? HandBuiltRefinements.Local(type, "f")
-            : new FunctionReferenceExpression(HandBuiltModel.Node(), handed == "group through a view" ? HandBuiltRefinements.Local(slots.Closed(tool, view), "t") : null, method, type);
+            : new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, type) { TypeArguments = own == answering ? [view] : [] };
     }
 
     private static LambdaExpression Lambda(Expression? result, Expression? returned)

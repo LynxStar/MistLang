@@ -7,10 +7,11 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// C# refuses <c>in</c> on a call it binds at run time. Through a receiver spelled <c>dynamic</c> the location is passed as
-/// <c>ref</c>, which the runtime binder matches with a readonly reference of the same type; where only an argument is
-/// <c>dynamic</c>, that argument is cast to its parameter's type, so C# binds the call itself. An async method takes the
-/// location as a cell, which the runtime binder passes as it does any object.
+/// C# refuses <c>in</c> on a call it binds at run time. Through a receiver spelled <c>dynamic</c>, and to a relay whose type
+/// arguments the runtime binder reads from an argument, the location is passed as <c>ref</c>, which the runtime binder
+/// matches with a readonly reference of the same type; where only an argument is <c>dynamic</c>, that argument is cast to its
+/// parameter's type, so C# binds the call itself. An async method takes the location as a cell, which the runtime binder
+/// passes as it does any object.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -19,7 +20,7 @@ internal static partial class BodyEmitter
         return parameters?.Any(BorrowedCarrier.IsReadonly) == true;
     }
 
-    private static bool BindsAtCompileTime(IReadOnlyList<Parameter>? parameters, Method? callee)
+    internal static bool BindsAtCompileTime(IReadOnlyList<Parameter>? parameters, Method? callee)
     {
         return parameters?.Any(parameter => BorrowedCarrier.IsReadonly(parameter) && !AsyncLentLocations.TakesCell(callee, parameter)) == true;
     }

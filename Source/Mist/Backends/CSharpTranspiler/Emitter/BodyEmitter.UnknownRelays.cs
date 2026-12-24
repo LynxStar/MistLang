@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -23,7 +24,14 @@ internal static partial class BodyEmitter
 
         if(invocation.Receiver is not MemberAccessExpression callee)
         {
-            EmitMethodReference((MethodReferenceExpression)invocation.Receiver, writer, relay.Name);
+            var reference = (MethodReferenceExpression)invocation.Receiver;
+            if(relay.Method.DeclaringType is AbstractType)
+            {
+                writer.Append($"{HandedReceiver(reference, ReceiverSpelling.This)}.{relay.Name}");
+                return relay;
+            }
+
+            EmitMethodReference(reference, writer, relay.Name);
             return relay;
         }
 

@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -12,7 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// is (<see cref="EnteringBase"/>). The whole pattern is emitted against that closing, and so is every conjunct after
 /// it, since the frontend narrows a conjunction's later operands. A test of that closing itself that binds and checks
 /// nothing needs no copy, except in a switch arm (<see cref="ArmHead"/>), where C# would read the bare <c>{ }</c> as
-/// matching every struct value and refuse each arm after it as unreachable.
+/// matching every struct value and refuse each arm after it as unreachable. Tested apart, no such arm tells C# the switch is
+/// exhaustive, and C# throws an unmatched value by boxing it, which a ref struct cannot be, so there the switch throws itself.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -37,6 +40,12 @@ internal static partial class BodyEmitter
         {
             armHead = previous;
         }
+    }
+
+    private static bool LeavesRefStructUnmatched(SwitchExpression choice)
+    {
+        return RefStructs.Is(choice.Scrutinee.Type)
+            && choice.Arms.Any(arm => Tests(arm.Pattern).Any(test => AncestorPatterns.Tested(test, choice.Scrutinee.Type) is not null));
     }
 
     internal static bool TestsAncestor(Pattern pattern)

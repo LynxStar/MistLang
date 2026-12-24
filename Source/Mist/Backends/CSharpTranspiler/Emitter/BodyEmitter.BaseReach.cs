@@ -532,6 +532,12 @@ internal static partial class BodyEmitter
             return SlotBases.Entering(converted);
         }
 
+        if(slot is not null && Unaliased(TypeNameEmitter.Closed(slot)) is ConstructedType { Definition: StructType definition } view && DynamicOperands.Spells(view)
+            && SlotBases.Inherited(from, definition) is { } ancestor)
+        {
+            return ($"(({TypeNameEmitter.EmitNamed(ancestor)})(", "))");
+        }
+
         if(ClrEnumNumber.Cast(from, slot) is { } number)
         {
             return ($"(({number})", ")");
@@ -546,7 +552,9 @@ internal static partial class BodyEmitter
 
         if(from is not null && UnionEntry.Arm(from, slot) is { } arm)
         {
-            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})") : null;
+            return EnteringBase(from, arm.Constituent) is var (opening, closing) ? ($"{arm.Entry}({opening}", $"{closing})")
+                : UnionEntry.CopiesBase(from, arm.Constituent) ? ($"{arm.Entry}(({TypeNameEmitter.Emit(arm.Constituent)})", ")")
+                : null;
         }
 
         return BaseEntering(from, slot) is { } entering ? ($"(({entering})(object)", ")") : UnionCarriers.Entering(from, slot);

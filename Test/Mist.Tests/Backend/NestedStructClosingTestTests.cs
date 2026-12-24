@@ -1,7 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -126,8 +128,23 @@ public sealed class NestedStructClosingTestTests
         Assert.Matches(asks + @"\{ \} t", Emit(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), UnknownType.Instance));
         Assert.Matches(asks + @"\{ \} __as\d+", PropertyPatternEmissionTests.Emit(new AsExpression(
             HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), open, AsConversionKind.Narrowing, null, open)));
-        Assert.DoesNotContain("UnknownClosing", Emit(Elements(new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int])), UnknownType.Instance), StringComparison.Ordinal);
         Assert.DoesNotContain("UnknownClosing", Emit(Elements(open), open), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATupleHoldingAStructClosedWithALiteralAsksTheObjectForItsOwnTypeAndComparesTheSlot(bool isNested)
+    {
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var pair = new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.(Outer\.)?Ring<MistǀUnknownClosing\.AnyIntegral>, .* : null\) is ";
+
+        Assert.Matches(asks + @"\(.*\{ __N: 3 \}", Emit(Elements(pair), UnknownType.Instance));
+        Assert.Matches((isNested ? asks + @"\{ \} t && t is " : @"^\(x is System\.ValueTuple<Probe\.Ring<Anchor_Integral_Min_Max>, int> ") + @"\{ Item1: \{ __N: 3 \} \}", Emit(new TypeTestPattern(HandBuiltModel.Node(), pair, new LocalVariable("t", pair)), UnknownType.Instance));
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(pair), pair), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -227,6 +244,66 @@ public sealed class NestedStructClosingTestTests
 
         Assert.Equal(expected, SlotAnchors.ViewDeclared(ring));
         Assert.Equal($"Probe.{(isNested ? "Outer." : "")}{expected}", TypeNameEmitter.EmitView(closing));
+    }
+
+    [Fact]
+    public void AStructNestedInARoutedGenericIsTestedThroughAnInterfaceThatAlsoCarriesTheEnclosingSlot()
+    {
+        var outer = HandBuiltSlots.Generic(HandBuiltModel.Class("Outer<>"), "M", slots.Int);
+        var ring = Ring(new Scope(null), outer);
+        using var routes = SlotRoutes.Enter([.. outer.TypeParametersList, .. ring.TypeParametersList]);
+        using var anchors = SlotAnchors.Enter([]);
+        var view = new CSharpWriter();
+        var members = new CSharpWriter();
+
+        ValueRouteEmitter.EmitView(ring, "public ", view);
+        _ = ValueRouteEmitter.EmitMembers(ring, [], [], members, new DiagnosticBag());
+
+        Assert.Contains("int __M { get; }", view.ToString(), StringComparison.Ordinal);
+        Assert.Contains("readonly int Ringǀ.__M => __M;", members.ToString(), StringComparison.Ordinal);
+        Assert.Matches(@"^\(x is Probe\.Outer\.Ringǀ \{ __N: 3 \} (__e\d+) && \(\1\.ǀAs<Const_3>\(\) is var (__e\d+)\) && \2\.__M == __M\)$", Asked(ring, slots.Literal(3), null));
+    }
+
+    [Fact]
+    public void AVariadicStructNestedInAClassIsTestedThroughTheInterfaceOfItsWidth()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        using var routes = SlotRoutes.Enter([.. ring.TypeParametersList]);
+        using var anchors = SlotAnchors.Enter([]);
+        ring.TypeParametersList.Add(new TypeParameter("TArgs", 1, ring.Scope, ring) { PackKind = TypePackKind.Unbracketed });
+        var closing = slots.Closed(ring, slots.Literal(3), new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([slots.Int, slots.Refinements.String])));
+
+        Assert.Equal("x is Probe.Outer.Ring_2ǀ<int, string> { __N: 3 }", Emit(new TypeTestPattern(HandBuiltModel.Node(), closing, null), UnknownType.Instance));
+    }
+
+    [Fact]
+    public void TheInterfaceIsNamedInTheClosingThatHoldsTheStruct()
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        var ring = Ring(new Scope(null), outer);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("Probe.Outer<int>.Ringǀ", TypeNameEmitter.EmitView(new ConstructedType(ring, [slots.Literal(3)], slots.Closed(outer, slots.Int))));
+    }
+
+    [Fact]
+    public void ACopyOfTheEnclosingGenericDeclaresTheInterfaceOfAStructNestedInIt()
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        var ring = Ring(new Scope(null), outer);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        using(TypeEmitter.Specializing(slots.Closed(outer, slots.Int)))
+        {
+            Assert.True(SlotAnchors.DeclaresView(ring));
+        }
+
+        using var unrelated = TypeEmitter.Specializing(slots.Closed(Ring(new Scope(null), null), slots.Literal(3)));
+        Assert.False(SlotAnchors.DeclaresView(ring));
     }
 
     private StructType Ring(Scope scope, MistType? outer)

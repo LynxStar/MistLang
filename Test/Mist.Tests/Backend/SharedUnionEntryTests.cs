@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -164,6 +165,28 @@ public sealed class SharedUnionEntryTests
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);
 
         Assert.Equal("_value is Probe.Ring matched ? matched : null", UnionCarrierEmitter.NarrowingValue(union, five, 1));
+    }
+
+    [Theory]
+    [InlineData(false, false, "_value is Probe.Ring matched")]
+    [InlineData(false, true, "_value is Probe.Ring { __N: 5 } matched")]
+    [InlineData(true, false, "_value is System.ValueTuple<Probe.Ring, int[]> { Item2: { Length: 2 } } matched")]
+    [InlineData(true, true, "_value is System.ValueTuple<Probe.Ring, int[]> { Item1: { __N: 5 }, Item2: { Length: 2 } } matched")]
+    public void ACarrierOfSeveralUnionsChecksOnlyTheSlotsTheyAgreeOn(bool inTuple, bool agree, string tested)
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var others = agree ? five : slots.Closed(ring, UnknownType.Instance);
+        var pair = slots.ArrayOf(slots.Literal(2));
+        UnionType held(IMistType closing)
+        {
+            return new UnionType([inTuple ? new TupleType([closing, pair]) : closing, slots.Refinements.String]);
+        }
+
+        using var carriers = UnionCarriers.Enter([held(others), held(five)]);
+        var writer = new CSharpWriter();
+        UnionCarriers.EmitGlobal(writer);
+
+        Assert.Contains(tested, writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -56,6 +56,7 @@ internal static class OperatorMethods
         return signature is not null
             && (distinct
                 || IsCopied(declaring)
+                || CoincidesInACopy(op, declaring)
                 || IsConfined(op)
                 || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring) || ViewConversions.IsMethod(cast)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
@@ -72,6 +73,35 @@ internal static class OperatorMethods
     private static bool IsCopied(MemberType declaring)
     {
         return UnionSpecialization.Specializes(declaring) && declaring.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter));
+    }
+
+    private static bool CoincidesInACopy(Method op, MemberType declaring)
+    {
+        var declared = op is CastOperator cast ? Declared(cast) : op;
+
+        return declaring is ConcreteType owner && UnionSpecialization.CoincidesInACopy(declared, copy => Coincides(declared,
+            Family(owner).FindAll(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0), copy, OperatorSignature));
+    }
+
+    private static bool Coincides(Method declared, List<Method> rivals, TypeSubstitution copy, Func<Method, string> signature)
+    {
+        // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
+        using var unannotated = TypeNameEmitter.Oblivious();
+        using var closed = TypeNameEmitter.Substituting(copy);
+        var own = signature(declared);
+
+        return rivals.Exists(other => signature(other) == own);
+    }
+
+    private static List<Method> Family(ConcreteType declaring)
+    {
+        return [.. declaring.OperatorsList, .. declaring.CastOperatorsList];
+    }
+
+    private static string OperatorSignature(Method op)
+    {
+        var (name, target) = op is CastOperator cast ? ("conversion", TypeNameEmitter.Emit(cast.TargetType)) : (op.Name, "");
+        return $"{name}({string.Join(",", op.ParametersList.Select(OverloadNames.ParameterKey))}){target}";
     }
 
     /// <summary>
@@ -241,19 +271,16 @@ internal static class OperatorMethods
         var name = Name(op);
 
         if(owner is not ConstructedType closing || op.DeclaringType is not ConcreteType declaring
-            || !ReferenceEquals(closing.Definition, declaring) || !IsCopied(declaring))
+            || (UnionSpecialization.Specializes(declaring) && !(ReferenceEquals(closing.Definition, declaring) && IsCopied(declaring)))
+            || UnionSpecialization.ClosingOfCopy(declaring, closing) is not { } copy)
         {
             return name;
         }
 
-        // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
-        using var unannotated = TypeNameEmitter.Oblivious();
-        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
         var declared = op is CastOperator cast ? Declared(cast) : op;
-        var family = declaring.OperatorsList.Concat<Method>(declaring.CastOperatorsList).ToList();
-        var signature = Signature(declared);
+        var family = Family(declaring);
 
-        return family.Exists(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0 && Signature(other) == signature)
+        return Coincides(declared, family.FindAll(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0), copy, Signature)
             ? $"{name}__o{family.IndexOf(declared).ToString(CultureInfo.InvariantCulture)}"
             : name;
     }

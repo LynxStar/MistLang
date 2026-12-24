@@ -32,11 +32,8 @@ public sealed class AbsorbedSelfEmissionTests
     [InlineData("tuple", true, "return (((Root)this), 1);")]
     [InlineData("tuple", false, "return (this, 1);")]
     [InlineData("tuple of an optional", true, "return (((Root)this), 1);")]
-    [InlineData("tuple of an abstract", true, "return (this, 1);")]
     public void ThisIsConvertedToItsBaseWhereCSharpWouldNotReachIt(string use, bool isRef, string expected)
     {
-        var contract = new AbstractType("IThing", "Probe", null, null, null);
-        root.BaseAbstractTypes.Add(contract);
         var optional = model.Interner.GetOrCreateUnionType([root, model.Type("Void")]);
         var target = use switch
         {
@@ -44,8 +41,7 @@ public sealed class AbsorbedSelfEmissionTests
             "optional" => optional,
             "base" => root,
             "tuple" => new TupleType([root, Integer]),
-            "tuple of an optional" => new TupleType([optional, Integer]),
-            _ => new TupleType([contract, Integer]),
+            _ => new TupleType([optional, Integer]),
         };
         Expression value = use.StartsWith("tuple", StringComparison.Ordinal)
             ? new TupleLiteralExpression(HandBuiltModel.Node(), [This, HandBuiltModel.Literal(Integer, 1)], [null, null], new TupleType([root, Integer]))

@@ -5,7 +5,9 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.FrameFragments;
 
@@ -87,6 +89,32 @@ public sealed class FrameStoreScopeTests
         Statement store = Run(Assign(Ref(h), Plus(Ref(h), Make())));
 
         AssertStored(HandBuiltModel.Block(Declare(c, HandBuiltModel.Literal(f.Point)), Declare(h, Built(Ref(c))), nested ? HandBuiltModel.Block(store) : store), nested);
+    }
+
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("abstract", true)]
+    [InlineData("type", true)]
+    [InlineData("literal", true)]
+    public void OnlyASlotReadThroughAClassLentToAnIndexerLastsPastTheBlock(string lent, bool refused)
+    {
+        var (c, h) = (Local("c", f.Point), Local("h", f.Holder));
+        var owner = HandBuiltModel.Class("Owner");
+        MemberType declaring = lent == "abstract" ? new AbstractType("IOwner", "Probe", new Scope(null), null, null) : owner;
+        var slot = new TypeResult(new TypeParameter("N", 0, new Scope(null), declaring) { IsDependent = true, Domain = (MistType)f.Integer });
+        Expression index = lent switch
+        {
+            "literal" => HandBuiltModel.Literal(f.Integer, 5L),
+            "type" => new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), owner), "N", f.Integer, member: slot),
+            _ => new MemberAccessExpression(HandBuiltModel.Node(), Ref(Local("k", declaring)), "N", f.Integer, member: slot),
+        };
+        var view = new IndexExpression(HandBuiltModel.Node(), Ref(h), index, f.Holder)
+        {
+            Indexer = new Indexer(f.Holder, [new Parameter("i", f.Integer, In)], default) { DeclaringType = f.Holder },
+            ParameterType = f.Integer,
+        };
+
+        AssertStored(HandBuiltModel.Block(Declare(c, HandBuiltModel.Literal(f.Point)), Declare(h, Built(Ref(c))), HandBuiltModel.Block(Run(Assign(Ref(h), view)))), refused);
     }
 
     private void AssertStored(Block body, bool refused)

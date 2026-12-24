@@ -109,6 +109,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;
 
+    public Lazy<IReadOnlySet<Expression>> StoredSlots { get; init; } = new(new HashSet<Expression>());
+
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
     public bool Covers(LocalDeclarationStatement declaration)

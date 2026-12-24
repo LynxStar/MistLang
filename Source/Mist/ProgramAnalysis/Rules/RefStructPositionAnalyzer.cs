@@ -30,6 +30,11 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             JudgeSlots(context, type);
         }
 
+        if(context.Program.Types.Any(RefStructMembers.HasBase))
+        {
+            JudgeInherited(context);
+        }
+
         foreach(var closing in context.Model.ConstructorConstraintClosures.Closings)
         {
             if(RefStructs.Is(closing.Argument) && context.IsInSource(closing.Node))
@@ -126,9 +131,53 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
         if(RefStructDefaults.BoxedBy(selected, held, closing) is { } boxed)
         {
-            context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, use.Node, receiver is null ? [] : [receiver],
-                [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
-                DiagnosticSnapshot.Type(held!), DiagnosticSnapshot.Type(boxed.Target));
+            ReportBoxed(context, use.Node, receiver, held!, boxed);
+        }
+    }
+
+    private static void ReportBoxed(AnalysisContext context, SyntaxNode at, Expression? receiver, IMistType held, RefStructDefaults.Use boxed)
+    {
+        context.ReportRelated(ProgramAnalysisDiagnostics.RefStructBoxed, at, receiver is null ? [] : [receiver],
+            [new RelatedLocation(RelatedRole.Instantiation, DiagnosticHelper.ResolveLocation(boxed.Self.Node).Location)],
+            DiagnosticSnapshot.Type(held), DiagnosticSnapshot.Type(boxed.Target));
+    }
+
+    private static void JudgeInherited(AnalysisContext context)
+    {
+        foreach(var type in context.Types.OfType<StructType>().Where(RefStructMembers.HasBase))
+        {
+            var unnamed = ConformanceAnalyzer.ReceiverChain(type).SelectMany(link => link.Type.MethodsList)
+                .Where(method => method is { Name: "Drop" or "Clone", ParametersList.Count: 0 }).Select(method => RefStructMembers.Boxed(type, method));
+            foreach(var boxed in unnamed.Append(type.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic) ? null : RefStructMembers.Chained(type, type)))
+            {
+                if(boxed is not null && type.DeclarationNode is { } at)
+                {
+                    ReportBoxed(context, at, null, type, boxed);
+                }
+            }
+
+            foreach(var constructor in type.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic))
+            {
+                if(RefStructMembers.Chained(type, constructor) is { } boxed && (constructor.DeclarationNode ?? type.DeclarationNode) is { } at)
+                {
+                    ReportBoxed(context, at, null, type, boxed);
+                }
+            }
+        }
+
+        foreach(var use in RefStructMembers.Uses(context.Nodes))
+        {
+            var held = use.On ?? (use.Receiver is null or ThisExpression ? context.OwnerOf(use.Node) ?? use.Receiver?.Type : use.Receiver.Type);
+            if(held is null || !RefStructMembers.HasBase(held)
+                || (use.Node is InvocationExpression call && RefStructDefaults.BoxedBy(call.Method, held, call.DefaultClosing) is not null))
+            {
+                continue;
+            }
+
+            if((RefStructMembers.Boxed(held, use.Member, use.Accessor) ?? RefStructMembers.Answered(held, use)) is { } boxed)
+            {
+                ReportBoxed(context, use.At, use.Receiver, held, boxed);
+            }
         }
     }
 

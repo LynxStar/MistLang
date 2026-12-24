@@ -33,10 +33,10 @@ internal static class RefStructDefaults
 
     public static Use? Boxed(IMistType receiver, IMistType closing, Method slot)
     {
-        return Boxed(receiver, closing, slot, []);
+        return Boxed(receiver, closing, slot, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static Use? Boxed(IMistType receiver, IMistType closing, Method slot, HashSet<Method> visited)
+    private static Use? Boxed(IMistType receiver, IMistType closing, Method slot, HashSet<object> visited)
     {
         if(slot.Body is not { } body || !visited.Add(slot))
         {
@@ -55,10 +55,11 @@ internal static class RefStructDefaults
         }
 
         return boxed is not null ? new Use(boxed, closing)
-            : nodes.OfType<InvocationExpression>().Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null);
+            : nodes.OfType<InvocationExpression>().Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null)
+                ?? RefStructMembers.Answering(receiver, nodes, visited);
     }
 
-    private static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<Method> visited)
+    internal static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<object> visited)
     {
         if(Operands.ReceiverOf(call) is not (null or ThisExpression) || QualifiedAnswers.SlotOwner(call.Method) is not { } owner)
         {
@@ -87,7 +88,7 @@ internal static class RefStructDefaults
     /// Whether a call bound to an extension runs a member the ref struct has. An extension with the shape of the object's
     /// <c>GetHashCode</c> or <c>Equals</c> is called on the instance, where a member of any accessibility comes first.
     /// </summary>
-    private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<Method> visited)
+    private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<object> visited)
     {
         if(node is not InvocationExpression { Method: { Modifiers.IsStatic: false } extension } call
             || (extension.Name, extension.ParametersList.Count) is not (("GetHashCode", 0) or ("Equals", 1)))

@@ -70,6 +70,8 @@ if(mine is Permission.Read and not Permission.Delete)
 - "packed(x) could still be useful but only for things that aren't likely to have an existing backing type."
 - "packed enum should be allowed to get arbitrarily large. packed(8096) should be allowed."
 - A pattern may say `== m` for an exact match.
+- An `_` arm that can never be hit is allowed, "because it's precoding in the catch all if something" expands in the
+  future.
 
 ### Details this draft fills in
 
@@ -84,12 +86,6 @@ None of these is a ruling. Each can change.
 5. A `switch` that has an arm for each flag and one for nothing on needs no `_` (Requirement 9.6).
 6. A packed enum with neither a backing type nor a length does not convert to a number at all (Requirement 11.6).
    On an enum, a length of 1, 2, 4 or 8 bytes is an error that names the backing type to use (Requirement 11.5).
-
-### Waiting for the owner
-
-1. **An `_` arm after every case.** `true`, `false` and `_` over a `bool` is an error today, because the `_` can never
-   run. The same `_` is accepted after every member of an enum, and after `int` and `string` over an `int | string`.
-   Requirement 9.6 follows what enums do today.
 
 ## Glossary
 
@@ -383,8 +379,7 @@ string text = mine switch
    `Permission.Read` can never run. A pattern that no value matches, such as `Permission.All and not Permission.Read`,
    SHALL be the error of that Requirement too.
 6. A `switch` over a Packed_Enum SHALL be complete when it has an arm without a guard for each single flag and one for
-   nothing on, or an arm for everything else, and in no other case. An `_` arm after all the others SHALL be
-   accepted, as it is after every member of an ordinary enum today.
+   nothing on, or an arm for everything else, and in no other case.
 7. `== m` SHALL be a pattern, wherever `< 8` can be one in an `is` or an arm. It SHALL match exactly when the value
    `== m`, with no other flag on, and SHALL combine with `and`, `or` and `not`. Over any other type it SHALL match what
    the constant alone matches. So an arm `== Permission.Read` MAY stand before an arm `Permission.Read` and can never
@@ -592,6 +587,7 @@ reported when the program is compiled.
 |---|---|
 | flags-enums | replaced by this document |
 | pattern-matching | `== m` is a pattern, as Requirement 9.7 says |
+| switch-expressions 7 | an `_` or `var` arm is accepted after arms that already cover every value, for every type. Today it is an error over a `bool` and accepted elsewhere. An arm after an `_` stays an error |
 | stampability, Non-Goals and 2.6 | enums, refinements and newtypes are admitted as Requirement 2.4 says |
 | enums 9 | an enum can no longer be a class in C#: a stampable type is stored in place |
 | enums 15.9 | its example of the bracket form |

@@ -82,15 +82,21 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private readonly HashSet<TypeParameter> lent;
 
-    private readonly bool readsZeroed;
+    private bool readsZeroed;
+
+    private bool readsHidden;
+
+    private IReadOnlyList<(TypeParameter Taken, TypeParameter Stored)> viewed = [];
 
     private readonly Lazy<ILookup<string, UnionType>> filling;
 
+    private readonly Lazy<ILookup<string, UnionType>> hidden;
     private readonly Dictionary<TypeParameter, IReadOnlyList<ConstructorFactoryWitness>> slotFactories = new(ReferenceEqualityComparer.Instance);
 
     private ClosingWitnesses(
         HashSet<TypeParameter> witnessed, HashSet<TypeParameter> factored, HashSet<TypeParameter> sized, HashSet<TypeParameter> plain,
-        HashSet<TypeParameter> plainlyFactored, HashSet<TypeParameter> forwarded, HashSet<IMistType> passedToCopies, Func<IEnumerable<IMistType>> arguments, HashSet<TypeParameter> lent)
+        HashSet<TypeParameter> plainlyFactored, HashSet<TypeParameter> forwarded, HashSet<IMistType> passedToCopies,
+        Func<IEnumerable<IMistType>> arguments, Func<IEnumerable<IMistType>> hiddenArguments, HashSet<TypeParameter> lent)
     {
         this.lent = lent;
         this.passedToCopies = passedToCopies;
@@ -101,9 +107,15 @@ internal sealed partial class ClosingWitnesses : IDisposable
         this.plainlyFactored = plainlyFactored;
         this.forwarded = forwarded;
         readsZeroed = witnessed.Any(parameter => !plain.Contains(parameter) && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && HoldsStruct(owner));
-        filling = new Lazy<ILookup<string, UnionType>>(() => arguments().Select(UnknownUnions.Carrier).OfType<UnionType>()
+        filling = new Lazy<ILookup<string, UnionType>>(() => ByCarrier(arguments()));
+        hidden = new Lazy<ILookup<string, UnionType>>(() => ByCarrier(arguments().Concat(hiddenArguments())));
+    }
+
+    private static ILookup<string, UnionType> ByCarrier(IEnumerable<IMistType> arguments)
+    {
+        return arguments.Select(UnknownUnions.Carrier).OfType<UnionType>()
             .Distinct<UnionType>(ReferenceEqualityComparer.Instance).Where(union => TypeParameterReach.Collect(union).Count == 0)
-            .ToLookup(UnionCarrierNames.CarrierName, StringComparer.Ordinal));
+            .ToLookup(UnionCarrierNames.CarrierName, StringComparer.Ordinal);
     }
 
     internal static bool HoldsStruct(MemberType type)
@@ -121,7 +133,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType).ToList();
         var lent = EnclosingWitnesses.Lent(sensitivity, closings, answers, stackAllocated);
-        var valued = Decide(sensitivity, closings, answers, lent: lent);
+        var viewed = UnknownLocationRelays.Forwarded(model.TypeInterner.ConstructedTypes.Any(UnknownViewPlaces.HoldsUnknown) ? nodes : []).Distinct().ToList();
+        var valued = Decide(sensitivity, closings, answers, viewed: viewed, lent: lent);
         var fills = SlotConstructorClosures.Constructed(model).ToList();
         var unanswered = new HashSet<TypeParameter>((constructors?.Unanswered() ?? []).Concat(fills.Where(fill => ConstraintClosureRegistry.Parameterized(fill.Slot)
             .Exists(signature => AppliedSlotConstraints.ReachesSeveral(fill.Filler, signature, fill.Close))).Select(fill => fill.Slot)), ReferenceEqualityComparer.Instance);
@@ -136,19 +149,26 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
         if(sized.Count == 0 && placed.Count == 0)
         {
-            return Enter(valued, built, arguments: arguments, forwardedParameters: forwarded, passedToCopies: passed, unansweredParameters: unanswered, lent: lent);
+            return Enter(valued, built, arguments: () => filling(IsWitnessed), forwardedParameters: forwarded, passedToCopies: passed, viewed: viewed, hiddenArguments: () => filling(isHidden),
+                unansweredParameters: unanswered, lent: lent);
         }
 
-        IEnumerable<IMistType> arguments()
+        IEnumerable<IMistType> filling(Func<TypeParameter, bool> isAsked)
         {
             return SlotSensitivity.Closings(model, roots).SelectMany(fill => fill.Definition.TypeParametersList.Zip(fill.Arguments))
-                .Where(fill => IsWitnessed(fill.First)).Select(fill => fill.Second);
+                .Where(fill => isAsked(fill.First)).Select(fill => fill.Second);
         }
 
-        var witnessed = Decide(sensitivity, closings, answers, sized, lent);
+        bool isHidden(TypeParameter parameter)
+        {
+            return viewed.Exists(each => ReferenceEquals(each.Stored, parameter) && IsWitnessed(each.Taken));
+        }
+
+        var witnessed = Decide(sensitivity, closings, answers, sized, viewed, lent);
         witnessed.UnionWith(placed);
         var factored = Factored(closings, answers, witnessed, confined, fills);
-        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments, forwarded, passed, unanswered, lent, placed);
+        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)),
+            () => filling(IsWitnessed), forwarded, passed, viewed, () => filling(isHidden), unanswered, lent, placed);
     }
 
     public static IDisposable Enter(
@@ -156,6 +176,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         IEnumerable<TypeParameter>? sizedParameters = null, IEnumerable<TypeParameter>? plainParameters = null,
         IEnumerable<TypeParameter>? plainlyFactoredParameters = null, Func<IEnumerable<IMistType>>? arguments = null,
         IEnumerable<TypeParameter>? forwardedParameters = null, IEnumerable<IMistType>? passedToCopies = null,
+        IReadOnlyList<(TypeParameter Taken, TypeParameter Stored)>? viewed = null, Func<IEnumerable<IMistType>>? hiddenArguments = null,
         IEnumerable<TypeParameter>? unansweredParameters = null, IEnumerable<TypeParameter>? lent = null, IEnumerable<TypeParameter>? placedParameters = null)
     {
         current = new ClosingWitnesses(
@@ -165,9 +186,10 @@ internal sealed partial class ClosingWitnesses : IDisposable
             new HashSet<TypeParameter>(plainParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(forwardedParameters ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []),
+            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []), hiddenArguments ?? (() => []),
             new HashSet<TypeParameter>(lent ?? [], ReferenceEqualityComparer.Instance))
         {
+            viewed = viewed ?? [],
             unanswered = new HashSet<TypeParameter>(unansweredParameters ?? [], ReferenceEqualityComparer.Instance),
             placed = new HashSet<TypeParameter>(placedParameters ?? [], ReferenceEqualityComparer.Instance),
         };
@@ -201,6 +223,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
         IEnumerable<TypeParameter>? sizedParameters = null,
+        IReadOnlyList<(TypeParameter Taken, TypeParameter Stored)>? viewed = null,
         IReadOnlySet<TypeParameter>? lent = null)
     {
         var needing = Needing(sensitivity);
@@ -215,6 +238,9 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var found = new HashSet<TypeParameter>(sizedParameters ?? [], ReferenceEqualityComparer.Instance);
         var fills = closings.Where(fill => !SlotSensitivity.IsClrGeneric(fill.Definition)).ToList();
         var linked = answers.ToList();
+        var viewing = (viewed ?? []).Select(each => (each.Taken, Filling: closings.SelectMany(fill => fill.Definition.TypeParametersList.Zip(fill.Arguments))
+            .Where(fill => ReferenceEquals(fill.First, each.Stored)).Select(fill => fill.Second).ToList())).ToList();
+        needing.UnionWith(Forwarding(viewed?.Where(each => needing.Contains(each.Taken)).Select(each => each.Stored) ?? [], fills, linked));
         var changed = true;
 
         while(changed)
@@ -237,6 +263,12 @@ internal sealed partial class ClosingWitnesses : IDisposable
                 }
             }
 
+            foreach(var (taken, _) in viewing.Where(each => !found.Contains(each.Taken) && needing.Contains(each.Taken) && !Specialized(each.Taken)
+                && each.Filling.Any(argument => Carries(argument, found))))
+            {
+                changed |= found.Add(taken);
+            }
+
             foreach(var (slot, answer) in linked)
             {
                 for(var i = 0; i < slot.TypeParametersList.Count && i < answer.TypeParametersList.Count; i++)
@@ -250,6 +282,26 @@ internal sealed partial class ClosingWitnesses : IDisposable
         }
 
         return found;
+    }
+
+    private static HashSet<TypeParameter> Forwarding(
+        IEnumerable<TypeParameter> stored, List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills, List<(Method Slot, Method Answer)> answers)
+    {
+        var forwarding = new HashSet<TypeParameter>(stored, ReferenceEqualityComparer.Instance);
+        var pending = new Queue<TypeParameter>(forwarding);
+
+        while(pending.TryDequeue(out var filled))
+        {
+            var reaching = fills.SelectMany(fill => fill.Definition.TypeParametersList.Zip(fill.Arguments)).Where(fill => ReferenceEquals(fill.First, filled))
+                .SelectMany(fill => SlotSensitivity.Parameters(fill.Second))
+                .Concat(answers.SelectMany(link => link.Answer.TypeParametersList.Zip(link.Slot.TypeParametersList)).Where(link => ReferenceEquals(link.First, filled)).Select(link => link.Second));
+            foreach(var parameter in reaching.Where(forwarding.Add).ToList())
+            {
+                pending.Enqueue(parameter);
+            }
+        }
+
+        return forwarding;
     }
 
     public static HashSet<TypeParameter> Sized(
@@ -559,6 +611,15 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private static bool ReadsZeroed => current?.readsZeroed == true;
 
+    public static IReadOnlyList<(TypeParameter Taken, TypeParameter Stored)> Viewed => current?.viewed ?? [];
+
+    private static bool ReadsHidden => current?.readsHidden == true;
+
+    public static void DescribeHidden()
+    {
+        current!.readsHidden = true;
+    }
+
     public static string? Unwitnessed(TypeParameter parameter, MemberType type)
     {
         return IsPlain(parameter) ? type is ConcreteType ? "Plain" : null
@@ -586,15 +647,33 @@ internal sealed partial class ClosingWitnesses : IDisposable
         return $"[{TypeNames.Attribute(Marker)}({(nested ? "true" : "false")})]";
     }
 
-    public static (string Contract, string Member)? Describe(string carrier)
+    public static (string Contract, IReadOnlyList<string> Members)? Describe(string carrier)
     {
-        if(!ReadsZeroed || current!.filling.Value[carrier].Select(BodyEmitter.ValuelessWitness).Distinct(StringComparer.Ordinal).ToList() is not [{ } witness])
+        var zeroed = ReadsZeroed ? Witness(current!.filling.Value[carrier]) : null;
+        var hidden = ReadsHidden ? Witness(current!.hidden.Value[carrier]) : null;
+        if(zeroed is null && hidden is null)
         {
             return null;
         }
 
         describes = true;
-        return (TypeNames.Of(Describer), $"object {TypeNames.Of(Describer)}.Describe() => {witness};");
+        var members = new List<string>();
+        if(ReadsZeroed)
+        {
+            members.Add($"object {TypeNames.Of(Describer)}.Describe() => {zeroed ?? "null"};");
+        }
+
+        if(ReadsHidden)
+        {
+            members.Add($"object {TypeNames.Of(Describer)}.DescribeHidden() => {hidden ?? "null"};");
+        }
+
+        return (TypeNames.Of(Describer), members);
+    }
+
+    private static string? Witness(IEnumerable<UnionType> unions)
+    {
+        return unions.Select(BodyEmitter.ValuelessWitness).Distinct(StringComparer.Ordinal).ToList() is [{ } witness] ? witness : null;
     }
 
     public static string Field(TypeParameter parameter)

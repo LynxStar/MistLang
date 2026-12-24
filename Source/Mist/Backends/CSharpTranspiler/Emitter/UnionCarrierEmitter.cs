@@ -43,7 +43,10 @@ internal static partial class UnionCarrierEmitter
             if(described is { } answer)
             {
                 writer.WriteBlankLine();
-                writer.WriteLine(answer.Member);
+                foreach(var member in answer.Members)
+                {
+                    writer.WriteLine(member);
+                }
             }
 
             if(union.Constituents.Any(StoredLocations.InCarrier))

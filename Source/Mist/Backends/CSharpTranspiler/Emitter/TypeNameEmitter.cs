@@ -25,6 +25,9 @@ internal static partial class TypeNameEmitter
     private static bool readingBase;
 
     [ThreadStatic]
+    private static bool readingErased;
+
+    [ThreadStatic]
     private static bool unnamed;
 
     [ThreadStatic]
@@ -65,11 +68,26 @@ internal static partial class TypeNameEmitter
     /// Spells types as the nominal base <see cref="SlotBases"/> gives a declaration reads them: a closing the base
     /// answers is the base, and any other closing holding an unknown dependent argument is <c>dynamic</c>.
     /// </summary>
-    public static IDisposable ReadingBase()
+    public static IDisposable ReadingBase(bool erased = false)
     {
-        var outer = readingBase;
-        readingBase = true;
-        return new ReadingBaseScope(outer);
+        var outer = (readingBase, readingErased);
+        (readingBase, readingErased) = (true, erased);
+        return new ReadingBaseScope(outer.readingBase, outer.readingErased);
+    }
+
+    /// <summary>
+    /// A function, an array or a union that holds <c>unknown</c>, or a tuple with one inside: C# converts none of them from the
+    /// one over a type parameter, so a member reached through an erased base answers it whole as <c>dynamic</c>, the object
+    /// itself, as a view no base answers does.
+    /// </summary>
+    internal static bool IsReshaped(IMistType type)
+    {
+        return Closed(type) switch
+        {
+            FunctionType or UnionType => ContainsUnknown(Closed(type)),
+            ITupleType tuple => tuple.ElementTypes.Any(IsReshaped),
+            var closed => Indexability.ArrayElement(closed) is { } element && ContainsUnknown(element),
+        };
     }
 
     public static IDisposable Oblivious()
@@ -173,6 +191,10 @@ internal static partial class TypeNameEmitter
         }
 
         type = closed;
+        if(readingErased && IsReshaped(type))
+        {
+            return Dynamic;
+        }
 
         return type switch
         {
@@ -206,6 +228,12 @@ internal static partial class TypeNameEmitter
     {
         using var nominal = new NominalArgumentsScope(required: true);
         return Emit(type);
+    }
+
+    public static string EmitBase(IMistType type)
+    {
+        using var nominal = new NominalArgumentsScope(required: true);
+        return EmitNamed(type);
     }
 
     public static string EmitAsked(IMistType closing)
@@ -471,11 +499,11 @@ internal static partial class TypeNameEmitter
         }
     }
 
-    private sealed class ReadingBaseScope(bool outer) : IDisposable
+    private sealed class ReadingBaseScope(bool outer, bool erased) : IDisposable
     {
         public void Dispose()
         {
-            readingBase = outer;
+            (readingBase, readingErased) = (outer, erased);
         }
     }
 

@@ -32,7 +32,7 @@ internal static partial class SlotBaseEmitter
         foreach(var aggregate in specializing ? [] : SlotBases.Aggregates(type))
         {
             var slots = SlotBases.Getters(aggregate.Abstract).ToList();
-            var counted = string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
+            var counted = slots.Count == 0 ? "1" : string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
             writer.WriteLine($"int {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Fits}({Parameters(slots)}) => {counted};");
 
             foreach(var slot in slots)
@@ -159,6 +159,11 @@ internal static partial class SlotBaseEmitter
                 using(Reading(type, forward.Path))
                 {
                     writer.WriteLine(Declared(type, forward, diagnostics));
+                    if(Tracked(type, forward) is { } tracked)
+                    {
+                        writer.WriteLine($"internal {string.Join(" ", [TrackedSignature(tracked, SlotBases.Forwarder(type, tracked), diagnostics), .. MethodEmitter.ConstraintLines(tracked)])};");
+                    }
+
                     if(forward is { ReadInPattern: true, Member: Property property }
                         && SlotBases.ConstraintMarker(type, property) is { } propertyMarker)
                     {
@@ -229,6 +234,23 @@ internal static partial class SlotBaseEmitter
                 ? $"(({TypeNameEmitter.Emit(BaseMembers.Carried(type, forward.Member, forward.Path))})this)"
                 : "this");
             writer.WriteLine(Answered(type, forward, implemented, reached, diagnostics));
+            if(Tracked(type, forward) is { } tracked)
+            {
+                string signature;
+
+                using(Reading(type, forward.Path))
+                {
+                    signature = TrackedSignature(tracked, $"{implemented}.{SlotBases.Forwarder(type, tracked)}", diagnostics);
+                }
+
+                var arguments = AbstractDispatch.DefaultArguments(tracked, spell: parameter =>
+                {
+                    var spelled = parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter) ? null : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}";
+                    return ConstructionLowering.RefParameter(parameter) is { } state
+                        ? $"{spelled ?? MethodEmitter.ForwardArgument(tracked, parameter, null, tracked.ParametersList.IndexOf(parameter))}, ref {state}" : spelled;
+                });
+                writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(tracked)}{reached}.{OverloadNames.Spelled(tracked)}{MethodEmitter.ForwardingTypeArguments(tracked)}({ConstructionLowering.CallParameter}{Tail(arguments)});");
+            }
         }
     }
 
@@ -342,13 +364,24 @@ internal static partial class SlotBaseEmitter
         using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
         {
             var carried = TypeNameEmitter.Emit(declared);
-            return carried == read ? "" : $"({carried})";
+            return carried == read ? "" : read == TypeNameEmitter.Dynamic ? $"({carried})(object)" : $"({carried})";
         }
+    }
+
+    private static Method? Tracked(MemberType type, Forwarded forward)
+    {
+        return forward.Member is Method method && SlotBases.ConstraintMarker(type, method) is null
+            && (ConstructionLowering.TracksCall(method) || ConstructionLowering.TracksAbstractDispatch(method)) ? method : null;
+    }
+
+    private static string TrackedSignature(Method method, string name, DiagnosticBag diagnostics)
+    {
+        return MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: $"{ConstructionLowering.Runtime()}.Call {ConstructionLowering.CallParameter}", trackConstruction: true);
     }
 
     private static Reads Reading(MemberType type, IReadOnlyList<ConstructedType>? path)
     {
-        return new Reads(TypeNameEmitter.ReadingBase(), TypeNameEmitter.Substituting(BaseMembers.Unknown(type)), TypeNameEmitter.Substituting(BaseMembers.Inner(type, path)));
+        return new Reads(TypeNameEmitter.ReadingBase(SlotBases.Erases(type)), TypeNameEmitter.Substituting(BaseMembers.Unknown(type)), TypeNameEmitter.Substituting(BaseMembers.Inner(type, path)));
     }
 
     private sealed class Reads(IDisposable reading, IDisposable unknown, IDisposable inner) : IDisposable
@@ -368,7 +401,7 @@ internal static partial class SlotBaseEmitter
 
     private static string Fit(IReadOnlyList<TypeParameter> slots, ConstructedType closing)
     {
-        return $"({Fitting(slots, closing)} ? 1 : 0)";
+        return slots.Count == 0 ? "1" : $"({Fitting(slots, closing)} ? 1 : 0)";
     }
 
     private static string Fitting(IReadOnlyList<TypeParameter> slots, ConstructedType closing)

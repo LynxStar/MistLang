@@ -97,7 +97,7 @@ public sealed partial class ConvertedViewCopyTests
 
     [Theory]
     [InlineData("a copied class", "Probe.Base__Probe_Box_unknown_.Made", "Probe.Base__Probe_Box_unknown_.Made")]
-    [InlineData("a class kept generic", "dynamic.Made", "Probe.Base<dynamic>.Made")]
+    [InlineData("a class kept generic", "Probe.Base<dynamic>.Made", "Probe.Base<dynamic>.Made")]
     public void AnInheritedStaticIsNamedThroughTheCopyItsQualifiedNameReaches(string owner, string bare, string qualified)
     {
         var made = Keep(parent, slots.Int, Static);

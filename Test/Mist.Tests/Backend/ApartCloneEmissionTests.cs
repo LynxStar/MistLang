@@ -143,6 +143,23 @@ public sealed class ApartCloneEmissionTests
         Assert.Contains($"private class {unnamed.Name}", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, false, true)]
+    [InlineData(Accessibility.Protected, false, true)]
+    [InlineData(Accessibility.Private, true, false)]
+    public void ATypeNestedInTheSourceIsGrantedToACloneThatNamesItFromOutside(Accessibility access, bool isWithin, bool granted)
+    {
+        var named = copies.Declare("Named", copies.Outer, access);
+        var unnamed = copies.Declare("Unnamed", copies.Outer, access);
+        var clone = Clone(copies.Outer, isWithin ? copies.Outer : null, enclosing: null);
+        InPlaceUnionCopies.AddField(clone, "held", named, Accessibility.Private);
+
+        using var specialization = UnionSpecialization.Enter(copies.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(named));
+        Assert.False(UnionSpecialization.GrantsAssemblyAccess(unnamed));
+    }
+
     private static FieldReferenceExpression Read(Field field, ConstructedType closing, IMistType type)
     {
         return new FieldReferenceExpression(Node(), field, type)
@@ -162,13 +179,18 @@ public sealed class ApartCloneEmissionTests
 
     private void Declare(ClassType around, ConstructedType closing, params Statement[] body)
     {
-        var kin = copies.Declare("Kin", around, Accessibility.Public);
-        var scope = new CloneScope(around.Scope, kin, around.Scope) { Enclosing = closing };
-        var far = new ClassType("Far", "Probe", scope, around, null) { Assembly = kin.Assembly, Modifiers = kin.Modifiers, CloneSource = kin };
+        var far = Clone(copies.Declare("Kin", around, Accessibility.Public), around, closing);
+        far.MethodsList.Add(new Method("Count", copies.Built.Type("Void"), [], far.Modifiers) { DeclaringType = far, Body = Block(body) });
+    }
+
+    private ClassType Clone(ClassType source, ClassType? around, ConstructedType? enclosing)
+    {
+        var scope = new CloneScope(source.Scope.Parent, source, around?.Scope ?? new Scope(null)) { Enclosing = enclosing };
+        var far = new ClassType("Far", "Probe", scope, around, null) { Assembly = source.Assembly, Modifiers = source.Modifiers, CloneSource = source };
         scope.Clone = far;
-        around.NestedTypes.Add(far);
+        around?.NestedTypes.Add(far);
         _ = copies.Built.Model.RegisterType(far);
-        far.MethodsList.Add(new Method("Count", copies.Built.Type("Void"), [], kin.Modifiers) { DeclaringType = far, Body = Block(body) });
+        return far;
     }
 
     private string Emit(IMistType argument)

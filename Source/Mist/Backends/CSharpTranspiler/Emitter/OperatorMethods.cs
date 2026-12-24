@@ -56,6 +56,7 @@ internal static class OperatorMethods
         return signature is not null
             && (distinct
                 || IsCopied(declaring)
+                || CoincidesInACopy(op, declaring)
                 || IsConfined(op)
                 || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
@@ -71,6 +72,12 @@ internal static class OperatorMethods
     private static bool IsCopied(MemberType declaring)
     {
         return UnionSpecialization.Specializes(declaring) && declaring.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter));
+    }
+
+    private static bool CoincidesInACopy(Method op, MemberType declaring)
+    {
+        return UnionSpecialization.CopiedAround(declaring) is { } copied && !ReferenceEquals(copied, declaring)
+            && UnionSpecialization.InstancesOf(copied).Any(instance => Name(op, instance) != Name(op));
     }
 
     /// <summary>
@@ -240,14 +247,15 @@ internal static class OperatorMethods
         var name = Name(op);
 
         if(owner is not ConstructedType closing || op.DeclaringType is not ConcreteType declaring
-            || !ReferenceEquals(closing.Definition, declaring) || !IsCopied(declaring))
+            || (UnionSpecialization.Specializes(declaring) && !(ReferenceEquals(closing.Definition, declaring) && IsCopied(declaring)))
+            || UnionSpecialization.ClosingOfCopy(declaring, closing) is not { } copy)
         {
             return name;
         }
 
         // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
         using var unannotated = TypeNameEmitter.Oblivious();
-        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
+        using var closed = TypeNameEmitter.Substituting(copy);
         var declared = op is CastOperator cast ? Declared(cast) : op;
         var family = declaring.OperatorsList.Concat<Method>(declaring.CastOperatorsList).ToList();
         var signature = Signature(declared);

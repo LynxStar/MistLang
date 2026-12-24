@@ -106,6 +106,30 @@ public sealed class CopiedOperatorEmissionTests
     }
 
     [Theory]
+    [InlineData("Int32", "__op_Addition__o0(", "__op_Addition__o1(")]
+    [InlineData("String", "__op_Addition(", "__op_Addition(")]
+    public void OnlyOperatorsOfANestedTypeThatCoincideAtAClosing_AreMethodsNamedApartWhereDeclaredAndCalled(string argument, string first, string second)
+    {
+        var (owner, parameter, _) = Copied(isStruct: true);
+        var nested = Nested(owner, "I");
+        var apart = Nested(owner, "J");
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [built.Type(argument)]);
+        var receiver = Assert.IsType<ConstructedType>(TypeSubstitution.ForReceiver(closed).Apply(nested, interner: null));
+        var plain = Addition(nested, built.Type("Int32"));
+        var generic = Addition(nested, parameter);
+        _ = Addition(apart, parameter);
+        var distinct = Addition(apart, built.Type("Int64"));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Contains($"static string {first}", Declared(closed, plain), StringComparison.Ordinal);
+        Assert.Contains($"static string {second}", Declared(closed, generic), StringComparison.Ordinal);
+        Assert.Contains($".{first}value", Added(plain, receiver), StringComparison.Ordinal);
+        Assert.Contains($".{second}value", Added(generic, receiver), StringComparison.Ordinal);
+        Assert.Contains("static string operator +(", Declared(closed, distinct), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ACopyAnswersTheOperatorSlotItListsWithItsOwnMethod(bool isStruct)
@@ -182,9 +206,16 @@ public sealed class CopiedOperatorEmissionTests
         return (owner, parameter, built.Interner.GetOrCreateConstructedType(owner, [built.Type("Int32")]));
     }
 
-    private ConstructedType Self(ConcreteType owner)
+    private static StructType Nested(ConcreteType owner, string name)
     {
-        return built.Interner.GetOrCreateConstructedType(owner, [.. owner.TypeParametersList]);
+        var nested = new StructType(name, "Probe", new Scope(owner.Scope), owner, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        owner.NestedTypes.Add(nested);
+        return nested;
+    }
+
+    private IMistType Self(ConcreteType owner)
+    {
+        return owner.DeclaringType is not null ? owner : built.Interner.GetOrCreateConstructedType(owner, [.. owner.TypeParametersList]);
     }
 
     private static LocalReferenceExpression Local(string name, IMistType type)

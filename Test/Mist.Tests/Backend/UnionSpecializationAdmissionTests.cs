@@ -503,6 +503,43 @@ public sealed class UnionSpecializationAdmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("Int32", "Take__o0", "Take__o1")]
+    [InlineData("String", null, null)]
+    public void MembersOfANestedTypeThatCoincideWhereItsEnclosingTypeIsClosed_AreNamedApartInThatCopy(string argument, string? first, string? second)
+    {
+        var (owner, nested) = Enclosing();
+        var byKey = Take(nested, "key", owner.TypeParametersList[0]);
+        var byNumber = Take(nested, "number", built.Type("Int32"));
+        var receiver = Within(nested, built.Interner.GetOrCreateConstructedType(owner, [built.Type(argument)]));
+
+        using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
+        {
+            Assert.Equal(first, UnionSpecialization.CollidingName(byKey, receiver));
+            Assert.Equal(second, UnionSpecialization.CollidingName(byNumber, receiver));
+        }
+    }
+
+    [Fact]
+    public void AParameterANestedTypeDeclares_StaysOpenInTheCopyWhereTheEnclosingOneIsClosed()
+    {
+        var (owner, nested) = Enclosing();
+        var own = new TypeParameter("U", 0, nested.Scope, nested);
+        nested.TypeParametersList.Add(own);
+        var byOwn = Take(nested, "own", own);
+        var byKey = Take(nested, "key", owner.TypeParametersList[0]);
+        var byNumber = Take(nested, "number", built.Type("Int32"));
+        var integer = built.Type("Int32");
+        var receiver = new ConstructedType(nested, [integer], built.Interner.GetOrCreateConstructedType(owner, [integer]));
+
+        using(UnionSpecialization.Enter(built.Model, new DiagnosticBag()))
+        {
+            Assert.Null(UnionSpecialization.CollidingName(byOwn, receiver));
+            Assert.Equal("Take__o1", UnionSpecialization.CollidingName(byKey, receiver));
+            Assert.Equal("Take__o2", UnionSpecialization.CollidingName(byNumber, receiver));
+        }
+    }
+
     [Fact]
     public void TheOverloadAnsweringASlotInheritedThroughAnotherAbstract_KeepsItsName()
     {
@@ -651,6 +688,21 @@ public sealed class UnionSpecializationAdmissionTests
     private void Writes(TypeParameter parameter)
     {
         _ = built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]);
+    }
+
+    private (ClassType Owner, ClassType Nested) Enclosing()
+    {
+        var owner = Generic("Outer<>", "K");
+        Writes(owner.TypeParametersList[0]);
+        var nested = new ClassType("Inner", "Probe", new Scope(owner.Scope), owner, null);
+        owner.NestedTypes.Add(nested);
+        Register(owner);
+        return (owner, nested);
+    }
+
+    private static IMistType Within(ClassType nested, ConstructedType enclosing)
+    {
+        return Assert.IsType<ConstructedType>(TypeSubstitution.ForReceiver(enclosing).Apply(nested, interner: null));
     }
 
     private Method Take(ClassType owner, string parameter, IMistType type)

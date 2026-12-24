@@ -76,7 +76,8 @@ internal static class QualifiedCall
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
                 ?? CopyName(StructRestatement(receiver, selected, selectedClosing))
-                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
+                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing)
+                ?? OvertakenDefaults.Name(receiver, selected, selectedClosing);
         }
 
         if(AbstractDispatch.RouteName(selected as Method, target) is not null)
@@ -680,11 +681,17 @@ internal static class QualifiedCall
         var (name, owner, index) = member switch
         {
             Method method => (method.Name, method.DeclaringType, method.DeclaringType?.MethodsList.FindAll(each => each.ImplementedClosing is not null).IndexOf(method) ?? 0),
-            Property property => (property.Name, property.DeclaringType, property.DeclaringType?.PropertiesList.FindAll(each => each.ImplementedClosing is not null).IndexOf(property) ?? 0),
+            Property property => (property.Name, property.DeclaringType, (property.DeclaringType?.PropertiesList.FindAll(each => each.ImplementedClosing is not null).IndexOf(property) ?? 0) + MethodsBeside(property)),
             _ => throw new ArgumentException("A qualified member is a method or a property.", nameof(member)),
         };
 
         return $"__{name}_{MistType.StripArity(owner?.Name ?? "")}{index}";
+    }
+
+    private static int MethodsBeside(Property property)
+    {
+        var methods = property.DeclaringType?.MethodsList.FindAll(each => each.ImplementedClosing is not null) ?? [];
+        return methods.Exists(method => method.Name == property.Name) ? methods.Count : 0;
     }
 
     private sealed record Constrained(MemberType Type, IMistType Closing, TypeSubstitution Substitution, QualifiedAnswers.ClosingAnswer? Answer,

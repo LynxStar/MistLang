@@ -989,7 +989,10 @@ internal static partial class BodyEmitter
         // An implied receiver is handed on where the callee writes it, a method's name being no value to wrap.
         var marks = expression is MethodReferenceExpression ? [] : LifetimeLowering.MarksAfter(expression);
         LifetimeLowering.Open(marks, writer);
+        var element = LastingReads.ElementType(expression);
+        writer.Append(element is null ? "" : $"(new {element}[] {{ ");
         EmitUnmarked(expression, writer, diagnostics);
+        writer.Append(element is null ? "" : " })[0]");
         LifetimeLowering.Close(marks, writer);
         if(choice is { } selected)
         {
@@ -2019,7 +2022,8 @@ internal static partial class BodyEmitter
             && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing, target: selectedCallee.Receiver) is { } selectedClosing)
         {
             EmitMemberAccess(selectedCallee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, selectedCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
+                writer, diagnostics, OvertakenDefaults.Name(selectedCallee.Receiver.Type, invocation.Method, selectedClosing)
+                    ?? CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(EmitHiddenCallee(invocation, writer, diagnostics))

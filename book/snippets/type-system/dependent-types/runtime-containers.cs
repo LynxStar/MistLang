@@ -40,7 +40,7 @@ public struct Cell<TN> : Cellǀ
 
     public static implicit operator Cell<Anchor_Integral_Min_Max>(Cell<TN> value) => value.ǀAs<Anchor_Integral_Min_Max>();
     public static implicit operator Cell<TN>(Cell<Anchor_Integral_Min_Max> value) => value.ǀAs<TN>();
-    public override string ToString() => default(Cell).ToString();
+    public override string ToString() => "Snippet.Cell";
 
     private Cell(int __N, Mist.Emission.CSharp.__StructInit marker)
     {
@@ -66,10 +66,6 @@ public struct Cell<TN> : Cellǀ
     {
         return new Cell<TN>(__N);
     }
-}
-
-internal readonly struct Cell
-{
 }
 
 public interface Cellǀ

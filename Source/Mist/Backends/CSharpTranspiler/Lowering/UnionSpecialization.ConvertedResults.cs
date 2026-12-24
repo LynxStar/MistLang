@@ -87,6 +87,6 @@ internal sealed partial class UnionSpecialization
     {
         return !unbounded
             && !types.Where(entry => !generic.types.ContainsKey(entry.Key)).Any(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && new CopiedBodies(model, this, generic, superseded).KeepMeaning();
+            && new CopiedBodies(model, this, generic, superseded: superseded).KeepMeaning();
     }
 }

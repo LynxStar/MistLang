@@ -725,7 +725,8 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type, invocation.DefaultClosing));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -988,7 +989,10 @@ internal static partial class BodyEmitter
         // An implied receiver is handed on where the callee writes it, a method's name being no value to wrap.
         var marks = expression is MethodReferenceExpression ? [] : LifetimeLowering.MarksAfter(expression);
         LifetimeLowering.Open(marks, writer);
+        var element = LastingReads.ElementType(expression);
+        writer.Append(element is null ? "" : $"(new {element}[] {{ ");
         EmitUnmarked(expression, writer, diagnostics);
+        writer.Append(element is null ? "" : " })[0]");
         LifetimeLowering.Close(marks, writer);
         if(choice is { } selected)
         {
@@ -1791,7 +1795,7 @@ internal static partial class BodyEmitter
                     EmitExpression(plainTarget, writer, diagnostics);
                     writer.Append(".");
                 }
-                else if(EnclosingType is { } functionOwner
+                else if((EnclosingType ?? OvertakenDefaults.AccessorOwner(functionRef.Method, functionRef.DefaultClosing)) is { } functionOwner
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, BodyWriter)
                         ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
@@ -2018,7 +2022,8 @@ internal static partial class BodyEmitter
             && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing, target: selectedCallee.Receiver) is { } selectedClosing)
         {
             EmitMemberAccess(selectedCallee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, selectedCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
+                writer, diagnostics, OvertakenDefaults.Name(selectedCallee.Receiver.Type, invocation.Method, selectedClosing)
+                    ?? CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(EmitHiddenCallee(invocation, writer, diagnostics))
@@ -2309,7 +2314,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, writer, diagnostics);
             }
         });
 
@@ -3594,7 +3599,7 @@ internal static partial class BodyEmitter
             CoalesceExpression => CoalescePrecedence,
             FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
-            AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
+            LambdaExpression or AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,
         };

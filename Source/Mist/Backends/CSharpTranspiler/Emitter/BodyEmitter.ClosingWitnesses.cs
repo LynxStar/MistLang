@@ -66,9 +66,12 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<string> WitnessValues(WitnessLayout layout, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
     {
-        return layout.Parts.Select(part => part.Slot is { } slot
-            ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
-            : $"..{SlotReach.Read(part.Spread!)}.Values");
+        return layout.Parts.Select(part => part switch
+        {
+            { Argument: RefinementArgument } => Admitted(part),
+            { Slot: { } slot } => $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})",
+            _ => $"..{SlotReach.Read(part.Spread!)}.Values",
+        });
     }
 
     private static (string Text, bool Stamps) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
@@ -77,8 +80,11 @@ internal static partial class BodyEmitter
         var stamp = WitnessStamp(closed, layout, diagnostics);
         var modifier = LambdaModifier(layout, test);
 
-        var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
-            ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
+        var present = OptionalUnion.InnerType(closed) ?? closed;
+        var entry = !HeldUnions.Reenters ? null
+            : UnknownUnions.Carrier(present) is { } union ? WitnessEntry(union, "__v", new WitnessCursor())
+            : TypeNameEmitter.HasView(present) ? $"__v is {TypeNameEmitter.EmitView((ConstructedType)Unaliased(present))} ? (object){Unboxed(present, "__v", erasing: false)} : __v" : null;
+        var enter = entry is null ? "" : $", {modifier}(__v, __s) => {entry}";
         return ($"{modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}", stamp is not null);
     }
 
@@ -96,10 +102,15 @@ internal static partial class BodyEmitter
         {
             { Spread: { } spread } => $"..{SlotReach.Read(spread)}.Lengths",
             { Argument: CapturedValue or LiftedType or TypeParameter } => $"({SlotRoutes.Keyword(part.Slot!)})({ReadValue(part.Argument, diagnostics, read)})",
-            _ => SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
-                ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
-                : TypeDisplay.Mist(part.Argument!), quote: true),
+            _ => Admitted(part),
         };
+    }
+
+    private static string Admitted(WitnessPart part)
+    {
+        return SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
+            ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
+            : TypeDisplay.Mist(part.Argument!), quote: true);
     }
 
     internal static bool WitnessAsked(IMistType tested)
@@ -362,7 +373,7 @@ internal static partial class BodyEmitter
         var entries = union.Constituents.Select(constituent =>
         {
             var test = UnionAlternativeTest(constituent, value, cursor);
-            var held = $"({TypeNameEmitter.EmitErased(constituent)}){value}";
+            var held = TypeNameEmitter.HasView(constituent) ? Unboxed(constituent, value, erasing: true) : $"({TypeNameEmitter.EmitErased(constituent)}){value}";
             return $"{test} ? (object){(UnionEntry.Factory(constituent, union) is { } factory ? $"{factory}({held})" : $"(({carrier})({held}))")} : ";
         });
         return $"{value} is {carrier} ? {value} : {string.Concat(entries)}{value}";
@@ -388,7 +399,8 @@ internal static partial class BodyEmitter
     private static string ConstructedTest(ConstructedType constructed, string value, WitnessCursor cursor, bool unionMember, bool captured = false)
     {
         var bound = $"__w{cursor.Next()}";
-        var checks = new List<string> { $"{value} is {TypeNameEmitter.Emit(constructed)} {bound}" };
+        var viewed = TypeNameEmitter.HasView(constructed);
+        var checks = new List<string> { $"{value} is {(viewed ? TypeNameEmitter.EmitView(constructed) : TypeNameEmitter.Emit(constructed))} {bound}" };
         var carried = SlotRoutes.Carried(constructed.Definition);
         var abstractSlots = AbstractClosingEmitter.Slots(constructed.Definition);
         var abstractValues = abstractSlots.Count == 0 ? null : new Dictionary<TypeParameter, string>();
@@ -442,7 +454,7 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    checks.Add($"{bound}.{ClosingWitnesses.Name(slot)}.Same([{string.Join(", ", captured ? CapturedReads(argument) : NestedReads(argument, cursor))}])");
+                    checks.Add($"{(viewed ? Reencoding(bound, constructed) : bound)}.{ClosingWitnesses.Name(slot)}.Same([{string.Join(", ", captured ? CapturedReads(argument) : NestedReads(argument, cursor))}])");
                 }
             }
         }
@@ -487,7 +499,7 @@ internal static partial class BodyEmitter
 
     private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
     {
-        return StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        return StructStamp.HeldByValue(type) is null || layout.Parts.Any(part => part.Argument is RefinementArgument) ? null : ReadingStored(layout, () =>
         {
             var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";

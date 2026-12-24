@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -97,7 +98,8 @@ internal static partial class DefaultWitnesses
     }
 
     public static List<string?> MethodArguments(
-        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null, bool typed = false)
+        Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null, bool typed = false,
+        TypeSubstitution? defaultClosing = null)
     {
         var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed, typed: typed) ?? [])
@@ -116,11 +118,28 @@ internal static partial class DefaultWitnesses
 
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
-            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed)));
+            arguments.AddRange(ConstructorWitnesses.Arguments(parameters, fillings, typed, Enclosing(method, closed).Extend(defaultClosing ?? TypeSubstitution.Empty)));
         }
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
         return arguments;
+    }
+
+    /// <summary>
+    /// What a call closes the abstract declaring a default on: the closing the binder selected, or the one the receiver
+    /// reaches, with the types that fill the abstract's slots.
+    /// </summary>
+    public static TypeSubstitution? DefaultClosing(Method method, IMistType? receiver, IMistType? selected)
+    {
+        if(method is not { Body: not null, DeclaringType: AbstractType declaring } || ConstructorWitnesses.Of(method.TypeParametersList).Count == 0
+            || (receiver ?? BodyEmitter.EnclosingType) is not { } source)
+        {
+            return null;
+        }
+
+        var held = OptionalUnion.InnerType(source) ?? source;
+        return (selected is ConstructedType closing ? TypeSubstitution.ForReceiver(closing) : Ancestry.SubstitutionTo(held, declaring, interner: null))?
+            .WithAssociatedTypes(held, method, interner: null);
     }
 
     private static TypeSubstitution Enclosing(Method method, IMistType? owner)
@@ -416,8 +435,8 @@ internal static partial class DefaultWitnesses
             return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
-        return RestatedSource(type)
-            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type)));
+        return NestedFactories.Of(type, () => RestatedSource(type)
+            ?? SlotReach.Held(type, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : StructStamp.Supplied(TypeNameEmitter.Closed(type))));
     }
 
     private sealed class Scope(HashSet<TypeParameter>? enclosing) : IDisposable

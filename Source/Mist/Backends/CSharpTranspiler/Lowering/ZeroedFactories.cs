@@ -165,13 +165,18 @@ internal sealed class ZeroedFactories : IDisposable
             this.name = name;
             refuses = reach is null;
             this.supplied = supplied;
+            using var nested = NestedFactories.Enter();
             holders = [.. closings.Closed.Where(type => supplied(type).Any())];
             owned = !refuses && Collides(holders);
             hidden = [.. holders.Where(type => Supplied(type).Any(supply => !StampVisibility.Nameable(supply.Named)))];
             this.reach = owned && ShareAType(holders) ? reach!() : null;
             refused = new Lazy<HashSet<string>>(() => [.. Supplies(holders, nameable: true).Concat(Supplies(hidden, nameable: false))
                 .Where(supply => supply.Factory == supply.Refusal).Select(supply => supply.Delegate)]);
-            refusesAny = new Lazy<bool>(() => holders.Concat(closings.Written).Any(holder => Refused(holder).Any()));
+            refusesAny = new Lazy<bool>(() =>
+            {
+                using var nested = NestedFactories.Enter();
+                return holders.Concat(closings.Written).Any(holder => Refused(holder).Any());
+            });
         }
 
         public bool RefusesAny => refusesAny.Value;
@@ -239,18 +244,29 @@ internal sealed class ZeroedFactories : IDisposable
                 writer.WriteLine($"public static object Of({TypeNames.Of("System.Type")} type)");
                 using(writer.Block())
                 {
-                    foreach(var supply in Supplies(holders, nameable: true))
+                    var supplies = Supplies(holders, nameable: true);
+                    var written = owned ? [] : supplies.Where(supply => supply.Factory != supply.Refusal).ToDictionary(supply => supply.Key, supply => supply.Factory, StringComparer.Ordinal);
+                    using var nested = NestedFactories.Enter(shared);
+
+                    foreach(var supply in supplies)
                     {
                         writer.WriteLine($"if(type == typeof({(owned ? $"{name}<{supply.Key}>" : supply.Key)}))");
                         using(writer.Block())
                         {
-                            writer.WriteLine($"return ({supply.Delegate})({supply.Factory});");
+                            writer.WriteLine($"return ({supply.Delegate})({(written.ContainsKey(supply.Key) ? supply.Render() : supply.Factory)});");
                         }
 
                         writer.WriteBlankLine();
                     }
 
                     writer.WriteLine("return null;");
+
+                    string? shared(IMistType product, string factory)
+                    {
+                        using var unannotated = TypeNameEmitter.Oblivious();
+                        var key = DefaultConstraintWitness.DelegateType(product);
+                        return written.GetValueOrDefault(key) == factory ? $"{TypeNames.Of(name)}<{key}>.Supplied" : null;
+                    }
                 }
             }
         }
@@ -258,6 +274,7 @@ internal sealed class ZeroedFactories : IDisposable
         private List<FactorySupply> Supplies(IReadOnlyList<IMistType> from, bool nameable)
         {
             using var unannotated = TypeNameEmitter.Oblivious();
+            using var nested = NestedFactories.Enter();
             return [.. from.SelectMany(holder => Supplied(holder).Select(supply => (Holder: holder, Supply: supply)))
                 .Where(supplies => StampVisibility.Nameable(supplies.Supply.Named) == nameable)
                 .GroupBy(supplies => supplies.Supply.Key, StringComparer.Ordinal)
@@ -283,6 +300,7 @@ internal sealed class ZeroedFactories : IDisposable
         private bool Collides(IReadOnlyList<IMistType> closings)
         {
             using var unannotated = TypeNameEmitter.Oblivious();
+            using var nested = NestedFactories.Enter();
             return closings.SelectMany(supplied).GroupBy(supply => supply.Delegate, StringComparer.Ordinal).Any(same => Agreed(same) is null);
         }
 

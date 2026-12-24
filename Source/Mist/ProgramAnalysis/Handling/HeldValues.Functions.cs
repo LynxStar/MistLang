@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
@@ -31,6 +32,7 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, FunctionSlot> functions = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> renamed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> relayed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, HandedFunction> handedOver = new(ReferenceEqualityComparer.Instance);
     private RunAt? here;
     private bool isLive;
@@ -42,6 +44,55 @@ internal sealed partial class HeldValues
         return ranIn.GetValueOrDefault(function, []).Select(ran => (Under: (IReadOnlyList<IMistType>)[.. ran.Run.Offered()], Before: (Leaving?)LeavingAt(ran.State)));
     }
 
+    /// <summary>
+    /// Tells apart the locals that functions assign. A function that is only ever called where its name is in scope assigns the
+    /// same local the caller sees, so a run of it is followed. One that is a value or async may run at another time, or assign the
+    /// local of an earlier round of a loop, so nothing is known of a local it assigns.
+    /// </summary>
+    private void FindRelayed(object root)
+    {
+        if(!IsOrdered || !reachOf.Values.Any(reach => reach.Assigned.Count > 0))
+        {
+            return;
+        }
+
+        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
+        var lifted = nodes.OfType<AsyncExpression>().SelectMany(Captures.Inside).ToHashSet(ReferenceEqualityComparer.Instance);
+        var called = nodes.OfType<InvocationExpression>().Where(call => !lifted.Contains(call)).Select(call => call.Receiver).ToHashSet<object>(ReferenceEqualityComparer.Instance);
+        var values = nodes.OfType<LocalReferenceExpression>().Where(reference => !called.Contains(reference)).Select(reference => reference.Local).ToHashSet(ReferenceEqualityComparer.Instance);
+        var named = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+
+        foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
+        {
+            if(declaration is { Local: { IsRef: false } local, Initializer: { } initializer } && !values.Contains(local) && Operands.Unwrapped(initializer) is LambdaExpression { IsAsync: false } lambda)
+            {
+                named[local] = lambda;
+            }
+        }
+
+        var pending = new Stack<object>(written.Keys.Where(function => function is Method { Modifiers.IsAsync: true } || (function is Expression && !named.ContainsValue(function)))
+            .Concat(lifted.SelectMany(node => CalledMember.ClosedAt(node, enclosing)).Select(call => call.LocalFunction).OfType<object>())
+            .Concat(nodes.OfType<FunctionReferenceExpression>().Where(group => !called.Contains(group)).Select(group => CalledMember.ClosedAt(group, null).First().LocalFunction).OfType<object>()));
+        var loose = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        while(pending.TryPop(out var function))
+        {
+            if(loose.Add(function) && reachOf.TryGetValue(function, out var reach))
+            {
+                renamed.UnionWith(reach.Assigned);
+
+                foreach(var next in reach.Functions.Concat(reach.Names.Where(named.ContainsKey).Select(name => named[name])))
+                {
+                    pending.Push(next);
+                }
+            }
+        }
+
+        var assigned = reachOf.Values.SelectMany(reach => reach.Assigned).ToList();
+        renamed.UnionWith(assigned.Where(local => local.Type is not IFunctionType));
+        relayed.UnionWith(assigned.Where(local => !renamed.Contains(local)).Select(Named));
+    }
+
     private Holdings Name(Holdings state, LocalVariable local, Expression value, bool mayKeep = false)
     {
         if(!IsOrdered)
@@ -51,11 +102,6 @@ internal sealed partial class HeldValues
 
         var named = FunctionsOf(state, value).ToList();
         var slot = SlotOf(local);
-
-        if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
-        {
-            grew |= renamed.Add(local);
-        }
 
         if(renamed.Contains(local))
         {
@@ -346,7 +392,7 @@ internal sealed partial class HeldValues
             return Awaited;
         }
 
-        return ran.Keys.Where(slot => slot is FieldSlot || ReferenceEquals(slot, HandedOver)).Aggregate(WithLocals(state, ran), (kept, slot) => kept.SetItem(slot, slot is FieldSlot
+        return ran.Keys.Where(slot => slot is FieldSlot || IsRelayed(slot) || ReferenceEquals(slot, HandedOver)).Aggregate(WithLocals(state, ran), (kept, slot) => kept.SetItem(slot, slot is FieldSlot
             ? HeldBy(kept, slot).Intersect(HeldBy(ran, slot)) : HeldBy(kept, slot).Union(HeldBy(ran, slot))));
     }
 
@@ -354,6 +400,11 @@ internal sealed partial class HeldValues
     {
         return IsAwaited(state) || IsAwaited(ran) ? Awaited
             : ran.Where(entry => IsValue(entry.Key) && !entry.Value.IsSubsetOf(HeldBy(state, entry.Key))).Aggregate(state, (current, entry) => Set(current, entry.Key, entry.Value, mayKeep: true));
+    }
+
+    private bool IsRelayed(LocalVariable local)
+    {
+        return local is FunctionSlot { Named: var named } && relayed.Contains(named);
     }
 
     private static bool IsValue(LocalVariable local)

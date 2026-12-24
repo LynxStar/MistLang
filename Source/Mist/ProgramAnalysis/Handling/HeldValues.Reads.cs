@@ -136,7 +136,7 @@ internal sealed partial class HeldValues
 
     private IReadOnlyList<Holdings> Distinct(IEnumerable<Holdings> amid)
     {
-        var places = amid.Select(state => Known(state.RemoveRange(state.Keys.Where(local => local is not FieldSlot && !IsValue(local))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
+        var places = amid.Select(state => Known(state.RemoveRange(state.Keys.Where(local => local is not FieldSlot && !IsValue(local) && !IsRelayed(local))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
 
         return places.Count <= PlacesFollowed ? places : [.. places.Take(PlacesFollowed), places.Skip(PlacesFollowed).Aggregate(Throughout)];
     }

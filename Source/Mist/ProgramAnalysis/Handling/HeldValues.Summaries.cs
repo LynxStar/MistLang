@@ -107,7 +107,8 @@ internal sealed partial class HeldValues
         var isWhole = calls.Exists(called => called.RunsOnInstance && called.Receiver is null)
             || inside.Exists(node => (node is ThisExpression && !receivers.Contains(node)) || node is BackingFieldReferenceExpression or FunctionReferenceExpression { Receiver: null, Method.Modifiers.IsStatic: false });
 
-        reachOf[function] = new Reach(names, own, calls.Select(called => called.LocalFunction).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance), isWhole ? null : [.. places.Select(PlaceOf)]);
+        reachOf[function] = new Reach(names, own, calls.Select(called => called.LocalFunction).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance), isWhole ? null : [.. places.Select(PlaceOf)],
+            [.. inside.OfType<AssignmentExpression>().SelectMany(Deconstructions.Pairs).Select(pair => pair.Target).OfType<LocalReferenceExpression>().Select(target => target.Local).Where(local => !own.Contains(Named(local)))]);
     }
 
     private Holdings SeenBy(object function, Holdings entry)
@@ -191,13 +192,14 @@ internal sealed partial class HeldValues
 
             foreach(var amid in summary.Body?.Amid ?? [])
             {
-                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, Brought(called, entry.Value)))));
+                Meet(state.SetItems(amid.Select(entry => KeyValuePair.Create(entry.Key, IsRelayed(entry.Key) ? entry.Value : Brought(called, entry.Value)))));
             }
         }
 
         foreach(var (local, held) in summary.Exit ?? Holdings.Empty)
         {
             state = ReferenceEquals(local, HandedOver) ? LetGoOf(state, held)
+                : IsRelayed(local) ? state.SetItem(local, held)
                 : HeldBy(state, local).SetEquals(held) ? local is FieldSlot ? state.SetItem(local, held) : state
                 : local is FieldSlot ? state.SetItem(local, Brought(called, held))
                 : Set(state, local, Brought(called, held), mayKeep: false);
@@ -267,7 +269,7 @@ internal sealed partial class HeldValues
         if(!IsAwaited(exit))
         {
             var own = reachOf[summary.Of.Function].Own;
-            exit = exit.RemoveRange(exit.Keys.Where(local => local is FunctionSlot || (IsValue(local) && own.Contains(Named(local)))));
+            exit = exit.RemoveRange(exit.Keys.Where(local => (local is FunctionSlot && !IsRelayed(local)) || (local is not FieldSlot && own.Contains(NameOf(local)))));
             var joined = summary.Exit is { } known ? Join(known, exit) : exit;
             var returned = summary.Returned.Union(ReturnedFrom(summary.Of.Function));
 
@@ -341,7 +343,7 @@ internal sealed partial class HeldValues
 
     private sealed record FunctionRun(object Function, bool IsLive, bool IsRunningOthers, RunAt? Run);
 
-    private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places);
+    private sealed record Reach(HashSet<object> Names, HashSet<object> Own, HashSet<object> Functions, HashSet<string>? Places, IReadOnlyList<LocalVariable> Assigned);
 
     private sealed record Leaving(Moves Moves, ImmutableHashSet<Held> LetGo);
 

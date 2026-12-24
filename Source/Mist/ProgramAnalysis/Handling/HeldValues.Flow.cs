@@ -38,6 +38,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         handedValue = (member as PropertyAccessor)?.ValueParameter;
         outermost = graph;
         FindWritten(graph);
+        FindRelayed(root);
         SolveInRounds(graph);
     }
 

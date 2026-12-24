@@ -209,6 +209,74 @@ public sealed class InheritedSlotDecisionTests
     }
 
     [Fact]
+    public void AStructNestedBesideItsBaseCarriesTheEnclosingSlotOnceAndTheBasesOwnSlotApart()
+    {
+        var (holder, basis, derived) = Nested();
+        var m = Dependent(basis, "M");
+        var q = Dependent(derived, "Q");
+        derived.BaseType = slots.Closed(basis, q);
+        var n = holder.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([n, m, q]);
+
+        var inherited = InheritedSlots.Of(derived, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(n, "__N", "__N", Written: false), new InheritedSlot(m, "__M", "__Q", Written: true)], inherited);
+        Assert.Null(SlotReach.OfInherited(inherited));
+    }
+
+    [Fact]
+    public void OneParameterCarriedWithTwoValuesIsReadByEachBodyAsItsOwnClosingGivesIt()
+    {
+        var (holder, basis, derived) = Nested();
+        var n = holder.TypeParametersList[0];
+        var m = Dependent(basis, "M");
+        var closing = new ConstructedType(basis, [n], slots.Closed(holder, slots.Literal(7)));
+        derived.BaseType = closing;
+        using var routes = SlotRoutes.Enter([n, m]);
+
+        var inherited = InheritedSlots.Of(derived, new DiagnosticBag());
+
+        Assert.Equal([new InheritedSlot(n, "__N\u01C00", "7", Written: true) { Contested = true }, new InheritedSlot(m, "__M", "__N", Written: true)], inherited);
+
+        using var reach = SlotReach.OfInherited(inherited);
+        Assert.Equal("__N", SlotReach.Read(n));
+
+        using(TypeEmitter.Substituting([closing]))
+        {
+            Assert.Equal("((int)(7))", SlotReach.Read(n));
+            Assert.Equal("__N", SlotReach.Read(n.Settled));
+        }
+
+        using(SlotReach.OfInheritedStatics(inherited))
+        {
+            Assert.Equal("__N", SlotReach.Read(n));
+
+            using(TypeEmitter.Substituting([closing]))
+            {
+                Assert.Equal("((int)(7))", SlotReach.Read(n));
+            }
+        }
+    }
+
+    [Fact]
+    public void AnAbsorbedStaticCannotReadTheStructsOwnValueOfAParameterBothCarry()
+    {
+        var (holder, basis, derived) = Nested();
+        var n = holder.TypeParametersList[0];
+        derived.BaseType = new ConstructedType(basis, [], slots.Closed(holder, slots.Literal(7)));
+        using var routes = SlotRoutes.Enter([n]);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(derived, diagnostics));
+        using var absorbed = SlotReach.OfAbsorbedStatic(Static("S", basis), derived);
+
+        Assert.Equal("__N", SlotReach.Read(n));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("default", SlotReach.Read(n.Settled));
+        Assert.Equal("MIST0499", Assert.Single(diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
     public void AnAbsorbedStaticReadsTheParameterItIsGivenRatherThanTheRenamedMember()
     {
         var baseType = Struct("Base<>", "N");
@@ -284,6 +352,20 @@ public sealed class InheritedSlotDecisionTests
     private Method Static(string name, MemberType declaring)
     {
         return new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring };
+    }
+
+    private (ClassType Holder, StructType Basis, StructType Derived) Nested()
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        _ = Dependent(holder, "N");
+        return (holder, new StructType("Basis", "Probe", new Scope(holder.Scope), holder, null), new StructType("Derived", "Probe", new Scope(holder.Scope), holder, null));
+    }
+
+    private TypeParameter Dependent(MemberType type, string name)
+    {
+        var parameter = new TypeParameter(name, type.TypeParametersList.Count, type.Scope, type) { IsDependent = true, Domain = (MistType)slots.Int };
+        type.TypeParametersList.Add(parameter);
+        return parameter;
     }
 
     private static TypeParameter Ordinary(MemberType type)

@@ -1,0 +1,40 @@
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+/// <summary>
+/// Whether <c>new</c> may name an alias of a tuple or a union, which declare no constructor. Admitted are the forms
+/// C#'s own representation constructs: a union or an optional of a value from nothing, an optional or a one-element tuple
+/// from the value it holds, and whatever a closing of a type parameter or a pack still decides.
+/// </summary>
+internal static class ShapeConstruction
+{
+    public static bool Admits(IMistType type, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    {
+        return ConversionRelation.Unrefined(type) switch
+        {
+            ITupleType tuple when tuple.ElementTypes.Any(element => element is ErrorType) => true,
+            ITupleType { ElementTypes: [not SpreadType and var only] } => Holds(only, arguments, interner),
+            ITupleType tuple => tuple.ElementTypes.Count(element => element is not SpreadType) < 2,
+            UnionType union when union.Constituents.Any(IsUndecided) => true,
+            UnionType union when OptionalUnion.InnerType(union) is { } present => !StandardConversion.IsReference(present) && Holds(present, arguments, interner),
+            UnionType => arguments.Count == 0,
+            _ => true,
+        };
+    }
+
+    private static bool IsUndecided(IMistType constituent)
+    {
+        return ConversionRelation.Unrefined(constituent) is TypeParameter or ErrorType or NotProjectedType;
+    }
+
+    private static bool Holds(IMistType value, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    {
+        return arguments.Count == 0
+            || (arguments.Count == 1 && ProgramAnalysis.Rules.Assignability.Judge(arguments[0], ConversionRelation.Unrefined(value), interner) is null);
+    }
+}

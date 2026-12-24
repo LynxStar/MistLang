@@ -219,13 +219,28 @@ public sealed class TargetTypedNewTests : IDisposable
     }
 
     [Theory]
+    [InlineData("type Either = int | string;", "new Either(5)", "int | string")]
+    [InlineData("type Pair = (int, string);", "new Pair(1, \"a\")", "(int, string)")]
+    [InlineData("type Either<T> = T | string;", "new Either<int>(5)", "int | string")]
+    public void ANamedCreationOfAnAliasOfAShape_IsRefused(string alias, string creation, string shown)
+    {
+        var diagnostics = BuildRun($"var made = {creation};", extraTypes: alias);
+
+        var reported = Assert.Single(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Equal(NotConstructibleId, reported.Number.Value);
+        Assert.Contains($"'{shown}'", reported.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("Point made = new(1);")]
     [InlineData("Tag t = new(1, 2);")]
     [InlineData("Holder held = new(new(6));")]
     [InlineData("var taken = Sink.Take(new(5));")]
+    [InlineData("var made = new Spot(1);")]
+    [InlineData("var made = new Maybe(1);")]
     public void AWellFormedTargetTypedNew_IsNotRefused(string statement)
     {
-        var diagnostics = BuildRun(statement);
+        var diagnostics = BuildRun(statement, extraTypes: "type Spot = Point; type Maybe = int?;");
 
         Assert.Empty(Errors(diagnostics, NoTargetId));
         Assert.Empty(Errors(diagnostics, NotConstructibleId));

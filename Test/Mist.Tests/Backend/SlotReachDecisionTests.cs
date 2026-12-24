@@ -6,8 +6,10 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -131,6 +133,46 @@ public sealed class SlotReachDecisionTests
     }
 
     [Fact]
+    public void ACopyRefusesAValueItsTypeArgumentCapturedWhereTheCopyCannotReadIt()
+    {
+        var holder = HandBuiltModel.Class("Hold<>");
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
+        var config = HandBuiltModel.Class("Cfg");
+        config.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var size = new Field("Size", slots.Int, default, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = config };
+        var local = slots.Capture(new LocalVariable("n", slots.Int));
+        var shared = new SlotCapture("Size", slots.Int, slots.Int, new FieldReferenceExpression(HandBuiltModel.Node(), size, slots.Int), 9);
+        using var routes = SlotRoutes.Enter([capacity]);
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics, new BodyTypeTypeDeclarationNode());
+
+        Assert.Equal("n", ReadInCopy(null, local));
+        Assert.Equal("Cfg.Size", ReadInCopy(slots.Closed(holder, slots.Closed(ring, shared.Value)), shared));
+        Assert.Empty(diagnostics.ToImmutableArray());
+
+        Assert.Equal("default", ReadInCopy(slots.Closed(holder, slots.Closed(ring, local.Value)), local));
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0499", refusal.Number.Value);
+        Assert.Contains("'Capacity' of 'Ring' cannot be read in the copy of 'Hold'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "__c1")]
+    [InlineData(true, "default")]
+    public void ACopyKeepsNoLocalForAValueItsTypeArgumentCapturedOutsideIt(bool copied, string read)
+    {
+        var holder = HandBuiltModel.Class("Hold<>");
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
+        var closed = slots.Closed(ring, slots.Capture(new LocalVariable("n", slots.Int)).Value);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var reach = copied ? SlotReach.OfSpecialized(slots.Closed(holder, closed)).Reach : null;
+        BodyEmitter.ResetTemporaries();
+        using var locals = BodyEmitter.EnterCaptureLocals(HandBuiltModel.Block(new ExpressionStatement(new DefaultExpression(HandBuiltModel.Node(), closed))));
+
+        Assert.Equal([read], BodyEmitter.FactorySlots(closed, null));
+    }
+
+    [Fact]
     public void ARestatedDefaultReachReadsTheImplementingClosingsValue()
     {
         var sized = (AbstractType)HandBuiltSlots.Generic(new AbstractType("ISized<>", "Probe", new Scope(null), null, null), "N", slots.Int);
@@ -178,6 +220,12 @@ public sealed class SlotReachDecisionTests
         {
             return BodyEmitter.ReadFactory(ConstructorWitnesses.Of([made])[0]);
         }
+    }
+
+    private static string? ReadInCopy(ConstructedType? copy, SlotCapture capture)
+    {
+        using var reach = copy is null ? null : SlotReach.OfSpecialized(copy).Reach;
+        return BodyEmitter.SlotValue(capture.Value, new DiagnosticBag());
     }
 
     private Operator Operator(params Parameter[] parameters)

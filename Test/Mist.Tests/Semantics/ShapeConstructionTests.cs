@@ -80,7 +80,7 @@ public sealed class ShapeConstructionTests
             _ => wrapper,
         };
         var number = HandBuiltRefinements.Local(integer, "n");
-        Expression given = argument switch
+        var given = argument switch
         {
             "2 + 3" => sum(literal(2), literal(3)),
             "200 + 100" => sum(literal(200), literal(100)),

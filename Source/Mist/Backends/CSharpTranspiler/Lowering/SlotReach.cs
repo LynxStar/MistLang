@@ -31,7 +31,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies
 /// is refused by name rather than written as a member C# cannot find.
 /// </summary>
-internal sealed class SlotReach : IDisposable
+internal sealed partial class SlotReach : IDisposable
 {
     [ThreadStatic]
     private static SlotReach? current;

@@ -36,7 +36,8 @@ internal sealed class ConstraintClosureRegistry
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
-    public IEnumerable<ConstraintClosure> Closures => closures.Values.Concat(AliasTargetClosures()).DistinctBy(Key);
+    public IEnumerable<ConstraintClosure> Closures => closures.Values.Concat(AliasTargetClosures()).GroupBy(Key)
+        .Select(same => same.First() with { Parameters = [.. same.SelectMany(closure => closure.Parameters)] });
 
     public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
@@ -233,7 +234,7 @@ internal sealed class ConstraintClosureRegistry
     {
         foreach(var (key, closure) in attempted.closures)
         {
-            _ = closures.TryAdd(key, closure);
+            Add(key, closure);
         }
 
         foreach(var (node, site) in attempted.sites)
@@ -278,8 +279,14 @@ internal sealed class ConstraintClosureRegistry
 
         foreach(var witness in ConstructorClosures(parameters, typeArguments, closing, node, filling))
         {
-            _ = closures.TryAdd(Key(witness), witness);
+            Add(Key(witness), witness);
         }
+    }
+
+    private void Add((IMistType, string) key, ConstraintClosure closure)
+    {
+        closures[key] = closures.TryGetValue(key, out var recorded)
+            ? recorded with { Parameters = [.. recorded.Parameters.Union(closure.Parameters)] } : closure;
     }
 
     private void RecordArguments(
@@ -349,7 +356,7 @@ internal sealed class ConstraintClosureRegistry
                 var closed = signature.Select(type => filling is not null && TypeSlots.IsApplied(type)
                     ? TypeSlots.Applied(closing.Apply(type, interner: null), filling.Closing, filling.Conformer) : closing.Apply(type, interner: null)).ToList();
                 var bounds = signature.Select(type => closing.Apply(TypeSlots.Bound(type) ?? type, interner: null)).ToList();
-                yield return new ConstraintClosure(arguments[i], signature, closed, bounds, node);
+                yield return new ConstraintClosure(arguments[i], signature, closed, bounds, node, [parameters[i]]);
             }
         }
     }
@@ -402,7 +409,8 @@ internal sealed record MemberClosing(
 
 /// <param name="Bounds">The closed signature with each slot that has type parameters as its bound, which is how C# spells one.</param>
 internal sealed record ConstraintClosure(
-    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Bounds, SyntaxNode Node);
+    IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, IReadOnlyList<IMistType> Bounds, SyntaxNode Node,
+    IReadOnlyList<TypeParameter> Parameters);
 
 /// <param name="Closing">
 /// The whole site's substitution rather than this one pair, because a constraint may name a sibling

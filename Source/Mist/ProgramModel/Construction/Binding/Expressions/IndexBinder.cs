@@ -111,14 +111,16 @@ internal static class IndexBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
+        var path = choice.Path ?? paths?.GetValueOrDefault(selected) ?? [];
         var (owned, slots) = selected.Modifiers.IsIntrinsic ? (null, []) : ReceiverSlots.Own(receiver, Indexability.Unwrapped(receiver.Type) as ConstructedType, interner);
 
         if(slots.Count == 0 && !selected.Modifiers.IsIntrinsic)
         {
-            (owned, slots) = ReceiverSlots.Own(receiver, selected, interner);
+            (owned, slots) = ReceiverSlots.Own(receiver, selected, interner, path);
         }
 
-        if(slots.Count > 0 && Selected(indexers, owned!, index, tried, ctx, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected))
+        if(slots.Count > 0 && Selected(indexers, owned!, index, tried, ctx, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected)
+            && (through.Path is not { } within || path.TakeLast(within.Count).SequenceEqual(within)))
         {
             choice = through;
         }
@@ -174,7 +176,7 @@ internal static class IndexBinder
         return new IndexExpression(node, receiver, converted, type)
         {
             Indexer = selected.Modifiers.IsIntrinsic ? null : selected,
-            ReceiverPath = paths?.GetValueOrDefault(selected) ?? [],
+            ReceiverPath = path,
             ParameterType = parameterTypes is [var slot] && (!Indexability.IsIndex(index.Type) || (readsPosition && !takesPosition)) ? slot : null,
             FromEnd = fromEnd,
             Captures = ReceiverSlots.Used(slots, [type, .. parameterTypes]),

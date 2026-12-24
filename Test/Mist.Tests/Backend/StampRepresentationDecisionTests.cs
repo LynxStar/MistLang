@@ -25,6 +25,32 @@ public sealed class StampRepresentationDecisionTests
         Assert.Equal([forwarded, element], managed.OrderBy(parameter => parameter == element));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParameterFilledWithAStructKeepingAWitness_IsManagedThoughItTakesAWitnessItself(bool defaults)
+    {
+        var (blank, element) = Stampable("Blank");
+        var (stacked, allocated) = Stampable("Stacked");
+        var keep = shapes.Type("Keep", isStruct: true);
+        var kept = GenericDefaultShapes.Parameter(keep);
+        using var witnesses = ClosingWitnesses.Enter(defaults ? [element] : [element, kept]);
+        kept.ConstraintsList.AddRange(defaults ? [new KeywordConstraint(TypeParameterConstraintKind.Default)] : []);
+        var closed = GenericDefaultShapes.Construct(keep, shapes.Type("Plain", isStruct: true));
+
+        Assert.Equal([element], StampRepresentation.Decide([(blank, [closed]), (stacked, [closed])], [], [allocated]));
+
+        using(StampRepresentation.Enter([element]))
+        {
+            Assert.False(StampRepresentation.Supplies(closed));
+        }
+
+        using(StampRepresentation.Enter([element], holdsWitnesses: true))
+        {
+            Assert.True(StampRepresentation.Supplies(closed));
+        }
+    }
+
     [Fact]
     public void AParameterFilledOnlyWithPlainStorage_KeepsUnmanaged()
     {

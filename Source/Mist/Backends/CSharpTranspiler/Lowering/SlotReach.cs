@@ -46,6 +46,7 @@ internal sealed class SlotReach : IDisposable
     private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, List<TypeParameter>> foreign = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
     private bool absorbs;
 
@@ -294,6 +295,42 @@ internal sealed class SlotReach : IDisposable
         }
     }
 
+    public static bool LeftOutside(SlotCapture capture)
+    {
+        return Copy(capture) is not null;
+    }
+
+    public static string RefuseCapture(SlotCapture capture)
+    {
+        var copy = Copy(capture)!;
+        return RefuseCapture(copy.outside[capture], copy.site);
+    }
+
+    public static string RefuseCapture(TypeParameter slot, string site)
+    {
+        EmissionDiagnostics.Refuse(
+            BackendDiagnostics.ValueRoutedSlotOutOfReach, new NameValue(slot.Name), new NameValue(Owner(slot)), new EnumValue(site));
+        return "default";
+    }
+
+    public static IEnumerable<(TypeParameter Slot, SlotCapture Capture)> Captured(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type)
+            .SelectMany(closing => ((closing.Definition as IHasTypeParameters)?.TypeParametersList ?? []).Zip(closing.TypeArguments))
+            .Where(fill => fill.Second is CapturedValue).Select(fill => (fill.First, ((CapturedValue)fill.Second).Capture));
+    }
+
+    private static SlotReach? Copy(SlotCapture capture)
+    {
+        var reach = current;
+        while(reach is not null && !reach.outside.ContainsKey(capture))
+        {
+            reach = reach.enclosing;
+        }
+
+        return reach;
+    }
+
     private static bool Finds(TypeParameter slot, out string? source)
     {
         slot = TypeParameterReach.Written(slot);
@@ -312,12 +349,12 @@ internal sealed class SlotReach : IDisposable
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
+        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(ClosingWitnesses.LentTo(closed)).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
     }
 
     public static string? Held(IMistType built, IMistType? enclosing, Func<string?> lambda)
     {
-        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out var held);
+        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)).Concat(ClosingWitnesses.LentTo(built)), enclosing, out var held);
         var written = lambda();
         return holding is not null && written is not null && holding.sources.Values.Any(name => written.Contains(name!, StringComparison.Ordinal))
             ? $"{held}{written} }}" : written;
@@ -626,6 +663,7 @@ internal sealed class SlotReach : IDisposable
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
         var renamed = TypeSubstitution.Empty;
         var passed = new List<(TypeParameter Parameter, List<IMistType> Types)>();
+        var captured = arguments.SelectMany(Captured).ToList();
         var foreign = new List<(TypeParameter Parameter, List<TypeParameter> Slots)>();
 
         for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
@@ -678,7 +716,7 @@ internal sealed class SlotReach : IDisposable
             }
         }
 
-        if(sources.Count == 0 && passed.Count == 0 && foreign.Count == 0)
+        if(sources.Count == 0 && passed.Count == 0 && foreign.Count == 0 && captured.Count == 0)
         {
             return (substitution, null);
         }
@@ -687,6 +725,11 @@ internal sealed class SlotReach : IDisposable
         foreach(var (parameter, types) in passed)
         {
             copy.passed[parameter] = types;
+        }
+
+        foreach(var (slot, capture) in captured)
+        {
+            copy.outside[capture] = slot;
         }
 
         foreach(var (parameter, slots) in foreign)

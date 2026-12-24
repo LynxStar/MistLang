@@ -52,7 +52,7 @@ internal static partial class OperatorBinder
             };
             if(first.Span.End != second.Span.Start)
             {
-                context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, group.Operator, null, new TextValue("adjacent shift brackets"));
+                context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, group.Operator, null, new TextValue($"Write '{first.Lexeme}{second.Lexeme}' with nothing between the two brackets."));
             }
 
             left = MakeBinary(node, left, kind, BindAdditive(group.Right, ctx, context), ctx, context);

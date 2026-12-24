@@ -14,7 +14,7 @@ internal static partial class PatternBinder
         if(EqualityBounds(node).FirstOrDefault() is { } equality)
         {
             context.Diagnostics.ReportAtNodeTyped(ParserDiagnostics.ParseError, equality, null,
-                new TextValue("type bound without =="));
+                new TextValue("A bound in a type cannot use '=='. It works only as a pattern."));
         }
     }
 

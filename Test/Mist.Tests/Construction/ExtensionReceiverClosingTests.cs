@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -17,8 +18,8 @@ public sealed class ExtensionReceiverClosingTests
     public ExtensionReceiverClosingTests()
     {
         shape.TypeParametersList.Add(new TypeParameter("S", 0, shape.Scope, shape));
-        sequence.TypeParametersList.Add(new TypeParameter("E", 0, sequence.Scope, sequence));
-        var element = new TypeParameter("E", 0, list.Scope, list);
+        sequence.TypeParametersList.Add(new TypeParameter("E", 0, sequence.Scope, sequence) { ClrDeclaresOut = true });
+        var element = new TypeParameter("E", 0, list.Scope, list) { ClrDeclaresOut = true };
         list.TypeParametersList.Add(element);
         list.BaseAbstractTypes.Add((MistType)Of(sequence, element));
     }
@@ -48,6 +49,66 @@ public sealed class ExtensionReceiverClosingTests
         _ = f.Method(f.Block("", taken, "Extensions", parameter), "Num");
 
         var result = ExtensionLookup.Find(receiver, "Num", MemberVisibility.InstanceOnly, new Scope(null), allowProperties: false, f.Binding.Built.Model);
+
+        Assert.Equal(found, result is MethodGroupResult);
+    }
+
+    [Theory]
+    [InlineData("invariant", "held", "shape", false)]
+    [InlineData("invariant", "held", "open", true)]
+    [InlineData("invariant", "sequence", "shapes", false)]
+    [InlineData("invariant", "sequence", "elements", true)]
+    [InlineData("out", "held", "shape", true)]
+    [InlineData("out", "sequence", "shapes", true)]
+    [InlineData("in", "held", "shape", false)]
+    [InlineData("in", "consumer", "shapes-consumed", true)]
+    [InlineData("invariant", "consumer", "shapes-consumed", false)]
+    public void AnArgumentThatOnlyConvertsClosesOnlyASlotThatVariesItsWay(string variance, string given, string declared, bool found)
+    {
+        var held = HandBuiltModel.Class("Coin");
+        held.BaseAbstractTypes.Add((MistType)Of(shape, held));
+        var slotted = new AbstractType("ISlotted<>", "Probe", new Scope(null), null, null);
+        slotted.TypeParametersList.Add(
+            new TypeParameter("S", 0, slotted.Scope, slotted) { ClrDeclaresOut = variance == "out", ClrDeclaresIn = variance == "in" });
+        var consumer = new AbstractType("IConsumer<>", "Probe", new Scope(null), null, null);
+        consumer.TypeParametersList.Add(new TypeParameter("C", 0, consumer.Scope, consumer) { ClrDeclaresIn = true });
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = given switch
+        {
+            "sequence" => Of(sequence, held),
+            "consumer" => Of(consumer, held),
+            _ => held,
+        };
+        var taken = declared switch
+        {
+            "shape" => Of(shape, parameter),
+            "shapes" => Of(sequence, Of(shape, parameter)),
+            "elements" => Of(sequence, parameter),
+            "shapes-consumed" => Of(consumer, Of(shape, parameter)),
+            _ => parameter,
+        };
+        _ = f.Method(f.Block("", Of(slotted, taken), "Extensions", parameter), "Num");
+
+        var result = ExtensionLookup.Find(
+            Of(slotted, argument), "Num", MemberVisibility.InstanceOnly, new Scope(null), allowProperties: false, f.Binding.Built.Model);
+
+        Assert.Equal(found, result is MethodGroupResult);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void OnlyAMemberHandedTheReceiverNeedsItConverted(bool isStatic, bool found)
+    {
+        var held = HandBuiltModel.Class("Coin");
+        held.BaseAbstractTypes.Add((MistType)Of(shape, held));
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        f.Block("", f.Of(f.Box, Of(shape, parameter)), "Extensions", parameter).MethodsList.Add(
+            new Method("Num", f.Text, [], new MemberModifiers { IsStatic = isStatic }));
+
+        var result = ExtensionLookup.Find(
+            f.Of(f.Box, held), "Num", isStatic ? MemberVisibility.StaticOnly : MemberVisibility.InstanceOnly,
+            new Scope(null), allowProperties: false, f.Binding.Built.Model);
 
         Assert.Equal(found, result is MethodGroupResult);
     }

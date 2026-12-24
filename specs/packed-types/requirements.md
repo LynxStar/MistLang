@@ -69,6 +69,7 @@ if(mine is Permission.Read and not Permission.Delete)
   with ushort are now supported."
 - "packed(x) could still be useful but only for things that aren't likely to have an existing backing type."
 - "packed enum should be allowed to get arbitrarily large. packed(8096) should be allowed."
+- A pattern may say `== m` for an exact match.
 
 ### Details this draft fills in
 
@@ -86,10 +87,9 @@ None of these is a ruling. Each can change.
 
 ### Waiting for the owner
 
-1. **An exact match in a pattern.** `is` means "has these flags on", so no pattern means "exactly these". `==` says it
-   in an `if`, and a `switch` arm needs `_ when x == m`. Some .NET enums marked `[Flags]` keep a small number in a few
-   of their bits, where only an exact match is right: a public method's `MethodAttributes` is 6, `Family` is 4, and 6
-   has the bit of 4. The proposal is a pattern `== m`, beside `< 8` and `>= 1`, which exist.
+1. **An `_` arm after every case.** `true`, `false` and `_` over a `bool` is an error today, because the `_` can never
+   run. The same `_` is accepted after every member of an enum, and after `int` and `string` over an `int | string`.
+   Requirement 9.6 follows what enums do today.
 
 ## Glossary
 
@@ -385,7 +385,21 @@ string text = mine switch
 6. A `switch` over a Packed_Enum SHALL be complete when it has an arm without a guard for each single flag and one for
    nothing on, or an arm for everything else, and in no other case. An `_` arm after all the others SHALL be
    accepted, as it is after every member of an ordinary enum today.
-7. `|` SHALL NOT join members after `is`. IF it does, THEN THE Compiler SHALL report an error that names `and`
+7. `== m` SHALL be a pattern, wherever `< 8` can be one in an `is` or an arm. It SHALL match exactly when the value
+   `== m`, with no other flag on, and SHALL combine with `and`, `or` and `not`. Over any other type it SHALL match what
+   the constant alone matches. So an arm `== Permission.Read` MAY stand before an arm `Permission.Read` and can never
+   run after it. It is not added to the bounds of a type: `int == 5` stays an error.
+
+   ```mist
+   string text = mine switch
+   {
+       == Permission.Read => "read only",
+       Permission.Read => "can read",
+       _ => "no access"
+   };
+   ```
+
+8. `|` SHALL NOT join members after `is`. IF it does, THEN THE Compiler SHALL report an error that names `and`
    and `or`. There `|` joins types and means "either", while between values it means "both".
 
 ### Requirement 10: Declaring and Changing a Packed Enum
@@ -568,14 +582,16 @@ Only programs that use a .NET flags enum.
 | a `switch` over a flags enum with no `_` arm | no finding | the finding every incomplete `switch` gets |
 | `f[FileAccess.Read]`, `f[m] = false`, and `[FileAccess.Read, FileAccess.Write]` or `[]` as a value | works | an error that shows the new form |
 
-The first two change what a running program prints, with no message. The others are reported when the program
-is compiled.
+The first two change what a running program prints, with no message. A test of a small number kept in some of the
+bits, such as `access is MethodAttributes.Family`, has to become `access is == MethodAttributes.Family`. The others are
+reported when the program is compiled.
 
 ## Specs That Change
 
 | Spec | Change |
 |---|---|
 | flags-enums | replaced by this document |
+| pattern-matching | `== m` is a pattern, as Requirement 9.7 says |
 | stampability, Non-Goals and 2.6 | enums, refinements and newtypes are admitted as Requirement 2.4 says |
 | enums 9 | an enum can no longer be a class in C#: a stampable type is stored in place |
 | enums 15.9 | its example of the bracket form |

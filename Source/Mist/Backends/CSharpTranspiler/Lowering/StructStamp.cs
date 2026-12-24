@@ -68,19 +68,28 @@ internal static class StructStamp
 
     public static IReadOnlyList<FactorySupply> Refused(IMistType element)
     {
+        return [.. Refusing(element).SelectMany(ZeroedFactories.Refused)];
+    }
+
+    private static List<IMistType> Refusing(IMistType element)
+    {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        var supplies = new List<FactorySupply>();
+        var holders = new List<IMistType>();
 
         if(!Needed(closed) && DeclaredZero.Holds(closed))
         {
             _ = StampRepresentation.Holds(closed, held =>
             {
-                supplies.AddRange(ZeroedFactories.Refused(held));
+                if(ZeroedFactories.Refused(held).Any())
+                {
+                    holders.Add(held);
+                }
+
                 return false;
             });
         }
 
-        return supplies;
+        return holders;
     }
 
     private static bool HoldsRefused(IMistType type)
@@ -92,7 +101,8 @@ internal static class StructStamp
     {
         using var leaving = SlotReach.OfPassed(element);
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).ToList() : [];
+        return Needed(closed) || StorageStamping.Supplies(closed) ? PartFactoryInputs(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)).ToList()
+            : [.. Refusing(closed).SelectMany(ConstructorWitnesses.CreationInputs).Select(input => input with { Nested = true })];
     }
 
     private static IEnumerable<ConstructorInput> PartFactoryInputs(IMistType type, HashSet<IMistType> seen)

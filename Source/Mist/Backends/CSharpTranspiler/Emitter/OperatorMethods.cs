@@ -65,7 +65,8 @@ internal static class OperatorMethods
     private static bool LacksSlot(Method op, MemberType declaring)
     {
         using var declared = TypeNameEmitter.Unsubstituted();
-        return SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null);
+        return SlotRoutes.ValueRouted(declaring).Concat(ClosingWitnesses.HoldsAbsences ? ClosingWitnesses.Stored(declaring).Where(ClosingWitnesses.IsPlain) : [])
+            .Any(slot => BodyEmitter.OperandRead(op, slot) is null);
     }
 
     private static bool IsCopied(MemberType declaring)

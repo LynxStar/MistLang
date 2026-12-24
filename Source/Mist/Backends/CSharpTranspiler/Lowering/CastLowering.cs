@@ -58,7 +58,7 @@ internal static class CastLowering
 
     private static bool TakesSlotValues(CastOperator operation)
     {
-        return OperatorMethods.Applies(operation) && SlotRoutes.ValueRouted(operation.DeclaringType!).Count > 0;
+        return OperatorMethods.Applies(operation) && SlotRoutes.Carried(operation.DeclaringType!).Count > 0;
     }
 
     public static string Argument(CastExpression cast, string operand, bool entered = false)

@@ -112,7 +112,7 @@ public sealed class InheritedCopyPlacementTests
             var name = UnionSpecialization.DependencyPlacement(copy)!.Name;
             var (inShared, inFirst, inSecond) = (Emit(shared, diagnostics), Emit(first, diagnostics), Emit(second, diagnostics));
 
-            Assert.StartsWith($"public class {shared.Name} : Probe.Native\n", inShared, StringComparison.Ordinal);
+            Assert.StartsWith($"public abstract class {shared.Name} : Probe.Native\n", inShared, StringComparison.Ordinal);
             Assert.Contains($"    protected {shared.Name}(int size = (int)(4)) : base(size)\n", inShared, StringComparison.Ordinal);
             Assert.Contains($"    protected {shared.Name}() : base()\n", inShared, StringComparison.Ordinal);
             Assert.Contains($"\n    protected class {name}\n", inShared, StringComparison.Ordinal);

@@ -47,7 +47,7 @@ internal static partial class TypeEmitter
         {
             AbstractType => "interface",
             StructType => "struct",
-            ClassType => "class",
+            ClassType => UnionSpecialization.IsSharedBase(type) ? "abstract class" : "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);

@@ -219,6 +219,8 @@ public sealed class ReadonlyFunctionRunTests
     [InlineData("a method that calls itself resets the field, then runs it", false)]
     [InlineData("a method stores what another may return, then runs it", false)]
     [InlineData("links, then a function run for many functions resets the field", false)]
+    [InlineData("links, runs what stores the field through a method, then changes another field", false)]
+    [InlineData("changes another field, links, then runs what stores the field through a method", false)]
     [InlineData("runs it, then links", false)]
     [InlineData("links, then a method resets and runs it", false)]
     [InlineData("saves another, links, then runs that", false)]
@@ -243,6 +245,8 @@ public sealed class ReadonlyFunctionRunTests
         var mutual = f.Define(f.Holder, "Mutual", f.Void, isStatic: false, [], _ => [new IfStatement(f.Number(1), Block(Do(OnThis(recursive))), Block(Set(Static(other), New(f.Box))))]);
         recursive.Body!.Statements = [new IfStatement(f.Number(1), Block(Do(OnThis(shape.Contains("each other", StringComparison.Ordinal) ? mutual : recursive))), Block(shape.Contains("saves another", StringComparison.Ordinal) ? Set(Static(kept), Lambda()) : Set(Static(other), New(f.Box)))),
             .. shape.StartsWith("a method that calls itself", StringComparison.Ordinal) ? [Run(Static(kept))] : Array.Empty<Statement>()];
+        var free = OwnedSlotFragments.Hold(f.Holder, "Free", f.Box);
+        var keeps = Do(OnThis(save, Lambda(Do(OnThis(f.Define(f.Holder, "Keep", f.Void, isStatic: false, [f.Box], p => [Set(Static(third), p[0])]), Static(other))))));
         var either = f.Define(f.Host, "Either", f.Box, isStatic: true, [f.Box], p => [new IfStatement(f.Number(1), Block(new ReturnStatement(p[0], f.Box)), null), new ReturnStatement(New(f.Box), f.Box)]);
         var taken = new Parameter("taken", runs, default);
         var runsTaken = new Method("RunsTaken", f.Void, [taken], default) { Body = Block(Run(Use(new LocalVariable("taken", runs) { Parameter = taken }))) };
@@ -275,6 +279,8 @@ public sealed class ReadonlyFunctionRunTests
             "a method that calls itself resets the field, then runs it" => [Do(OnThis(save, changes)), Do(OnThis(link)), Do(OnThis(recursive))],
             "a method stores what another may return, then runs it" => [Do(OnThis(save, changes)), Do(OnThis(f.Define(f.Holder, "Takes", f.Void, isStatic: false, [], _ => [Set(Static(other), Calling(either, Static(f.Kept)))]))), Do(OnThis(go))],
             "links, then a function run for many functions resets the field" => [Do(OnThis(save, changes)), new LocalFunctionStatement(runsTaken, []), .. Enumerable.Range(0, 70).Select(_ => Do(Calling(runsTaken, Lambda()))), Do(OnThis(link)), Do(Calling(runsTaken, Lambda(Do(OnThis(reset))))), Do(OnThis(go))],
+            "links, runs what stores the field through a method, then changes another field" => [keeps, Do(OnThis(link)), Do(OnThis(go)), Clear(free)],
+            "changes another field, links, then runs what stores the field through a method" => [Clear(free), keeps, Do(OnThis(link)), Do(OnThis(go))],
             "runs it, then links" => [Do(OnThis(save, changes)), Do(OnThis(go)), Do(OnThis(link))],
             "links in a call that is not awaited, then runs it" => [Do(OnThis(save, changes)), Do(new AsyncExpression(Node(), OnThis(link), f.Void, isLift: true)), Do(OnThis(go))],
             "links, then a method resets and runs it" => [Do(OnThis(save, changes)), Do(OnThis(link)), Do(OnThis(f.Define(f.Holder, "ResetAndRun", f.Void, isStatic: false, [], _ => [Set(Static(other), New(f.Box)), Run(Static(kept))])))],

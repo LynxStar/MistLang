@@ -93,6 +93,12 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
         ConstructorExit? constructorExit = null, string? construction = null)
     {
+        if(owner is not null && RefStructMembers.Boxed(owner, method) is not null)
+        {
+            writer.WriteLine($"{UnreachedBody()};");
+            return;
+        }
+
         var previous = EnclosingType;
         var previousWriter = BodyWriter;
         var previousExit = activeConstructorExit;
@@ -164,6 +170,11 @@ internal static partial class BodyEmitter
             BodyWriter = previousWriter;
             activeConstructorExit = previousExit;
         }
+    }
+
+    public static string UnreachedBody()
+    {
+        return $"throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}()";
     }
 
     public static void EmitSynchronousMethodBody(
@@ -3090,9 +3101,9 @@ internal static partial class BodyEmitter
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var restated = ConstructorWitnesses.Restated(newExpression);
-        var declaration = restated is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
-        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
+        var declaration = constructionFactory is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
+        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var splitConstructor = initialize || constructionFactory is not null ? null
             : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
         if(splitConstructor is not null && selected is null)
@@ -3240,6 +3251,12 @@ internal static partial class BodyEmitter
         if(DefaultMemberDuplication.ClosingCallName(method, copying) is { } copied)
         {
             return copied;
+        }
+
+        if(method is not null && receiverType is null && copying is not null
+            && UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(copying)) is { } inherited)
+        {
+            return inherited;
         }
 
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);

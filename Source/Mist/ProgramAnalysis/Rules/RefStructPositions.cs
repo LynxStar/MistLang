@@ -1,8 +1,11 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -61,6 +64,34 @@ internal static class RefStructPositions
         }
 
         return Assignability.JudgeSelection(RefStructText.Rivals(type).Count) ?? ProgramAnalysisDiagnostics.RefStructBoxed;
+    }
+
+    /// <summary>
+    /// The type an extension takes its receiver as, or null where C# may run a member of the receiver instead: a .NET
+    /// extension, which a span's own method can stand in for, and one with the shape of a member of <c>object</c>.
+    /// </summary>
+    public static IMistType? Extended(Method? method)
+    {
+        return method is { Modifiers.IsStatic: false, DeclaringBlock: { DeclarationNode: not null, ResolvedReceiverType: { } declared } }
+            && (method.Name, method.ParametersList.Count) is not (("ToString", 0) or ("GetHashCode", 0) or ("Equals", 1))
+                ? method.BlockClosing.Apply(declared, interner: null)
+                : null;
+    }
+
+    public static IMistType? Extended(ExtensionPropertyAccessExpression access)
+    {
+        return access.Block?.ResolvedReceiverType is { } declared ? (access.BlockClosing ?? TypeSubstitution.Empty).Apply(declared, interner: null) : null;
+    }
+
+    public static bool HoldsReceiver(FunctionReferenceExpression group)
+    {
+        return !group.Method.Modifiers.IsStatic && (group.Method.DeclaringType is not null || group.Method.ReceiverBlock is not null);
+    }
+
+    public static bool Boxes(IMistType target)
+    {
+        var taken = Requirement.Unrefined(target);
+        return taken is UnknownType || (taken is ConstructedType constructed ? constructed.Definition : taken) is AbstractType;
     }
 
     public static (string Position, string Reason) Element(CompositeKind kind)

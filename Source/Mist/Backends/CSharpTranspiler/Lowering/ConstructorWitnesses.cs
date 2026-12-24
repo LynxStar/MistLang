@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -144,8 +145,9 @@ internal static partial class ConstructorWitnesses
 
     public static ConstructorFactoryWitness? ForCreation(NewExpression creation)
     {
-        return !creation.IsLeftToCSharp && ClosedProduct(creation.Type) is TypeParameter parameter
-            ? For(parameter, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
+        return !creation.IsLeftToCSharp && (creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList()) is var inputs
+            && ClosedProduct(creation.Type, inputs) is TypeParameter parameter
+            ? For(parameter, inputs)
             : null;
     }
 
@@ -175,7 +177,7 @@ internal static partial class ConstructorWitnesses
 
         var signature = written.Select(TypeNameEmitter.Closed).ToList();
 
-        if(Filled(ClosedProduct(creation.Type), signature) is not { } filled)
+        if(Filled(ClosedProduct(creation.Type, signature), signature) is not { } filled)
         {
             return creation;
         }
@@ -219,8 +221,8 @@ internal static partial class ConstructorWitnesses
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
         ConstructorFactoryWitness witness, Func<IMistType, IMistType> close)
     {
-        var product = Built(ClosedProduct(close(witness.Parameter)));
         var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(close(type))).ToList();
+        var product = Built(ClosedProduct(close(witness.Parameter), signature), signature);
         var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter)
             ? Own(parameter).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
@@ -255,7 +257,8 @@ internal static partial class ConstructorWitnesses
     {
         return !creation.IsLeftToCSharp && creation.Type is TypeParameter declared
             && Select(declared, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList()) is { } witness
-            && RestatedSource(ClosedProduct(declared), witness.Signature.Select(TypeNameEmitter.Closed).ToList()) is { } source
+            && witness.Signature.Select(TypeNameEmitter.Closed).ToList() is var signature
+            && RestatedSource(ClosedProduct(declared, signature), signature) is { } source
             ? (witness, source) : null;
     }
 
@@ -266,14 +269,16 @@ internal static partial class ConstructorWitnesses
             ? source : null;
     }
 
-    private static IMistType Built(IMistType product)
+    private static IMistType Built(IMistType product, IReadOnlyList<IMistType> signature)
     {
-        return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner) : product;
+        return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner, signature) : product;
     }
 
-    private static IMistType ClosedProduct(IMistType type)
+    private static IMistType ClosedProduct(IMistType type, IReadOnlyList<IMistType>? signature = null)
     {
-        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        var filled = UnionSpecialization.FilledFromSite(closed).Where(parameter => Own(parameter).Count > 0).ToList();
+        return filled.Find(parameter => signature is not null && Own(parameter).Any(factory => Same(factory.Signature, signature))) ?? filled.FirstOrDefault() ?? closed;
     }
 
     public static List<string> DefaultArguments(IReadOnlyList<ConstructorFactoryWitness> witnesses)
@@ -295,12 +300,20 @@ internal static partial class ConstructorWitnesses
 
     public static string FromInterface(NewExpression creation, IMistType product)
     {
-        var member = $"{TypeNameEmitter.Emit(creation.Type)}.{ConstructorConstraintInterfaces.MemberName}";
+        var member = $"{TypeNameEmitter.Emit(creation.Type)}.{Member(product, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())}";
         var arity = creation.Arguments.Count;
 
         return creation.ParameterTypes is { } signature && signature.Count == arity && arity <= DelegateCeiling.Inputs
             && product is TypeParameter parameter && Own(parameter).Count(witness => witness.Signature.Count == arity) > 1
             ? $"(({DelegateType(product, signature)}){member})" : member;
+    }
+
+    private static string Member(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        var written = product is TypeParameter parameter && Select(parameter, signature) is { } selected
+            ? ((parameter as AssociatedType)?.Slot.ConstraintsList ?? parameter.ConstraintsList).OfType<ConstructorConstraint>().ElementAt(selected.Index).ParameterTypes
+            : signature;
+        return ConstructorConstraintInterfaces.Member(written);
     }
 
     private static string FromConstraint(ConstructorFactoryWitness witness)
@@ -540,7 +553,7 @@ internal static partial class ConstructorWitnesses
 
         var arguments = string.Join(", ", ArgumentNames(signature, depth));
         var target = product is TypeParameter && signature.Count > 0
-            ? $"{TypeNameEmitter.Emit(product)}.{ConstructorConstraintInterfaces.MemberName}"
+            ? $"{TypeNameEmitter.Emit(product)}.{Member(product, signature)}"
             : $"new {TypeNameEmitter.Emit(product)}";
         return $"({LambdaParameters(signature, depth)}) => {target}({arguments})";
     }

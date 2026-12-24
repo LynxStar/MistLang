@@ -10,7 +10,7 @@ using SyntaxNode = Storm.Runtime.SyntaxNode;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A test of an object against a tuple holding a struct whose slot is written with <c>unknown</c>, a refinement or a
+/// A test of an object against a tuple holding a struct whose slot is written with <c>unknown</c>, a refinement, a literal or a
 /// name. The struct is a C# type per refinement and a tuple's C# type names it, while the interface that every refinement
 /// shares is no part of the tuple's type, so C# has no pattern for the question. The object's own type is asked instead
 /// (runtime-dependent-values Requirements 9.2 and 9.7), and what is bound or matched further is the tuple rebuilt with
@@ -18,10 +18,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static partial class BodyEmitter
 {
-    internal static ITupleType? OpenedTuple(IMistType? tested, IMistType? subject)
+    internal static ITupleType? OpenedTuple(IMistType? tested, IMistType? subject, bool erases = false)
     {
         return subject is not null && HoldsObject(subject)
-            && tested is not null && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple && LeavesSlotOpen(tuple)
+            && tested is not null && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple && LeavesSlotOpen(tuple, erases)
                 ? tuple
                 : null;
     }
@@ -31,15 +31,15 @@ internal static partial class BodyEmitter
         return Unaliased(TypeNameEmitter.Closed(OptionalUnion.InnerType(type) ?? type)) is UnknownType;
     }
 
-    private static bool LeavesSlotOpen(ITupleType tuple)
+    private static bool LeavesSlotOpen(ITupleType tuple, bool erases)
     {
         return TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => ErasedShape.Unwrapped(element) switch
         {
-            ITupleType nested => LeavesSlotOpen(nested),
+            ITupleType nested => LeavesSlotOpen(nested, erases),
             ConstructedType closing when SlotBases.Answered(closing) is { Definition: StructType } => true,
             ConstructedType { Definition: MemberType definition } closing => TypeNameEmitter.HasView(closing)
                 && closing.TypeArguments.Zip(definition.TypeParametersList)
-                    .Any(pair => pair.Second.IsDependent && pair.First is UnknownType or UnknownValueType or CapturedValue),
+                    .Any(pair => pair.Second.IsDependent && (pair.First is LiftedType ? !erases || !TypeNameEmitter.IsWholeCase(closing) : pair.First is UnknownType or UnknownValueType or CapturedValue)),
             _ => false,
         });
     }
@@ -65,7 +65,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitOpenedTupleTest(TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest.Refinement is not null || EmitOpenedTuple(OpenedTuple(typeTest.NarrowedType, patternSubject ?? matchedSubject), typeTest.Node, hoisted, writer, diagnostics) is not { } rebuilt)
+        if(typeTest.Refinement is not null || EmitOpenedTuple(OpenedTuple(typeTest.NarrowedType, patternSubject ?? matchedSubject, Erases(patternSubject)), typeTest.Node, hoisted, writer, diagnostics) is not { } rebuilt)
         {
             return false;
         }

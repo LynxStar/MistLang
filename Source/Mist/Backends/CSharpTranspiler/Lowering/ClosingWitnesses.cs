@@ -73,6 +73,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private readonly HashSet<IMistType> passedToCopies;
 
+    private HashSet<TypeParameter> unanswered = [];
+
     private readonly bool readsZeroed;
 
     private readonly Lazy<ILookup<string, UnionType>> filling;
@@ -101,7 +103,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         return type is StructType || type.NestedTypes.OfType<MemberType>().Any(HoldsStruct);
     }
 
-    public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
+    public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics, ConstraintClosureMap? constructors = null)
     {
         var sensitivity = SlotSensitivity.Discover(model);
         sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
@@ -110,7 +112,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var valued = Decide(sensitivity, closings, answers);
         var fills = SlotConstructorClosures.Fills(model).ToList();
-        var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings, fills);
+        var unanswered = new HashSet<TypeParameter>(constructors?.Unanswered() ?? [], ReferenceEqualityComparer.Instance);
+        var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings, fills, unanswered);
         var confined = Declared(model).Concat(SourceTypes.Of(model).OfType<AbstractType>().SelectMany(type => type.TypeSlotsList)).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
         var built = Factored(closings, answers, valued, confined, fills);
 
@@ -121,7 +124,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
         if(sized.Count == 0)
         {
-            return Enter(valued, built, arguments: arguments, forwardedParameters: forwarded, passedToCopies: passed);
+            return Enter(valued, built, arguments: arguments, forwardedParameters: forwarded, passedToCopies: passed, unansweredParameters: unanswered);
         }
 
         IEnumerable<IMistType> arguments()
@@ -132,14 +135,15 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
         var witnessed = Decide(sensitivity, closings, answers, sized);
         var factored = Factored(closings, answers, witnessed, confined, fills);
-        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments, forwarded, passed);
+        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments, forwarded, passed, unanswered);
     }
 
     public static IDisposable Enter(
         IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? factoredParameters = null,
         IEnumerable<TypeParameter>? sizedParameters = null, IEnumerable<TypeParameter>? plainParameters = null,
         IEnumerable<TypeParameter>? plainlyFactoredParameters = null, Func<IEnumerable<IMistType>>? arguments = null,
-        IEnumerable<TypeParameter>? forwardedParameters = null, IEnumerable<IMistType>? passedToCopies = null)
+        IEnumerable<TypeParameter>? forwardedParameters = null, IEnumerable<IMistType>? passedToCopies = null,
+        IEnumerable<TypeParameter>? unansweredParameters = null)
     {
         current = new ClosingWitnesses(
             new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
@@ -148,7 +152,10 @@ internal sealed partial class ClosingWitnesses : IDisposable
             new HashSet<TypeParameter>(plainParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(forwardedParameters ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []));
+            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []))
+        {
+            unanswered = new HashSet<TypeParameter>(unansweredParameters ?? [], ReferenceEqualityComparer.Instance),
+        };
         return current;
     }
 
@@ -340,6 +347,11 @@ internal sealed partial class ClosingWitnesses : IDisposable
     public static bool IsFactored(TypeParameter parameter)
     {
         return current?.factored.Contains(Constrained(parameter)) == true;
+    }
+
+    public static bool IsUnanswered(TypeParameter parameter)
+    {
+        return current?.unanswered.Contains(parameter) == true;
     }
 
     internal static TypeParameter Constrained(TypeParameter parameter)

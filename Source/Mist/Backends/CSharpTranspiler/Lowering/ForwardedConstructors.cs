@@ -16,9 +16,9 @@ internal static class ForwardedConstructors
 {
     public static HashSet<TypeParameter> Of(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<TypeArgumentClosing> sites,
-        IEnumerable<SlotFill>? fills = null)
+        IEnumerable<SlotFill>? fills = null, IEnumerable<TypeParameter>? unanswered = null)
     {
-        var found = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var found = new HashSet<TypeParameter>(unanswered ?? [], ReferenceEqualityComparer.Instance);
         var forwards = new List<(TypeParameter Parameter, TypeParameter Offered)>();
 
         foreach(var (definition, arguments) in closings)

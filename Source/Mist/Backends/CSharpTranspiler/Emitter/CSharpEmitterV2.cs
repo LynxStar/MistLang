@@ -175,7 +175,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
-        using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics, closures);
         using var heldUnions = HeldUnions.Enter(model);
         using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);

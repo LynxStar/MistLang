@@ -19,7 +19,7 @@ internal static class SlotConstructorClosures
     {
         return Fills(model).Where(fill => fill.Filler is not TypeParameter).SelectMany(fill => ConstraintClosureRegistry.Parameterized(fill.Slot)
             .Select(signature => new ConstraintClosure(
-                fill.Filler, signature, [.. signature.Select(fill.Close)], [.. signature.Select(type => fill.Close(TypeSlots.Bound(type) ?? type))], fill.Node)));
+                fill.Filler, signature, [.. signature.Select(fill.Close)], [.. signature.Select(type => fill.Close(TypeSlots.Bound(type) ?? type))], fill.Node, [fill.Slot])));
     }
 
     public static IEnumerable<SlotFill> Fills(ProgramModel.Model.ProgramModel model)

@@ -569,7 +569,7 @@ internal static class ArgumentBinder
         {
             if(argument is ArrayLiteralExpression literal)
             {
-                return ArrayArguments.Settle(literal, ArrayTargets(effective, arguments.Count, i, substitution, interner), ctx, context);
+                return ArrayArguments.Settle(literal, ArrayTargets(effective, arguments.Count, i), ctx, context);
             }
 
             if(argument is MethodGroupExpression || (argument is not (TupleLiteralExpression or SwitchExpression) && !TupleArgumentConversion.IsDeferred(argument)))
@@ -588,7 +588,6 @@ internal static class ArgumentBinder
                 && (arguments.Count != effective.Count || argument is UnboundLambdaExpression or TupleLiteralExpression)
                     ? element
                     : parameter.Type;
-            target = substitution.Apply(target, interner);
 
             if(argument is TupleLiteralExpression tuple)
             {
@@ -621,11 +620,11 @@ internal static class ArgumentBinder
         }).ToList();
 
         var placed = effective is { Count: > 0 } ? SpreadPlaces.Lent(contextuallyBound, effective) : contextuallyBound;
-        return MethodGroupConversion.Settle(placed, effective, substitution, context, ctx.Scope);
+        return MethodGroupConversion.Settle(placed, effective, TypeSubstitution.Empty, context, ctx.Scope);
     }
 
     private static List<IMistType> ArrayTargets(
-        IReadOnlyList<Parameter>? parameters, int count, int index, TypeSubstitution substitution, TypeInterner interner)
+        IReadOnlyList<Parameter>? parameters, int count, int index)
     {
         if(parameters is not { Count: > 0 } || parameters[ValuePack.SlotOf(parameters, count, index)] is not { Modifier.IsRef: false } parameter)
         {
@@ -633,9 +632,7 @@ internal static class ArgumentBinder
         }
 
         var element = ValuePack.ElementOf(parameter);
-        IReadOnlyList<IMistType> targets = element is null ? [parameter.Type] : count == parameters.Count ? [parameter.Type, element] : [element];
-
-        return [.. targets.Select(target => substitution.Apply(target, interner))];
+        return element is null ? [parameter.Type] : count == parameters.Count ? [parameter.Type, element] : [element];
     }
 
     /// <summary>
@@ -705,7 +702,7 @@ internal static class ArgumentBinder
                     ? element
                     : parameter.Type;
 
-            targets.Add(substitution.Apply(target, interner));
+            targets.Add(target);
         }
 
         return targets;

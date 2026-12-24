@@ -196,7 +196,7 @@ internal sealed partial class HeldValues
     private void Grow<TKey>(Dictionary<TKey, ImmutableHashSet<Held>> into, TKey key, ImmutableHashSet<Held> held)
         where TKey : notnull
     {
-        if(isRunningOthers)
+        if(isRunningOthers || isSure)
         {
             return;
         }

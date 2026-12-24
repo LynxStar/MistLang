@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -140,6 +141,27 @@ public sealed class InheritedSlotDecisionTests
             inherited);
     }
 
+    [Theory]
+    [InlineData(false, "__M", "@this.Value.__M")]
+    [InlineData(true, "__Mǀ0", "@this.Value.__Mǀ0")]
+    public void AnAbsorbedMemberHoldingItsStructInACellReadsTheBaseSlotThroughTheCell(bool renamed, string bare, string carried)
+    {
+        var baseType = Struct("Base<>", "M");
+        var outer = Struct("Outer<>", renamed ? "M" : "N");
+        outer.BaseType = slots.Closed(baseType, renamed ? slots.Literal(5) : outer.TypeParametersList[0]);
+        var baseM = baseType.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([baseM, outer.TypeParametersList[0]]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(outer, new DiagnosticBag()));
+
+        Assert.Equal(bare, SlotReach.Read(baseM));
+
+        using(ReceiverSpelling.Enter(RespelledGroups.OpenOwner(outer), qualifiesEveryMember: true, hasCell: true))
+        {
+            Assert.Equal(carried, SlotReach.Read(baseM));
+            Assert.Equal($"@this.Value.__{outer.TypeParametersList[0].Name}", SlotReach.Read(outer.TypeParametersList[0]));
+        }
+    }
+
     [Fact]
     public void AStructAnswersAnAncestorsWitnessWithTheClosingItAbsorbsItAt()
     {
@@ -153,12 +175,37 @@ public sealed class InheritedSlotDecisionTests
         using var routes = SlotRoutes.Enter([]);
         using var witnesses = ClosingWitnesses.Enter([baseT, outerT], sizedParameters: [baseT, outerT], plainParameters: [baseT, outerT]);
 
-        Assert.Equal([new InheritedSlot(baseT, "__closing_T", "MistClosing<int>.Plain", Written: true)], InheritedSlots.Of(plain, new DiagnosticBag()));
+        Assert.Equal([new InheritedSlot(baseT, "__closing_T", "MistClosing<int>.Plain", Written: true) { Witnessed = slots.Int }], InheritedSlots.Of(plain, new DiagnosticBag()));
 
         var renamed = Assert.Single(InheritedSlots.Of(outer, new DiagnosticBag()));
 
         Assert.Equal(("__closing_T\u01C00", true), (renamed.Name, renamed.Written));
         Assert.Contains("[..__closing_T.Lengths, (int)(3)]", renamed.Value, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructDeclaresAWitnessOfItsBasesEnclosingTypeOnlyWhereItCarriesNoneOfItsOwn(bool shared)
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        var y = Ordinary(holder);
+        var other = HandBuiltModel.Class("Other<>");
+        var z = Ordinary(other);
+        var basis = new StructType("Basis", "Probe", holder.Scope, holder, null);
+        var sub = new StructType("Sub", "Probe", new Scope(null), shared ? holder : other, null)
+        {
+            BaseType = new ConstructedType(basis, [], new ConstructedType(holder, [new TupleType([shared ? y : z, slots.Int])])),
+        };
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([y, z]);
+        var writer = new CSharpWriter();
+        var inherited = InheritedSlots.Of(sub, new DiagnosticBag());
+
+        _ = ValueRouteEmitter.EmitMembers(sub, inherited, [], writer, new DiagnosticBag());
+
+        Assert.Equal(shared ? 0 : 1, inherited.Count);
+        Assert.Equal(!shared, writer.ToString().Contains("internal readonly MistClosing<(T, int)> __closing_Tǀ0 => ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -239,7 +286,7 @@ public sealed class InheritedSlotDecisionTests
         return new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring };
     }
 
-    private static TypeParameter Ordinary(StructType type)
+    private static TypeParameter Ordinary(MemberType type)
     {
         var parameter = new TypeParameter("T", 0, type.Scope, type);
         type.TypeParametersList.Add(parameter);

@@ -101,9 +101,10 @@ internal static class Assignability
 
     /// <summary>
     /// A ref struct converts to what is not one, an interface it implements or the top type, only by boxing, which
-    /// ref-structs Requirement 3.11 refuses where the conversion happens. Kept apart from
+    /// ref-structs Requirement 3.11 refuses where the conversion happens. A copy to a base struct boxes nothing. Kept apart from
     /// <see cref="Judge(IMistType, IMistType, TypeInterner, Int128?)"/> because overload pairing also asks that whether a
-    /// conversion exists at all. A union is left alone: one holding a ref struct is refused where it is written.
+    /// conversion exists at all. A union boxes where every constituent the ref struct enters does; one holding a ref struct is
+    /// refused where it is written.
     /// </summary>
     public static MistDiagnostic? Boxing(IMistType from, IMistType to, TypeInterner interner)
     {
@@ -112,12 +113,23 @@ internal static class Assignability
             return ProgramAnalysisDiagnostics.NoImplicitConversion;
         }
 
-        return RefStructs.Is(from)
-            && !RefStructs.Is(to)
-            && Unrefined(to) is not (UnionType or TypeParameter)
-            && ConversionClassifier.Classify(from, to, interner) == ConversionKind.Implicit
-                ? ProgramAnalysisDiagnostics.RefStructBoxed
-                : null;
+        return RefStructs.Is(from) && Boxes(from, to, interner) ? ProgramAnalysisDiagnostics.RefStructBoxed : null;
+    }
+
+    private static bool Boxes(IMistType from, IMistType to, TypeInterner interner)
+    {
+        if(RefStructs.Is(to) || Unrefined(to) is TypeParameter || ConversionClassifier.Classify(from, to, interner) != ConversionKind.Implicit)
+        {
+            return false;
+        }
+
+        if(ConversionClassifier.Normalized(to, interner) is not UnionType union)
+        {
+            return PurityJudge.DefinitionOf(to) is not StructType || !ConversionRelation.Inherits(from, Unrefined(to));
+        }
+
+        var entered = union.Constituents.Where(constituent => ConversionClassifier.IsImplicit(from, constituent, interner)).ToList();
+        return entered.Count > 0 && entered.TrueForAll(constituent => Boxes(from, constituent, interner));
     }
 
     public static MistDiagnostic? JudgeBareReturn(IMistType result)

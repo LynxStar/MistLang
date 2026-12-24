@@ -91,10 +91,26 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses,
+                        spell: parameter => PassedView(slot, source, parameter, filler.Substitution));
                 }
             }
         }
+    }
+
+    private static string? PassedView(Method slot, Method answer, Parameter parameter, TypeSubstitution inherited)
+    {
+        var target = answer.ParametersList[slot.ParametersList.IndexOf(parameter)];
+        if(parameter.Modifier.IsRef || target.Modifier.IsRef || !IsNominalOnly(parameter.Type, target.Type, inherited))
+        {
+            return null;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var name = IdentifierSpelling.Of(parameter.Name);
+        return DynamicOperands.Spells(target.Type) ? $"(object){name}"
+            : BodyEmitter.Unaliased(TypeNameEmitter.Closed(target.Type)) is var taken && (taken is ITupleType || Indexability.ArrayElement(taken) is not null)
+                ? $"({TypeNameEmitter.Emit(target.Type)}){name}" : null;
     }
 
     private static bool HiddenBelow(Method slot, Method source, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)

@@ -512,11 +512,11 @@ internal static class MethodEmitter
     }
 
     internal static (string Signature, string Arguments) Forwarder(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null)
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null, Func<Parameter, string?>? spell = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
-        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, unpacked: unpacked));
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, spell, unpacked));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)

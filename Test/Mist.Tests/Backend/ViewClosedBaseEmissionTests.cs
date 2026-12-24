@@ -33,10 +33,10 @@ public sealed class ViewClosedBaseEmissionTests
     }
 
     [Theory]
-    [InlineData(MistAssemblyKind.Ambient, true, false, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take(k);")]
+    [InlineData(MistAssemblyKind.Ambient, true, false, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take((object)k);")]
     [InlineData(MistAssemblyKind.Ambient, false, false, "")]
     [InlineData(MistAssemblyKind.Self, true, false, "")]
-    [InlineData(MistAssemblyKind.Self, true, true, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take(k);")]
+    [InlineData(MistAssemblyKind.Self, true, true, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take((object)k);")]
     [InlineData(MistAssemblyKind.Self, false, true, "")]
     public void AMethodTakingAViewAnswersAnInterfaceNoCopyIsMadeOfAndADefaultItWouldLoseTo(MistAssemblyKind declaredIn, bool unknown, bool hasBody, string expected)
     {
@@ -132,6 +132,25 @@ public sealed class ViewClosedBaseEmissionTests
 
         Assert.Contains("IEnumerable<Probe.Bag<object>>.GetEnumerator()", writer.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("dynamic", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("array", "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object>[] k) => this.Take((dynamic[])k);")]
+    [InlineData("tuple", "int Probe.ISlot<Probe.Bag<object>>.Take((Probe.Bag<object>, int) k) => this.Take(((dynamic, int))k);")]
+    public void AForwardedArrayOrTupleOfAViewIsCastSoNoGenericOverloadTakesItFirst(string position, string expected)
+    {
+        contract.Assembly = new("Contracts", MistAssemblyKind.Ambient);
+        foreach(var type in new MemberType[] { contract, parent })
+        {
+            type.MethodsList.Add(new Method("Take", built.Type("Int32"), [new Parameter("k", Holding(position, type.TypeParametersList[0]))], Public) { DeclaringType = type, Body = type is AbstractType ? null : HandBuiltModel.Block() });
+        }
+
+        var writer = new CSharpWriter();
+        var any = false;
+
+        ConstraintSlotBridgeEmitter.Emit(Conformer(unknown: true), writer, new DiagnosticBag(), ref any);
+
+        Assert.Equal(expected, writer.ToString().Trim());
     }
 
     [Theory]

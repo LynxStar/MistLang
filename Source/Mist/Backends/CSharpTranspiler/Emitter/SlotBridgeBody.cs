@@ -11,23 +11,23 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class SlotBridgeBody
 {
     public static void EmitForwarder(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
-        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked = null, VariadicUseRegistry? uses = null)
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked = null, VariadicUseRegistry? uses = null, Func<Parameter, string?>? spell = null)
     {
         foreach(var width in TypeEmitter.RestatedWidths(slot, uses, type))
         {
             using var specialized = width?.Enter();
-            EmitAtWidth(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, unpacked);
+            EmitAtWidth(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, unpacked, spell);
         }
     }
 
     private static void EmitAtWidth(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
-        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked)
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked, Func<Parameter, string?>? spell)
     {
         var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, TypeEmitter.AtWidths(source, OverloadNames.Spelled(slot)))}";
         var called = TypeEmitter.AtWidths(slot, source.ImplementedClosing is null
             ? OverloadNames.Spelled(source) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source)));
         var target = called + MethodEmitter.ForwardingTypeArguments(slot, source);
-        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution, unpacked);
+        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution, unpacked, spell);
         if(bridged.Add(signature))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);

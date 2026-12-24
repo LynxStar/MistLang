@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -123,7 +124,29 @@ internal static class RefStructMembers
             matched[tested] = value;
         }
 
-        return nodes.SelectMany(node => At(node, stored, receivers, matched.GetValueOrDefault(node)));
+        var named = Named(nodes);
+
+        return nodes.SelectMany(node => At(node, stored, receivers, matched.GetValueOrDefault(node)))
+            .Select(use => use.Receiver is LocalReferenceExpression { Local: var local } && named.TryGetValue(local, out var self) ? use with { Receiver = self } : use);
+    }
+
+    /// <summary>
+    /// The locals a pattern binds to <c>this</c> in a default. The default's own abstract is the only type such a local
+    /// can have, so it stays the ref struct itself, where one bound in an inherited body holds a copy of the base struct.
+    /// </summary>
+    public static Dictionary<LocalVariable, ThisExpression> Named(IReadOnlyList<object> nodes)
+    {
+        var named = new Dictionary<LocalVariable, ThisExpression>(ReferenceEqualityComparer.Instance);
+        foreach(var (tested, value) in nodes.SelectMany(Matches))
+        {
+            var self = value is LocalReferenceExpression { Local: var source } ? named.GetValueOrDefault(source) : value as ThisExpression;
+            if(tested is LocalVariable local && self is not null && IsAbstract(self.Type))
+            {
+                named[local] = self;
+            }
+        }
+
+        return named;
     }
 
     private static IEnumerable<Use> At(object node, HashSet<object?> stored, UseReceivers receivers, Expression? matched)
@@ -159,7 +182,8 @@ internal static class RefStructMembers
     {
         return pattern switch
         {
-            PropertyPattern members => members.Subpatterns.Select(tested => ((object)tested, value)),
+            CatchAllPattern { Binding: { } bound } => [(bound, value)],
+            PropertyPattern members => [.. members.Subpatterns.Select(tested => ((object)tested, value)), .. members.Binding is { } bound ? [(bound, value)] : (IEnumerable<(object, Expression)>)[]],
             ListPattern list => [(list, value)],
             NegatedPattern negated => Matched(negated.Operand, value),
             ConjunctionPattern conjunction => conjunction.Operands.SelectMany(operand => Matched(operand, value)),

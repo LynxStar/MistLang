@@ -203,6 +203,80 @@ public sealed class RefStructMembersTests
     }
 
     [Theory]
+    [InlineData("var", true, true)]
+    [InlineData("members", true, true)]
+    [InlineData("conjunction", true, true)]
+    [InlineData("nothing", true, false)]
+    [InlineData("var", false, false)]
+    public void AnInheritedBodyBindingThisByAPattern_HoldsACopyOfTheBaseInARefStruct(string binding, bool isRef, bool copied)
+    {
+        var node = HandBuiltModel.Node();
+        var bound = new LocalVariable("r", root);
+        var property = Boxing(root, "P");
+        leaf.Modifiers = leaf.Modifiers with { IsRef = isRef };
+
+        foreach(var scrutinee in new Expression[] { This, Chosen(This, This) })
+        {
+            Expression[] tests =
+            [
+                new IsPatternExpression(node, scrutinee, Binding(binding, bound), fragment.Built.Type("Boolean")),
+                new SwitchExpression(node, scrutinee, [new SwitchArm(node, Binding(binding, bound), null, HandBuiltModel.Literal(Integer, 1))], Integer),
+                new SwitchExpression(node, scrutinee, [new SwitchArm(node, Binding(binding, bound), null, TakingNothing())], Integer),
+            ];
+            foreach(var test in tests)
+            {
+                var inherited = Inherit($"M{root.MethodsList.Count}", HandBuiltModel.Block(LifetimeFragments.Run(test), LifetimeFragments.Run(Read(property, new LocalReferenceExpression(node, bound)))));
+                var emitted = Emitted();
+                root.MethodsList.Clear();
+
+                AssertRefused(Call(inherited), refused: false);
+                Assert.Equal(copied, emitted.Contains("((Root)this)", StringComparison.Ordinal));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("slot", false)]
+    [InlineData("slot of a second name", false)]
+    [InlineData("filled slot", true)]
+    [InlineData("filled slot of a second name", true)]
+    [InlineData("matched filled slot", true)]
+    [InlineData("stored", true)]
+    [InlineData("assigned", true)]
+    [InlineData("group", true)]
+    [InlineData("lambda", true)]
+    [InlineData("default", true)]
+    public void ADefaultBindingThisByAPattern_IsRefusedWhereTheNameIsUsedAsThisCannotBe(string use, bool refused)
+    {
+        var node = HandBuiltModel.Node();
+        var boolean = fragment.Built.Type("Boolean");
+        var (bound, second) = (new LocalVariable("r", contract), new LocalVariable("s", contract));
+        var (plain, filled) = (Slot("Q"), Slot("P"));
+        root.PropertiesList.Add(new Property("Q", Integer, DeclarationFragments.Public) { DeclaringType = root, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } });
+        _ = Boxing(root, "P");
+        var boxing = Member(contract, "B", HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("s", contract), new ThisExpression(node, contract))));
+        Expression name = new LocalReferenceExpression(node, use.EndsWith("second name", StringComparison.Ordinal) ? second : bound);
+
+        Statement used = use switch
+        {
+            "slot" or "slot of a second name" => LifetimeFragments.Run(Read(plain, name)),
+            "filled slot" or "filled slot of a second name" => LifetimeFragments.Run(Read(filled, name)),
+            "matched filled slot" => LifetimeFragments.Run(new IsPatternExpression(node, name, Reading("property", filled, contract), boolean)),
+            "stored" => new LocalDeclarationStatement(new LocalVariable("t", contract), name),
+            "assigned" => LifetimeFragments.Run(new AssignmentExpression(node, name, HandBuiltModel.Literal(contract), contract)),
+            "group" => LifetimeFragments.Run(new FunctionReferenceExpression(node, name, DeclarationFragments.Method(contract, "G", Integer), new FunctionType([], Integer))),
+            "lambda" => LifetimeFragments.Run(new LambdaExpression(node, [], Read(plain, name), null, false, new FunctionType([], Integer))),
+            _ => LifetimeFragments.Run(new InvocationExpression(node, new MemberAccessExpression(node, name, "B", Integer), [], Integer, boxing, [])),
+        };
+        var called = Member(contract, "D", HandBuiltModel.Block(
+            LifetimeFragments.Run(new IsPatternExpression(node, new ThisExpression(node, contract), Binding("var", bound), boolean)),
+            LifetimeFragments.Run(new IsPatternExpression(node, new LocalReferenceExpression(node, bound), Binding("var", second), boolean)),
+            used));
+
+        AssertRefused(Call(called), refused);
+    }
+
+    [Theory]
     [InlineData("Drop", true)]
     [InlineData("Clone", true)]
     [InlineData("Other", false)]
@@ -268,6 +342,39 @@ public sealed class RefStructMembersTests
         var property = new Property(name, Integer, DeclarationFragments.Public) { DeclaringType = owner, Getter = new PropertyAccessor { Body = Using("stored") } };
         owner.PropertiesList.Add(property);
         return property;
+    }
+
+    private InvocationExpression TakingNothing()
+    {
+        var node = HandBuiltModel.Node();
+        var nothing = fragment.Built.Type("Void");
+        var given = new Method("Nothing", nothing, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = root };
+        var taking = new Method("Take", Integer, [new Parameter("u", nothing)], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = root };
+        return new InvocationExpression(node, new MethodReferenceExpression(node, taking),
+            [new InvocationExpression(node, new MethodReferenceExpression(node, given), [], nothing, given, [])], Integer, taking, [nothing]);
+    }
+
+    private Property Slot(string name)
+    {
+        var slot = new Property(name, Integer, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() };
+        contract.PropertiesList.Add(slot);
+        return slot;
+    }
+
+    private static MemberAccessExpression Read(Property property, Expression receiver)
+    {
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, (MemberType)property.DeclaringType!, []));
+    }
+
+    private static Pattern Binding(string kind, LocalVariable bound)
+    {
+        var node = HandBuiltModel.Node();
+        return kind switch
+        {
+            "members" => new PropertyPattern(node, bound.Type, [], bound),
+            "conjunction" => new ConjunctionPattern(node, bound.Type, [new PropertyPattern(node, bound.Type, []), new CatchAllPattern(node, bound.Type, bound)]),
+            _ => new CatchAllPattern(node, bound.Type, kind == "nothing" ? null : bound),
+        };
     }
 
     private Pattern Reading(string kind, Property property, MemberType type)

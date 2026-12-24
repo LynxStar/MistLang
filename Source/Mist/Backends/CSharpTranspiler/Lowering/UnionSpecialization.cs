@@ -608,7 +608,7 @@ internal sealed partial class UnionSpecialization
 
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
-        var blocks = new BlockMethods(model, carried);
+        var blocks = new BlockMethods(model, carried, views);
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>(respelled);
@@ -685,6 +685,7 @@ internal sealed partial class UnionSpecialization
             while(requiredTypes.Count + requiredMethods.Count + blocks.Count != before)
             {
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
+                blocks.Reach(calls, parameter => methodOwners.TryGetValue(parameter, out var owner) && requiredMethods.Contains(owner) && views.AsksFrom(owner));
                 blocks.Require(requiredTypes, requiredMethods);
 
                 foreach(var constructed in interner.ConstructedTypes.ToList())

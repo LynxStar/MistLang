@@ -22,6 +22,13 @@ internal sealed partial class ClosingWitnesses
                 writer.WriteBlankLine();
             }
 
+            if(ReadsHidden)
+            {
+                var described = describes ? $"default(T) is {Describer} described ? ({Runtime}<T>)described.DescribeHidden() ?? Plain : " : "";
+                writer.WriteLine($"public static readonly {Runtime}<T> Hidden = {described}Plain;");
+                writer.WriteBlankLine();
+            }
+
             writer.WriteLine("public readonly object[] Values;");
             writer.WriteBlankLine();
 
@@ -47,6 +54,13 @@ internal sealed partial class ClosingWitnesses
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
+                if(HoldsAbsences)
+                {
+                    var (array, absence) = (TypeNames.Of("System.Array"), TypeNames.Of(AbsentClosings.Runtime));
+                    writer.WriteLine($"public {Runtime}<T> Unplaced() => {array}.Exists(Lengths, length => length is {absence}) ? At({array}.FindAll(Lengths, length => length is not {absence})) : this;");
+                    writer.WriteBlankLine();
+                }
+
                 writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{copied}) {{ Lengths = lengths{(AnyPassedToCopies ? ", key = key?.At(lengths)" : "")}{(Declares ? ", Declared = Declared" : "")} }};");
                 writer.WriteBlankLine();
             }
@@ -194,6 +208,11 @@ internal sealed partial class ClosingWitnesses
             }
         }
 
+        if(HoldsAbsences)
+        {
+            AbsentClosings.Emit(writer);
+        }
+
         if(ReadsZeroed)
         {
             EmitMarker(writer);
@@ -207,7 +226,15 @@ internal sealed partial class ClosingWitnesses
             writer.WriteLine($"internal interface {Describer}");
             using(writer.Block())
             {
-                writer.WriteLine("object Describe();");
+                if(ReadsZeroed)
+                {
+                    writer.WriteLine("object Describe();");
+                }
+
+                if(ReadsHidden)
+                {
+                    writer.WriteLine("object DescribeHidden();");
+                }
             }
         }
     }

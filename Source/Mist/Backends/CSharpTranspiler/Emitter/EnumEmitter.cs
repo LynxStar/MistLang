@@ -82,7 +82,7 @@ internal static class EnumEmitter
             {
                 writer.WriteBlankLine();
                 writer.WriteLine(
-                    $"public static {IdentifierSpelling.Of(type.Name)} {DefaultSynthesis.FactoryName}() => {Q(type, fallback)};");
+                    $"public static {IdentifierSpelling.Of(type.Name)} {DefaultSynthesis.FactoryName}() => {Q(type, fallback)}{(EnumDemandEmitter.AwaitedRead(type, fallback) is { } awaited ? $" ?? {awaited}" : "")};");
             }
         }
     }

@@ -50,7 +50,8 @@ internal static partial class BodyEmitter
         var received = receiver is not null && DynamicOperands.Is(receiver);
         var bindsLate = LendsReadonly(parameters) && (received || relay?.Stated is not null);
         var expands = collected is not null && !packs && !received && relay is null && !UnknownEntries.IsArray(CollectionType(parameters!, parameterTypes));
-        var casts = initializes || (!bindsLate && (expands || BindsAtCompileTime(parameters, callee)));
+        var casts = initializes || (!bindsLate && (expands || BindsAtCompileTime(parameters, callee))) || OverloadPinning.IsOverloadedInBlock(callee, arguments.Count)
+            || (callee is not null && UnionSpecialization.BlockCopyParameters(callee) is not null);
         var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
         var next = 0;
         var written = 0;

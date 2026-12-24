@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -55,6 +56,52 @@ public sealed class StaticHolderInheritedEmissionTests
         Assert.Contains(factory ? "Read(__Mǀcaptured, ǀ__construct_T_0)" : "Read(__Mǀcaptured)", emitted, StringComparison.Ordinal);
         Assert.Equal(factory, emitted.Contains("var ǀ__construct_T_0 = this.__construct_T_0;", StringComparison.Ordinal));
         Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnAbsorbedBodyHandsTheHolderTheStructsOwnValueOfAParameterBothCarry()
+    {
+        var slots = new HandBuiltSlots();
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "N", slots.Int);
+        var ancestor = new StructType("Base", "Probe", new Scope(ring.Scope), ring, null);
+        var closing = new ConstructedType(ancestor, [], slots.Closed(ring, slots.Literal(7)));
+        var derived = new StructType("Derived", "Probe", new Scope(ring.Scope), ring, null) { BaseType = closing };
+        derived.ConstructorsList.Add(new Constructor("Derived", derived, [], new MemberModifiers { IsStatic = true }) { DeclaringType = derived });
+        var node = HandBuiltModel.Node();
+        var read = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, read), [], slots.Int, read, null);
+        var member = new Method("Use", slots.Int, [], default) { DeclaringType = ancestor };
+        using var routes = SlotRoutes.Enter([ring.TypeParametersList[0]]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(derived, new DiagnosticBag()));
+        using var absorbed = TypeEmitter.Substituting([closing]);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitMethodBody(member, HandBuiltModel.Block(new ReturnStatement(call, slots.Int)), writer, new DiagnosticBag(), owner: derived);
+
+        Assert.Contains("return Read(__N);", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AReadThroughThisGivesTheBaseClosingsValueWhereTheBareNameGivesTheEnclosingTypes()
+    {
+        var slots = new HandBuiltSlots();
+        var outer = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Outer<>"), "N", slots.Int);
+        var sub = (StructType)HandBuiltSlots.Generic(new StructType("Sub<>", "Probe", new Scope(outer.Scope), outer, null), "M", slots.Int);
+        var n = outer.TypeParametersList[0];
+        var closing = slots.Closed(outer, sub.TypeParametersList[0]);
+        sub.BaseType = closing;
+        var node = HandBuiltModel.Node();
+        var through = new MemberAccessExpression(node, new ThisExpression(node, sub), "N", slots.Int, member: new TypeResult(n, [closing]));
+        var member = new Method("Mine", slots.Int, [], default) { DeclaringType = sub };
+        using var routes = SlotRoutes.Enter([n, sub.TypeParametersList[0]]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(sub, new DiagnosticBag()));
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitMethodBody(member, HandBuiltModel.Block(new ReturnStatement(through, slots.Int)), writer, new DiagnosticBag());
+        BodyEmitter.EmitMethodBody(member, HandBuiltModel.Block(new ReturnStatement(new TypeReferenceExpression(node, n), slots.Int)), writer, new DiagnosticBag());
+
+        Assert.Contains("return ((int)(__M));", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("return __N;", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

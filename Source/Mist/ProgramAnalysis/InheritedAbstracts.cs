@@ -159,7 +159,7 @@ internal static class InheritedAbstracts
             || UnifyApart([.. pairs.Where((_, ordinal) => definition.TypeParametersList.ElementAtOrDefault(ordinal) is not { IsDependent: true })]);
     }
 
-    private static bool UnifyApart(List<(IMistType First, IMistType Second)> pairs)
+    internal static bool UnifyApart(List<(IMistType First, IMistType Second)> pairs)
     {
         var bound = new Dictionary<TypeParameter, IMistType>(ReferenceEqualityComparer.Instance);
         return !pairs.TrueForAll(pair => ContextKeys.Same(pair.First, pair.Second)) && pairs.TrueForAll(pair => Unify(pair.First, pair.Second, bound));

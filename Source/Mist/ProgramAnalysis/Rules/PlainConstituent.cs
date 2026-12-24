@@ -63,6 +63,18 @@ internal static class PlainConstituent
             : null;
     }
 
+    public static bool EntersAlone(Expression value, UnionType union)
+    {
+        var from = Bare(value.Type);
+        var reached = union.Constituents.Where(constituent => Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)).ToList();
+        var plain = reached.Where(IsPlain).ToList();
+
+        return from is UnionType || EnumClosings.Underlying(from) is not null || plain.Count < 2
+            || (Claimed(from, plain) is { } claimed && NeedsFactory(union, claimed))
+            || Preferred(from, [.. plain.Where(constituent => !NeedsFactory(union, constituent))]) is not null
+            || reached.Exists(constituent => !IsPlain(constituent) && RefinementDecision.Satisfies(value, constituent));
+    }
+
     public static (Expression Optional, IMistType Payload)? Present(Expression value, IMistType target)
     {
         var optional = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;

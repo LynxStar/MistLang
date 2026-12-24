@@ -116,6 +116,20 @@ public sealed class VoidPatternEmissionTests
             Test(widened, new TypeTestPattern(node, built.Type("Void"), binding: null)));
     }
 
+    [Fact]
+    public void VoidTestedAgainstAValueOfTypeVoidIsATypeTestAlone()
+    {
+        var nothing = built.Type("Void");
+        nothing.Assembly = Standard;
+        var integer = built.Type("Int32");
+        var pair = new TupleType([nothing, integer]);
+        var unit = new TypeTestPattern(node, nothing, binding: null);
+        var three = new ComparisonPattern(node, integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 3));
+
+        Assert.Equal("y is (Standard.Void, 3)", Test(new LocalVariable("y", pair), new TuplePattern(node, [unit, three], pair, null, null)));
+        Assert.Equal("u is Standard.Void", Test(new LocalVariable("u", nothing), unit));
+    }
+
     private string Test(LocalVariable scrutinee, Pattern pattern)
     {
         return Emit(new IsPatternExpression(node, new LocalReferenceExpression(node, scrutinee), pattern, built.Type("Boolean")));

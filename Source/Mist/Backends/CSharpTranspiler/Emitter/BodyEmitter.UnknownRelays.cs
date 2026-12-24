@@ -43,11 +43,11 @@ internal static partial class BodyEmitter
 
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
     {
-        var nativeBase = (EnclosingType ?? OvertakenDefaults.AccessorOwner(methodRef.Method, methodRef.DefaultClosing)) is { } enclosing
-            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
+        var nativeBase = ImplicitReceiver is { } enclosing
+            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter)
                 ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;
-        var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
+        var closingBase = nativeBase is null ? QualifiedCall.Through(ImplicitReceiver, methodRef.Method) : null;
         if((nativeBase ?? closingBase) is { } baseOwner)
         {
             writer.Append(methodRef.Method.Modifiers.IsStatic

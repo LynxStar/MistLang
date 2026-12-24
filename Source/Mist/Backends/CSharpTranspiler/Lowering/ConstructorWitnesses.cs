@@ -322,10 +322,16 @@ internal static partial class ConstructorWitnesses
 
         foreach(var witness in RequiredBy(holder).Where(witness => factored || !ClosingWitnesses.IsFactored(witness.Parameter)))
         {
-            var (product, signature, _) = Bind(witness, closing);
+            var (product, signature, forwarded) = Bind(witness, closing);
             var spelled = Spelled(witness, signature, type => closing.Apply(type, interner: null));
 
-            if(ClosingWitnesses.IsFactored(witness.Parameter) || NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
+            if(forwarded is not null)
+            {
+                var unknown = Refusal(product, signature);
+                yield return new FactorySupply(new TupleType([product, .. signature]), DelegateType(product, spelled), unknown, unknown, Name(witness),
+                    () => Taking(spelled, product, signature, $"({LambdaParameters(signature, 0)}) => {Callable(forwarded, BodyEmitter.ReadFactory(forwarded))}({string.Join(", ", ArgumentNames(signature, 0))})", 0));
+            }
+            else if(ClosingWitnesses.IsFactored(witness.Parameter) || NeedsSupply(product, new HashSet<string>(StringComparer.Ordinal)))
             {
                 var refusal = Refusal(product, signature);
                 string render()

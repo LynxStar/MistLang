@@ -95,6 +95,21 @@ public sealed class GenericSelfReceiverTests : ProgramModelProbe
         {
             public static Holder<T> Same<T>(Holder<T> value) { return value; }
         }
+
+        public abstract Conditioned<T>
+        {
+            int Same() where T : struct { return 1; }
+
+            int This() where T : struct { return this.Same(); }
+
+            int Bare() where T : struct { return Same(); }
+
+            int InLambda() where T : struct { func<int> run = () => this.Same(); return run(); }
+
+            func<int> Group() where T : struct { return this.Same; }
+
+            func<int> BareGroup() where T : struct { return Same; }
+        }
         """;
 
     protected override string Preamble { get; } = "";
@@ -201,6 +216,37 @@ public sealed class GenericSelfReceiverTests : ProgramModelProbe
         Assert.Same(Method(Declared<ClassType>(model, "Probe.Holders"), "Same"), call.Method);
         Assert.Equal("Probe.Holder<T>", Assert.IsType<ThisExpression>(Assert.Single(call.Arguments)).Type.FullyQualifiedName);
         Assert.Equal("Probe.Holder<T>", Assert.Single(call.ParameterTypes!).FullyQualifiedName);
+    }
+
+    [Theory]
+    [InlineData("This")]
+    [InlineData("Bare")]
+    [InlineData("InLambda")]
+    public void ACallMeetsASiblingsConditionThroughTheConditionOfItsOwnMember(string caller)
+    {
+        var conditioned = Declared<AbstractType>("Probe.Conditioned<>");
+
+        Assert.Same(Method(conditioned, "Same"), SameCallIn(Method(conditioned, caller)).Method);
+    }
+
+    [Theory]
+    [InlineData("Group")]
+    [InlineData("BareGroup")]
+    public void AMethodGroupMeetsASiblingsConditionThroughTheConditionOfItsOwnMember(string caller)
+    {
+        var conditioned = Declared<AbstractType>("Probe.Conditioned<>");
+
+        Assert.Same(Method(conditioned, "Same"), Assert.IsType<FunctionReferenceExpression>(Returned(Method(conditioned, caller))).Method);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" where T : class")]
+    public void ACallerThatDoesNotPromiseASiblingsConditionIsRefused(string condition)
+    {
+        _ = BuildModel("var unused = 1;", $"public class Loose<T> {{ public void Two() where T : struct {{ }} public void One(){condition} {{ this.Two(); }} }}", "", out var diagnostics);
+
+        _ = Assert.Single(Errors(diagnostics, ProgramModelDiagnostics.UnresolvableOverload.Number.Value));
     }
 
     private T Declared<T>(string fullyQualifiedName)

@@ -629,7 +629,7 @@ internal sealed partial class SlotReach : IDisposable
         {
             sources[slot] = slot.IsDependent
                 ? BodyEmitter.SlotValue(closing.Apply(slot, interner: null), diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{Owner(slot)}.{slot.Name}", "default")
-                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics);
+                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics, slot: slot);
         }
 
         return new SlotReach(sources, every: false, $"the restated default '{method.Name}'");

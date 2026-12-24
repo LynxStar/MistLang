@@ -2,10 +2,13 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
@@ -61,6 +64,44 @@ public sealed class PassedClosingTests
         };
 
         Assert.Equal(apart ? [capacity] : [], PassedClosings.Apart(same, called, ring));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("a literal closing", true)]
+    [InlineData("a literal closing through another local", true)]
+    [InlineData("a cast literal closing", true)]
+    [InlineData("two literal closings", true)]
+    [InlineData("this", false)]
+    [InlineData("a literal closing and this", false)]
+    [InlineData("a literal closing and a parameter", false)]
+    [InlineData("a parameter", false)]
+    [InlineData("itself", false)]
+    public void ACallThroughAnAbstractHandsTheCopyAnotherSlotOnlyWhereEveryValueItsReceiverIsGivenIsAnotherClosing(string given, bool apart)
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        var asked = new AbstractType("IAsk", "Probe", new Scope(null), null, null);
+        var held = new LocalVariable("a", asked);
+        Expression four = HandBuiltRefinements.Local(slots.Closed(ring, slots.Literal(4)), "four");
+        Expression five = HandBuiltRefinements.Local(slots.Closed(ring, slots.Literal(5)), "five");
+        Expression parameter = HandBuiltRefinements.Local(asked, "p");
+        var other = new LocalVariable("b", asked);
+        IReadOnlyList<Expression> values = given switch
+        {
+            "a literal closing" => [new ImplicitConversionExpression(HandBuiltModel.Node(), four, asked, [])],
+            "a literal closing through another local" => [LifetimeFragments.Ref(other)],
+            "a cast literal closing" => [new CastExpression(HandBuiltModel.Node(), four, asked, [], asked)],
+            "two literal closings" => [four, five],
+            "this" => [new ThisExpression(HandBuiltModel.Node(), ring)],
+            "a literal closing and this" => [four, new ThisExpression(HandBuiltModel.Node(), ring)],
+            "a literal closing and a parameter" => [four, parameter],
+            "a parameter" => [parameter],
+            _ => [LifetimeFragments.Ref(held)],
+        };
+        var body = HandBuiltModel.Block([new LocalDeclarationStatement(other, four), new LocalDeclarationStatement(held, values[0]),
+            .. values.Skip(1).Select(value => new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(held), value, asked)))]);
+
+        Assert.Equal(apart ? [capacity] : [], PassedClosings.ApartThrough([same], LifetimeFragments.Ref(held), new OriginSurvey(body, isClosure: false), ring));
     }
 
     [Fact]

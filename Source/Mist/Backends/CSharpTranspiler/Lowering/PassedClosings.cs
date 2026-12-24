@@ -16,8 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// written by its bare name takes the slot of the generic it is written in, so a call through that generic's own closing
 /// hands the copy the same value, and a call through another closing hands it a value the copy has no place for
 /// (runtime-dependent-values design, <em>Where the C# backend falls short</em>, MIST0499). A copy that passes its
-/// parameter on passes the difference on. A call through an abstract does not say which closing answers it and counts as
-/// the caller's own.
+/// parameter on passes the difference on. A call through an abstract is answered by the closing its receiver was made
+/// with. Where the body does not show that closing, or shows more than one, the call counts as the caller's own.
 /// </summary>
 internal sealed class PassedClosings : IDisposable
 {
@@ -82,10 +82,38 @@ internal sealed class PassedClosings : IDisposable
         return [.. slots.Where(slot => SlotRoutes.Argument(closing, slot) is { } argument && !slot.IsSameParameter(argument))];
     }
 
+    public static IReadOnlyList<TypeParameter> ApartThrough(IEnumerable<Method> answers, Expression receiver, OriginSurvey survey, IMistType? enclosing)
+    {
+        var made = Made(receiver, survey, new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance)).ToList();
+        return [.. answers.SelectMany(answer => made.Select(IEnumerable<TypeParameter> (value) => Apart(answer, value, enclosing)).Aggregate((shared, apart) => shared.Intersect(apart)))];
+    }
+
+    private static IEnumerable<Expression> Made(Expression value, OriginSurvey survey, HashSet<LocalVariable> followed)
+    {
+        if(Definition(BodyEmitter.Unaliased(value.Type)) is ConcreteType)
+        {
+            return [value];
+        }
+
+        return value switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => Made(conversion.Operand, survey, followed),
+            CastExpression { Operator: null } cast => Made(cast.Operand, survey, followed),
+            LocalReferenceExpression { Local: var local } when !survey.Aliased.Contains(local) && survey.Values.GetValueOrDefault(local) is { Count: > 0 } given && followed.Add(local)
+                => given.SelectMany(each => Made(each, survey, followed)),
+            _ => [value],
+        };
+    }
+
     private static IEnumerable<Pass> Passes(ProgramModelClass model)
     {
+        var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
+        var answering = answers.ToLookup(answer => answer.Slot, answer => answer.Answer, (IEqualityComparer<Method>)ReferenceEqualityComparer.Instance);
+
         foreach(var root in SourceBodies.Of(model))
         {
+            OriginSurvey? survey = null;
+
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
                 var (called, receiver) = node switch
@@ -101,6 +129,12 @@ internal sealed class PassedClosings : IDisposable
                 }
 
                 var apart = Apart(method, receiver, root.Owner);
+                if(receiver is not null && answering.Contains(method))
+                {
+                    survey ??= new OriginSurvey(root.Root, isClosure: false);
+                    apart = [.. apart, .. ApartThrough(answering[method], receiver, survey, root.Owner)];
+                }
+
                 foreach(var (parameter, argument) in parameters.Zip(arguments))
                 {
                     yield return new Pass(parameter, argument, apart);
@@ -116,11 +150,11 @@ internal sealed class PassedClosings : IDisposable
             }
         }
 
-        foreach(var (slot, answer) in SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0))
+        foreach(var (slot, answer) in answers)
         {
-            foreach(var (declared, answering) in slot.TypeParametersList.Zip(answer.TypeParametersList))
+            foreach(var (declared, own) in slot.TypeParametersList.Zip(answer.TypeParametersList))
             {
-                yield return new Pass(answering, declared, []);
+                yield return new Pass(own, declared, []);
             }
         }
     }

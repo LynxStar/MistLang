@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.ProgramAnalysis;
 
@@ -120,6 +121,35 @@ public sealed class StructReceiverDeclarationEmissionTests
         Assert.Contains($"Step({passing} {TypeNameEmitter.Emit(type)} @this)", emitted, StringComparison.Ordinal);
         Assert.Contains("@this.N", emitted, StringComparison.Ordinal);
         Assert.Contains($"Step({passing} this);", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, "Gauge<T>")]
+    [InlineData(true, false, "Gauge<TT>")]
+    [InlineData(false, true, "Probe.Outer<U>.Gauge<T>")]
+    public void ALocalFunctionSpellsItsGenericStructsReceiverWithTheStructsOwnParameters(bool dependent, bool nested, string expected)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var outer = nested ? HandBuiltModel.Class("Outer<>") : null;
+        outer?.TypeParametersList.Add(new TypeParameter("U", 0, outer.Scope, outer));
+        var type = new StructType("Gauge<>", "Probe", new Scope(null), outer, null);
+        var parameter = new TypeParameter("T", 0, type.Scope, type) { IsDependent = dependent, Domain = dependent ? (MistType)integer : null };
+        type.TypeParametersList.Add(parameter);
+        var access = OwnedSlotFragments.Access(new ThisExpression(HandBuiltModel.Node(), type), OwnedSlotFragments.Hold(type, "N", integer));
+        var step = new Method("Step", new HandBuiltModel().Type("Void"), [], default)
+        {
+            Body = HandBuiltModel.Block(OwnedSlotFragments.Run(OwnedSlotFragments.Assign(access, HandBuiltModel.Literal(integer, 1L)))),
+        };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(step, []));
+        var method = new Method("Run", new HandBuiltModel().Type("Void"), [], default) { DeclaringType = type, Body = body };
+        var writer = new CSharpWriter();
+        using var signatures = StructReceivers.Enter(For(step, ThisTier.None));
+        using var routes = SlotRoutes.Enter(dependent ? [parameter] : []);
+        using var anchors = SlotAnchors.Enter([]);
+
+        BodyEmitter.EmitMethodBody(method, body, writer, new DiagnosticBag(), owner: type);
+
+        Assert.Matches($@"Step\(ref (Probe\.)?{System.Text.RegularExpressions.Regex.Escape(expected)} @this\)", writer.ToString());
     }
 
     [Fact]

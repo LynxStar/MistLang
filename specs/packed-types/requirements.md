@@ -68,6 +68,7 @@ if(mine is Permission.Read and not Permission.Delete)
 - A packed enum may have a backing type, `packed enum Permission : ushort`, and "the number conversion routines
   with ushort are now supported."
 - "packed(x) could still be useful but only for things that aren't likely to have an existing backing type."
+- "packed enum should be allowed to get arbitrarily large. packed(8096) should be allowed."
 
 ### Details this draft fills in
 
@@ -130,7 +131,8 @@ public struct Device
 2. THE Compiler SHALL accept `packed { ... }` and `packed(N) { ... }` as members of a struct that is not
    packed. A struct MAY hold several groups and ordinary members beside them. A group holds fields and Skips.
 3. N SHALL be a whole number literal of at least 1. IF it is anything else, THEN THE Compiler SHALL report an
-   error at it that says the length is counted in bytes.
+   error at it that says the length is counted in bytes. The language SHALL set no upper limit on N, for a
+   struct, a group or an enum.
 4. IF `packed` is written on a class or an abstract type, or a Packed_Group is written in one, THEN THE
    Compiler SHALL report an error at `packed` that says only a struct or an enum can be packed.
 5. `packed` SHALL stay an ordinary name everywhere else. A program that uses it as the name of a type, member,
@@ -402,7 +404,9 @@ a &= ~Access.Read;
    visited.
 6. THE text of a value SHALL be the name of the member with exactly its flags; otherwise the names of its
    flags, lowest first, joined by a comma and a space; otherwise `0`.
-7. A Packed_Enum MAY have more than 64 flags. One with a Backing_Type has at most the bits of that type.
+7. The language SHALL set no limit on how many flags a Packed_Enum has, with a Length or without one. One with a
+   Backing_Type has at most the bits of that type. The operators, `is`, `==`, `foreach` and named sets SHALL work
+   at every size.
 8. An enum without `packed` SHALL stay as it is: one of its members at a time.
 
 ### Requirement 11: Backing Types, Lengths and Numbers

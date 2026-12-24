@@ -30,14 +30,40 @@ internal static class UnknownUnions
 
     private static (string Opening, string Closing) ReadingPresent(IMistType from)
     {
-        var held = BodyEmitter.TemporaryName();
         if(Carrier(from) is null)
         {
-            var (opening, closing) = HeldUnions.Reading;
-            return ($"({opening}", $"{closing} is var {held} && {held} is {TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)} ? null : {held})");
+            return PresentOnly(HeldUnions.Reading);
         }
 
+        var held = BodyEmitter.TemporaryName();
         return TaggedOptional.VoidArm(from) is { } tag ? ("((", $") is {{ Is{tag}: false }} {held} ? {held}.Payload : null)") : ("(", ").Payload");
+    }
+
+    private static (string Opening, string Closing) PresentOnly((string Opening, string Closing) reading)
+    {
+        var held = BodyEmitter.TemporaryName();
+        return ($"({reading.Opening}", $"{reading.Closing} is var {held} && {held} is {TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)} ? null : {held})");
+    }
+
+    /// <summary>
+    /// The object a value read through a view holds. The runtime binder answers such a read as the closing stores it, which is a
+    /// union's carrier where the closing fills the parameter with one.
+    /// </summary>
+    public static (string Opening, string Closing)? ReadingView(IMistType type)
+    {
+        if(!HeldUnions.IsViewed || !HoldsUnknown(type))
+        {
+            return null;
+        }
+
+        var (opening, closing) = HeldUnions.Reading;
+        var reading = ($"{opening}(object)(", $"){closing}");
+        return HoldsOptionalUnknown(type) ? PresentOnly(reading) : reading;
+    }
+
+    public static (string Opening, string Closing)? ReadingView(Expression value)
+    {
+        return HeldUnions.IsViewed && value is not SwitchExpression && DynamicOperands.Is(value) ? ReadingView(value.Type) : null;
     }
 
     public static bool Widens(IMistType from, IMistType? to)
@@ -92,7 +118,7 @@ internal static class UnknownUnions
         var from = selected ?? (value is ImplicitConversionExpression conversion ? conversion.TargetType : value.Type);
         return Reading(from, slot) is var (opening, closing)
             ? (opening, selected is not null && closing.StartsWith(").", StringComparison.Ordinal) ? closing.Replace(".", "?.", StringComparison.Ordinal) : closing)
-            : null;
+            : slot is not null && HoldsUnknown(slot) && !HandedTuples.IsHandedWhole(value) ? ReadingView(value) : null;
     }
 
     public static UnionType? Carrier(IMistType type)

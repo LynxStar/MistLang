@@ -113,11 +113,14 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
+        var view = UnknownUnions.ReadingView(asExpression.Operand);
+        writer.Append(view?.Opening ?? "");
         EmitSubExpression(
             asExpression.Operand,
             accessor is null ? RelationalPrecedence : PrefixPrecedence,
             writer,
             diagnostics);
+        writer.Append(view?.Closing ?? "");
 
         if(accessor is not null && owned.Count == 0)
         {

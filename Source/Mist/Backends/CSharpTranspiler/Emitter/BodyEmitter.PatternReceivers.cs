@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -74,7 +75,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitScrutinee(
         Expression scrutinee, int precedence, CSharpWriter writer, DiagnosticBag diagnostics,
-        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false)
+        bool readReceiver = false, bool copyOptional = false, bool retainOptional = false, params IEnumerable<Pattern> patterns)
     {
         using var copied = CopyingView(scrutinee);
 
@@ -106,6 +107,16 @@ internal static partial class BodyEmitter
             EmitSubExpression(scrutinee, PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;
+        }
+
+        if(HeldUnions.IsViewed && scrutinee is not SwitchExpression && DynamicOperands.Is(scrutinee) && TypeParameterOccurrences.BearsUnknown(scrutinee.Type))
+        {
+            var read = RenderAt(scrutinee, PrefixPrecedence, diagnostics);
+            if(OpenedRead(read, scrutinee.Type, patterns) is var opened && opened != read)
+            {
+                writer.Append(opened);
+                return;
+            }
         }
 
         EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);

@@ -88,7 +88,7 @@ internal static class UnknownEntries
     {
         if(!IsTuple(viewed))
         {
-            return $"({TypeNameEmitter.Emit(viewed)}){value}";
+            return UnknownUnions.ReadingView(viewed) is var (opening, closing) ? $"{opening}{value}{closing}" : $"({TypeNameEmitter.Emit(viewed)}){value}";
         }
 
         Used = true;

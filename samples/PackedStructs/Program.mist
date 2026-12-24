@@ -1,0 +1,347 @@
+// PackedStructs -- fields of a struct that share one whole number (packed-structs Requirements 1 to 6).
+// A packed(T) group holds them; each reads and writes like any field and leaves its neighbours as they were.
+// A struct that is only its group compares with ==, casts to its number, and casts back to an optional.
+// V2-ONLY: written after classic was retired; its lines were captured from v2 and read against the
+// program by hand. It reads nothing from the machine, and every number it prints is a whole number.
+
+using Standard;
+using System.Collections.Generic;
+
+namespace PackedStructs;
+
+public type Priority = int >= 0 and < 8;
+public type Version = int >= 0 and < 16;
+public type Change = int >= -4 and <= 3;
+
+public enum Mode { default Idle, Active, Paused }
+public enum Kind { default Data, Ack, Nack, Ping, Pong }
+public enum Phase { Early, default Middle, Late }
+
+public struct Permissions
+{
+    packed(byte)
+    {
+        public bool Read;
+        public bool Write;
+        public bool Execute;
+    }
+
+    public static readonly Permissions ReadWrite = new Permissions { Read = true, Write = true };
+
+    public bool Has(Permissions all)
+    {
+        return (Read || !all.Read) && (Write || !all.Write) && (Execute || !all.Execute);
+    }
+
+    public string Text()
+    {
+        return $"read={Read} write={Write} execute={Execute}";
+    }
+}
+
+public struct DeviceState
+{
+    packed(ushort)
+    {
+        public bool Enabled;
+        public bool Ready;
+        public Priority Level : 3;
+        public Mode State : 2;
+    }
+
+    public int ErrorCount;
+
+    public string Text()
+    {
+        return $"enabled={Enabled} ready={Ready} level={Level} state={State} errors={ErrorCount}";
+    }
+}
+
+public struct Header
+{
+    packed(ushort)
+    {
+        public Version Version : 4;
+        reserved 1;
+        public Kind Kind : 3;
+        public byte Length;
+    }
+}
+
+public struct Sampler
+{
+    packed(uint)
+    {
+        public bool Flag;
+        public Priority Level : 3 = 2;
+        public Change Delta : 3;
+        public Phase Step : 2;
+        reserved 2;
+        public byte Count;
+        public sbyte Offset = -1;
+        public bool Last;
+    }
+
+    public string Text()
+    {
+        return $"flag={Flag} level={Level} delta={Delta} step={Step} count={Count} offset={Offset} last={Last} number={(uint)this}";
+    }
+}
+
+public struct Reading
+{
+    packed(byte)
+    {
+        public bool Valid = true;
+        public Priority Level : 3 = 5;
+        public Phase Step : 2;
+    }
+
+    public int Value = 40;
+
+    public string Text()
+    {
+        return $"valid={Valid} level={Level} step={Step} value={Value}";
+    }
+}
+
+public struct Station
+{
+    public Reading Latest;
+    public int Id;
+}
+
+public class Recorder
+{
+    public Reading Kept;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        RunDemo();
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Packed Structs ===");
+        PermissionsDemo();
+        DeviceDemo();
+        HeaderDemo();
+        NeighboursDemo();
+        DefaultsDemo();
+        Console.WriteLine("=== Packed Structs Done ===");
+    }
+
+    private static string Describe(Permissions p)
+    {
+        return p switch
+        {
+            { Read: true, Write: true, Execute: true } => "everything",
+            { Read: true, Write: true } => "read and write",
+            { Read: true } => "read only",
+            _ => "something else"
+        };
+    }
+
+    private static void PermissionsDemo()
+    {
+        Console.WriteLine("--- permissions ---");
+        Permissions p = Permissions.ReadWrite;
+        Console.WriteLine($"preset: {p.Text()} number={(byte)p}");
+        Console.WriteLine($"equal to the preset: {p == Permissions.ReadWrite}");
+        p.Execute = true;
+        Console.WriteLine($"execute on: {p.Text()} number={(byte)p}");
+        Console.WriteLine($"equal to the preset: {p == Permissions.ReadWrite} differs: {p != Permissions.ReadWrite}");
+        Console.WriteLine($"has read and write: {p.Has(Permissions.ReadWrite)} is: {Describe(p)}");
+        p.Write = false;
+        Console.WriteLine($"write off: {p.Text()} number={(byte)p}");
+        Console.WriteLine($"has read and write: {p.Has(Permissions.ReadWrite)} is: {Describe(p)}");
+        Console.WriteLine($"read is on: {p.Read} both by pattern: {p is { Read: true, Execute: true }}");
+        Console.WriteLine($"the preset is unchanged: {Permissions.ReadWrite.Text()}");
+
+        byte stored = (byte)p;
+        Permissions? loaded = (Permissions)stored;
+        if(loaded is Permissions back)
+        {
+            Console.WriteLine($"stored {stored} and loaded: {back.Text()} equal={back == p}");
+        }
+
+        Permissions? stray = (Permissions)200;
+        Console.WriteLine($"200 is a value: {stray is not void}");
+    }
+
+    private static void DeviceDemo()
+    {
+        Console.WriteLine("--- device state ---");
+        DeviceState d = new DeviceState();
+        Console.WriteLine($"new: {d.Text()}");
+        d.Level = 7;
+        d.Enabled = true;
+        d.ErrorCount = 4;
+        Console.WriteLine($"set: {d.Text()}");
+        d.State = Mode.Paused;
+        d.Enabled = !d.Enabled;
+        d.ErrorCount++;
+        Console.WriteLine($"changed: {d.Text()}");
+        DeviceState copy = d;
+        copy.Level = 1;
+        copy.Ready = true;
+        Console.WriteLine($"copy: {copy.Text()}");
+        Console.WriteLine($"original: {d.Text()}");
+        var made = new DeviceState { Ready = true, Level = 3, ErrorCount = 2 };
+        string text = made switch
+        {
+            { Enabled: true } => "on",
+            { Ready: true, Level: 3 } => "ready at three",
+            _ => "off"
+        };
+        Console.WriteLine($"initializer: {made.Text()} is: {text}");
+    }
+
+    private static void Show(ushort word)
+    {
+        Header? read = (Header)word;
+        if(read is Header h)
+        {
+            Console.WriteLine($"{word}: version={h.Version} kind={h.Kind} length={h.Length}");
+            h.Length = 200;
+            ushort changed = (ushort)h;
+            Console.WriteLine($"  with length 200: {changed}");
+        }
+        else
+        {
+            Console.WriteLine($"{word}: not a header");
+        }
+    }
+
+    private static void HeaderDemo()
+    {
+        Console.WriteLine("--- an outside format ---");
+        Show(10851);
+        Show(10979);
+        Show(10867);
+        int headers = 0;
+        int same = 0;
+        ushort word = 0;
+        bool more = true;
+        while(more)
+        {
+            Header? read = (Header)word;
+            if(read is Header h)
+            {
+                headers++;
+                if((ushort)h == word)
+                {
+                    same++;
+                }
+            }
+
+            more = word < 65535;
+            if(more)
+            {
+                word++;
+            }
+        }
+
+        Console.WriteLine($"of 65536 numbers {headers} are headers and {same} cast back to themselves");
+    }
+
+    private static void NeighboursDemo()
+    {
+        Console.WriteLine("--- one field at a time ---");
+        Sampler s = new Sampler();
+        Console.WriteLine($"new: {s.Text()}");
+        s.Flag = true;
+        Console.WriteLine($"flag true: {s.Text()}");
+        s.Flag = false;
+        Console.WriteLine($"flag false: {s.Text()}");
+        s.Level = 0;
+        Console.WriteLine($"level 0: {s.Text()}");
+        s.Level = 7;
+        Console.WriteLine($"level 7: {s.Text()}");
+        s.Delta = -4;
+        Console.WriteLine($"delta -4: {s.Text()}");
+        s.Delta = 3;
+        Console.WriteLine($"delta 3: {s.Text()}");
+        s.Step = Phase.Early;
+        Console.WriteLine($"step Early: {s.Text()}");
+        s.Step = Phase.Late;
+        Console.WriteLine($"step Late: {s.Text()}");
+        s.Count = 255;
+        Console.WriteLine($"count 255: {s.Text()}");
+        s.Count = 0;
+        Console.WriteLine($"count 0: {s.Text()}");
+        s.Offset = -128;
+        Console.WriteLine($"offset -128: {s.Text()}");
+        s.Offset = 127;
+        Console.WriteLine($"offset 127: {s.Text()}");
+        s.Last = true;
+        Console.WriteLine($"last true: {s.Text()}");
+        s.Last = false;
+        Console.WriteLine($"last false: {s.Text()}");
+
+        uint number = (uint)s;
+        Sampler? again = (Sampler)number;
+        if(again is Sampler same)
+        {
+            Console.WriteLine($"there and back: {same == s} {same.Text()}");
+        }
+
+        Sampler? gap = (Sampler)512;
+        Sampler? step = (Sampler)384;
+        Console.WriteLine($"a reserved bit is a value: {gap is not void} a fourth step is a value: {step is not void}");
+    }
+
+    private static T Fresh<T>() where T : default
+    {
+        return default(T);
+    }
+
+    private static T Made<T>() where T : new()
+    {
+        return new T();
+    }
+
+    private static void DefaultsDemo()
+    {
+        Console.WriteLine("--- defaults ---");
+        Reading r = new Reading();
+        Console.WriteLine($"new: {r.Text()}");
+        var many = new Reading[3];
+        many[1].Level = 0;
+        Console.WriteLine($"array: {many[0].Text()} | {many[1].Text()} | {many[2].Text()}");
+        var station = new Station();
+        Console.WriteLine($"nested field: {station.Latest.Text()} id={station.Id}");
+        var recorder = new Recorder();
+        Console.WriteLine($"class field: {recorder.Kept.Text()}");
+        Console.WriteLine($"generic default: {Fresh<Reading>().Text()}");
+        Console.WriteLine($"generic new: {Made<Reading>().Text()}");
+        var list = new List<Reading>();
+        list.Add(r);
+        list.Add(new Reading { Step = Phase.Late, Valid = false });
+        Console.WriteLine($"list: {list[0].Text()} | {list[1].Text()}");
+        var states = new DeviceState[1000];
+        int sum = 0;
+        for(int i = 0; i < states.Length; i++)
+        {
+            if(i % 8 is Priority level)
+            {
+                states[i].Level = level;
+            }
+
+            states[i].Ready = i % 2 == 0;
+        }
+
+        for(int i = 0; i < states.Length; i++)
+        {
+            if(states[i].Ready && !states[i].Enabled)
+            {
+                sum += states[i].Level;
+            }
+        }
+
+        Console.WriteLine($"a thousand states: {sum}");
+    }
+}

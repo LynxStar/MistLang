@@ -3401,3 +3401,57 @@ an array parameter: 3 elements
 grouped: 1234567
 hex: 255
 === CLR Flags Done ===
+=== Packed Structs ===
+--- permissions ---
+preset: read=True write=True execute=False number=3
+equal to the preset: True
+execute on: read=True write=True execute=True number=7
+equal to the preset: False differs: True
+has read and write: True is: everything
+write off: read=True write=False execute=True number=5
+has read and write: False is: read only
+read is on: True both by pattern: True
+the preset is unchanged: read=True write=True execute=False
+stored 5 and loaded: read=True write=False execute=True equal=True
+200 is a value: False
+--- device state ---
+new: enabled=False ready=False level=0 state=Idle errors=0
+set: enabled=True ready=False level=7 state=Idle errors=4
+changed: enabled=False ready=False level=7 state=Paused errors=5
+copy: enabled=False ready=True level=1 state=Paused errors=5
+original: enabled=False ready=False level=7 state=Paused errors=5
+initializer: enabled=False ready=True level=3 state=Idle errors=2 is: ready at three
+--- an outside format ---
+10851: version=3 kind=Ping length=42
+  with length 200: 51299
+10979: not a header
+10867: not a header
+of 65536 numbers 20480 are headers and 20480 cast back to themselves
+--- one field at a time ---
+new: flag=False level=2 delta=0 step=Middle count=0 offset=-1 last=False number=133693572
+flag true: flag=True level=2 delta=0 step=Middle count=0 offset=-1 last=False number=133693573
+flag false: flag=False level=2 delta=0 step=Middle count=0 offset=-1 last=False number=133693572
+level 0: flag=False level=0 delta=0 step=Middle count=0 offset=-1 last=False number=133693568
+level 7: flag=False level=7 delta=0 step=Middle count=0 offset=-1 last=False number=133693582
+delta -4: flag=False level=7 delta=-4 step=Middle count=0 offset=-1 last=False number=133693646
+delta 3: flag=False level=7 delta=3 step=Middle count=0 offset=-1 last=False number=133693630
+step Early: flag=False level=7 delta=3 step=Early count=0 offset=-1 last=False number=133693502
+step Late: flag=False level=7 delta=3 step=Late count=0 offset=-1 last=False number=133693758
+count 255: flag=False level=7 delta=3 step=Late count=255 offset=-1 last=False number=134215998
+count 0: flag=False level=7 delta=3 step=Late count=0 offset=-1 last=False number=133693758
+offset -128: flag=False level=7 delta=3 step=Late count=0 offset=-128 last=False number=67109182
+offset 127: flag=False level=7 delta=3 step=Late count=0 offset=127 last=False number=66584894
+last true: flag=False level=7 delta=3 step=Late count=0 offset=127 last=True number=200802622
+last false: flag=False level=7 delta=3 step=Late count=0 offset=127 last=False number=66584894
+there and back: True flag=False level=7 delta=3 step=Late count=0 offset=127 last=False number=66584894
+a reserved bit is a value: False a fourth step is a value: False
+--- defaults ---
+new: valid=True level=5 step=Middle value=40
+array: valid=True level=5 step=Middle value=40 | valid=True level=0 step=Middle value=40 | valid=True level=5 step=Middle value=40
+nested field: valid=True level=5 step=Middle value=40 id=0
+class field: valid=True level=5 step=Middle value=40
+generic default: valid=True level=5 step=Middle value=40
+generic new: valid=True level=5 step=Middle value=40
+list: valid=True level=5 step=Middle value=40 | valid=False level=5 step=Late value=40
+a thousand states: 1500
+=== Packed Structs Done ===

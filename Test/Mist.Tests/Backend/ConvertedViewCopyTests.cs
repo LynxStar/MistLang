@@ -535,8 +535,10 @@ public sealed partial class ConvertedViewCopyTests
         Assert.StartsWith(expected, written, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ACopyNamesTheClassOfAListHandedToWhatSuchACallAnswers()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyNamesTheClassOfAListHandedToWhatSuchACallAnswers(bool throughLocal)
     {
         var element = parent.TypeParametersList[0];
         var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
@@ -546,11 +548,19 @@ public sealed partial class ConvertedViewCopyTests
             DeclaringType = HandBuiltModel.Class("Tool"),
             ClrReceiver = default(ParameterModifier),
         };
-        var joined = Call(Projected(list, "an extension method", handsLambda: true, sight), joining, list);
+        var answered = Projected(list, "an extension method", handsLambda: true, sight);
+        var local = new LocalVariable("w", sight);
+        var joined = Call(throughLocal ? new LocalReferenceExpression(HandBuiltModel.Node(), local) : answered, joining, list);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(local, answered));
         var written = "";
         var isDynamic = true;
 
-        _ = InTheCopy(() => (written, isDynamic) = (BodyEmitter.Render(joined, new DiagnosticBag()), DynamicOperands.Is(joined)));
+        _ = InTheCopy(() =>
+        {
+            using var names = LocalNames.Enter(body, []);
+            BodyEmitter.EmitBlock(body, [], new CSharpWriter(), new DiagnosticBag());
+            (written, isDynamic) = (BodyEmitter.Render(joined, new DiagnosticBag()), DynamicOperands.Is(joined));
+        });
 
         Assert.EndsWith(".Join((Probe.Shelf<dynamic>)(l))", written, StringComparison.Ordinal);
         Assert.False(isDynamic);

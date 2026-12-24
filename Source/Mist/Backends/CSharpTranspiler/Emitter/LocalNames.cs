@@ -44,6 +44,9 @@ internal static class LocalNames
     [ThreadStatic]
     private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing, string? Stable)>? patternLocations;
 
+    [ThreadStatic]
+    private static HashSet<LocalVariable>? initializerTyped;
+
     public static bool HasPatternLocations => patternLocations is { Count: > 0 };
 
     public static IDisposable? EnterPatterns()
@@ -187,6 +190,20 @@ internal static class LocalNames
             : IdentifierSpelling.Of(local.Name);
     }
 
+    public static void TakeInitializerType(LocalVariable local)
+    {
+        if(active is not null)
+        {
+            initializerTyped ??= new(ReferenceEqualityComparer.Instance);
+            _ = initializerTyped.Add(local);
+        }
+    }
+
+    public static bool TakesInitializerType(LocalVariable local)
+    {
+        return initializerTyped?.Contains(local) == true;
+    }
+
     public static string? ParameterCell(Parameter parameter)
     {
         return parameterCells?.GetValueOrDefault(parameter);
@@ -285,6 +302,7 @@ internal static class LocalNames
             parameterCells = null;
             replayedLocations = null;
             refReplays = null;
+            initializerTyped = null;
         }
     }
 

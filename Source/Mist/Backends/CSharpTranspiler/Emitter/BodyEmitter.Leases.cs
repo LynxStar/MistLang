@@ -204,6 +204,11 @@ internal static partial class BodyEmitter
         var name = LocalNames.Identifier(local);
         var storage = SuspendedStorageType(local);
         var inferred = keyword.Length == 0 && receivers.Count == 0 && DynamicOperands.IsNamedClosing(declaration.Initializer) && !DynamicOperands.Spells(local.Type);
+        if(inferred && storage is null)
+        {
+            LocalNames.TakeInitializerType(local);
+        }
+
         var type = storage ?? (inferred ? "var" : TypeNameEmitter.EmitInferable(local.Type));
         var scoped = LifetimeLowering.Active.RefScopes.RequiresScoped(local) ? "scoped " : "";
         var declared = $"{scoped}{keyword}{type} {name}";

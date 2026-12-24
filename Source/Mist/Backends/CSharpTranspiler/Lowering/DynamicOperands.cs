@@ -69,7 +69,8 @@ internal static class DynamicOperands
 
     public static bool IsNamedClosing(Expression? expression)
     {
-        return expression is InvocationExpression call && (NamesReceiver(call) || (call.Receiver is MemberAccessExpression access && IsNamedClosing(access.Receiver)));
+        return expression is LocalReferenceExpression held ? LocalNames.TakesInitializerType(held.Local)
+            : expression is InvocationExpression call && (NamesReceiver(call) || (call.Receiver is MemberAccessExpression access && IsNamedClosing(access.Receiver)));
     }
 
     public static bool Spells(IMistType type)

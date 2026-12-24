@@ -20,10 +20,28 @@ internal static class SlotBridgeBody
         }
     }
 
+    public static List<string> Signatures(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution, VariadicUseRegistry? uses)
+    {
+        var signatures = new List<string>();
+
+        foreach(var width in TypeEmitter.RestatedWidths(slot, uses, type))
+        {
+            using var specialized = width?.Enter();
+            signatures.Add(MethodEmitter.Forwarder(slot, source, Name(slot, source, interfaceName), new DiagnosticBag(), substitution).Signature);
+        }
+
+        return signatures;
+    }
+
+    private static string Name(Method slot, Method source, string interfaceName)
+    {
+        return $"{interfaceName}.{TypeEmitter.AtWidths(slot, TypeEmitter.AtWidths(source, OverloadNames.Spelled(slot)))}";
+    }
+
     private static void EmitAtWidth(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
         HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked)
     {
-        var name = $"{interfaceName}.{TypeEmitter.AtWidths(slot, TypeEmitter.AtWidths(source, OverloadNames.Spelled(slot)))}";
+        var name = Name(slot, source, interfaceName);
         var called = TypeEmitter.AtWidths(slot, source.ImplementedClosing is null
             ? OverloadNames.Spelled(source) : UnionSpecialization.Copied(QualifiedCall.HiddenName(source), UnionSpecialization.CopyOf(source)));
         var target = called + MethodEmitter.ForwardingTypeArguments(slot, source);

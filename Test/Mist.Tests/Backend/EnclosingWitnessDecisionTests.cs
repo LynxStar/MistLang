@@ -39,6 +39,7 @@ public sealed class EnclosingWitnessDecisionTests
     [Theory]
     [InlineData("stored", true)]
     [InlineData("stored in a tuple", true)]
+    [InlineData("held in a static", true)]
     [InlineData("tested", false)]
     [InlineData("stack allocated", false)]
     [InlineData("passed to CLR code", false)]
@@ -50,7 +51,8 @@ public sealed class EnclosingWitnessDecisionTests
         _ = GenericDefaultShapes.Slot(cell, "K", shape == "holding no parameter" ? slots.Int : t);
         using var routes = SlotRoutes.Enter(shape == "no slot routed by value" ? [] : [capacity]);
         var storage = new ArrayCreationExpression(HandBuiltModel.Node(), x, HandBuiltModel.Literal(slots.Int, 2L), x);
-        var sensitivity = SlotSensitivity.Discover([shape == "tested" ? TestOf(x) : storage], [], []);
+        filler.FieldsList.Add(new Field("Last", x, default, new MemberModifiers { IsStatic = true }) { DeclaringType = filler });
+        var sensitivity = shape == "held in a static" ? SlotSensitivity.Discover([], [filler], []) : SlotSensitivity.Discover([shape == "tested" ? TestOf(x) : storage], [], []);
         List<(IHasTypeParameters, IReadOnlyList<IMistType>)> closings = [(filler, [shape == "stored in a tuple" ? new TupleType([cell, slots.Int]) : cell]), (buffer, [routed])];
 
         if(shape == "passed to CLR code")

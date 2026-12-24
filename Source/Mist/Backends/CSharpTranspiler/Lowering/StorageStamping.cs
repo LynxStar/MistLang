@@ -128,6 +128,18 @@ internal static class StorageStamping
         used |= SlotRoutes.RoutesAny;
     }
 
+    public static string? RegisteredStatic(IMistType type)
+    {
+        if(program is null || !SlotRoutes.RoutesAny || SlotSensitivity.MentionsRouted(type))
+        {
+            return null;
+        }
+
+        statics ??= [];
+        used = true;
+        return $"{TypeNames.Of("MistStamp")}.Static(typeof({TypeNameEmitter.Emit(type)}))";
+    }
+
     public static bool StampsStatics()
     {
         return program is not null && statics is not null && SlotRoutes.RoutesAny;
@@ -301,6 +313,12 @@ internal static class StorageStamping
     {
         return StampRepresentation.Supplies(type) ? StructStamp.WithFactories(type, new DiagnosticBag())
             : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
+    }
+
+    public static bool ReadsCapture(IMistType type)
+    {
+        using var unreported = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return BodyEmitter.OutsideBody(() => Value(type) ?? "").Captures.Count > 0;
     }
 
     private static string RegistryValue(IMistType type)

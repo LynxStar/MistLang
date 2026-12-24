@@ -1,14 +1,18 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationFragments;
+using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 
 namespace Mist.Tests.Backend;
 
@@ -83,6 +87,47 @@ public sealed class InheritedCopyPlacementTests
 
         Assert.Null(UnionSpecialization.DependencyPlacement(copy));
         Assert.Empty(UnionSpecialization.InheritedInto(unit));
+    }
+
+    [Fact]
+    public void AnExtensionMethodCopiedForAProtectedDotNetTypeIsDeclaredBesideTheCopyItExtends()
+    {
+        var integer = built.Type("Int32");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), At<ExtensionBlockDeclarationNode>()) { CarrierName = "HolderExtensions" };
+        var closed = built.Interner.GetOrCreateConstructedType(holder, [Parameter(block, block.Scope, "U")]);
+        block.ResolvedReceiverType = closed;
+        block.Receiver = new LocalVariable("self", closed) { IsReceiver = true };
+        var thrice = new Method("Thrice", integer, [], Public) { DeclaringBlock = block, Body = Returning(HandBuiltModel.Literal(integer, 3L)) };
+        block.MethodsList.Add(thrice);
+        unit.Extensions.Add(block);
+        var entry = Deriving("Entry", native);
+        var plain = Declare("Plain", self);
+        call(entry, copy, part);
+        call(plain, built.Interner.GetOrCreateConstructedType(holder, [integer]), integer);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var (inEntry, inPlain) = (Emit(entry, diagnostics), Emit(plain, diagnostics));
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted);
+        var carrier = writer.ToString();
+
+        var (held, open) = (UnionSpecialization.Name(thrice, [part]), UnionSpecialization.Name(thrice, [integer]));
+        Assert.Matches($@"private protected static class HolderExtensions\s+{{\s+internal static int {held}\([\w.]*{UnionSpecialization.DependencyPlacement(copy)!.Name} self\)", inEntry);
+        Assert.Matches($@"return [\w.]*Entry\.HolderExtensions\.{held}\(", inEntry);
+        Assert.Matches($@"return [\w.]*(?<!Entry\.)HolderExtensions\.{open}\(", inPlain);
+        Assert.Contains($" {open}(this ", carrier, StringComparison.Ordinal);
+        Assert.DoesNotContain(held, carrier, StringComparison.Ordinal);
+
+        void call(ClassType user, IMistType receiver, IMistType argument)
+        {
+            var called = ExtensionSpecialization.Close(thrice, block, [argument], built.Interner);
+            built.Model.GenericCalls.Record(called, []);
+            var held = new LocalVariable("held", receiver);
+            var body = HandBuiltModel.Block(new LocalDeclarationStatement(held, null), new ReturnStatement(CloneFragments.Call(called, CloneFragments.Ref(held), 0), integer));
+            _ = CloneFragments.Method(user, "Far", integer, body);
+        }
     }
 
     private ClassType Deriving(string name, ClassType parent)

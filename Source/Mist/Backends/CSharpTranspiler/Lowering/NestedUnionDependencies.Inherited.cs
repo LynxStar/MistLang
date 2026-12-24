@@ -11,50 +11,80 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// A top-level copy closed by a protected type of a .NET class. Nothing can widen that type, so only a Mist class that derives
-/// from the .NET class can hold the copy. It is placed only where one such class reaches every use of it: two classes would each
-/// declare a C# type, with statics of its own and no identity with the other's objects.
+/// A top-level copy closed by a protected type of a .NET class, or an extension block's method copied for one. Nothing can
+/// widen that type, so only a Mist class that derives from the .NET class can hold the copy. It is placed only where one such
+/// class reaches every use of it: two classes would each declare a C# type, with statics of its own and no identity with the
+/// other's objects.
 /// </summary>
 internal sealed partial class NestedUnionDependencies
 {
+    private readonly Dictionary<(object Definition, string Name), ClassType> heldCopies = [];
+
+    public ClassType? HolderOf(Method method, string name)
+    {
+        return heldCopies.Count == 0 ? null : heldCopies.GetValueOrDefault((method, name));
+    }
+
+    public IReadOnlySet<ExtensionBlock> BlocksHeld(Func<ClassType, bool> isHolder)
+    {
+        return heldCopies.Where(entry => isHolder(entry.Value)).Select(entry => ((Method)entry.Key.Definition).DeclaringBlock!).ToHashSet();
+    }
+
     private void PlaceInherited(
         ProgramModelClass model, IEnumerable<ConstructedType> instances, IReadOnlyCollection<Method> methods, Lazy<ILookup<MistType?, SourceRoot>> bodies)
     {
         var confined = instances.Where(instance => ((MemberType)instance.Definition).DeclaringType is null && AmbientSites(instance).Any()
                 && Written(instance, bodies.Value, copy: null).Any(type => AmbientSites(type).Any()))
             .DistinctBy(Key).ToDictionary(Key);
-        if(confined.Count == 0)
+        var extensions = methods.Where(method => method.DeclaringType is null).ToList();
+        var closedBy = confined.ToDictionary(entry => (Definition: (object)entry.Key.Definition, entry.Key.Name), entry => (IReadOnlyList<IMistType>)[entry.Value]);
+        foreach(var method in extensions)
         {
-            return;
-        }
-
-        var holders = confined.Keys.ToDictionary(key => key, _ => new HashSet<ClassType?>(ReferenceEqualityComparer.Instance));
-        var uses = confined.Keys.ToDictionary(key => key, _ => new HashSet<(IMistType Definition, string Name)>());
-        foreach(var type in SourceTypes.Of(model).OfType<MemberType>())
-        {
-            var bodyTypes = bodies.Value[type].Select(root => (root.Member as Method, Types: BodyWalker.DescendantsAndSelf(root.Root).SelectMany(NamedTypes).ToList()));
-            var written = DeclaredHere(type).Concat(bodyTypes).ToList();
-            foreach(var (places, receiver) in Sites(type))
+            foreach(var arguments in UnionSpecialization.InstancesOf(method).Where(arguments => arguments.Any(argument => AmbientSites(argument).Any())))
             {
-                var user = Key(places[^1]);
-                foreach(var use in written.SelectMany(each => Closed(each.Types, each.Item1, receiver)).SelectMany(Named).Select(Key).Where(confined.ContainsKey).Distinct())
+                var closing = UnionSpecialization.Closing(method, arguments);
+                if(WrittenBy(method, bodies.Value).Types.Any(type => AmbientSites(closing.Apply(type, interner: null)).Any()))
                 {
-                    _ = confined.ContainsKey(user) ? uses[user].Add(use) : holders[use].Add(Entry(places, confined[use]));
+                    closedBy[(method, UnionSpecialization.Name(method, arguments))] = arguments;
                 }
             }
         }
 
-        foreach(var method in methods.Where(method => method.DeclaringType is null))
+        if(closedBy.Count == 0)
         {
-            var types = bodies.Value[null].Where(root => ReferenceEquals(root.Member, UnionSpecialization.SourceMember(method)))
-                .SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).SelectMany(NamedTypes).Concat(Written(method)).ToList();
-            foreach(var use in Closed(types, method, TypeSubstitution.Empty).SelectMany(Named).Select(Key).Where(confined.ContainsKey))
+            return;
+        }
+
+        var holders = closedBy.Keys.ToDictionary(key => key, _ => new HashSet<ClassType?>(ReferenceEqualityComparer.Instance));
+        var uses = closedBy.Keys.ToDictionary(key => key, _ => new HashSet<(object Definition, string Name)>());
+        foreach(var type in SourceTypes.Of(model).OfType<MemberType>())
+        {
+            var written = DeclaredHere(type).Select(each => (each.Method, new WrittenParts(each.Types, [])))
+                .Concat(bodies.Value[type].Select(root => (root.Member as Method, WrittenIn([root])))).ToList();
+            foreach(var (places, receiver) in Sites(type))
             {
-                _ = holders[use].Add(null);
+                var user = Key(places[^1]);
+                foreach(var use in written.SelectMany(each => Closings(each.Item1, receiver).SelectMany(each.Item2.Closed)).Where(closedBy.ContainsKey).Distinct())
+                {
+                    _ = closedBy.ContainsKey(user) ? uses[user].Add(use) : holders[use].Add(Entry(places, closedBy[use]));
+                }
             }
         }
 
-        var pending = new Queue<(IMistType Definition, string Name)>(confined.Keys);
+        foreach(var method in extensions)
+        {
+            var written = WrittenBy(method, bodies.Value);
+            foreach(var arguments in UnionSpecialization.InstancesOf(method))
+            {
+                (object, string) user = (method, UnionSpecialization.Name(method, arguments));
+                foreach(var use in written.Closed(UnionSpecialization.Closing(method, arguments)).Where(closedBy.ContainsKey))
+                {
+                    _ = closedBy.ContainsKey(user) ? uses[user].Add(use) : holders[use].Add(null);
+                }
+            }
+        }
+
+        var pending = new Queue<(object Definition, string Name)>(closedBy.Keys);
         while(pending.TryDequeue(out var user))
         {
             foreach(var use in uses[user])
@@ -80,6 +110,34 @@ internal sealed partial class NestedUnionDependencies
                 }
             }
         }
+
+        foreach(var (key, held) in holders)
+        {
+            if(key.Definition is Method && held is { Count: 1 } only && only.Single() is { } holder)
+            {
+                heldCopies[key] = holder;
+            }
+        }
+    }
+
+    private static WrittenParts WrittenBy(Method method, ILookup<MistType?, SourceRoot> bodies)
+    {
+        var body = WrittenIn(bodies[null].Where(root => ReferenceEquals(root.Member, UnionSpecialization.SourceMember(method))));
+        var receiver = method is { Modifiers.IsStatic: false, DeclaringBlock.ResolvedReceiverType: { } extended } ? [extended] : (IEnumerable<IMistType>)[];
+        return body with { Types = [.. body.Types, .. Written(method), .. receiver] };
+    }
+
+    private static WrittenParts WrittenIn(IEnumerable<SourceRoot> roots)
+    {
+        var nodes = roots.SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).ToList();
+        return new([.. nodes.SelectMany(NamedTypes)], [.. nodes.Select(UnionSpecialization.ExtensionCopy).OfType<(Method, IReadOnlyList<IMistType>)>()]);
+    }
+
+    private static IEnumerable<TypeSubstitution> Closings(Method? method, TypeSubstitution receiver)
+    {
+        return method is not null && UnionSpecialization.Specializes(method)
+            ? UnionSpecialization.InstancesOf(method).Select(arguments => receiver.Extend(UnionSpecialization.Closing(method, arguments)))
+            : [receiver];
     }
 
     public IReadOnlySet<MistType> InheritedInto(CompilationUnit unit)
@@ -88,7 +146,7 @@ internal sealed partial class NestedUnionDependencies
             .Select(entry => (MistType)entry.Key.Definition).ToHashSet();
     }
 
-    private static MistType Outermost(MistType type)
+    internal static MistType Outermost(MistType type)
     {
         return type.DeclaringType is { } declaring ? Outermost(declaring) : type;
     }
@@ -108,9 +166,9 @@ internal sealed partial class NestedUnionDependencies
             .Append((null, storage.SelectMany(Written).Concat(constraints).Concat(bases).ToList()));
     }
 
-    private static ClassType? Entry(List<IMistType> places, ConstructedType copy)
+    private static ClassType? Entry(List<IMistType> places, IReadOnlyList<IMistType> closedBy)
     {
-        var sites = AmbientSites(copy).ToList();
+        var sites = closedBy.SelectMany(AmbientSites).ToList();
         var holder = places.FindLast(place => sites.TrueForAll(site => site.IsInheritedBy(place)));
         var entry = holder as ClassType;
         while(entry?.BaseType is { } parent && Definition(parent) is not DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient })
@@ -127,5 +185,14 @@ internal sealed partial class NestedUnionDependencies
         }
 
         return entry;
+    }
+
+    private sealed record WrittenParts(List<IMistType> Types, List<(Method Method, IReadOnlyList<IMistType> Arguments)> Calls)
+    {
+        public IEnumerable<(object Definition, string Name)> Closed(TypeSubstitution closing)
+        {
+            return Types.Select(type => closing.Apply(type, interner: null)).SelectMany(Named).Select(type => ((object)Key(type).Definition, Key(type).Name))
+                .Concat(Calls.Select(call => ((object)call.Method, UnionSpecialization.Name(call.Method, [.. call.Arguments.Select(argument => closing.Apply(argument, interner: null))]))));
+        }
     }
 }

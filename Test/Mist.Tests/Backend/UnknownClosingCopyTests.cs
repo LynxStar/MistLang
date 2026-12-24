@@ -424,6 +424,47 @@ public sealed class UnknownClosingCopyTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Theory]
+    [InlineData("element", true)]
+    [InlineData("element", false)]
+    [InlineData("tuple", true)]
+    [InlineData("array", true)]
+    [InlineData("function", true)]
+    [InlineData("known", true)]
+    [InlineData("known", false)]
+    public void AForwarderIsSpelledAsTheAbstractItImplementsDeclaresTheSlot(string returned, bool copied)
+    {
+        var element = sight.TypeParametersList[0];
+        Answers("method");
+        Method(sight, "Pick", returned switch
+        {
+            "tuple" => new TupleType([element, slots.Int]),
+            "array" => slots.Closed(slots.Array, element, slots.Literal(1)),
+            "function" => new FunctionType([element], element),
+            _ => element,
+        }, element);
+        if(copied)
+        {
+            parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+            _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+            _ = slots.Closed(parent, Named("view"));
+        }
+
+        var closing = slots.Closed(sight, Named(returned == "known" ? "known" : "view"));
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
+
+        var slot = sight.MethodsList[1];
+        var forwarder = MethodEmitter.Forwarder(slot, slot, "Pick", new DiagnosticBag(), TypeSubstitution.ForReceiver(closing)).Signature;
+        Assert.Equal(copied ? Declared(slot, closing) : returned == "known" ? "Box<int> Pick(Box<int> x)" : "Box<object> Pick(Box<object> x)", forwarder.Replace("Probe.", "", StringComparison.Ordinal));
+    }
+
+    private static string Declared(Method slot, ConstructedType closing)
+    {
+        using var copy = TypeEmitter.Specializing(closing);
+        return MethodEmitter.EmitSignature(slot, new DiagnosticBag()).Replace("Probe.", "", StringComparison.Ordinal);
+    }
+
     private static Method Taking(MemberType type)
     {
         var element = new TypeParameter("U", 0, type.Scope, null);

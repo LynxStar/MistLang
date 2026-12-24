@@ -146,6 +146,12 @@ internal sealed partial class UnionSpecialization
         return slot.Receiver is { DeclaringMethod: null, DeclaringType: { } owner } && Specializes(owner);
     }
 
+    public static bool IsOverCopied(IMistType written)
+    {
+        return active is { types.Count: > 0 } && TypeParameterReach.Carried(written).Any(parameter =>
+            TypeParameterReach.Source(parameter) is { DeclaringMethod: null, DeclaringType: AbstractType owner } && Specializes(owner));
+    }
+
     public static bool Specializes(Method method)
     {
         return active?.methods.ContainsKey(method) == true;

@@ -41,11 +41,6 @@ internal static class OvertakenDefaults
             ? AbstractDispatch.DefaultName(method) : null;
     }
 
-    public static IMistType? AccessorOwner(Method method, IMistType? closing)
-    {
-        return closing is null || Name(BodyEmitter.ImplicitReceiver, method, closing) is null ? null : BodyEmitter.ImplicitReceiver;
-    }
-
     private static IEnumerable<Method> OvertakenBy(ClassType type)
     {
         var answered = type.MethodsList.Select(method => method.Name)

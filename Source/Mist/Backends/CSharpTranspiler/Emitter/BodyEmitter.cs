@@ -1346,6 +1346,10 @@ internal static partial class BodyEmitter
                 when EmitNumberComparison(comparison, writer, diagnostics):
                 break;
 
+            case BinaryExpression comparison when PackedEmitter.Compares(comparison):
+                writer.Append(PackedEmitter.Compare(comparison.OperatorKind, Render(comparison.Left, diagnostics), Render(comparison.Right, diagnostics)));
+                break;
+
             case BinaryExpression division when ConstantArithmetic.DividesByZero(division):
                 writer.Append(DividedByZero(division, diagnostics));
                 break;

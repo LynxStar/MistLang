@@ -4,7 +4,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -17,9 +17,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class PackedEmitter
 {
-    public const string NumberName = "__PackedNumber";
+    public const string NumberName = "ǀPackedNumber";
 
-    public const string FromName = "__PackedFrom";
+    public const string FromName = "ǀPackedFrom";
 
     public static void EmitProperty(Property property, StructType? self, bool hides, CSharpWriter writer)
     {
@@ -72,14 +72,17 @@ internal static class PackedEmitter
             writer.WriteLine($"value.{storage} = {Stored(layout, "bits", storageType)};");
             writer.WriteLine("return value;");
         }
+    }
 
-        if(!DeclaresComparison(type))
-        {
-            writer.WriteBlankLine();
-            writer.WriteLine($"public static bool operator ==({typeName} left, {typeName} right) => left.{storage} == right.{storage};");
-            writer.WriteBlankLine();
-            writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => left.{storage} != right.{storage};");
-        }
+    public static bool Compares(BinaryExpression binary)
+    {
+        return binary is { Operator: null, OperatorKind: BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual }
+            && PackedGroups.CompareAsNumbers(OperatorAdmissibility.Underlying(binary.Left.Type), OperatorAdmissibility.Underlying(binary.Right.Type));
+    }
+
+    public static string Compare(BinaryOperatorKind kind, string left, string right)
+    {
+        return $"({left}).{NumberName}() {(kind == BinaryOperatorKind.Equal ? "==" : "!=")} ({right}).{NumberName}()";
     }
 
     public static string Convert(PackedConversion conversion, IMistType target, string operand)
@@ -171,20 +174,6 @@ internal static class PackedEmitter
             : low == 0 ? $"<= {Hex(high)}"
             : high == mask ? $">= {Hex(low)}"
             : $">= {Hex(low)} and <= {Hex(high)}";
-    }
-
-    public static bool DeclaresComparison(MistType type)
-    {
-        return type is MemberType { OperatorsList: var declared } && declared.Exists(op => op.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual
-            && op.ParametersList.TrueForAll(parameter => IsItself(Requirement.Unrefined(parameter.Type), type)));
-    }
-
-    private static bool IsItself(IMistType written, MistType? owner)
-    {
-        return ReferenceEquals(written, owner)
-            || (written is ConstructedType closed && owner is MemberType definition && ReferenceEquals(closed.Definition, definition)
-                && closed.TypeArguments.SequenceEqual<object>(definition.TypeParametersList, ReferenceEqualityComparer.Instance)
-                && (closed.Enclosing is null || IsItself(closed.Enclosing, definition.DeclaringType)));
     }
 
     private static string Differing(string bits, PackedSlot slot)

@@ -4,7 +4,9 @@ using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -236,42 +238,86 @@ public sealed class PackedEmitterTests
     {
         var group = Header(out var owner);
 
-        Assert.Equal("(h).__PackedNumber()", PackedEmitter.Convert(PackedConversion.ToNumber, group.Storage.Type, "h"));
-        Assert.Equal("Header.__PackedFrom(unchecked((ushort)(n)))", PackedEmitter.Convert(PackedConversion.FromNumber, owner, "n"));
+        Assert.Equal("(h).ǀPackedNumber()", PackedEmitter.Convert(PackedConversion.ToNumber, group.Storage.Type, "h"));
+        Assert.Equal("Header.ǀPackedFrom(unchecked((ushort)(n)))", PackedEmitter.Convert(PackedConversion.FromNumber, owner, "n"));
     }
 
     [Fact]
-    public void AStructThatDeclaresEqualityOverItselfGetsNoSecondOne()
+    public void NoNameTheEmitterAddsCanBeWrittenInSource()
+    {
+        Assert.All([PackedEmitter.NumberName, PackedEmitter.FromName], name => Assert.DoesNotMatch("^[a-zA-Z_][a-zA-Z0-9_]*$", name));
+    }
+
+    [Fact]
+    public void TwoValuesAreComparedAsTheirNumbers()
+    {
+        Assert.Equal("(a).ǀPackedNumber() == (b).ǀPackedNumber()", PackedEmitter.Compare(BinaryOperatorKind.Equal, "a", "b"));
+        Assert.Equal("(a).ǀPackedNumber() != (b).ǀPackedNumber()", PackedEmitter.Compare(BinaryOperatorKind.NotEqual, "a", "b"));
+    }
+
+    [Fact]
+    public void AComparisonTheBinderGaveNoOperatorIsWrittenAsNumbers()
     {
         var plain = Flag("Plain");
-        var generic = Generic(out var itself, out _);
+        _ = Generic(out var itself, out var overInt);
+        var alias = new TypeAlias("Same", "Probe", new Scope(null), null, null!) { AliasedType = plain };
 
-        Compares(plain, plain, plain);
-        Compares(generic, itself, itself);
-
-        Assert.True(PackedEmitter.DeclaresComparison(plain));
-        Assert.True(PackedEmitter.DeclaresComparison(generic));
+        foreach(var kind in new[] { BinaryOperatorKind.Equal, BinaryOperatorKind.NotEqual })
+        {
+            Assert.True(PackedEmitter.Compares(Comparison(kind, plain, plain)));
+            Assert.True(PackedEmitter.Compares(Comparison(kind, alias, plain)));
+            Assert.True(PackedEmitter.Compares(Comparison(kind, itself, itself)));
+            Assert.True(PackedEmitter.Compares(Comparison(kind, overInt, overInt)));
+        }
     }
 
     [Fact]
-    public void EqualityDeclaredOverAnotherClosingOrAnotherTypeLeavesTheStructsOwnToBeWritten()
+    public void AComparisonTheBinderGaveADeclaredOperatorIsLeftToThatOperator()
     {
-        var bare = Flag("Bare");
-        var number = Flag("Number");
-        var closed = Generic(out _, out var overInt);
-        var mixed = Generic(out var itself, out var other);
-        var unary = Flag("Unary");
+        var plain = Flag("Plain");
 
-        Compares(number, number, f.Int);
-        Compares(closed, overInt, overInt);
-        Compares(mixed, itself, other);
-        unary.OperatorsList.Add(new Operator(OperatorKind.Exclamation, f.Bool, [new Parameter("value", unary)], new MemberModifiers { IsStatic = true }));
+        foreach(var (kind, declared) in new[] { (BinaryOperatorKind.Equal, OperatorKind.EqualEqual), (BinaryOperatorKind.NotEqual, OperatorKind.NotEqual) })
+        {
+            var wider = new Operator(declared, f.Bool, [new Parameter("left", plain), new Parameter("right", f.Of("Object"))], new MemberModifiers { IsStatic = true }) { DeclaringType = plain };
+            var exact = new Operator(declared, f.Int, [new Parameter("left", plain), new Parameter("right", plain)], new MemberModifiers { IsStatic = true }) { DeclaringType = plain };
 
-        Assert.False(PackedEmitter.DeclaresComparison(bare));
-        Assert.False(PackedEmitter.DeclaresComparison(number));
-        Assert.False(PackedEmitter.DeclaresComparison(closed));
-        Assert.False(PackedEmitter.DeclaresComparison(mixed));
-        Assert.False(PackedEmitter.DeclaresComparison(unary));
+            Assert.False(PackedEmitter.Compares(Comparison(kind, plain, plain, wider)));
+            Assert.False(PackedEmitter.Compares(Comparison(kind, plain, plain, exact)));
+        }
+    }
+
+    [Fact]
+    public void OnlyEqualityOfOneStructThatIsOnlyItsGroupIsWrittenAsNumbers()
+    {
+        var plain = Flag("Plain");
+        var other = Flag("Other");
+        var mixed = Flag("Mixed");
+        mixed.FieldsList.Add(new Field("extra", f.Int, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = mixed });
+        _ = Generic(out var itself, out var overInt);
+
+        Assert.False(PackedEmitter.Compares(Comparison(BinaryOperatorKind.Equal, plain, other)));
+        Assert.False(PackedEmitter.Compares(Comparison(BinaryOperatorKind.Equal, mixed, mixed)));
+        Assert.False(PackedEmitter.Compares(Comparison(BinaryOperatorKind.Equal, itself, overInt)));
+        Assert.False(PackedEmitter.Compares(Comparison(BinaryOperatorKind.Equal, f.Int, f.Int)));
+        Assert.False(PackedEmitter.Compares(Comparison(BinaryOperatorKind.LessThan, plain, plain)));
+    }
+
+    [Fact]
+    public void TheStructItselfIsWrittenWithNoEqualityOperator()
+    {
+        var plain = Flag("Plain");
+        var writer = new CSharpWriter();
+        var any = false;
+
+        PackedEmitter.EmitNumber(plain, "Plain", writer, ref any);
+
+        Assert.True(any);
+        Assert.DoesNotContain("operator", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private BinaryExpression Comparison(BinaryOperatorKind kind, IMistType left, IMistType right, Operator? selected = null)
+    {
+        return new BinaryExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(left, "a"), kind, HandBuiltRefinements.Local(right, "b"), selected?.ReturnType ?? f.Bool) { Operator = selected };
     }
 
     private StructType Generic(out ConstructedType itself, out ConstructedType overInt)
@@ -291,14 +337,6 @@ public sealed class PackedEmitterTests
         return owner;
     }
 
-    private void Compares(StructType owner, IMistType left, IMistType right)
-    {
-        foreach(var kind in new[] { OperatorKind.EqualEqual, OperatorKind.NotEqual })
-        {
-            owner.OperatorsList.Add(new Operator(kind, f.Bool, [new Parameter("left", left), new Parameter("right", right)], new MemberModifiers { IsStatic = true }));
-        }
-    }
-
     private PackedGroup Header(out StructType owner)
     {
         owner = PackedFragments.Holder("Header");
@@ -311,7 +349,7 @@ public sealed class PackedEmitterTests
         return group;
     }
 
-    private (PackedLayout Layout, PackedField Field) Second(string storage, IMistType type, int? width = null, ProgramModel.Model.Expressions.Expression? initializer = null)
+    private (PackedLayout Layout, PackedField Field) Second(string storage, IMistType type, int? width = null, Expression? initializer = null)
     {
         var group = f.Group(PackedFragments.Holder(), storage);
         _ = group.Reserve(3);

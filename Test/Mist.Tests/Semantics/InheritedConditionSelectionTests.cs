@@ -12,7 +12,7 @@ namespace Mist.Tests.Semantics;
 
 /// <summary>
 /// A class and its base each declare an overload of one parameter list that differs in what it requires of a type
-/// argument (method-overloading Requirements 4.1 and 5.3).
+/// argument (method-overloading Requirements 4.1 and 5.3). The base's overload may be a default it takes from an abstract.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class InheritedConditionSelectionTests
@@ -53,6 +53,40 @@ public sealed class InheritedConditionSelectionTests
         var diagnostics = new DiagnosticBag();
         OverloadFailure.Report(choice, [own, inherited], [], "method 'Take'", HandBuiltModel.Node(), diagnostics);
         Assert.Contains("(U) where U : Refusal.ISecond, (U) where U : Refusal.IFirst", Assert.Single(diagnostics.ToImmutableArray()).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void ACallTheOwnOverloadRefusesSelectsTheDefaultItsBaseTakes(bool meetsDefault, bool meetsOwn, bool expectsDefault)
+    {
+        var (inherited, own) = (Default(root), Take(leaf, second));
+        AbstractType[] contracts = [.. meetsDefault ? new[] { first } : [], .. meetsOwn ? new[] { second } : []];
+
+        Assert.Same(expectsDefault ? inherited : own, Select(leaf, Meeting(contracts)).Selected);
+    }
+
+    [Fact]
+    public void ACallNeitherTheOwnOverloadNorTheDefaultAdmitsNamesBothConstraints()
+    {
+        var (inherited, own) = (Default(root), Take(leaf, second));
+
+        var choice = Select(leaf, Meeting());
+
+        Assert.Null(choice.Selected);
+        var diagnostics = new DiagnosticBag();
+        OverloadFailure.Report(choice, [own, inherited], [], "method 'Take'", HandBuiltModel.Node(), diagnostics);
+        Assert.Contains("(U) where U : ISecond, (U) where U : IFirst", Assert.Single(diagnostics.ToImmutableArray()).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOverloadOfTheClassThatListsTheAbstractHidesTheDefaultItMustFill()
+    {
+        _ = Default(leaf);
+        var own = Take(leaf, second);
+
+        Assert.Same(own, Select(leaf, Meeting(first)).Selected);
     }
 
     [Fact]
@@ -123,7 +157,24 @@ public sealed class InheritedConditionSelectionTests
         return argument;
     }
 
-    private Method Take(ClassType owner, IMistType bound)
+    private Method Default(ClassType lister)
+    {
+        var contract = fragment.Abstract("ITaker");
+        lister.BaseAbstractTypes.Add(contract);
+        var declared = Take(contract, first);
+        var slot = new Method(declared.Name, declared.ReturnType, declared.ParametersList, declared.Modifiers)
+        {
+            DeclarationNode = declared.DeclarationNode,
+            DeclaringType = contract,
+            Scope = declared.Scope,
+            Body = HandBuiltModel.Block(),
+        };
+        slot.TypeParametersList.AddRange(declared.TypeParametersList);
+        contract.MethodsList[0] = slot;
+        return slot;
+    }
+
+    private Method Take(MemberType owner, IMistType bound)
     {
         var item = new TypeParameter("U", 0, new Scope(null), null);
         item.ConstraintsList.Add(new TypeConstraint(bound));

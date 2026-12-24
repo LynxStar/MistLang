@@ -87,6 +87,13 @@ internal static class UnknownEntries
     /// </summary>
     public static string Read(string value, IMistType viewed, int depth = 0)
     {
+        if(depth == 0 && TypeParameterOccurrences.BearsUnknown(viewed) && IsArray(viewed))
+        {
+            Used = true;
+            var elements = $"[.. ({TypeNames.Of("System.Linq.Enumerable")}.Cast<{TypeNameEmitter.Emit(Indexability.ArrayElement(Present(viewed))!)}>(__part0))]";
+            return $"{TypeNames.Of(Runtime)}.Enter<{TypeNames.Of("System.Array")}, {TypeNameEmitter.EmitUnannotated(viewed)}>((object){value}, __part0 => {elements})";
+        }
+
         if(!IsTuple(viewed))
         {
             return $"({TypeNameEmitter.Emit(viewed)}){value}";

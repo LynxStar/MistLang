@@ -3,8 +3,11 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -59,11 +62,11 @@ internal static partial class BodyEmitter
 
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
     {
-        var nativeBase = (EnclosingType ?? OvertakenDefaults.AccessorOwner(methodRef.Method, methodRef.DefaultClosing)) is { } enclosing
-            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
+        var nativeBase = ImplicitReceiver is { } enclosing
+            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter)
                 ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;
-        var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
+        var closingBase = nativeBase is null ? QualifiedCall.Through(ImplicitReceiver, methodRef.Method) : null;
         if((nativeBase ?? closingBase) is { } baseOwner)
         {
             writer.Append(methodRef.Method.Modifiers.IsStatic
@@ -204,6 +207,39 @@ internal static partial class BodyEmitter
     private static bool ReadsTupleAtRunTime(Expression value, IMistType? slot)
     {
         return value is not SwitchExpression && slot is not null && UnknownEntries.IsTuple(slot) && DynamicOperands.Is(value) && !HandedTuples.IsHandedWhole(value);
+    }
+
+    // C# compiles a member, list or union pattern only against a static type. Every other pattern keeps asking the value itself, whose own type may convert to its declared one only in parts.
+    private static bool EmitStatically(Expression value, int precedence, IEnumerable<Pattern> tested, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ReadsAtRunTime(value) || (TypeParameterOccurrences.BearsUnknown(value.Type) && !UnknownEntries.IsTuple(value.Type) && !UnknownEntries.IsArray(value.Type))
+            || !((TypeNameEmitter.Closed(value.Type) is UnionType union && !OptionalUnion.IsOptional(union)) || tested.Any(ReadsMembersUntyped)))
+        {
+            return false;
+        }
+
+        var read = UnknownEntries.Read(RenderAt(value, PrefixPrecedence, diagnostics), value.Type);
+        writer.Append(precedence > PrefixPrecedence ? $"({read})" : read);
+        return true;
+    }
+
+    private static bool ReadsAtRunTime(Expression value)
+    {
+        return value is TupleLiteralExpression tuple ? tuple.Elements.Any(ReadsAtRunTime) : DynamicOperands.Is(value);
+    }
+
+    private static bool ReadsMembersUntyped(Pattern pattern)
+    {
+        return pattern switch
+        {
+            PropertyPattern property => property is { TypeTest: null, Subpatterns.Count: > 0 },
+            ListPattern => true,
+            NegatedPattern negated => ReadsMembersUntyped(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.TakeWhile(operand => operand is not TypeTestPattern).Any(ReadsMembersUntyped),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ReadsMembersUntyped),
+            TuplePattern tuple => tuple.Elements.Any(ReadsMembersUntyped),
+            _ => false,
+        };
     }
 
     private static bool EmitTypedForBinder(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

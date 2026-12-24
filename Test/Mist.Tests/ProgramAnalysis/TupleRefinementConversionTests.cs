@@ -1,6 +1,9 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -58,6 +61,54 @@ public sealed class TupleRefinementConversionTests
         var entered = Assert.IsType<TupleLiteralExpression>(ImplicitConversions.At(literal, Union(holding, h.Built.Type("Void")), h.Built.Interner));
 
         Assert.Same(holding, entered.UnionEntry?.Constituent);
+    }
+
+    [Fact]
+    public void AStoredTupleEntersASlotWhereEachRefinedElementConvertsToItsPosition()
+    {
+        var stored = Tuple(small, h.String);
+        var nothing = h.Built.Type("Void");
+
+        Assert.Null(Entering(stored, Tuple(h.Int, h.String)));
+        Assert.Null(Entering(stored, Tuple(wide, h.String)));
+        Assert.Null(Entering(stored, Tuple(Union(big, wide), h.String)));
+        Assert.Null(Entering(stored, Union(Tuple(h.Int, h.String), nothing)));
+        Assert.Null(Entering(Union(stored, nothing), Union(Tuple(Union(small, wide), h.String), nothing)));
+        Assert.Null(Entering(Tuple(stored, h.Int), Tuple(Tuple(h.Int, h.String), wide)));
+
+        Assert.Equal("MIST0157", Entering(stored, Tuple(big, h.String)));
+        Assert.Equal("MIST0157", Entering(stored, Tuple(h.Int, h.Int)));
+        Assert.Equal("MIST0157", Entering(Tuple(h.Int, h.String), stored));
+        Assert.Equal("MIST0157", Entering(Union(stored, nothing), Tuple(h.Int, h.String)));
+    }
+
+    [Fact]
+    public void TheConversionToABaseIsNoReasonToChooseAnOverloadOrAnOperator()
+    {
+        Assert.False(Converts(Tuple(small, h.String), Tuple(h.Int, h.String)));
+        Assert.False(Converts(Tuple(small, h.String), Tuple(Union(big, wide), h.String)));
+    }
+
+    [Fact]
+    public void AByReferenceArgumentStillNeedsTheSameTuple()
+    {
+        var target = new ValueTarget(null, Tuple(small, h.String), Tuple(h.Int, h.String), null, [], RequiresIdentity: true);
+
+        Assert.Equal("MIST0157", Assignability.JudgeSlot(target, h.Built.Interner)?.Number.Value);
+    }
+
+    [Fact]
+    public void ACastReachesTheTupleAnAssignmentWould()
+    {
+        var target = Tuple(h.Int, h.String);
+        var cast = new CastExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(Tuple(small, h.String)), target, [], target);
+
+        Assert.Null(CastAnalyzer.Judge(cast, h.Built.Interner, new Dictionary<CastOperator, ConversionRefusal>()));
+    }
+
+    private string? Entering(IMistType from, IMistType to)
+    {
+        return Assignability.JudgeSlot(ValueTarget.Of(HandBuiltRefinements.Local(from), to), h.Built.Interner)?.Number.Value;
     }
 
     private bool Converts(IMistType from, IMistType to)

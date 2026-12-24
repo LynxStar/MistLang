@@ -161,7 +161,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
     {
         var interner = context.Model.TypeInterner;
-        var descriptor = Assignability.Judge(target, interner);
+        var descriptor = Assignability.JudgeSlot(target, interner);
 
         if(descriptor is null && target.AbstractParameter is { } declared)
         {

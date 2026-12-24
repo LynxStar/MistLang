@@ -25,6 +25,16 @@ internal static class Assignability
             : Judge(target.From, target.To, interner) ?? Boxing(target.From, target.To, interner);
     }
 
+    public static MistDiagnostic? JudgeSlot(ValueTarget target, TypeInterner interner)
+    {
+        var diagnostic = Judge(target, interner);
+
+        return diagnostic == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
+            && Judge(target.From, target.To, interner) == diagnostic && ConversionClassifier.WidensRefinement(target.From, target.To, interner)
+                ? null
+                : diagnostic;
+    }
+
     public static MistDiagnostic? Judge(Expression value, IMistType target, TypeInterner interner)
     {
         var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));

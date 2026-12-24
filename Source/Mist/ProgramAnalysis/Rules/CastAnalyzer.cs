@@ -51,7 +51,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
         return cast.ParameterType is null
             && ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner)
                 is not (ConversionKind.Identity or ConversionKind.Implicit)
-            && !Assignability.FitsTuple(cast.Operand, cast.TargetType, context.Model.TypeInterner);
+            && !Assignability.FitsTuple(cast.Operand, cast.TargetType, context.Model.TypeInterner)
+            && !ConversionClassifier.WidensRefinement(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner);
     }
 
     internal static bool HidesPurity(IMistType from, IMistType to)
@@ -158,7 +159,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
 
         if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
             || ConstantConversion.Fits(cast.Operand, cast.TargetType)
-            || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner))
+            || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner)
+            || ConversionClassifier.WidensRefinement(cast.Operand.Type, cast.TargetType, interner))
         {
             return null;
         }

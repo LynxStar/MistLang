@@ -47,7 +47,7 @@ internal static class CastOperatorEmitter
                 + $"{TypeNameEmitter.EmitOptional(source.Type)} {IdentifierSpelling.Of(source.Name)}"
             : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics,
                 acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
-        var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
+        var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.Carried(castOperator.DeclaringType)).ToList() : [];
         hidden.AddRange(OperatorMethods.HiddenParameters(castOperator));
 
         AttributeEmitter.EmitLines(castOperator.DeclaredAttributesList, writer, diagnostics);

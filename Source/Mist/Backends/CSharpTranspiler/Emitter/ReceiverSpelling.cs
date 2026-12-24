@@ -68,6 +68,12 @@ internal static class ReceiverSpelling
             return TypeNameEmitter.Emit(enclosing) + ".";
         }
 
+        if(isStatic && declaringType is not null && DefaultMemberDuplication.Written is { Entry.Method.DeclaringType: { } contract }
+            && UnsafeReach.Around(contract, declaringType) is { } around)
+        {
+            return TypeNameEmitter.Emit(around.Closing) + ".";
+        }
+
         if(isStatic && declaringType is not null && name is not null && CopyReach.HiddenOwner(BodyEmitter.EnclosingType ?? FieldReceiver.Emitting, declaringType, name) is { } hidden)
         {
             return TypeNameEmitter.Emit(hidden) + ".";

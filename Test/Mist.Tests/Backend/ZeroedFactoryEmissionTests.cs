@@ -125,6 +125,95 @@ public sealed class ZeroedFactoryEmissionTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void ArrayInsideAGenericBody_HoldsItsFactoryWhereTheClosingsOfTheBodyReachARefusedOne(bool forwards, bool refused)
+    {
+        var maker = Maker();
+        var caller = shapes.Type("Caller");
+        var passed = Parameter(caller, defaultConstrained: !forwards);
+
+        if(forwards)
+        {
+            passed.ConstraintsList.Add(new ConstructorConstraint([]));
+        }
+
+        var holder = Holder();
+        var element = Close(maker, forwards ? passed : Construct(holder, passed));
+
+        foreach(var argument in new IMistType[] { shapes.String, Optional(shapes.String) }.Take(refused ? 2 : 1))
+        {
+            _ = model.TypeInterner.GetOrCreateConstructedType(caller, [forwards ? Construct(holder, argument) : argument]);
+        }
+
+        var (emitted, _) = EmitWithRuntime(Array(element));
+
+        if(!refused)
+        {
+            Assert.Equal($"new {TypeNameEmitter.Emit(element)}[2]", emitted);
+            return;
+        }
+
+        Assert.Contains(forwards
+            ? "MistHeldFactory.Of<System.Func<T>>(() => (__construct_T_0 ?? MistFactory<System.Func<T>>.Supplied ?? (() => new T()))())"
+            : "MistHeldFactory.Of<System.Func<Probe.Holder<T>>>(() => new Probe.Holder<T>(__default_T))", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArrayInAnAbstractsBody_StaysZeroBecauseNoDefaultReachesIt()
+    {
+        var maker = Maker();
+        var holder = Holder();
+        var visit = new AbstractType("IVisit", "Probe", new Scope(null), null, null);
+        var passed = new TypeParameter("T", 0, visit.Scope, visit);
+        visit.TypeParametersList.Add(passed);
+        passed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        _ = model.TypeInterner.GetOrCreateConstructedType(visit, [shapes.String]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(visit, [Optional(shapes.String)]);
+        _ = Close(maker, Construct(holder, shapes.String));
+        _ = Close(maker, Construct(holder, Optional(shapes.String)));
+
+        Assert.Equal("new Probe.Maker<Probe.Holder<T>>[2]", EmitWithRuntime(Array(Close(maker, Construct(holder, passed)))).Emitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConstructorAStructAbsorbs_CopiesTheDefaultItsFactoryReads(bool absorbed)
+    {
+        var maker = Maker().DeclaringType!;
+        var root = shapes.Type("Root", isStruct: true);
+        _ = Parameter(root, defaultConstrained: true);
+        var constructor = Constructor(root);
+        var derived = shapes.Type("Derived", isStruct: true);
+        var passed = Parameter(derived, "U", defaultConstrained: true);
+        derived.BaseType = Construct(root, passed);
+        var built = Construct(maker, Holding(absorbed ? passed : root.TypeParametersList[0]));
+        var body = HandBuiltModel.Block(new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), built, [], null, [], [])));
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitMethodBody(constructor, body, writer, new DiagnosticBag(), owner: absorbed ? derived : root);
+
+        Assert.Equal(absorbed, writer.ToString().Contains("var ǀ__default_U = this.__default_U;", StringComparison.Ordinal));
+        Assert.Contains(absorbed ? "new Probe.Holder<U>(ǀ__default_U)" : "new Probe.Holder<T>(__default_T)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArrayInTheStaticStorageOfAGenericType_AsksForTheDefaultItsFactoryReads()
+    {
+        var parameter = Parameter(shapes.Type("Registry"), defaultConstrained: true);
+        var array = Array(Close(Maker(), Construct(Holder(), parameter)));
+        ((ConcreteType)parameter.DeclaringType!).FieldsList.Add(
+            new Field("Shared", shapes.Integer, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { Initializer = array });
+        _ = Close(parameter, shapes.String);
+        _ = Close(parameter, Optional(shapes.String));
+
+        Assert.Contains("(() => new Probe.Holder<T>((MistStaticDefaultFactory<System.Func<T>", EmitInStaticStorage(array).Emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ArrayOfAStructClosedOverARunTimeValue_HoldsAFactoryCarryingTheValue(bool builds)
@@ -457,6 +546,22 @@ public sealed class ZeroedFactoryEmissionTests
         var (_, runtime) = EmitInStaticStorage(new DefaultExpression(HandBuiltModel.Node(), parameter));
 
         Assert.Contains(Supplying("Probe.Registry<string>", value), runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStaticThatABaseBuildsReadsTheDefaultOfTheStructAbsorbingIt()
+    {
+        var root = shapes.Type("Root", isStruct: true);
+        var built = Parameter(root);
+        built.ConstraintsList.Add(new ConstructorConstraint([]));
+        root.FieldsList.Add(new Field("Shared", built, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { Initializer = Creation(built) });
+        var derived = shapes.Type("Derived", isStruct: true, Construct(root, Holding(shapes.String)));
+        var passing = shapes.Type("Passing", isStruct: true);
+        passing.BaseType = Construct(root, Holding(Parameter(passing, "U", defaultConstrained: true)));
+
+        Assert.True(DefaultWitnesses.DefaultsInStaticStorage(passing));
+        Assert.False(DefaultWitnesses.DefaultsInStaticStorage(derived));
+        Assert.False(DefaultWitnesses.DefaultsInStaticStorage(root));
     }
 
     private static string Supplying(string owner, string value)

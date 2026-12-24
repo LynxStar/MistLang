@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -102,7 +103,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case ExtensionPropertyAccessExpression access:
-                    JudgeReceiver(context, access, access.Receiver, access.Block ?? access.Property.DeclaringBlock);
+                    JudgeReceiver(context, access, access.Receiver, access.Block ?? access.Property.DeclaringBlock, access.BlockClosing);
                     break;
 
                 case FunctionReferenceExpression reference:
@@ -136,13 +137,17 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
     {
         if(call.Method is { } method)
         {
-            JudgeReceiver(context, call, receiver, method.DeclaringBlock);
+            JudgeReceiver(context, call, receiver, method.DeclaringBlock, method.BlockClosing);
         }
     }
 
-    private static void JudgeReceiver(AnalysisContext context, Expression use, Expression? receiver, ExtensionBlock? block)
+    private static void JudgeReceiver(AnalysisContext context, Expression use, Expression? receiver, ExtensionBlock? block, TypeSubstitution? closing)
     {
-        if(receiver is not null && RefStructPositions.Receiver(receiver.Type, block, context.Model.TypeInterner) is { } boxed)
+        if(block?.TypeParametersList.Select(parameter => closing?.Bindings.GetValueOrDefault(parameter)).FirstOrDefault(argument => argument is not null && RefStructs.Is(argument)) is { } held)
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructTypeArgument, use.Node, [], DiagnosticSnapshot.Type(held));
+        }
+        else if(receiver is not null && RefStructPositions.Receiver(receiver.Type, block, context.Model.TypeInterner) is { } boxed)
         {
             context.Report(boxed, use.Node, [receiver], DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(block!.ResolvedReceiverType!));
         }

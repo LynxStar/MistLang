@@ -177,6 +177,75 @@ public sealed class ConfinedRestatedDefaultTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AMemberThatPassesARefStructIsWrittenWithoutARelay(bool isResult, bool isQualified)
+    {
+        var built = new HandBuiltModel();
+        var self = built.Model.AddSelfAssembly("probe");
+        var integer = built.Type("Int32");
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient, Modifiers = Modifiers(Accessibility.Public) };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        var window = register(new StructType("Window<>", "Probe", new Scope(null), null, null));
+        window.Modifiers = window.Modifiers with { IsRef = true };
+        window.TypeParametersList.Add(new TypeParameter("T", 0, window.Scope, window));
+        var sink = register(new AbstractType("ISink<>", "Probe", new Scope(null), null, null));
+        var parameter = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(parameter);
+        sink.MethodsList.Add(pass(sink, parameter, Accessibility.Public));
+        var outer = register(new ClassType("Outer", "Probe", new Scope(null), null, null) { BaseType = converter });
+        var conformer = register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null));
+        var closing = new ConstructedType(sink, [descriptor]);
+        conformer.BaseAbstractTypes.Add(closing);
+        outer.NestedTypes.Add(conformer);
+        if(isQualified)
+        {
+            conformer.MethodsList.Add(pass(conformer, descriptor, Accessibility.Private, closing));
+        }
+
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.AddRange([window, sink, outer]);
+        self.CompilationUnits.Add(unit);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        TypeEmitter.EmitTypeBody(outer, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        var code = writer.ToString();
+        var (returned, taken) = isResult ? ("Probe.Window<Clr.Converter.Descriptor>", "int") : ("int", "Probe.Window<Clr.Converter.Descriptor>");
+        Assert.Contains($"private {returned} {(isQualified ? "__Pass_One0" : "Pass")}({taken} item)", code, StringComparison.Ordinal);
+        Assert.DoesNotContain("_confined", code, StringComparison.Ordinal);
+
+        T register<T>(T type) where T : MemberType
+        {
+            type.Assembly = self;
+            type.Modifiers = Modifiers(Accessibility.Public);
+            _ = built.Model.RegisterType(type);
+            return type;
+        }
+
+        Method pass(MemberType declaring, IMistType element, Accessibility access, IMistType? answered = null)
+        {
+            var held = new ConstructedType(window, [element]);
+            IMistType returns = isResult ? held : integer;
+            return new Method("Pass", returns, [new Parameter("item", isResult ? integer : held)], Modifiers(access))
+            {
+                DeclaringType = declaring,
+                ImplementedClosing = answered,
+                Body = DeclarationFragments.Returning(new DefaultExpression(HandBuiltModel.Node(), returns)),
+            };
+        }
+    }
+
     [Fact]
     public void ADerivedStructsCopyIsAsWideAsItsBases()
     {

@@ -106,7 +106,6 @@ internal static class ConfinedDefaultRelays
     private static void Emit(
         Method method, string relay, string name, (List<Parameter> Parameters, bool Returned) confined, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-
         var inputs = confined.Parameters.Index().ToDictionary(input => input.Item, input => $"{Input}{input.Index}");
         var signature = MethodEmitter.EmitSignature(method, diagnostics, relay,
             leadingTypeParameter: string.Join(", ", confined.Returned ? inputs.Values.Append(Result) : inputs.Values),
@@ -138,6 +137,7 @@ internal static class ConfinedDefaultRelays
 
         return (parameters.Count > 0 || returned)
             && !UnionSpecialization.Specializes(type)
+            && !parameters.Exists(parameter => isStackBound(parameter.Type)) && !(returned && isStackBound(method.ReturnType))
             && parameters.TrueForAll(parameter => !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter)
                 && !BorrowedCarrier.PassesLoan(parameter, method) && !ArgumentKeywords.BorrowsByRef(parameter, method) && !AsyncLentLocations.TakesCell(method, parameter))
             && !(returned && method.Modifiers.IsRef)
@@ -147,6 +147,11 @@ internal static class ConfinedDefaultRelays
         bool isConfined(IMistType named)
         {
             return !UnionSpecialization.Admits(closing.Apply(named, interner: null), Accessibility.Internal, type);
+        }
+
+        bool isStackBound(IMistType named)
+        {
+            return RefStructs.Is(TypeNameEmitter.Closed(closing.Apply(named, interner: null)));
         }
     }
 

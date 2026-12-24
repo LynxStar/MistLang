@@ -31,6 +31,7 @@ internal static class DynamicOperands
             ImplicitConversionExpression conversion => Is(conversion.Operand),
             ResultIdentityExpression identity => Is(identity.Operand),
             CloneExpression clone => Is(clone.Source),
+            FunctionReferenceExpression { Receiver: { } view, Method.Modifiers.IsStatic: false } => Spells(view.Type),
             _ => false,
         };
     }

@@ -77,7 +77,11 @@ internal sealed partial class UnionSpecialization
                 => literal.Elements.Zip(tuple.ElementTypes).Any(element => (views is not null || !DynamicOperands.Is(element.First))
                     && HandsView(element.First, element.Second, closing, views)),
             LambdaExpression lambda when views is not null && taken is IFunctionType function => Results(lambda).Any(result => HandsView(result, function.ReturnType, closing, views)),
+            LambdaExpression => false,
+            FunctionReferenceExpression { Receiver: { } view, Method.Modifiers.IsStatic: false } when DynamicOperands.Spells(view.Type) => AnswersView(taken),
+            FunctionReferenceExpression group => AnswersView(group.Method.ReturnType) || group.Method.ParametersList.Exists(parameter => AnswersView(parameter.Type, isAnswer: false)),
             ArrayLiteralExpression => DynamicOperands.Respells(taken),
+            _ when taken is IFunctionType => !DynamicOperands.Is(value) && AnswersView(taken),
             _ => IsView(closing.Apply(value.Type, interner: null), taken, views),
         });
     }
@@ -85,6 +89,20 @@ internal sealed partial class UnionSpecialization
     private static IEnumerable<Expression> Results(LambdaExpression lambda)
     {
         return lambda.Result is { } result ? [result] : lambda.Body is { } body ? BodyWalker.Returned(body, byReference: false) : [];
+    }
+
+    /// <summary>
+    /// Whether C# has no conversion from a delegate spelled <c>dynamic</c> to the one spelled with the nominal closing. It lets a
+    /// delegate that takes <c>dynamic</c> be handed the closing, but one that answers <c>dynamic</c> answers no closing.
+    /// </summary>
+    private static bool AnswersView(IMistType type, bool isAnswer = true)
+    {
+        return Present(type) switch
+        {
+            IFunctionType function => AnswersView(function.ReturnType, isAnswer) || function.ParameterTypes.Any(parameter => AnswersView(parameter, !isAnswer)),
+            ITupleType tuple => tuple.ElementTypes.Any(DynamicOperands.Respells),
+            var other => isAnswer && DynamicOperands.Respells(other),
+        };
     }
 
     private static bool IsView(IMistType held, IMistType target, ConvertedViews? views)

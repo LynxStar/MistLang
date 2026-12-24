@@ -48,6 +48,22 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("function answering it", true)]
+    [InlineData("function answering a tuple of it", true)]
+    [InlineData("function taking one that takes it", true)]
+    [InlineData("function taking it", false)]
+    [InlineData("group answering it", true)]
+    [InlineData("group through a view", true)]
+    [InlineData("group taking it", false)]
+    [InlineData("group answering a parameter", false)]
+    public void ABaseConstructorHandedADelegateIsCopiedWhereCSharpHasNoConversionToTheClosing(string handed, bool copied)
+    {
+        _ = Chain(parent, handed);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData("own", "view", true, true)]
     [InlineData("own", "view", false, false)]
     [InlineData("variable", "view", true, true)]
@@ -564,6 +580,8 @@ public sealed partial class ConvertedViewCopyTests
         var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [held, HandBuiltModel.Literal(slots.Int, 3L)], [null, null], pair);
         (IMistType Taken, IMistType Target, Expression Value) chained = handed switch
         {
+            _ when handed.StartsWith("function", StringComparison.Ordinal) || handed.StartsWith("group", StringComparison.Ordinal)
+                => (Delegate(handed, element), Delegate(handed, view), Handed(handed, Delegate(handed, view))),
             "tuple" => (new TupleType([element, slots.Int]), pair, tuple),
             "lambda of a tuple" => (new FunctionType([], new TupleType([element, slots.Int])), new FunctionType([], pair), Lambda(tuple, null)),
             "lambda" => (new FunctionType([], element), new FunctionType([], view), Lambda(held, null)),
@@ -582,6 +600,27 @@ public sealed partial class ConvertedViewCopyTests
         chaining.ChainArgumentsList.Add(chained.Value);
         derived.ConstructorsList.Add(chaining);
         return derived;
+    }
+
+    private FunctionType Delegate(string handed, IMistType over)
+    {
+        return handed switch
+        {
+            "function answering a tuple of it" => new FunctionType([], new TupleType([over, slots.Int])),
+            "function taking one that takes it" => new FunctionType([new FunctionType([over], slots.Int)], slots.Int),
+            "function taking it" or "group taking it" => new FunctionType([over], slots.Int),
+            _ => new FunctionType([], over),
+        };
+    }
+
+    private Expression Handed(string handed, FunctionType type)
+    {
+        var tool = Generic("Tool<>");
+        var own = handed is "group through a view" or "group answering a parameter" ? tool.TypeParametersList[0] : type.ReturnType;
+        var method = new Method("Make", own, [.. type.ParameterTypes.Select(taken => new Parameter("k", taken))],
+            new MemberModifiers { IsStatic = handed != "group through a view" }) { DeclaringType = tool };
+        return handed.StartsWith("function", StringComparison.Ordinal) ? HandBuiltRefinements.Local(type, "f")
+            : new FunctionReferenceExpression(HandBuiltModel.Node(), handed == "group through a view" ? HandBuiltRefinements.Local(slots.Closed(tool, view), "t") : null, method, type);
     }
 
     private static LambdaExpression Lambda(Expression? result, Expression? returned)

@@ -108,6 +108,16 @@ public sealed class UnknownReceiverLambdaTests
         Assert.Contains("(first, __part0 => (__part1) => __part0(__part1))", Emit(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMethodGroupTakenThroughAViewIsBoundAtRunTime(bool isStatic)
+    {
+        var method = new Method("Make", shape.Integer, [], new MemberModifiers { IsStatic = isStatic }) { DeclaringType = box };
+
+        Assert.Equal(!isStatic, DynamicOperands.Is(new FunctionReferenceExpression(HandBuiltModel.Node(), View(), method, new FunctionType([], shape.Integer))));
+    }
+
     private FunctionType Numbers()
     {
         return new FunctionType([shape.Integer], shape.Integer);

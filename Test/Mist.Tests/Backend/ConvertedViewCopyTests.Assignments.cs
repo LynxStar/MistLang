@@ -1,0 +1,118 @@
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+public sealed partial class ConvertedViewCopyTests
+{
+    [Theory]
+    [InlineData("a field", "view", true, true)]
+    [InlineData("a field", "view", false, false)]
+    [InlineData("a field", "derived", true, false)]
+    [InlineData("a property", "view", true, true)]
+    [InlineData("a property", "view", false, false)]
+    [InlineData("a field of a variable", "view", true, true)]
+    [InlineData("a field of the base itself", "view", true, false)]
+    [InlineData("an entry of a creation", "view", true, true)]
+    [InlineData("an entry of a creation", "view", false, false)]
+    [InlineData("a field that does not name the parameter", "view", true, false)]
+    public void AnInheritedMemberAssignedAViewCopiesItsBase(string written, string assigned, bool another, bool copied)
+    {
+        var derived = Derived(parent);
+        var element = parent.TypeParametersList[0];
+        var field = new Field("K", written == "a field that does not name the parameter" ? view : element, default, default) { DeclaringType = parent };
+        var property = new Property("P", element, default) { DeclaringType = parent };
+        var value = HandBuiltRefinements.Local(assigned == "view" ? view : HandBuiltModel.Class("Y", view), "k");
+
+        Runs(derived, written switch
+        {
+            "a property" => HandBuiltRefinements.Assign(new PropertyReferenceExpression(HandBuiltModel.Node(), property, view), value),
+            "a field of a variable" => HandBuiltRefinements.Assign(Read(HandBuiltRefinements.Local(derived, "h"), field), value),
+            "a field of the base itself" => HandBuiltRefinements.Assign(Read(HandBuiltRefinements.Local(slots.Closed(parent, view), "h"), field), value),
+            "an entry of a creation" => new NewExpression(HandBuiltModel.Node(), derived, [],
+                constructor: null, [new ObjectInitializerAssignment(HandBuiltModel.Node(), "K", value, view, member: new FieldResult(field, parent, []))], parameterTypes: null),
+            _ => HandBuiltRefinements.Assign(new FieldReferenceExpression(HandBuiltModel.Node(), field, view), value),
+        });
+        HoldAnother(another);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("answers a number", true)]
+    [InlineData("answers a class", false)]
+    [InlineData("is not public", false)]
+    [InlineData("takes an argument", false)]
+    [InlineData("has a rival", false)]
+    [InlineData("has a rival that takes an argument", true)]
+    public void ACallOnAValueReadFromACopyKeepsTheCopyWhereItCanMeanOnlyOneMethod(string method, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var argument = HandBuiltModel.Literal(slots.Int, 1L);
+        var called = Calling(box, method == "answers a class" ? HandBuiltModel.Class("An") : HandBuiltModel.Struct("Number"), method == "is not public" ? Accessibility.Internal : Accessibility.Public);
+
+        if(method == "takes an argument")
+        {
+            called.ParametersList.Add(new Parameter("n", slots.Int));
+        }
+
+        if(method.StartsWith("has a rival", StringComparison.Ordinal))
+        {
+            var rival = Calling(Derived(box), slots.Int, Accessibility.Public);
+            rival.ParametersList.AddRange(method == "has a rival" ? [] : [new Parameter("n", slots.Int)]);
+        }
+
+        Runs(derived, Call(Held(parent.TypeParametersList[0]), called, method == "takes an argument" ? [argument] : []));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a number", true)]
+    [InlineData("a union", false)]
+    public void AChoiceOverAFieldOfAValueReadFromACopyKeepsTheBaseGenericForAUnion(string chosen, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var type = chosen == "a union" ? new UnionType([slots.Int, slots.Refinements.String]) : slots.Int;
+        var one = HandBuiltModel.Literal(slots.Int, 1L);
+        var scrutinee = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
+
+        Runs(derived, PatternFragments.Switch(scrutinee, slots.Int, PatternFragments.Arm(PatternFragments.Test(slots.Int), one), PatternFragments.Arm(PatternFragments.Any(type), one)));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Fact]
+    public void ABaseWhoseConstructorsFillItIsCopiedWhereAClosingHasNoDefault()
+    {
+        _ = Chain(parent, "tuple");
+        parent.FieldsList.Add(new Field("V", parent.TypeParametersList[0], default, default) { DeclaringType = parent });
+        var other = HandBuiltModel.Struct("M");
+        other.ConstructorsList.Add(new Constructor("M", other, [], default) { DeclaringType = other });
+        HoldAnother(true);
+        _ = slots.Closed(parent, other);
+
+        Assert.True(Copied(parent));
+    }
+
+    private FieldReferenceExpression Held(IMistType type)
+    {
+        var field = new Field("V", type, default, default) { DeclaringType = parent };
+        parent.FieldsList.Add(field);
+        return new FieldReferenceExpression(HandBuiltModel.Node(), field, view);
+    }
+
+    private static Method Calling(ClassType owner, IMistType result, Accessibility accessibility)
+    {
+        var method = new Method("Get", result, [], new MemberModifiers { Accessibility = accessibility }) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+}

@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -81,7 +83,25 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaningOutside(SourceRoot root)
         {
             var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
-            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, value => IsReadFromCopy(value) && !IsCalledAlike(node, value)));
+        }
+
+        private bool IsCalledAlike(object node, Expression value)
+        {
+            return node switch
+            {
+                InvocationExpression { Arguments.Count: 0, Method: { } method } call => ReferenceEquals(call.Receiver, value) && value is MemberAccessExpression { IsConditional: false } && HasOneMeaning(method),
+                MemberAccessExpression { IsConditional: false, Member: not (FieldResult or PropertyResult) } callee => ReferenceEquals(callee.Receiver, value),
+                _ => false,
+            };
+        }
+
+        private bool HasOneMeaning(Method method)
+        {
+            return method is { DeclaringType: ClassType { Assembly.Kind: not MistAssemblyKind.Ambient }, ClrReceiver: null, ReceiverBlock: null, TypeParametersList.Count: 0, ParametersList.Count: 0 }
+                && method.Modifiers is { Accessibility: Accessibility.Public, IsStatic: false, IsRef: false }
+                && ContextBinding.TypesOf(method).Count == 0 && !AsyncPromotion.IsPromoted(method) && !RefStructs.Is(method.ReturnType)
+                && (OptionalUnion.IsVoid(method.ReturnType) || IsExact(method.ReturnType)) && Rivals(method).All(rival => ReferenceEquals(rival, method) || !ValuePack.AcceptsCount(rival.ParametersList, 0));
         }
 
         private bool KeepsMeaningInside(SourceRoot root, bool bearsUnknown)
@@ -148,7 +168,7 @@ internal sealed partial class UnionSpecialization
                 UnaryExpression unary => OperatorAdmissibility.IsNumeric(unary.Operand.Type),
                 CastExpression cast => cast is { Operator: null, AmbiguousOperators: [], Captures: [] },
                 IsPatternExpression test => IsTypeTest(test.Pattern),
-                SwitchExpression choice => choice.Arms.All(arm => IsTypeTest(arm.Pattern)),
+                SwitchExpression choice => Present(choice.Scrutinee.Type) is not UnionType && choice.Arms.All(arm => IsTypeTest(arm.Pattern)),
                 LocalDeclarationStatement declaration => !declaration.Local.IsRef,
                 ReturnStatement returned => !returned.IsRef,
                 ImplicitConversionExpression { Operator: null } or TupleLiteralExpression or CoalesceExpression or LambdaExpression or SwitchArm or InterpolatedStringHole or ObjectInitializerAssignment
@@ -364,7 +384,7 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static (MemberType? Owner, IMistType Result)? Member(Expression expression)
+        public static (MemberType? Owner, IMistType Result)? Member(Expression expression)
         {
             return expression switch
             {

@@ -17,7 +17,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// admits a member by its declaration, whatever closes it, as C# does for one generic declaration, but the copies of a
 /// generic emitted once per closing or once per width are unrelated C# types, so such a member is written internal
 /// (<see cref="MemberAccessibility"/>). A body a struct absorbs is emitted in that struct, so it reaches the statics
-/// around its own declaration from there. A bare name passes over an inherited private member to an overload, or to a
+/// around its own declaration from there, as a default does in each type outside them that restates it. A bare name passes over an inherited private member to an overload, or to a
 /// member of a type around the body, and C# would stop at the widened one. So a private method is written under a
 /// generated name (<see cref="OverloadNames"/>), and a static that a widened field or property would hide is named
 /// through its type (<see cref="HiddenOwner"/>). Through a receiver Mist refuses the private member it finds, and it refuses a
@@ -107,16 +107,20 @@ internal sealed class CopyReach : IDisposable
             .SelectMany(home => StructFlattener.CollectAncestors(home).Select(ancestor => (Home: home, Ancestor: ancestor)))
             .ToLookup(pair => pair.Ancestor.Definition, (IEqualityComparer<MistType>)ReferenceEqualityComparer.Instance);
 
+        var restated = new Dictionary<ConcreteType, HashSet<Method>>(ReferenceEqualityComparer.Instance);
+
         foreach(var root in SourceBodies.Of(model).Where(root => root.Owner is not null))
         {
             var absorbed = absorbing[root.Owner!].ToList();
+            var isRestated = root is { Owner: AbstractType { DeclaringType: not null }, Member: Method { Modifiers.IsStatic: false } };
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                foreach(var (member, declaring, receiver) in Restricted(absorbed.Count == 0 ? Reached(node) : Reached(node).Concat(Implicit(node, (StructType)root.Owner!))))
+                foreach(var (member, declaring, receiver) in Restricted(absorbed.Count == 0 && !isRestated ? Reached(node) : Reached(node).Concat(Implicit(node, (MemberType)root.Owner!))))
                 {
-                    if(!found.ContainsKey(member) && IsCopied(declaring)
+                    if(!found.ContainsKey(member) && ((IsCopied(declaring)
                         && (IsAnotherCopy(root.Owner!, declaring, receiver) || absorbed.Exists(pair => IsAnotherCopy(pair.Home, declaring, Closed(receiver, pair.Ancestor)))))
+                        || (isRestated && SourceTypes.Of(model).OfType<ConcreteType>().Any(type => !IsWithin(type, declaring) && Restates(type, (Method)root.Member!, restated)))))
                     {
                         found[member] = declaring;
                     }
@@ -125,6 +129,31 @@ internal sealed class CopyReach : IDisposable
         }
 
         return found;
+    }
+
+    private static bool Restates(ConcreteType type, Method slot, Dictionary<ConcreteType, HashSet<Method>> restated)
+    {
+        if(!restated.TryGetValue(type, out var defaults))
+        {
+            defaults = DefaultMemberDuplication.For(type, DefaultMemberDuplication.Emitted(type))
+                .Where(entry => entry is { Forwarded: false, Unreached: false }).Select(entry => entry.Method).ToHashSet<Method>(ReferenceEqualityComparer.Instance);
+            restated[type] = defaults;
+        }
+
+        return defaults.Contains(slot);
+    }
+
+    private static bool IsWithin(MistType type, MemberType declaring)
+    {
+        for(var place = type; place is not null; place = place.DeclaringType)
+        {
+            if(ReferenceEquals(place, declaring))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static IMistType Closed(IMistType receiver, AbsorbedAncestor ancestor)

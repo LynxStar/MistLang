@@ -228,7 +228,7 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitArmResult(SwitchArm arm, SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitArmResult(SwitchArm arm, SwitchExpression choice, bool isWidened, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var type = choice.Type;
         if(arm.Result is LambdaExpression && IsTypeless(choice))
@@ -241,7 +241,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
+        if(!isWidened && !SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;

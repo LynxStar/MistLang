@@ -135,6 +135,7 @@ internal static partial class BodyEmitter
                 storage = EmitSwitchSubject(choice, SwitchPrecedence + 1, writer, diagnostics, out live);
             }
 
+            var widened = WidenedArms.Of(choice);
             writer.Append(" switch { ");
             EmitList.Separated(arms, ", ", writer, arm =>
             {
@@ -196,7 +197,7 @@ internal static partial class BodyEmitter
                 void emitResult()
                 {
                     using var replacements = Bind(fragments[arm.Result], diagnostics);
-                    EmitArmResult(arm, choice, writer, diagnostics);
+                    EmitArmResult(arm, choice, widened.Contains(arm), writer, diagnostics);
                 }
             });
 

@@ -412,7 +412,7 @@ internal static partial class TypeEmitter
 
             foreach(var inherited in restated)
             {
-                if(inherited.GeneratedName is not null && inherited.Method.EnclosingConditions.Count > 0
+                if(inherited.Method.EnclosingConditions.Count > 0
                     && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new()))
                 {
                     continue;

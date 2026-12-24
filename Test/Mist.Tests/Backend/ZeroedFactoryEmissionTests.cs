@@ -436,6 +436,22 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.Contains(Supplying("Probe.Registry<string>", value), runtime, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AStaticThatABaseBuildsReadsTheDefaultOfTheStructAbsorbingIt()
+    {
+        var root = shapes.Type("Root", isStruct: true);
+        var built = Parameter(root);
+        built.ConstraintsList.Add(new ConstructorConstraint([]));
+        root.FieldsList.Add(new Field("Shared", built, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { Initializer = Creation(built) });
+        var derived = shapes.Type("Derived", isStruct: true, Construct(root, Holding(shapes.String)));
+        var passing = shapes.Type("Passing", isStruct: true);
+        passing.BaseType = Construct(root, Holding(Parameter(passing, "U", defaultConstrained: true)));
+
+        Assert.True(DefaultWitnesses.DefaultsInStaticStorage(passing));
+        Assert.False(DefaultWitnesses.DefaultsInStaticStorage(derived));
+        Assert.False(DefaultWitnesses.DefaultsInStaticStorage(root));
+    }
+
     private static string Supplying(string owner, string value)
     {
         return $"if(type == typeof(MistStaticDefaultFactory<System.Func<string>, {owner}>))\n        {{\n            return (System.Func<string>)(() => {value});";

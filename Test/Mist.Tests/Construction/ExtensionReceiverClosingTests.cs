@@ -96,6 +96,43 @@ public sealed class ExtensionReceiverClosingTests
     }
 
     [Theory]
+    [InlineData("result", false, true)]
+    [InlineData("result", true, false)]
+    [InlineData("open-result", true, true)]
+    [InlineData("nested-result", false, true)]
+    [InlineData("nested-result", true, false)]
+    [InlineData("held-in-a-sequence", false, true)]
+    [InlineData("held-in-a-sequence", true, false)]
+    [InlineData("parameter", false, false)]
+    [InlineData("callback-parameter", false, true)]
+    [InlineData("callback-parameter", true, false)]
+    [InlineData("fewer-parameters", false, false)]
+    [InlineData("unrelated-parameter", false, false)]
+    public void AFunctionClosesTheBlockWhereItsResultAndParametersVary(string declared, bool isStruct, bool found)
+    {
+        MemberType held = isStruct ? HandBuiltModel.Struct("Coin") : HandBuiltModel.Class("Coin");
+        held.BaseAbstractTypes.Add((MistType)Of(shape, held));
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var open = Of(shape, parameter);
+        var (taken, receiver) = declared switch
+        {
+            "result" => (Function(open), Function(held)),
+            "open-result" => (Function(parameter), Function(held)),
+            "nested-result" => (Function(Function(open)), Function(Function(held))),
+            "held-in-a-sequence" => (Of(sequence, Function(open)), Of(list, Function(held))),
+            "parameter" => (Function(f.Int, open), Function(f.Int, held)),
+            "callback-parameter" => (Function(f.Int, Function(f.Int, open)), Function(f.Int, Function(f.Int, held))),
+            "fewer-parameters" => (Function(parameter), Function(held, f.Int)),
+            _ => (Function(parameter, HandBuiltModel.Struct("Token")), Function(held, HandBuiltModel.Struct("Badge"))),
+        };
+        _ = f.Method(f.Block("", taken, "Extensions", parameter), "Num");
+
+        var result = ExtensionLookup.Find(receiver, "Num", MemberVisibility.InstanceOnly, new Scope(null), allowProperties: false, f.Binding.Built.Model);
+
+        Assert.Equal(found, result is MethodGroupResult);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
     public void OnlyAMemberHandedTheReceiverNeedsItConverted(bool isStatic, bool found)
@@ -128,6 +165,11 @@ public sealed class ExtensionReceiverClosingTests
             Of(projected, HandBuiltModel.Struct("Coin")), "Size", MemberVisibility.InstanceOnly, new Scope(null), allowProperties: false, f.Binding.Built.Model);
 
         Assert.Equal(found, result is MethodGroupResult);
+    }
+
+    private IMistType Function(IMistType result, params IMistType[] parameters)
+    {
+        return f.Binding.Built.Interner.GetOrCreateFunctionType(parameters, result);
     }
 
     private IMistType Of(MemberType definition, IMistType argument)

@@ -13,9 +13,21 @@ internal static class ReceiverVariance
 {
     public static bool Refuses(IMistType receiver, IMistType closed)
     {
+        if(DelegateShape.Of(Present(receiver)) is { } function && DelegateShape.Of(Present(closed)) is { } target)
+        {
+            return RefusesFunction(function, target, isExact: false);
+        }
+
         return Present(closed) is ConstructedType taken
             && TypeArgumentInference.Construction(Present(receiver), taken.Definition) is { } given
             && AnyArgumentRefused(given, taken, isExact: false);
+    }
+
+    private static bool RefusesFunction(IFunctionType given, IFunctionType taken, bool isExact)
+    {
+        return given.ParameterTypes.Count != taken.ParameterTypes.Count
+            || RefusesArgument(given.ReturnType, taken.ReturnType, isExact)
+            || taken.ParameterTypes.Zip(given.ParameterTypes).Any(pair => RefusesArgument(pair.First, pair.Second, isExact));
     }
 
     private static bool AnyArgumentRefused(ConstructedType given, ConstructedType taken, bool isExact)
@@ -31,6 +43,11 @@ internal static class ReceiverVariance
     {
         from = Present(from);
         to = Present(to);
+
+        if(DelegateShape.Of(from) is { } given && DelegateShape.Of(to) is { } taken)
+        {
+            return RefusesFunction(given, taken, isExact);
+        }
 
         if(Definition(from) is not { } source || Definition(to) is not { } target)
         {

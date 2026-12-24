@@ -468,6 +468,11 @@ internal static partial class PostfixBinder
             return BindQualifiedName(node, namespaceRef, memberName, ctx, context);
         }
 
+        if(FlagsBinder.BindNamed(node, receiver, memberName, ctx, context) is { } flag)
+        {
+            return flag;
+        }
+
         var (found, constructed, reported) = ResolveMember(ref receiver, memberName, node, ctx, context);
 
         if(found is MethodGroupResult { Methods.Count: > 0 } group)

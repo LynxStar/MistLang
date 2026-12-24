@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -73,10 +75,17 @@ internal static class EnumEmitter
                 $"public static implicit operator {underlying}({IdentifierSpelling.Of(type.Name)} e) => e.Value;");
 
             writer.WriteBlankLine();
-            EmitFromUnderlying(type, underlying, demand, writer);
+            if(type.IsFlags)
+            {
+                EmitSet(type, writer);
+            }
+            else
+            {
+                EmitFromUnderlying(type, underlying, demand, writer);
 
-            writer.WriteBlankLine();
-            EmitToString(type, writer);
+                writer.WriteBlankLine();
+                EmitToString(type, writer);
+            }
 
             if(type.MembersList.Find(member => member.IsDefault) is { } fallback)
             {
@@ -84,6 +93,65 @@ internal static class EnumEmitter
                 writer.WriteLine(
                     $"public static {IdentifierSpelling.Of(type.Name)} {DefaultSynthesis.FactoryName}() => {Q(type, fallback)};");
             }
+        }
+    }
+
+    /// <summary>
+    /// Exploration (specs/packed-structs/explore-values.md): a set enum keeps the record shape, so no other part of
+    /// the emitter learns a second kind of Mist enum, and every value is one shared object per number so that the
+    /// reference comparisons emitted for a Mist enum stay right. A finished version stores the number itself.
+    /// </summary>
+    private static void EmitSet(EnumType type, CSharpWriter writer)
+    {
+        var name = IdentifierSpelling.Of(type.Name);
+        var members = Declared(type).Where(member => member.Value is LiteralExpression { Value: int }).ToList();
+        var all = members.Aggregate(0, (bits, member) => bits | (int)((LiteralExpression)member.Value!).Value!);
+
+        writer.WriteLine($"private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, {name}> __sets = new();");
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static {name} __Of(int value)");
+        using(writer.Block())
+        {
+            foreach(var member in members)
+            {
+                writer.WriteLine($"if(value == {Q(type, member)}.Value) return {Q(type, member)};");
+            }
+
+            writer.WriteLine($"return __sets.GetOrAdd(value, static bits => new {name}(bits));");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static explicit operator {name}?(int value) => (value & ~{all}) != 0 ? null : __Of(value);");
+        writer.WriteLine($"public static {name} operator |({name} left, {name} right) => __Of(left.Value | right.Value);");
+        writer.WriteLine($"public static {name} operator &({name} left, {name} right) => __Of(left.Value & right.Value);");
+        writer.WriteLine($"public static {name} operator ~({name} value) => __Of(~value.Value);");
+        writer.WriteLine($"public static bool operator ==({name}? left, int right) => left is not null && left.Value == right;");
+        writer.WriteLine($"public static bool operator !=({name}? left, int right) => !(left == right);");
+        writer.WriteLine($"public static {name} With({name} value, {name} flags, bool on) => on ? value | flags : value & ~flags;");
+        writer.WriteLine($"public static bool Change(ref {name} location, {name} flags, bool on)");
+        using(writer.Block())
+        {
+            writer.WriteLine("location = With(location, flags, on);");
+            writer.WriteLine("return on;");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine("public override string ToString()");
+        using(writer.Block())
+        {
+            foreach(var member in members)
+            {
+                writer.WriteLine($"if(Value == {Q(type, member)}.Value) return \"{member.Name}\";");
+            }
+
+            writer.WriteLine("var rest = Value;");
+            writer.WriteLine("var text = \"\";");
+            foreach(var member in FlagSet.FlagMembers(type))
+            {
+                writer.WriteLine($"if((rest & {Q(type, member)}.Value) != 0) {{ text = text.Length == 0 ? \"{member.Name}\" : text + \", {member.Name}\"; rest &= ~{Q(type, member)}.Value; }}");
+            }
+
+            writer.WriteLine("return rest == 0 && text.Length > 0 ? text : Value.ToString(System.Globalization.CultureInfo.InvariantCulture);");
         }
     }
 

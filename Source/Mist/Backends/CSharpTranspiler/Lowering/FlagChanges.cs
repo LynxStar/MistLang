@@ -22,16 +22,16 @@ internal static class FlagChanges
         used = false;
     }
 
-    public static string Change(string location, string flags, string on)
+    public static string Change(string location, string flags, string on, string? holder = null)
     {
-        used = true;
-        return $"{TypeNames.Of("MistFlags")}.Change(ref {location}, {flags}, {on})";
+        used |= holder is null;
+        return $"{holder ?? TypeNames.Of("MistFlags")}.Change(ref {location}, {flags}, {on})";
     }
 
-    public static string With(string value, string flags, string on)
+    public static string With(string value, string flags, string on, string? holder = null)
     {
-        used = true;
-        return $"{TypeNames.Of("MistFlags")}.With({value}, {flags}, {on})";
+        used |= holder is null;
+        return $"{holder ?? TypeNames.Of("MistFlags")}.With({value}, {flags}, {on})";
     }
 
     public static void Emit(CSharpWriter writer)

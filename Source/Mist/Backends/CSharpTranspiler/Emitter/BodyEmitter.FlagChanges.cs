@@ -45,7 +45,12 @@ internal static partial class BodyEmitter
 
     private static string ChangedLocation(FlagChangeExpression change, string location, DiagnosticBag diagnostics)
     {
-        return FlagChanges.Change(location, Render(change.Flags, diagnostics), Render(change.On, diagnostics));
+        return FlagChanges.Change(location, Render(change.Flags, diagnostics), Render(change.On, diagnostics), SetHolder(change));
+    }
+
+    private static string? SetHolder(FlagChangeExpression change)
+    {
+        return change.FlagsType is { DeclarationNode: not null } declared ? TypeNameEmitter.Emit(declared) : null;
     }
 
     private static string FlagChangeThroughAccessors(CompoundAssignmentExpression compound, FlagChangeExpression change, DiagnosticBag diagnostics)
@@ -65,7 +70,7 @@ internal static partial class BodyEmitter
         {
             var on = Render(change.On, diagnostics);
             if(UnsafeReach.Compound(compound, RenderReached(compound.Target, diagnostics),
-                old => FlagChanges.With(old, Render(change.Flags, diagnostics), on), () => ReplayTarget(compound.Target, diagnostics)) is { } reached)
+                old => FlagChanges.With(old, Render(change.Flags, diagnostics), on, SetHolder(change)), () => ReplayTarget(compound.Target, diagnostics)) is { } reached)
             {
                 return $"({reached}, {on}).Item2";
             }
@@ -73,7 +78,7 @@ internal static partial class BodyEmitter
             var updated = new LocalReferenceExpression(change.Node, new LocalVariable("updated", change.FlagsType));
             boundParts = new Dictionary<Expression, string>(boundParts ?? [], ReferenceEqualityComparer.Instance)
             {
-                [updated] = FlagChanges.With(Render(target, diagnostics), Render(change.Flags, diagnostics), on),
+                [updated] = FlagChanges.With(Render(target, diagnostics), Render(change.Flags, diagnostics), on, SetHolder(change)),
             };
 
             return $"({Render(new AssignmentExpression(target.Node, target, updated, target.Type), diagnostics)}, {on}).Item2";

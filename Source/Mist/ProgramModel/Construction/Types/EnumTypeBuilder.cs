@@ -40,7 +40,9 @@ internal sealed class EnumTypeBuilder
     {
         if(enumDecl.Type is { } typeAnnotation)
         {
-            typeDef.UnderlyingType = scopeResolver.Resolve(typeAnnotation, typeDef.Scope);
+            var written = scopeResolver.Resolve(typeAnnotation, typeDef.Scope);
+            typeDef.IsFlags = Binding.Expressions.LiteralBinder.ArrayElementType(written)?.FullyQualifiedName == WellKnownTypes.Boolean.FullyQualifiedName;
+            typeDef.UnderlyingType = typeDef.IsFlags ? scopeResolver.LookupWellKnown(WellKnownTypes.Int32) : written;
         }
         else if(typeDef.MembersList.TrueForAll(member => member.Value is null))
         {

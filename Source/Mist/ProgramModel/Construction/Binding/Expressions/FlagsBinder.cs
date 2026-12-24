@@ -80,6 +80,30 @@ internal static class FlagsBinder
         return new FlagReadExpression(node, receiver, flags, type, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean));
     }
 
+    /// <summary>
+    /// Exploration (specs/packed-structs/explore-values.md): <c>x.Member</c> on a value of a flags enum is
+    /// <c>x[E.Member]</c>, so the value reads as a struct with one <c>bool</c> field for each member.
+    /// </summary>
+    internal static Expression? BindNamed(Storm.Runtime.SyntaxNode node, Expression receiver, string name, BindingContext ctx, BuilderContext context)
+    {
+        if(receiver is TypeReferenceExpression or NamespaceReferenceExpression
+            || FlagsTarget.Enum(receiver.Type, context.ProgramModel.TypeInterner) is not { } type
+            || type.MembersList.Find(member => member.Name == name) is not { } named)
+        {
+            return null;
+        }
+
+        var flags = new MemberAccessExpression(node, new TypeReferenceExpression(node, type), name, type, member: new EnumMemberResult(named, type));
+
+        if(ctx.AccessAt(node) == StorageAccess.ReadWrite)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FlagIsNotAVariable, node, null, new NameValue(FlagReadDecision.Spelled(receiver)));
+            return new ErrorExpression(node, [receiver, flags]);
+        }
+
+        return new FlagReadExpression(node, receiver, flags, type, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean));
+    }
+
     internal static Expression BindChange(ExpressionNode node, FlagReadExpression flag, ExpressionNode value, BindingContext ctx, BuilderContext context)
     {
         Expression on;

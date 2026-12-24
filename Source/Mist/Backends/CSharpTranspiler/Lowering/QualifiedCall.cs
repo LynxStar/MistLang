@@ -136,11 +136,16 @@ internal static class QualifiedCall
             : InheritedDefaultName(emitted, selected) ?? PlainName(receiver, selected);
     }
 
-    private static string? PlainName(IMistType? receiver, object? selected)
+    public static string? PlainName(IMistType? receiver, object? selected)
     {
-        return selected is Method method && !AbstractDispatch.Dispatched(method) && RestatedReach(receiver, selected) is { Substitution: { } substitution }
-            ? OverloadNames.Of(Plain(restating!.Value.Type, method, substitution))
-            : null;
+        if(selected is not Method method || AbstractDispatch.Dispatched(method) || RestatedReach(receiver, selected) is not { Substitution: { } substitution })
+        {
+            return null;
+        }
+
+        var plain = Plain(restating!.Value.Type, method, substitution);
+        return OverloadNames.Of(plain)
+            ?? (plain is { DeclaringType: ConcreteType } && OverloadNames.Of(method) is not null ? OverloadNames.Spelled(plain) : null);
     }
 
     private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)
@@ -395,6 +400,8 @@ internal static class QualifiedCall
         }
 
         return RestatedInCopy(type, closed, found.Substitution, reached, answer)
+            ?? (selected is Method renamed && OverloadNames.Of(renamed) is { } distinct && Plain(type, renamed, found.Substitution) is { DeclaringType: ConcreteType } own
+                && OverloadNames.Of(own) != distinct ? new Constrained(type, reached, found.Substitution, answer, OverloadNames.Spelled(own)) : null)
             ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
     }
 

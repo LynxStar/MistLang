@@ -1,9 +1,12 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -63,6 +66,54 @@ public sealed class LambdaResultAndPromiseBindingTests
         Assert.Null(settled.Value);
         Assert.Same(integer, settled.TargetType);
         Assert.Same(syntax, settled.Node);
+    }
+
+    [Fact]
+    public void ReturnsThatEachCaptureAValueShareTheRefinementTheirClosingsLeaveWith()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var cell = HandBuiltModel.Class("Cell<>");
+        var size = new TypeParameter("N", 0, cell.Scope, cell) { IsDependent = true, Domain = integer };
+        cell.TypeParametersList.Add(size);
+        var body = HandBuiltModel.Block(new ReturnStatement(create(4), null), new ReturnStatement(create(9), null));
+
+        var inferred = Assert.IsType<ConstructedType>(LambdaBinder.InferredReturnType(body, HandBuiltModel.Node(44), f.Builder));
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(integer, Assert.IsType<RefinementArgument>(Assert.Single(inferred.TypeArguments)).Refinement);
+        Assert.All(body.Statements, returned => Assert.Same(inferred, Assert.IsType<ReturnStatement>(returned).TargetType));
+
+        NewExpression create(int offset)
+        {
+            var capture = Assert.IsType<SlotCapture>(SlotValueBinder.Capture(HandBuiltRefinements.Local(integer, "n", offset), size, "n", f.Built.Interner));
+            return new NewExpression(HandBuiltModel.Node(), f.Built.Interner.GetOrCreateConstructedType(cell, [capture.Value]), [], null, [], null) { Captures = [capture] };
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallbackWhoseReturnsShareNoTypeIsReportedWhereNoOtherArgumentFailed(bool otherFailed)
+    {
+        var f = new BindingFragments();
+        _ = f.Local("number", f.Built.Type("Int32"));
+        _ = f.Local("text", f.Built.Type("String"));
+        var syntax = BindingFragments.At<BlockLambdaLambdaExpressionNode>();
+        syntax.Params = new ParenthesizedLambdaParamsLambdaParameterListNode();
+        syntax.Body = new BlockNode { Statements = [returned("number"), returned("text")] };
+        var other = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", ErrorType.Instance) { TypeIsFailed = otherFailed });
+
+        _ = ArgumentBinder.Settle([other, new UnboundLambdaExpression(syntax)],
+            [new Parameter("value", ErrorType.Instance), new Parameter("callback", new FunctionType([], ErrorType.Instance))],
+            TypeSubstitution.Empty, f.Binding, f.Builder);
+
+        Assert.Equal(otherFailed ? [] : [ProgramModelDiagnostics.LambdaReturnsNoCommonType], f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Descriptor));
+
+        static ReturnStatementStatementNode returned(string name)
+        {
+            return new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = BindingFragments.Expression(BindingFragments.Identifier(name)) } };
+        }
     }
 
     [Fact]

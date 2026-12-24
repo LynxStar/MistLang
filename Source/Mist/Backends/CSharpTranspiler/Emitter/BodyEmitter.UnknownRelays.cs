@@ -35,7 +35,7 @@ internal static partial class BodyEmitter
 
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
     {
-        var nativeBase = EnclosingType is { } enclosing
+        var nativeBase = (EnclosingType ?? OvertakenDefaults.AccessorOwner(methodRef.Method, methodRef.DefaultClosing)) is { } enclosing
             ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
                 ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;

@@ -45,7 +45,7 @@ internal static class ExtensionLookup
                     // Per BLOCK rather than per receiver key, because a generic block's own
                     // parameters are what its receiver has to be read against and two blocks filed
                     // under one key need not agree on them.
-                    if(!Accepts(blockReceiver, receiver, block, programModel.TypeInterner))
+                    if(!Accepts(blockReceiver, receiver, block, visibility, programModel.TypeInterner))
                     {
                         continue;
                     }
@@ -58,7 +58,7 @@ internal static class ExtensionLookup
                     {
                         applicable.Add(block);
 
-                        if(Closed(blockReceiver, receiver, block, programModel.TypeInterner) is { } arguments)
+                        if(Closed(blockReceiver, receiver, block, visibility, programModel.TypeInterner) is { } arguments)
                         {
                             closures[block] = arguments;
                         }
@@ -175,7 +175,7 @@ internal static class ExtensionLookup
             {
                 foreach(var block in blocks)
                 {
-                    if(Accepts(blockReceiver, receiver, block, programModel.TypeInterner)
+                    if(Accepts(blockReceiver, receiver, block, visibility, programModel.TypeInterner)
                         && block.MethodsList.Exists(method => method.Name == methodName && Permits(visibility, method.Modifiers.IsStatic)))
                     {
                         _ = offering.Add(namespaceName);
@@ -266,13 +266,13 @@ internal static class ExtensionLookup
     /// is also why it must lose every ranking it takes part in.
     /// </summary>
     private static bool Accepts(
-        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, TypeInterner interner)
+        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, MemberVisibility visibility, TypeInterner interner)
     {
         return blockReceiver is UnknownType
             || ConversionRelation.IsIdentity(receiver, blockReceiver)
             || ConversionRelation.IsWithinAsItself(receiver, blockReceiver)
-            || Closed(blockReceiver, receiver, block, interner) is not null
-            || (UnsizedArray.Of(receiver, interner) is { } unsized && Accepts(blockReceiver, unsized, block, interner));
+            || Closed(blockReceiver, receiver, block, visibility, interner) is not null
+            || (UnsizedArray.Of(receiver, interner) is { } unsized && Accepts(blockReceiver, unsized, block, visibility, interner));
     }
 
     /// <summary>
@@ -281,7 +281,7 @@ internal static class ExtensionLookup
     /// arguments are bound after the member is found, so they cannot help.
     /// </summary>
     private static IReadOnlyList<IMistType>? Closed(
-        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, TypeInterner interner)
+        IMistType blockReceiver, IMistType receiver, ExtensionBlock block, MemberVisibility visibility, TypeInterner interner)
     {
         if(block.TypeParametersList.Count == 0)
         {
@@ -294,13 +294,15 @@ internal static class ExtensionLookup
         foreach(var candidate in Reachable(receiver, interner))
         {
             if(TypeArgumentInference.Unify(blockReceiver, candidate, block.TypeParametersList) is { } closed
-                && !HoldsStructsAsAbstract(candidate, TypeSubstitution.ForParameters(block.TypeParametersList, closed).Apply(blockReceiver, interner)))
+                && TypeSubstitution.ForParameters(block.TypeParametersList, closed).Apply(blockReceiver, interner) is var taken
+                && !HoldsStructsAsAbstract(candidate, taken)
+                && (visibility == MemberVisibility.StaticOnly || !ReceiverVariance.Refuses(candidate, taken)))
             {
                 return closed;
             }
         }
 
-        return UnsizedArray.Of(receiver, interner) is { } unsized ? Closed(blockReceiver, unsized, block, interner) : null;
+        return UnsizedArray.Of(receiver, interner) is { } unsized ? Closed(blockReceiver, unsized, block, visibility, interner) : null;
     }
 
     /// <summary>

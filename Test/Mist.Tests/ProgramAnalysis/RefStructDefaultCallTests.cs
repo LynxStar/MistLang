@@ -106,6 +106,60 @@ public sealed class RefStructDefaultCallTests
     }
 
     [Theory]
+    [InlineData("ToString", "none", true, true)]
+    [InlineData("ToString", "own", true, false)]
+    [InlineData("ToString", "inherited", true, false)]
+    [InlineData("ToString", "of .NET", true, false)]
+    [InlineData("GetHashCode", "none", true, true)]
+    [InlineData("GetHashCode", "own", true, false)]
+    [InlineData("ToString", "none", false, false)]
+    public void AnObjectMemberCalledOnARefStruct_IsRefusedUnlessTheRefStructHasIt(string name, string member, bool isRef, bool refused)
+    {
+        var type = Structure(isRef);
+        if(member == "own")
+        {
+            _ = DeclarationFragments.Method(type, name, Integer);
+        }
+        else if(member == "inherited")
+        {
+            type.BaseType = Structure(isRef: false);
+            _ = DeclarationFragments.Method((StructType)type.BaseType, name, Integer);
+        }
+        else if(member == "of .NET")
+        {
+            type.Modifiers = type.Modifiers with { IsIntrinsic = true };
+        }
+
+        Assert.Equal(refused ? ["MIST0250"] : [], Reported(name, type, new Method(name, Integer, [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = new ExtensionBlock("self", "Standard", new Scope(null), null) { ResolvedReceiverType = UnknownType.Instance },
+        }));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AClassMemberCalledOnARefStruct_IsRefusedUnlessTheRefStructHasOneOfItsShape(bool answered, bool refused)
+    {
+        var type = Structure(isRef: true);
+        if(answered)
+        {
+            _ = DeclarationFragments.Method(type, "ToString", Integer);
+        }
+
+        Assert.Equal(refused ? ["MIST0250"] : [], Reported("ToString", type,
+            new Method("ToString", Integer, [], DeclarationFragments.Public) { DeclaringType = HandBuiltModel.Class("ValueType") }));
+    }
+
+    private IEnumerable<string> Reported(string name, StructType type, Method called)
+    {
+        var node = HandBuiltModel.Node(37);
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, HandBuiltModel.Literal(type), name, Integer), [], Integer, called, []);
+
+        return fragment.Built.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(call)).Select(diagnostic => diagnostic.Number.Value);
+    }
+
+    [Theory]
     [InlineData("own", true)]
     [InlineData("none", false)]
     public void ABaseBodyCallingADefaultThatHashesThis_KeepsItsCopyWhereTheRefStructHasTheMember(string member, bool kept)

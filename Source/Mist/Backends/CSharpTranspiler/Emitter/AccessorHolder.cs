@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -30,7 +31,7 @@ internal sealed record AccessorHolder(string Name, IReadOnlyList<TypeParameter> 
     public static string NameFor(MemberType clone, string stem)
     {
         return IsInsideAGeneric(clone)
-            ? $"__{Flat(clone)}_{string.Join("_", Enclosing(clone).Select(enclosing => enclosing.TypeParametersList.Count))}{stem}"
+            ? $"__{Flat(clone)}_{string.Join("_", Enclosing(clone).Select(enclosing => $"{enclosing.TypeParametersList.Count}{Width(enclosing)}"))}{stem}"
             : stem;
     }
 
@@ -74,6 +75,11 @@ internal sealed record AccessorHolder(string Name, IReadOnlyList<TypeParameter> 
         var stem = type.FullyQualifiedName.Where(character => character is not ('<' or '>' or ',' or ' '));
 
         return new string([.. stem.Select(character => char.IsLetterOrDigit(character) ? character : '_')]);
+    }
+
+    private static string Width(MemberType type)
+    {
+        return string.Concat(MonomorphReference.Expansions(type.TypeParametersList).Values.Select(expansion => $"_{expansion.Count}"));
     }
 
     private static IEnumerable<MemberType> Enclosing(MemberType type)

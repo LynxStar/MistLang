@@ -69,7 +69,7 @@ internal static class CloneCopyEmitter
 
             var target = Target(clone, owner.First());
 
-            new AccessorHolder(Holder(clone, owner.First()), [.. AccessorTarget.Parameters(owner.Key, target)], members, target).Place(clone, writer);
+            new AccessorHolder(Holder(clone, owner.First()), AccessorTarget.Parameters(owner.Key, target, Widths(clone, owner.First())), members, target, Widths(clone, owner.First())).Place(clone, writer);
         }
     }
 
@@ -82,6 +82,7 @@ internal static class CloneCopyEmitter
             using var closing = (Instance(slot) ?? Target(clone, slot)) is { } instance
                 ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance))
                 : null;
+            using var specialized = AccessorTarget.Enter(Widths(clone, slot));
             var owner = TypeNameEmitter.Emit(Target(clone, slot) ?? Itself(slot.Definition));
             var receiver = slot.Definition is StructType ? $"ref {owner}" : owner;
 
@@ -117,7 +118,12 @@ internal static class CloneCopyEmitter
     private static bool IsFlat(ConcreteType clone, Slot slot)
     {
         return ReferenceEquals(slot.Definition, clone) || UnionSpecialization.Specializes(slot.Definition)
-            || !AccessorTarget.Parameters(slot.Definition, Target(clone, slot)).Any();
+            || AccessorTarget.Parameters(slot.Definition, Target(clone, slot), Widths(clone, slot)).Count == 0;
+    }
+
+    private static IReadOnlyList<(MemberType Type, IReadOnlyList<int> Widths)> Widths(ConcreteType clone, Slot slot)
+    {
+        return ReferenceEquals(slot.Definition, clone) || Instance(slot) is not null ? [] : AccessorTarget.Widths(slot.Definition, slot.Owner);
     }
 
     private static ConstructedType? Target(ConcreteType clone, Slot slot)
@@ -135,7 +141,7 @@ internal static class CloneCopyEmitter
 
     private static string Holder(ConcreteType clone, Slot slot)
     {
-        return AccessorHolder.NameFor(clone, $"__{AccessorHolder.Flat(Target(clone, slot) ?? (IMistType)slot.Definition)}_Access");
+        return AccessorHolder.NameFor(clone, $"__{AccessorHolder.Flat(Target(clone, slot) ?? (IMistType)slot.Definition)}_Access{AccessorTarget.Suffix(Widths(clone, slot))}");
     }
 
     private static string Sanitized(string storage)

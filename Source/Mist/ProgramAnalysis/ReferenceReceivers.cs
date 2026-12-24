@@ -80,15 +80,18 @@ internal static class ReferenceReceivers
         };
     }
 
-    /// <summary>
-    /// Whether the read is certain to be emitted as a getter's result. A dependent parameter read through an abstract or a
-    /// type may be emitted as a constant instead.
-    /// </summary>
     public static bool IsGetterRead(Expression argument, IMistType type)
     {
-        return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null
-            && Passed(argument, type) is not (PropertyReferenceExpression { Property.ProjectedParameter: not null }
-                or MemberAccessExpression { Member: PropertyResult { Property.ProjectedParameter: not null } or TypeResult { Type: TypeParameter { DeclaringType: AbstractType } } });
+        return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null;
+    }
+
+    public static Expression? ClassSlot(Expression argument, IMistType type)
+    {
+        return Passed(argument, type) is MemberAccessExpression
+        {
+            IsConditional: false, Receiver: not TypeReferenceExpression,
+            Member: TypeResult { Type: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } } },
+        } read ? read : null;
     }
 
     private static Expression? Passed(Expression argument, IMistType type)

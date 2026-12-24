@@ -55,6 +55,28 @@ public sealed class ImplicitChainEmissionTests
         Assert.Equal("__Meter_ctor(readings: new System.ValueTuple { });", writer.ToString().Trim());
     }
 
+    [Theory]
+    [InlineData(ConstructorChainKind.None)]
+    [InlineData(ConstructorChainKind.Base)]
+    public void ABaseClosedWithoutADefaultForOneArgument_IsHandedTheOthersAndTheNativeZeroForThatOne(ConstructorChainKind chain)
+    {
+        var need = HandBuiltModel.Class("Need");
+        need.ConstructorsList.Add(new Constructor(need.Name, need, [new Parameter("value", built.Type("Int32"))], Public) { DeclaringType = need });
+        var pair = HandBuiltModel.Class("Pair<,>");
+        foreach(var name in new[] { "A", "B" })
+        {
+            pair.FieldsList.Add(new Field($"Held{name}", DeclarationFragments.Parameter(pair, pair.Scope, name), OwnershipKind.Unrestricted, Public) { DeclaringType = pair });
+        }
+
+        var text = built.Type("String");
+        text.Modifiers = Public with { IsIntrinsic = true };
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = built.Interner.GetOrCreateConstructedType(pair, [text, need]);
+        derived.ConstructorsList.Add(new Constructor(derived.Name, derived, [], Public) { DeclaringType = derived, ChainKind = chain, Body = HandBuiltModel.Block() });
+
+        Assert.Contains("public Derived() : base(() => \"\", () => default(Need)!)", Emit(derived), StringComparison.Ordinal);
+    }
+
     private (ConcreteType Derived, ConcreteType Base) Derivation(bool isStruct, string shape, ConstructorChainKind chain = ConstructorChainKind.None)
     {
         ConcreteType meter = isStruct

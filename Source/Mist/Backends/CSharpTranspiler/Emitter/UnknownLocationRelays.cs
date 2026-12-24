@@ -3,18 +3,27 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record UnknownLocationRelay(ConcreteType Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
+internal sealed record UnknownLocationRelay(ConcreteType? Owner, Method Method, IMistType? Closing, IReadOnlyList<LentParameter> Lent, UnknownReturn Returned, string Name)
 {
     public IReadOnlySet<int> Exact { get; } = Lent.Where(each => each.IsCollected || (!each.Parameter.Modifier.IsRef && !UnknownEntries.IsObject(each.Viewed)))
         .Select(each => Method.ParametersList.IndexOf(each.Parameter)).ToHashSet();
 
     public IReadOnlyList<TypeParameter>? Stated { get; init; }
+
+    public IReadOnlyList<TypeParameter> Opened { get; init; } = [];
+
+    public ViewedClass? Behind { get; init; }
+
+    public ExtensionBlock? Block => Method.DeclaringBlock;
+
+    public bool ExtendsOwner => Owner is not null && Block is not null;
 
     public bool IsSelected { get; init; }
 
@@ -25,6 +34,8 @@ internal sealed record UnknownLocationRelay(ConcreteType Owner, Method Method, I
         return Lent.Any(each => ReferenceEquals(each.Parameter, parameter));
     }
 }
+
+internal sealed record ViewedClass(ClassType Definition, TypeSubstitution Closing);
 
 /// <param name="Viewed">
 /// The parameter's type in the class's own parameters, except that each one the receiver closes with <c>unknown</c> is closed so.
@@ -50,25 +61,40 @@ internal static partial class UnknownLocationRelays
     [ThreadStatic]
     private static IReadOnlyDictionary<object, ClassType>? adopters;
 
+    [ThreadStatic]
+    private static IReadOnlyList<ClassType>? declared;
+
     public static IEnumerable<IMistType> Lent => current?.SelectMany(relay => relay.Lent).Select(lent => lent.Parameter.Type)
         .SelectMany(type => TypeParameterOccurrences.In(type).Prepend(type)) ?? [];
 
-    public static IDisposable Enter(IEnumerable<object> nodes, IReadOnlyDictionary<object, ClassType>? unqualified = null)
+    /// <param name="classes">The program's classes, one of which may declare an overload beside the member a call through its base selects.</param>
+    public static IDisposable Enter(IEnumerable<object> nodes, IReadOnlyDictionary<object, ClassType>? unqualified = null, IReadOnlyList<ClassType>? classes = null)
     {
-        var scope = new Scope(current, adopters);
+        var scope = new Scope(current, adopters, declared);
         adopters = unqualified;
         var relays = new List<UnknownLocationRelay>();
+        declared = classes;
 
         foreach(var node in nodes)
         {
-            if(node is InvocationExpression { Method: { } method } call && Relaying(call) is { } lending && Find(relays, lending) is null)
+            if(Called(node) is { Method: { } method } call && Relaying(call) is { } lending && Find(relays, lending) is null)
             {
                 relays.Add(lending with { Name = IdentifierSpelling.Generated($"__{method.Name}_lent", $"{relays.Count}") });
             }
         }
 
+        if(relays.Exists(relay => relay.Opened.Any(parameter => ClosingWitnesses.IsWitnessed(parameter) && StoredWitness(relay, parameter) is null)))
+        {
+            ClosingWitnesses.DescribeHidden();
+        }
+
         current = relays;
         return scope;
+    }
+
+    private static InvocationExpression? Called(object node)
+    {
+        return node is ExtensionPropertyAccessExpression property ? ExtensionPropertyCalls.Getter(property) : node as InvocationExpression;
     }
 
     public static UnknownLocationRelay? Of(InvocationExpression call)
@@ -92,6 +118,16 @@ internal static partial class UnknownLocationRelays
         }
     }
 
+    public static void Emit(ExtensionBlock block, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var anyEmitted = true;
+        foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Block, block) && !each.ExtendsOwner) ?? [])
+        {
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            UnknownClosingRelays.EmitInferred(relay, relay.Stated!, writer, diagnostics);
+        }
+    }
+
     internal static IMistType? Closing(ClassType owner, MemberType? declaring)
     {
         return declaring is AbstractType contract
@@ -106,17 +142,25 @@ internal static partial class UnknownLocationRelays
     private static UnknownLocationRelay? Relaying(InvocationExpression call)
     {
         var lending = Lending(call);
-        return Inferring(call, lending) ?? lending;
+        return Inferring(call, lending) ?? lending ?? (IsRivalled(call) ? Lending(call, isRivalled: true) : null);
     }
 
-    private static UnknownLocationRelay? Lending(InvocationExpression call)
+    private static bool IsRivalled(InvocationExpression call)
+    {
+        return declared is not null && call is { Receiver: MemberAccessExpression access, Method: { } method }
+            && DefaultSlots.ConcreteReceiver(access.Receiver.Type) is ConstructedType { Definition: ClassType viewed } view && UnknownViews.IsClosedWithUnknown(view)
+            && declared.Any(type => !ReferenceEquals(type, viewed) && type.MethodsList.Exists(rival => rival.Name == method.Name && ValuePack.AcceptsCount(rival.ParametersList, call.Arguments.Count))
+                && Ancestry.SubstitutionTo(type, viewed, interner: null) is not null);
+    }
+
+    private static UnknownLocationRelay? Lending(InvocationExpression call, bool isRivalled = false)
     {
         if(call is not { Receiver: MemberAccessExpression access, Method: { DeclaringType: { } declaring } method }
             || method is { Modifiers: { IsStatic: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
             || DefaultSlots.ConcreteReceiver(access.Receiver.Type) is not ConstructedType { Definition: ClassType viewed } view
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
-            || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef)
+            || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef && !isRivalled)
             || (ConstructionLowering.TracksCall(method)
                 && (method.Modifiers.IsRef || GenericReadonlyLoan.ReturnsLoan(method) || method.ParametersList.Exists(BorrowedCarrier.IsReadonly))))
         {
@@ -133,7 +177,7 @@ internal static partial class UnknownLocationRelays
                 .Where(each => IsReadonlyLoan(each.Parameter, method)
                     || IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
         var returned = UnknownReturns.Of(method.Modifiers, call.Type, access.IsConditional, method.ParametersList);
-        return (lent.Count == 0 && returned == UnknownReturn.Declared) || (written is null && call.DefaultClosing is not null) ? null
+        return (lent.Count == 0 && returned == UnknownReturn.Declared && !isRivalled) || (written is null && call.DefaultClosing is not null) ? null
             : new UnknownLocationRelay(owner, method, written, lent, returned, "");
     }
 
@@ -177,13 +221,13 @@ internal static partial class UnknownLocationRelays
 
     private static IEnumerable<Expression> Arguments(InvocationExpression call, Parameter parameter)
     {
-        var parameters = call.Method!.ParametersList;
+        var parameters = AsyncPromotion.Declaration(call.Method!).ParametersList;
         return call.Arguments.Where((_, i) => ReferenceEquals(parameters.ElementAtOrDefault(ValuePack.SlotOf(parameters, call.Arguments.Count, i)), parameter));
     }
 
     private static bool IsCollected(InvocationExpression call, Parameter parameter)
     {
-        return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, call.Method!.ParametersList, call.ParameterTypes) is not null;
+        return parameter.IsFlattened && BodyEmitter.Collected(call.Arguments, AsyncPromotion.Declaration(call.Method!).ParametersList, call.ParameterTypes) is not null;
     }
 
     private static bool IsBuiltByRelay(InvocationExpression call, Parameter parameter)
@@ -240,18 +284,19 @@ internal static partial class UnknownLocationRelays
 
     private static UnknownLocationRelay? Find(List<UnknownLocationRelay> relays, UnknownLocationRelay lending)
     {
-        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Method, lending.Method) && relay.Returned == lending.Returned
-            && relay.IsSelected == lending.IsSelected && relay.AsksObject == lending.AsksObject
-            && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated))
+        return relays.Find(relay => ReferenceEquals(relay.Owner, lending.Owner) && ReferenceEquals(relay.Behind?.Definition, lending.Behind?.Definition)
+            && relay.Method.Equals(lending.Method) && relay.Returned == lending.Returned && relay.IsSelected == lending.IsSelected && relay.AsksObject == lending.AsksObject
+            && (lending.Stated is null ? relay.Stated is null : relay.Stated is not null && relay.Stated.SequenceEqual(lending.Stated) && relay.Opened.SequenceEqual(lending.Opened))
             && (lending.Closing is null ? relay.Closing is null : relay.Closing is not null && ContextKeys.Same(relay.Closing, lending.Closing)) && relay.Lent.Count == lending.Lent.Count
             && relay.Lent.Zip(lending.Lent).All(pair => ReferenceEquals(pair.First.Parameter, pair.Second.Parameter)
                 && pair.First.IsCollected == pair.Second.IsCollected && ContextKeys.Same(pair.First.Viewed, pair.Second.Viewed)));
     }
 
-    private sealed class Scope(List<UnknownLocationRelay>? enclosing, IReadOnlyDictionary<object, ClassType>? unqualified) : IDisposable
+    private sealed class Scope(List<UnknownLocationRelay>? enclosing, IReadOnlyDictionary<object, ClassType>? unqualified, IReadOnlyList<ClassType>? classes) : IDisposable
     {
         public void Dispose()
         {
+            declared = classes;
             adopters = unqualified;
             current = enclosing;
         }

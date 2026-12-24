@@ -61,7 +61,8 @@ internal static class AsyncAccessorEmitter
         var nameOf = AsyncAccessors.Name(name, setter, offset);
         var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType, owner);
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
-        var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
+        var prefix = MemberModifierEmitter.Emit(modifiers with { IsStatic = modifiers.IsStatic || receiver is not null }, false,
+            access: MemberAccessibility.Spell(visibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType, owner));
         var type = TypeNameEmitter.Emit(result);
         var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = string.Join(", ", Parameters(receiver, index, setter ? result : null, diagnostics));
@@ -198,12 +199,12 @@ internal static class AsyncAccessorEmitter
         var reached = asynchronous
             ? UnsafeReach.Suspending(target, AsyncAccessors.Called(expression)!, operand => BodyEmitter.RenderAt(operand, BodyEmitter.PostfixPrecedence, diagnostics))
             : null;
-        if(index is not null && reached is null && UnknownAccessorRelays.Of(index, asynchronous ? AsyncAccessors.Called(expression) : null) is { } relay)
+        if(reached is null && UnknownAccessorRelays.Of(target, asynchronous ? AsyncAccessors.Called(expression) : null) is { } relay)
         {
-            BodyEmitter.EmitRelayedIndex(index, relay, writer, diagnostics);
+            BodyEmitter.EmitRelayedTarget(target, relay, writer, diagnostics);
             if(assignment is not null)
             {
-                writer.Append(asynchronous ? ", " : ").Value = ");
+                writer.Append(!asynchronous ? ").Value = " : index is null ? "" : ", ");
                 BodyEmitter.EmitEntering(assignment.Value, target.Type, writer, diagnostics);
             }
 

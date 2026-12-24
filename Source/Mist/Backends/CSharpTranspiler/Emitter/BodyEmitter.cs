@@ -1495,7 +1495,7 @@ internal static partial class BodyEmitter
                     {
                         var (operand, entered) = Converted(cast.Operator, cast.Operand, cast.ParameterType, () => LentOperand(cast.Operator, cast.Operand, diagnostics), diagnostics);
                         var argument = CastLowering.Argument(cast, operand, entered);
-                        return CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
+                        return ViewConversions.Leave(cast.Operator, cast.Type, cast.ParameterType, argument) ?? CoincidingConversions.Call(cast.Operator, cast.Type, cast.OperatorClosing, argument)
                             ?? $"(({TypeNameEmitter.Emit(cast.Type)}){(cast.Operator is null && ReleasedEntering(cast.Operand, cast.Type) is not null ? "(object)" : "")}({argument}))";
                     }, diagnostics));
                 break;
@@ -1516,6 +1516,11 @@ internal static partial class BodyEmitter
 
             case AsExpression asExpression:
                 EmitAs(asExpression, writer, diagnostics);
+                break;
+
+            case AssignmentExpression { IsCoalescing: true } assignment when IsClosedPresent(assignment.Target.Type):
+                writer.Append("_ = ");
+                EmitExpression(assignment.Target, writer, diagnostics);
                 break;
 
             case AssignmentExpression assignment
@@ -2011,6 +2016,10 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
+        }
+        else if(EmitViewedExtension(invocation, writer, diagnostics) is { } viewed)
+        {
+            marker = viewed;
         }
         else if(invocation.Receiver is MemberAccessExpression extended
             && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
@@ -3373,7 +3382,7 @@ internal static partial class BodyEmitter
         {
             if(memberAccess is { Receiver: ThisExpression, IsConditional: false } && slot.DeclaringType is StructType)
             {
-                writer.Append(SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
+                writer.Append((SlotReach.IsContested(slot) ? SlotReach.Typed(slot, ProjectedValue(closing, slot, diagnostics)) : null) ?? SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
                 return;
             }
 

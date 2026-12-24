@@ -64,14 +64,14 @@ internal static class DefaultSynthesis
 
         if(DeclarationWithDefault(type) is { } declaration)
         {
-            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : null;
+            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : DefaultWitnesses.CopiedDefault(type);
         }
 
         // An enum is defaultable exactly when it designates a variant, there being no other way to
         // choose between them -- unlike a class, whose fields each have a zero of their own.
         return EnumClosings.Declared(type) is { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault)
             ? Factory(type, [])
-            : null
+            : DefaultWitnesses.CopiedDefault(type)
             ;
     }
 

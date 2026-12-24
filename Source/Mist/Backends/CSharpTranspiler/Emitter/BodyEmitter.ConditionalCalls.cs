@@ -27,6 +27,7 @@ internal static partial class BodyEmitter
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
                 || Unconsumed(call).Any(Evaluates)
+                || (call.Method is { ClrReceiver.IsRef: false } && DynamicOperands.Spells(receiver.Type))
                 || HiddenSlot.Closing(call) is not null);
     }
 
@@ -78,7 +79,8 @@ internal static partial class BodyEmitter
     {
         return call.Method is { ClosedBlock: not null } method && ExtensionCalls.Carrier(method) is not null
             && !StructReceivers.ByLocation(method)
-            && CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted);
+            && (DynamicOperands.Spells(((MemberAccessExpression)call.Receiver).Receiver.Type)
+                || (CallTypeArguments(call) is var (_, parameters, _) && parameters.Any(SlotRoutes.IsValueRouted)));
     }
 
     internal static void EmitConditionalBranch(

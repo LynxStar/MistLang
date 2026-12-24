@@ -729,6 +729,6 @@ internal static partial class OverloadResolution
         var parameter = parameters[ValuePack.SlotOf(parameters, count, index)];
         var target = ValuePack.ElementOf(parameter) is { } element && candidate.Form.Expanded ? element : parameter.Type;
 
-        return ClrInboundLifting.Parameter(parameter, candidate.Substitution.Apply(target, interner), arguments is null || index >= arguments.Count ? null : arguments[index].Type, interner);
+        return ClrInboundLifting.Parameter(parameter, target, arguments is null || index >= arguments.Count ? null : arguments[index].Type, interner);
     }
 }

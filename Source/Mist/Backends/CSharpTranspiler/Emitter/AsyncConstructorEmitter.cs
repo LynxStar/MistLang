@@ -41,7 +41,7 @@ internal static class AsyncConstructorEmitter
         var routed = SlotRoutes.Carried(owner);
         var hidden = string.Concat(SlotRoutes.HiddenParameters(routed).Select(parameter => $", {parameter}"));
         var handed = string.Concat(SlotRoutes.HiddenNames(routed).Select(slot => $", {slot}"));
-        var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.SlotValues(owner.BaseType, diagnostics) : [];
+        var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.BaseSlotValues(owner.BaseType, diagnostics) : [];
         var allocationChain = asyncChain && constructor.ChainKind != ConstructorChainKind.This
             ? $" : base({string.Join(", ", inheritedSlots.Prepend($"default(__Allocation_{AsyncConstruction.Suffix(chained!)})"))})"
             : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}){handed})"

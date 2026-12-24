@@ -96,7 +96,7 @@ internal static class DynamicOperands
 
     public static bool TakesNominalClosing(Parameter parameter, Method? callee)
     {
-        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
+        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring) && !UnionSpecialization.Opens(declaring)
             && TypeParameterReach.Carried(parameter.Type).Count > 0;
     }
 

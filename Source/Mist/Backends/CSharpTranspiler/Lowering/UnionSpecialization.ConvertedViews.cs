@@ -124,6 +124,7 @@ internal sealed partial class UnionSpecialization
     /// The bases closed with <c>unknown</c> that are handed a view only where C# converts it at run time: in a tuple literal,
     /// from a lambda, or to an inherited method. The conversion takes an object that is nominally of the base's own closing,
     /// so the one generic stays where the program closes the view's type no other way or a copy could not stand in for it.
+    /// A class whose statics two closings would share is found too (see <see cref="ClosingStatics"/>).
     /// </summary>
     private sealed class ConvertedViews(ProgramModelClass model)
     {
@@ -132,6 +133,8 @@ internal sealed partial class UnionSpecialization
         private readonly HashSet<Method> askedMethods = [];
 
         private ILookup<MistType?, InvocationExpression>? inherited;
+
+        private List<MemberType>? sharing;
 
         public HashSet<MemberType> Found { get; } = [];
 
@@ -177,7 +180,25 @@ internal sealed partial class UnionSpecialization
         public IEnumerable<MemberType> Admitted(IReadOnlyList<MemberType> read)
         {
             inherited ??= (read.OfType<ClassType>().Any(type => type.BaseType is { } written && IsCopiable(written)) ? InheritedCalls() : []).ToLookup(entry => entry.Owner, entry => entry.Call);
-            return read.Prepend(null).SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).ToList();
+            sharing ??= [.. SharingStatics().Distinct()];
+            Found.UnionWith(sharing);
+            return read.Prepend(null).SelectMany(type => Admitted(type, TypeSubstitution.ForReceiver(null))).Concat(sharing.Where(asked.Contains)).ToList();
+        }
+
+        private IEnumerable<MemberType> SharingStatics()
+        {
+            return model.TypeInterner.ConstructedTypes.Where(TypeParameterOccurrences.BearsUnknown).ToList()
+                .SelectMany(closing => ClosingStatics.SharedBy(closing).Where(keeper => HoldsAnother(closing, CanShare) || IsDerived(keeper)));
+        }
+
+        private static bool CanShare(ConstructedType other)
+        {
+            return TypeParameterOccurrences.BearsUnknown(other) || TypeParameterReach.Carried(other).Count > 0;
+        }
+
+        private bool IsDerived(MemberType type)
+        {
+            return model.TypesByFQN.Values.OfType<ClassType>().Any(each => ReferenceEquals((each.BaseType as ConstructedType)?.Definition, type));
         }
 
         public IEnumerable<MemberType> Admitted(MemberType? type, TypeSubstitution closing)
@@ -188,10 +209,11 @@ internal sealed partial class UnionSpecialization
             return bases.Where(asked.Contains);
         }
 
-        public bool HoldsAnother(ConstructedType view)
+        public bool HoldsAnother(ConstructedType view, Func<ConstructedType, bool>? isCounted = null)
         {
             return model.TypeInterner.ConstructedTypes.Any(constructed => ReferenceEquals(constructed.Definition, view.Definition)
                 && !ConversionRelation.IsIdentity(constructed, view)
+                && isCounted?.Invoke(constructed) != false
                 && TypeParameterReach.Carried(constructed).All(parameter => !ReferenceEquals(TypeParameterReach.Declared(parameter).DeclaringType, view.Definition)));
         }
 

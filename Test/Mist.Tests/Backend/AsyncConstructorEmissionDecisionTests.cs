@@ -70,6 +70,22 @@ public sealed class AsyncConstructorEmissionDecisionTests
     }
 
     [Theory]
+    [InlineData(true, " : base(() => Inner.__CreateDefault())")]
+    [InlineData(false, "")]
+    public void TheAllocationHandsAnImplicitlyChainedBaseTheDefaultsItsStorageStartsFrom(bool stored, string chain)
+    {
+        var shapes = new GenericDefaultShapes();
+        var parent = shapes.Type("Base");
+        var parameter = GenericDefaultShapes.Parameter(parent);
+        _ = GenericDefaultShapes.Slot(parent, "V", stored ? parameter : shapes.Integer);
+        var owner = HandBuiltModel.Class("Meter", GenericDefaultShapes.Construct(parent, shapes.Inner()));
+
+        var code = Admitted(Constructor(owner), owner);
+
+        Assert.Contains($"protected Meter(__Allocation_Meter_17 _) {chain}{{ }}\n", code, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(ConstructorChainKind.None, true)]
     [InlineData(ConstructorChainKind.Base, true)]
     [InlineData(ConstructorChainKind.This, false)]

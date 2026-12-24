@@ -147,6 +147,19 @@ public sealed class ConstructedGenericMemberAccessTests : ProgramModelProbe
         Assert.Equal("Base<int>.Inner", TypeDisplay.Mist(ReceiverTypeOf(call)));
     }
 
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("TextBox.Wrapper.Echo(\"a\")", "Box<string>.Wrapper")]
+    [InlineData("Swarm.Wrapper.Echo(\"a\")", "Box<string>.Wrapper")]
+    [InlineData("TextBox.Wrapper.Info()", "Box<string>.Wrapper")]
+    public void ANestedTypeReachedThroughANameOfAnInstantiationIsCarriedUnderIt(string call, string receiver)
+    {
+        var bound = InitializerOf<InvocationExpression>($"var reached = {call};", $"{Derivation}\npublic type TextBox = Box<string>;");
+
+        Assert.Equal(receiver, TypeDisplay.Mist(ReceiverTypeOf(bound)));
+        Assert.Equal(WellKnownTypes.String.FullyQualifiedName, bound.Type.FullyQualifiedName);
+    }
+
     [Fact]
     public void ANestedTypeWrittenInTypePositionIsTheCarriedType()
     {

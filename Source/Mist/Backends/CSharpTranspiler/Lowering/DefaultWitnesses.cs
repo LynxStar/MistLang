@@ -410,6 +410,11 @@ internal static partial class DefaultWitnesses
     {
         type = TypeNameEmitter.Closed(type);
 
+        if(type is TypeParameter lent && ClosingWitnesses.IsLent(lent) && SlotReach.Held(type, FieldReceiver.Emitting, () => StructStamp.Supplied(type)) is { } supplied)
+        {
+            return supplied;
+        }
+
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {
             var name = DefaultConstraintWitness.Name(parameter);

@@ -240,7 +240,7 @@ internal static class StructStamp
     private static string? Default(IMistType type, Use use)
     {
         var enclosing = building;
-        building = use is Use.Element or Use.Witness && DeclaredZero.Declares(type) ? use : null;
+        building = use is Use.Element or Use.Witness && (DeclaredZero.Declares(type) || ClosingWitnesses.LendsTo(type)) ? use : null;
 
         try
         {

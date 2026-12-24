@@ -231,6 +231,47 @@ public sealed class RoutedStampRegistrationTests
         Assert.Contains("cannot be read in the starting value of 'Top<", refusal.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABareNestedStructsWitnessCarriesTheValuesItsEnclosingTypeLends(bool generic)
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        held.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var nested = new StructType(generic ? "Slot<>" : "Slot", "Probe", new Scope(buffer.Scope), buffer, null) { Modifiers = cell.Modifiers };
+        _ = GenericDefaultShapes.Slot(nested, "K", held);
+        nested.TypeParametersList.AddRange(generic ? [new TypeParameter("U", 0, nested.Scope, nested)] : []);
+        IMistType bare = generic ? slots.Closed(nested, Number()) : nested;
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t, held], lent: [held]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        Assert.EndsWith(".Plain", BodyEmitter.Witness(bare, null), StringComparison.Ordinal);
+
+        using var within = BodyEmitter.Within(buffer);
+        var witness = BodyEmitter.Witness(bare, null);
+
+        Assert.Contains("([..__closing_H.Values], ", witness, StringComparison.Ordinal);
+        Assert.Contains(".__closing_H.Same([..__closing_H.Values])", witness, StringComparison.Ordinal);
+        Assert.Contains(".__CreateDefault(__closing_H, () => __closing_H.Stamp())", witness, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperatorOfANestedStructReadsALentWitnessFromItsOperand()
+    {
+        var buffer = HandBuiltModel.Class("Buffer<>");
+        var held = new TypeParameter("H", 0, buffer.Scope, buffer);
+        buffer.TypeParametersList.Add(held);
+        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, null);
+        var twice = new Method("Twice", slots.Int, [new Parameter("a", nested)], new MemberModifiers { IsStatic = true }) { DeclaringType = nested };
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([held], lent: [held]);
+
+        Assert.Equal("a.__closing_H", BodyEmitter.OperandRead(twice, held));
+    }
+
     [Fact]
     public void AWitnessOfAZeroDefaultCarriesNone()
     {

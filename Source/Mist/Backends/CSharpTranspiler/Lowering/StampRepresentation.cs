@@ -185,7 +185,7 @@ internal sealed class StampRepresentation : IDisposable
             || parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
     }
 
-    private static bool Fixed(TypeParameter parameter)
+    internal static bool Fixed(TypeParameter parameter)
     {
         return parameter.ClrDeclaresUnmanaged || parameter.IsPack
             || parameter.DeclaringMethod is { SlotKind: not NativeSlotKind.None };

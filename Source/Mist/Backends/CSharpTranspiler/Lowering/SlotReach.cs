@@ -326,12 +326,12 @@ internal sealed class SlotReach : IDisposable
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
+        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(ClosingWitnesses.LentTo(closed)).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
     }
 
     public static string? Held(IMistType built, IMistType? enclosing, Func<string?> lambda)
     {
-        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out var held);
+        using var holding = OfStructLambda(SlotSensitivity.Reached(built).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)).Concat(ClosingWitnesses.LentTo(built)), enclosing, out var held);
         var written = lambda();
         return holding is not null && written is not null && holding.sources.Values.Any(name => written.Contains(name!, StringComparison.Ordinal))
             ? $"{held}{written} }}" : written;

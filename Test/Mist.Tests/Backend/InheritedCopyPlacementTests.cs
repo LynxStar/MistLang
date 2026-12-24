@@ -69,6 +69,7 @@ public sealed class InheritedCopyPlacementTests
 
     [Theory]
     [InlineData("two classes that enter the hierarchy at different .NET classes")]
+    [InlineData("a generic class that enters the hierarchy")]
     public void ACopyNoSingleClassCanHoldTakesTheProtectedTypeFromEachClassThatNamesIt(string holding)
     {
         var entry = Deriving("Entry", native);

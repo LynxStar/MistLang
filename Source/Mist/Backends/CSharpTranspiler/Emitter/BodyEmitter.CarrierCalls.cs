@@ -34,8 +34,18 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
         var declaredName = call.Method!.Name;
-        writer.Append($"{ExtensionCalls.HeldCarrier(call.Method, arguments, parameters) ?? carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
-        if(!call.Method.Modifiers.IsStatic)
+        var relay = UnknownLocationRelays.Of(call);
+        var stated = UnknownLocationRelays.StatedArguments(relay, call);
+        var takesReceiver = !call.Method.Modifiers.IsStatic && relay?.ExtendsOwner != true;
+        if(relay?.ExtendsOwner == true)
+        {
+            EmitSubExpression(callee.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        writer.Append(relay is not null ? $"{(relay.ExtendsOwner ? "" : carrier)}.{relay.Name}({stated}"
+            : $"{ExtensionCalls.HeldCarrier(call.Method, arguments, parameters) ?? carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
+        writer.Append(stated is null || !takesReceiver ? "" : ", ");
+        if(takesReceiver)
         {
             if(StructReceivers.ByLocation(call.Method))
             {
@@ -55,8 +65,8 @@ internal static partial class BodyEmitter
             }
         }
 
-        EmitWitnesses(call, writer, diagnostics, afterReceiver: !call.Method.Modifiers.IsStatic, callee.Receiver.Type, call.Parameters);
-        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: stated is not null || takesReceiver, callee.Receiver.Type, call.Parameters);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method, relay: relay, receiver: relay is null ? null : callee.Receiver);
         writer.Append(")");
     }
 

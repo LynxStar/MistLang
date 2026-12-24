@@ -85,6 +85,15 @@ internal static class ReferenceReceivers
         return IsReadOf(argument, type) && StorageLocations.NotALocation(argument) is not null;
     }
 
+    public static Expression? ClassSlot(Expression argument, IMistType type)
+    {
+        return Passed(argument, type) is MemberAccessExpression
+        {
+            IsConditional: false, Receiver: not TypeReferenceExpression,
+            Member: TypeResult { Type: TypeParameter { IsDependent: true, DeclaringType: ClassType { Modifiers.IsIntrinsic: false } } },
+        } read ? read : null;
+    }
+
     private static Expression? Passed(Expression argument, IMistType type)
     {
         var inner = argument is ImplicitConversionExpression { Operator: null } or AsExpression ? Operands.Unwrapped(argument) : argument;

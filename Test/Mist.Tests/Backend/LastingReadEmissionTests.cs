@@ -24,6 +24,7 @@ public sealed class LastingReadEmissionTests
     private readonly AbstractType sized;
     private readonly TypeParameter capacity;
     private readonly TypeParameter n;
+    private readonly StructType view = new("View", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
 
     public LastingReadEmissionTests()
     {
@@ -57,6 +58,28 @@ public sealed class LastingReadEmissionTests
         Assert.DoesNotContain("new int[]", Rebound(read, routed: false), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void AClassSlotLentToAStoredViewIsHeldOnlyWhereAGettersResultWouldEndTooSoon(bool nested, bool routed, bool held)
+    {
+        var read = Read("class");
+        var (v, h) = (Local("v", view), Local("h", view));
+        var indexed = new IndexExpression(HandBuiltModel.Node(), Ref(h), read, view)
+        {
+            Indexer = new Indexer(view, [Borrowed()], default) { DeclaringType = view },
+            ParameterType = slots.Int,
+        };
+        var stack = new StackallocExpression(HandBuiltModel.Node(), slots.Int, HandBuiltModel.Literal(slots.Int, 1L), view);
+        Statement store = new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Ref(v), indexed, view));
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(v, stack), new LocalDeclarationStatement(h, Ref(v)), nested ? HandBuiltModel.Block(store) : store);
+
+        var emitted = Emitted(read, body, routed);
+
+        Assert.Equal(held, emitted.StartsWith("(new int[] { ", StringComparison.Ordinal));
+    }
+
     private string Rebound(Expression read, bool routed)
     {
         var alias = Local("alias", slots.Int, isRef: true);
@@ -77,6 +100,7 @@ public sealed class LastingReadEmissionTests
         using var lifetime = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>())
         {
             RefScopes = RefLocalScopes.Of(body),
+            StoredSlots = new(() => RefLocalScopes.StoredSlots(body)),
         });
         return Emit(read);
     }

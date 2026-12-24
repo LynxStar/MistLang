@@ -7,7 +7,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The dependent parameter reads that must outlive the block they are lent in. Stage 5 judges such a read without its
 /// route, because the route follows from every use in the program. C# judges what is written: it ends a constant with the
-/// block, where an array element lasts.
+/// block, and a getter's result too where a ref struct is stored. An array element lasts under both rules.
 /// </summary>
 internal static class LastingReads
 {
@@ -18,7 +18,11 @@ internal static class LastingReads
             return null;
         }
 
-        return LifetimeLowering.Active.RefScopes.LendsRead(expression) && !IsStorageOrGetter(expression, slot) ? SlotRoutes.Keyword(slot) : null;
+        var plan = LifetimeLowering.Active;
+        return (!SlotRoutes.IsValueRouted(slot) && plan.StoredSlots.Value.Contains(expression))
+            || (plan.RefScopes.LendsRead(expression) && !IsStorageOrGetter(expression, slot))
+                ? SlotRoutes.Keyword(slot)
+                : null;
     }
 
     private static TypeParameter? SlotOf(Expression expression)

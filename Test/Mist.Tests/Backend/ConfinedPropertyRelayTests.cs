@@ -122,7 +122,7 @@ public sealed class ConfinedPropertyRelayTests
 
         var emitted = Emit(outer);
 
-        Assert.Single(emitted.Split("internal \u01C0Result __Held_One0_confined<\u01C0Result>() =>").Skip(1));
+        _ = Assert.Single(emitted.Split("internal \u01C0Result __Held_One0_confined<\u01C0Result>() =>").Skip(1));
         Assert.Contains($"return one.__Held_One0_confined{Passed}();", emitted, StringComparison.Ordinal);
     }
 

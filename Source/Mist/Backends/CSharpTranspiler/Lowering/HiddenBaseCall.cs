@@ -60,8 +60,7 @@ internal static class HiddenBaseCall
         {
             if(ReferenceEquals(candidate, owner))
             {
-                return hiddenByDeclaration || (hiddenByDefault && (restating is not null || ConformanceAnswers.FillsSlot(concrete, selected)))
-                    ? TypeNameEmitter.Closed(reached) : null;
+                return hiddenByDeclaration || hiddenByDefault ? TypeNameEmitter.Closed(reached) : null;
             }
 
             if(checkDeclarations && (!foreign || (selected.Modifiers.Accessibility == Accessibility.Public && candidate.Assembly.HasMistSource)))

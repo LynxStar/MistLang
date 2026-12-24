@@ -39,4 +39,11 @@ internal static class ExtensionCalls
 
         return TypeNames.Of(block.NamespaceName, block.CarrierName);
     }
+
+    public static string? HeldCarrier(Method? method, IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter>? parameters)
+    {
+        return method?.DeclaringBlock is { } block && UnionSpecialization.MethodDeclaring(parameters) is { DeclaringType: null } copied
+            && UnionSpecialization.HolderOf(copied, [.. arguments.TakeLast(UnionSpecialization.ParametersOf(copied).Count).Select(TypeNameEmitter.Closed)]) is { } holder
+            ? $"{TypeNameEmitter.Emit(holder)}.{block.CarrierName}" : null;
+    }
 }

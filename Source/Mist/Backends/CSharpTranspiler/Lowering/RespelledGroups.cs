@@ -180,7 +180,8 @@ internal static class RespelledGroups
 
         if(carrier is not null)
         {
-            target = carrier;
+            var (closing, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, reference.TypeArguments);
+            target = ExtensionCalls.HeldCarrier(method, closing, parameters) ?? carrier;
             if(!method.Modifiers.IsStatic)
             {
                 var receiver = captured ?? ReceiverSpelling.This;

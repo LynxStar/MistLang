@@ -155,6 +155,33 @@ public sealed class RoutedStampRegistrationTests
         Assert.Contains("return stamp == null ? default(T) : stamp(Values);", Unix(closings), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "MistDefault<T>.Value")]
+    [InlineData(true, "(MistDefault<T>.Value, default(int))")]
+    public void AnElementHoldingAnUnwitnessedParameterKeepsItsDeclaredDefaultAroundTheHoldersValue(bool inTuple, string value)
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var closed = slots.Closed(NestedTop(), inTuple ? new TupleType([t, Number()]) : t);
+        var name = TypeNameEmitter.Emit(closed);
+
+        Assert.Equal($"{name}.__CreateDefault(__N, () => {value})", StructStamp.Of(closed, new DiagnosticBag()));
+        Assert.StartsWith($"{name}.__FromParts(__N, default(int), ", StructStamp.ForStaticStorage(closed, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnElementThatDeclaresNoDefaultStartsTheParametersPartFromTheHolder()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var within = BodyEmitter.Within(cell);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var pair = NestedTop(declares: false);
+
+        Assert.Contains(", MistDefault<T>.Value, ", StructStamp.Of(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains(", default(T), ", StructStamp.ForStaticStorage(slots.Closed(pair, t), new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AWitnessOfAZeroDefaultCarriesNone()
     {
@@ -219,8 +246,7 @@ public sealed class RoutedStampRegistrationTests
         var top = HandBuiltModel.Struct("Top<>");
         var u = new TypeParameter("U", 0, top.Scope, top);
         top.TypeParametersList.Add(u);
-        var number = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsIntrinsic = true } };
-        _ = GenericDefaultShapes.Slot(top, "N", number, HandBuiltModel.Literal(number, 7L));
+        _ = GenericDefaultShapes.Slot(top, "N", Number(), HandBuiltModel.Literal(Number(), 7L));
 
         if(holdsParameter)
         {
@@ -228,6 +254,22 @@ public sealed class RoutedStampRegistrationTests
             _ = GenericDefaultShapes.Slot(top, "V", u);
         }
 
+        return top;
+    }
+
+    private static StructType Number()
+    {
+        return new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsIntrinsic = true } };
+    }
+
+    private StructType NestedTop(bool declares = true)
+    {
+        var top = new StructType("Top<>", "Probe", new Scope(cell.Scope), cell, null) { Modifiers = cell.Modifiers };
+        var u = new TypeParameter("U", 0, top.Scope, top);
+        u.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        top.TypeParametersList.Add(u);
+        _ = GenericDefaultShapes.Slot(top, "K", Number(), declares ? HandBuiltModel.Literal(Number(), 7L) : null);
+        _ = GenericDefaultShapes.Slot(top, "V", u);
         return top;
     }
 

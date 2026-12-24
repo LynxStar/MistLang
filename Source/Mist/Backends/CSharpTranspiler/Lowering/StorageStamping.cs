@@ -98,6 +98,18 @@ internal static class StorageStamping
         };
     }
 
+    public static bool IsHeld(IMistType part)
+    {
+        return TypeParameterReach.Collect(part).Count > 0 && Stampability.IsStampable(part);
+    }
+
+    public static string Held(IMistType part)
+    {
+        (open ??= []).Add(part);
+        used = true;
+        return $"{TypeNames.Of("MistDefault")}<{TypeNameEmitter.Emit(part)}>.Value";
+    }
+
     public static void ReadsUnwitnessed(TypeParameter element)
     {
         (witnessed ??= []).Add(element);

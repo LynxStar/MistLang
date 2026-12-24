@@ -489,7 +489,7 @@ internal static partial class BodyEmitter
     {
         return StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
         {
-            var stamp = StructStamp.Of(type, diagnostics ?? new DiagnosticBag());
+            var stamp = StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out _);
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";
         });
     }

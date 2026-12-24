@@ -302,6 +302,11 @@ internal static partial class DefaultWitnesses
         return DefaultConstraintWitness.Constrains(parameter) || witnessed?.Contains(TypeParameterReach.Written(parameter)) == true;
     }
 
+    public static IMistType Unfilled(IMistType closed)
+    {
+        return UnionSpecialization.FilledFromSite(closed).FirstOrDefault(IsWitnessed) ?? closed;
+    }
+
     /// <summary>
     /// The default a copy reads where its argument has none of its own: the witness the generic reads for the parameter.
     /// </summary>
@@ -449,7 +454,7 @@ internal static partial class DefaultWitnesses
 
     private static string? Argument(IMistType type, string? witnessReceiver = null)
     {
-        type = TypeNameEmitter.Closed(type);
+        type = Unfilled(TypeNameEmitter.Closed(type));
 
         if(type is TypeParameter lent && ClosingWitnesses.IsLent(lent) && SlotReach.Held(type, FieldReceiver.Emitting, () => StructStamp.Supplied(type)) is { } supplied)
         {

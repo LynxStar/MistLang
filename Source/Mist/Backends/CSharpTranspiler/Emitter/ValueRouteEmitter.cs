@@ -74,6 +74,11 @@ internal static class ValueRouteEmitter
             written = true;
         }
 
+        foreach(var slot in SlotAnchors.DeclaresView(type) ? SlotAnchors.Enclosing(type) : [])
+        {
+            writer.WriteLine($"readonly {SlotRoutes.Keyword(slot)} {SlotAnchors.ViewDeclared(type)}.{SlotRoutes.Hidden(slot)} => {SlotRoutes.Hidden(slot)};");
+        }
+
         written |= EmitReencoding(type, writer, diagnostics);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
         written |= AbstractDispatch.EmitDispatchers(type, explicitDispatchers, writer, diagnostics);
@@ -199,7 +204,7 @@ internal static class ValueRouteEmitter
 
         using(writer.Block())
         {
-            foreach(var slot in own)
+            foreach(var slot in SlotAnchors.Enclosing(type).Concat(own))
             {
                 writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}");
             }

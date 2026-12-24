@@ -54,9 +54,27 @@ internal static class StructStamp
             || StampRepresentation.Holds(closing, held => ClosingWitnesses.Stored(held).Any(ClosingWitnesses.IsLent)));
     }
 
+    public static bool KeepsSlotInStatics(IMistType closing)
+    {
+        return SlotRoutes.RoutesAny && HeldByValue(closing) is null && !StampRepresentation.KeepsFactory(closing) && HoldsParameter(closing);
+    }
+
+    private static bool HoldsParameter(IMistType type)
+    {
+        return BodyEmitter.Unaliased(TypeNameEmitter.Closed(type)) switch
+        {
+            TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter) && !ClosingWitnesses.OnlyPlaces(parameter),
+            var held when StampRepresentation.IsStructValue(held) && ValueStorage.Describe(held) is { IsComplete: true } layout
+                => layout.Fields.Any(field => HoldsParameter(field.Type)) || (layout.BaseType is { } parent && HoldsParameter(parent)),
+            _ => false,
+        };
+    }
+
     public static string? OfStatics(IMistType closing, DiagnosticBag diagnostics)
     {
-        return Of(closing, diagnostics, Use.Static);
+        // A closing that holds a closing written with a constant is registered with its whole default, as a static declared at that type starts.
+        var zero = Of(closing, diagnostics, KeepsWitnessInStatics(closing) ? Use.Static : Use.Zero);
+        return StorageStamping.RegisteredStatic(closing) is { } registered ? $"{registered} is {{ }} __h ? ({TypeNameEmitter.Emit(closing)})__h : {zero}" : zero;
     }
 
     private static string? Of(IMistType element, DiagnosticBag diagnostics, Use use)
@@ -69,7 +87,8 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) ? Build(closed, diagnostics, KeepsZero(closed, use) ? use == Use.Static ? Use.Zero : Use.Held : use)
+        return use == Use.Zero ? Build(closed, diagnostics, use)
+            : Needed(closed) ? Build(closed, diagnostics, KeepsZero(closed, use) ? use == Use.Static ? Use.Zero : Use.Held : use)
             : use == Use.Element && HoldsRefused(closed) ? Build(closed, diagnostics, Use.Held)
             : use == Use.Static && ZeroedFactories.AnyApart && Refusing(closed, declaresZero: false).Count > 0 ? Build(closed, diagnostics, Use.Zero) : null;
     }
@@ -310,7 +329,7 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (use is not (Use.Static or Use.Zero) && closed is ITupleType) || (use == Use.Registration && StampRepresentation.Supplies(closed)) || (use == Use.Held && HoldsRefused(closed))
+        return Needed(closed) || (use == Use.Zero && HoldsParameter(closed)) || (use is not (Use.Static or Use.Zero) && closed is ITupleType) || (use == Use.Registration && StampRepresentation.Supplies(closed)) || (use == Use.Held && HoldsRefused(closed))
             ? Build(closed, diagnostics, use)
             : (use == Use.Zero ? null : DefaultSynthesis.StorageZero(closed)) ?? (StorageStamping.IsHeld(closed) && Starts(use) ? StorageStamping.Held(closed) : null) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }

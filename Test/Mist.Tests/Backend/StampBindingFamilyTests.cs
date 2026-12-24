@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
@@ -39,6 +40,25 @@ public sealed class StampBindingFamilyTests
 
         Assert.Equal(256, closings.Count);
         Assert.InRange((GC.GetAllocatedBytesForCurrentThread() - before) / (1024 * 1024), 0, 1024);
+    }
+
+    [Fact]
+    public void ANestedStructWrittenWithoutItsEnclosingArguments_IsClosedWithEachOfThem()
+    {
+        var buffer = shapes.Type("Buffer");
+        var held = Stampable(buffer, "T");
+        var nested = new StructType("Slot", "Probe", new Scope(buffer.Scope), buffer, buffer.DeclarationNode) { Modifiers = buffer.Modifiers };
+        _ = Slot(nested, "K", held);
+        _ = Slot(nested, "J", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 4L));
+        var fill = shapes.Type("Fill");
+        var element = Stampable(fill, "X");
+        Close(buffer, shapes.Integer);
+        Close(fill, nested);
+
+        var closing = Assert.Single(StampInstantiations.Close(model, [element]), type => TypeParameterReach.Spelled(type).Count == 0);
+
+        var closed = Assert.IsType<ConstructedType>(closing);
+        Assert.Equal([shapes.Integer], Assert.IsType<ConstructedType>(closed.Enclosing).TypeArguments);
     }
 
     private static TypeParameter Stampable(ConcreteType owner, string name)

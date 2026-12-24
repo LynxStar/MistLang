@@ -190,7 +190,7 @@ internal sealed class OverloadNames : IDisposable
         foreach(var closing in closings)
         {
             using var closed = TypeNameEmitter.Substituting(closing);
-            coinciding.AddRange(members.GroupBy(spelled, StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set).ToList());
+            coinciding.AddRange(members.GroupBy(member => Told(spelled(member)), StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set).ToList());
         }
 
         return [.. members.Where(member => parameters(member).Exists(parameter => ErasedSlots.Erases(parameter.Type))).Union<T>(coinciding, ReferenceEqualityComparer.Instance)];
@@ -327,7 +327,13 @@ internal sealed class OverloadNames : IDisposable
     private static string ClosedKey(Method method, TypeSubstitution substitution)
     {
         using var closed = TypeNameEmitter.Substituting(substitution);
-        return Key(method);
+        return Told(Key(method));
+    }
+
+    /// <summary>C# refuses two members that differ only in whether a reference is readonly, and Mist reads them as one signature too.</summary>
+    private static string Told(string signature)
+    {
+        return signature.Replace(RefKeywords.For(isRef: true, isReadonly: true), RefKeywords.For(isRef: true, isReadonly: false), StringComparison.Ordinal);
     }
 
     /// <summary>

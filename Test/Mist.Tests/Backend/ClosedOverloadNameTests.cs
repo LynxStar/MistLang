@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -95,6 +96,38 @@ public sealed class ClosedOverloadNameTests
         Assert.Equal("Add\u01C0T", OverloadNames.Of(open));
     }
 
+    [Fact]
+    public void AParameterANestedTypeDeclares_StaysOpenWhereTheOuterClosingIsWritten()
+    {
+        var outer = Generic(HandBuiltModel.Class("V<>"));
+        var inner = new ClassType("Inner", "Probe", new Scope(null), outer, null);
+        var own = new TypeParameter("U", 0, inner.Scope, inner);
+        inner.TypeParametersList.Add(own);
+        var byOwn = Declare(inner, "Add", own);
+        var open = Declare(inner, "Add", outer.TypeParametersList[0]);
+
+        using var names = OverloadNames.Enter([], [outer, inner], copies: Copies(outer, "Int32"));
+
+        Assert.Null(OverloadNames.Of(byOwn));
+        Assert.Null(OverloadNames.Of(open));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    public void OverloadsThatCoincideAtOneCopy_AreNamedApartWhereBothAreTakenByReference(bool fixedByReference, bool isReadonly, bool apart)
+    {
+        var holder = Generic(HandBuiltModel.Class("V<>"));
+        var fixedAt = Declare(holder, "Add", model.Type("Int32"), new ParameterModifier(isReadonly, fixedByReference, OwnershipKind.Unrestricted));
+        var open = Declare(holder, "Add", holder.TypeParametersList[0], new ParameterModifier(false, true, OwnershipKind.Unrestricted));
+
+        using var names = OverloadNames.Enter([], [holder], copies: Copies(holder, "Int32"));
+
+        Assert.Equal(apart ? "Add\u01C0int" : null, OverloadNames.Of(fixedAt));
+        Assert.Equal(apart ? "Add\u01C0T" : null, OverloadNames.Of(open));
+    }
+
     [Theory]
     [InlineData("Int32", true)]
     [InlineData("String", false)]
@@ -163,9 +196,9 @@ public sealed class ClosedOverloadNameTests
         return definition;
     }
 
-    private Method Declare(MemberType owner, string name, IMistType parameter)
+    private Method Declare(MemberType owner, string name, IMistType parameter, ParameterModifier modifier = default)
     {
-        var method = new Method(name, model.Type("String"), [new Parameter("value", parameter)], DeclarationFragments.Public) { DeclaringType = owner };
+        var method = new Method(name, model.Type("String"), [new Parameter("value", parameter, modifier)], DeclarationFragments.Public) { DeclaringType = owner };
         owner.MethodsList.Add(method);
         return method;
     }

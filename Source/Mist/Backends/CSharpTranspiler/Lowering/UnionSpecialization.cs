@@ -82,6 +82,7 @@ internal sealed partial class UnionSpecialization
 
     private readonly DispatchedMethods dispatched;
 
+    private readonly Dictionary<Method, bool> coinciding = new(ReferenceEqualityComparer.Instance);
     private readonly TypeInterner interner;
     private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
@@ -435,6 +436,58 @@ internal sealed partial class UnionSpecialization
         return argument is LiftedType { Value: TypePackValue pack }
             ? string.Join("__", [$"P{pack.Elements.Length}", .. pack.Elements.Select(element => Identifier(element.FullyQualifiedName))])
             : Identifier(argument.FullyQualifiedName);
+    }
+
+    /// <summary>
+    /// What the copy declaring <paramref name="type"/> closes at <paramref name="receiver"/>. A type nested in a copied one
+    /// is written again in each copy, closed at the copied type's arguments alone: a parameter of its own stays open there, and
+    /// so does a value-routed one of the copied type, whose closings share a copy.
+    /// </summary>
+    public static TypeSubstitution? ClosingOfCopy(MemberType type, IMistType receiver)
+    {
+        if(CopiedAround(type) is not { } copied)
+        {
+            return null;
+        }
+
+        var instance = DeclaringConstruction(receiver, type)
+            ?? (ReferenceEquals(copied, type) ? null : TypeSubstitution.ForReceiver(receiver as ConstructedType).Apply(type, interner: null) as ConstructedType);
+
+        while(instance is not null && !ReferenceEquals(instance.Definition, copied))
+        {
+            instance = instance.Enclosing;
+        }
+
+        return instance is null ? null : TypeSubstitution.ForReceiver(instance.Enclosing)
+            .Extend(TypeSubstitution.ForParameters(copied.TypeParametersList, Normalized(copied.TypeParametersList, instance.TypeArguments)));
+    }
+
+    public static bool CoincidesInACopy(Method nested, Func<TypeSubstitution, bool> coincides)
+    {
+        if(active is not { } plan || nested.DeclaringType is not MemberType declaring || CopiedAround(declaring) is not { } copied || ReferenceEquals(copied, declaring))
+        {
+            return false;
+        }
+
+        if(!plan.coinciding.TryGetValue(nested, out var found))
+        {
+            found = InstancesOf(copied).Any(instance => ClosingOfCopy(declaring, instance) is { } copy && coincides(copy));
+            plan.coinciding[nested] = found;
+        }
+
+        return found;
+    }
+
+    public static MemberType? CopiedAround(MemberType type)
+    {
+        var enclosing = type;
+
+        while(enclosing is not null && !Specializes(enclosing))
+        {
+            enclosing = enclosing.DeclaringType as MemberType;
+        }
+
+        return enclosing;
     }
 
     private static ConstructedType? DeclaringConstruction(IMistType receiver, MemberType declaring)

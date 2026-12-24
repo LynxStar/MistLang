@@ -65,7 +65,8 @@ internal static partial class OverloadResolution
         IMistType? sourceReceiver = null,
         bool erasesLengths = true,
         bool retypesArrays = false,
-        bool judgesLone = false)
+        bool judgesLone = false,
+        IReadOnlyList<TypeParameter>? callerConditions = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
@@ -134,7 +135,7 @@ internal static partial class OverloadResolution
         }
 
         var inapplicable = closed.Where(candidate => candidate.Method is Method method
-            && BreaksOverload(method, candidate.Substitution, closed.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner)).ToList();
+            && BreaksOverload(method, candidate.Substitution, closed.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, callerConditions)).ToList();
         if(inapplicable.Count > 0)
         {
             closed = [.. closed.Except(inapplicable)];
@@ -209,27 +210,31 @@ internal static partial class OverloadResolution
         return new OverloadChoice<T> { Selected = null, Ambiguous = tied };
     }
 
-    internal static bool AdmitsConstraintOverload(Method method, TypeSubstitution substitution, TypeInterner interner)
+    internal static bool AdmitsConstraintOverload(
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
     {
-        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner);
+        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner, callerConditions);
     }
 
     internal static bool BreaksOverload(
-        Method method, TypeSubstitution substitution, IEnumerable<(IOverload Method, TypeSubstitution Substitution)> candidates, TypeInterner interner)
+        Method method, TypeSubstitution substitution, IEnumerable<(IOverload Method, TypeSubstitution Substitution)> candidates, TypeInterner interner,
+        IReadOnlyList<TypeParameter>? callerConditions = null)
     {
-        return !AdmitsConstraintOverload(method, substitution, interner)
-            || (candidates.Any(rival => InheritedConditions.SetApart(method, rival.Method)
+        return !AdmitsConstraintOverload(method, substitution, interner, callerConditions)
+            || (candidates.Any(rival => (InheritedConditions.SetApart(method, rival.Method) || InheritedConditions.ApartFromDefault(method, rival.Method))
                     && OverloadSignature.Of(method, substitution, interner) == OverloadSignature.Of(rival.Method, rival.Substitution, interner))
-                && !AdmitsConstraints(method, substitution, interner));
+                && !AdmitsConstraints(method, substitution, interner, callerConditions));
     }
 
-    private static bool AdmitsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
+    private static bool AdmitsConstraints(
+        Method method, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
     {
         return method.DeclarationNode is null
-            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner));
+            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner, callerConditions));
     }
 
-    internal static bool AdmitsCondition(Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner)
+    internal static bool AdmitsCondition(
+        Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner, IReadOnlyList<TypeParameter>? callerConditions = null)
     {
         if(parameter is { EnclosingParameter.ProjectedOwnership: OwnershipKind.Owned, ConstraintsList: [{ Kind: TypeParameterConstraintKind.Owned }] })
         {
@@ -237,6 +242,7 @@ internal static partial class OverloadResolution
         }
 
         var argument = substitution.Apply(parameter.EnclosingParameter ?? parameter, interner);
+        argument = callerConditions?.FirstOrDefault(condition => ReferenceEquals(condition.EnclosingParameter, argument)) ?? argument;
         var closing = new TypeArgumentClosing(parameter, argument, method.DeclarationNode!, substitution);
         return parameter.ConstraintsList.All(constraint => (argument is TypeParameter
             ? ConstraintEntailment.Decide(closing, constraint, interner, FlowGraphs.Shared.Clones)

@@ -136,11 +136,16 @@ internal static class QualifiedCall
             : InheritedDefaultName(emitted, selected) ?? PlainName(receiver, selected);
     }
 
-    private static string? PlainName(IMistType? receiver, object? selected)
+    public static string? PlainName(IMistType? receiver, object? selected)
     {
-        return selected is Method method && !AbstractDispatch.Dispatched(method) && RestatedReach(receiver, selected) is { Substitution: { } substitution }
-            ? OverloadNames.Of(Plain(restating!.Value.Type, method, substitution))
-            : null;
+        if(selected is not Method method || AbstractDispatch.Dispatched(method) || RestatedReach(receiver, selected) is not { Substitution: { } substitution })
+        {
+            return null;
+        }
+
+        var plain = Plain(restating!.Value.Type, method, substitution);
+        return OverloadNames.Of(plain)
+            ?? (plain is { DeclaringType: ConcreteType } && OverloadNames.Of(method) is not null ? OverloadNames.Spelled(plain) : null);
     }
 
     private static Method? Plain(ConcreteType type, Method slot, TypeSubstitution substitution)
@@ -202,6 +207,30 @@ internal static class QualifiedCall
         return ReferenceEquals(Callee(selected, target, selectedClosing: null), own)
             || (AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
                 && Name(type, selected, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name)));
+    }
+
+    /// <summary>
+    /// The method whose hidden witnesses a call supplies, with the receiver that closes it. A restated default's call on
+    /// <c>this</c> by name runs the type's own answer, which may require less than its slot promises.
+    /// </summary>
+    public static (Method Method, IMistType? Receiver) Witnessed(Method selected, Expression? target, IMistType? selectedClosing, IMistType? receiver)
+    {
+        return selected.TypeParametersList.Count > 0 && RestatesOn(target) && RestatedAnswer(selected) is Method own
+            && !Witnesses(selected).SequenceEqual(Witnesses(own))
+            && NamesAnswer(selected, target, selectedClosing) ? (own, restating!.Value.Type) : (selected, receiver);
+    }
+
+    private static IEnumerable<(bool Default, int Factories)> Witnesses(Method method)
+    {
+        return method.TypeParametersList.Select(parameter => (DefaultConstraintWitness.Constrains(parameter), ConstructorWitnesses.Of([parameter]).Count));
+    }
+
+    private static bool NamesAnswer(Method selected, Expression? target, IMistType? selectedClosing)
+    {
+        var type = restating!.Value.Type;
+        return AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
+            && ThroughSelectedDefault(type, selected, selectedClosing, target: target) is null
+            && Name(type, selected, selectedClosing, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name));
     }
 
     public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
@@ -395,6 +424,8 @@ internal static class QualifiedCall
         }
 
         return RestatedInCopy(type, closed, found.Substitution, reached, answer)
+            ?? (selected is Method renamed && OverloadNames.Of(renamed) is { } distinct && Plain(type, renamed, found.Substitution) is { DeclaringType: ConcreteType } own
+                && OverloadNames.Of(own) != distinct ? new Constrained(type, reached, found.Substitution, answer, OverloadNames.Spelled(own)) : null)
             ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
     }
 

@@ -157,6 +157,11 @@ internal static class ReceiverRivals
             ? written : null;
     }
 
+    public static bool IsScalar(IMistType type)
+    {
+        return KindOf(BodyEmitter.Unaliased(type)) is not Kind.Other;
+    }
+
     private static Kind KindOf(IMistType type)
     {
         return Kinds.GetValueOrDefault(type.FullyQualifiedName);

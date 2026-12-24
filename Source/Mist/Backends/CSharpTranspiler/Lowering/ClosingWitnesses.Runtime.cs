@@ -47,6 +47,13 @@ internal sealed partial class ClosingWitnesses
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
+                if(HoldsAbsences)
+                {
+                    var (array, absence) = (TypeNames.Of("System.Array"), TypeNames.Of(AbsentClosings.Runtime));
+                    writer.WriteLine($"public {Runtime}<T> Unplaced() => {array}.Exists(Lengths, length => length is {absence}) ? At({array}.FindAll(Lengths, length => length is not {absence})) : this;");
+                    writer.WriteBlankLine();
+                }
+
                 writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{copied}) {{ Lengths = lengths{(AnyPassedToCopies ? ", key = key?.At(lengths)" : "")}{(Declares ? ", Declared = Declared" : "")} }};");
                 writer.WriteBlankLine();
             }
@@ -107,7 +114,7 @@ internal sealed partial class ClosingWitnesses
             using(writer.Block())
             {
                 var shared = StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)";
-                writer.WriteLine($"return stamp == null ? {(Declares ? $"Declared == null ? {shared} : Declared(Values)" : shared)} : stamp(Values);");
+                writer.WriteLine($"return {(Declares ? "Declared != null ? Declared(Values) : " : "")}stamp == null ? {shared} : stamp(Values);");
             }
 
             writer.WriteBlankLine();
@@ -192,6 +199,11 @@ internal sealed partial class ClosingWitnesses
                 writer.WriteBlankLine();
                 writer.WriteLine("return hash.ToHashCode();");
             }
+        }
+
+        if(HoldsAbsences)
+        {
+            AbsentClosings.Emit(writer);
         }
 
         if(ReadsZeroed)

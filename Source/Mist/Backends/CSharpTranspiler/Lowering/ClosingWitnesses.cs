@@ -30,7 +30,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// own constraint is another interface (<see cref="ForwardedConstructors"/>).
 /// A parameter of a type with static storage that <see cref="LengthClosings"/> finds filled at two lengths of one C#
 /// type takes a witness too, and so does each parameter that passes it a length. Its witness holds the lengths apart
-/// from the values, because static storage is one per closing and a test does not ask an array's length. A type witnessed
+/// from the values, because static storage is one per closing and a test does not ask an array's length. So does one two
+/// closings fill with a reference and with the same reference or its absence (<see cref="AbsentClosings"/>). A type witnessed
 /// only on account of lengths keeps the constructors C# would have without them, <see cref="UnwitnessedConstructor"/>.
 /// A struct CLR code zeroed has no witness, and reads the shared one where its argument is an ordinary type. A type
 /// whose closing needs a witness of its own carries the <see cref="Mark"/> attribute, by which the runtime tells it
@@ -65,6 +66,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private readonly HashSet<TypeParameter> sized;
 
+    private HashSet<TypeParameter> placed = [];
+
     private readonly HashSet<TypeParameter> plain;
 
     private readonly HashSet<TypeParameter> plainlyFactored;
@@ -73,14 +76,17 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private readonly HashSet<IMistType> passedToCopies;
 
+    private readonly HashSet<TypeParameter> lent;
+
     private readonly bool readsZeroed;
 
     private readonly Lazy<ILookup<string, UnionType>> filling;
 
     private ClosingWitnesses(
         HashSet<TypeParameter> witnessed, HashSet<TypeParameter> factored, HashSet<TypeParameter> sized, HashSet<TypeParameter> plain,
-        HashSet<TypeParameter> plainlyFactored, HashSet<TypeParameter> forwarded, HashSet<IMistType> passedToCopies, Func<IEnumerable<IMistType>> arguments)
+        HashSet<TypeParameter> plainlyFactored, HashSet<TypeParameter> forwarded, HashSet<IMistType> passedToCopies, Func<IEnumerable<IMistType>> arguments, HashSet<TypeParameter> lent)
     {
+        this.lent = lent;
         this.passedToCopies = passedToCopies;
         this.witnessed = witnessed;
         this.factored = factored;
@@ -94,7 +100,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
             .ToLookup(UnionCarrierNames.CarrierName, StringComparer.Ordinal));
     }
 
-    private static bool HoldsStruct(MemberType type)
+    internal static bool HoldsStruct(MemberType type)
     {
         return type is StructType || type.NestedTypes.OfType<MemberType>().Any(HoldsStruct);
     }
@@ -106,19 +112,22 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
-        var valued = Decide(sensitivity, closings, answers);
+        var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
+        var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType).ToList();
+        var lent = EnclosingWitnesses.Lent(sensitivity, closings, answers, stackAllocated);
+        var valued = Decide(sensitivity, closings, answers, lent: lent);
         var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings);
         var confined = Declared(model).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
         var built = Factored(closings, answers, valued, confined);
 
-        var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
-        var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
-        var sized = Sized(sensitivity, closings, answers, stackAllocated, ClrConstruction.ByTypeValue(nodes));
+        var constructedByClr = ClrConstruction.ByTypeValue(nodes).ToList();
+        var sized = Sized(sensitivity, closings, answers, stackAllocated, constructedByClr);
+        var placed = Sized(sensitivity, closings, answers, stackAllocated, constructedByClr, fills => AbsentClosings.Split(model, fills));
         var passed = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter)).SelectMany(fill => SlotSensitivity.NestedInRouted(fill.Argument)).ToList();
 
-        if(sized.Count == 0)
+        if(sized.Count == 0 && placed.Count == 0)
         {
-            return Enter(valued, built, arguments: arguments, forwardedParameters: forwarded, passedToCopies: passed);
+            return Enter(valued, built, arguments: arguments, forwardedParameters: forwarded, passedToCopies: passed, lent: lent);
         }
 
         IEnumerable<IMistType> arguments()
@@ -127,16 +136,18 @@ internal sealed partial class ClosingWitnesses : IDisposable
                 .Where(fill => IsWitnessed(fill.First)).Select(fill => fill.Second);
         }
 
-        var witnessed = Decide(sensitivity, closings, answers, sized);
+        var witnessed = Decide(sensitivity, closings, answers, sized, lent);
+        witnessed.UnionWith(placed);
         var factored = Factored(closings, answers, witnessed, confined);
-        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments, forwarded, passed);
+        return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)), arguments, forwarded, passed, lent, placed);
     }
 
     public static IDisposable Enter(
         IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? factoredParameters = null,
         IEnumerable<TypeParameter>? sizedParameters = null, IEnumerable<TypeParameter>? plainParameters = null,
         IEnumerable<TypeParameter>? plainlyFactoredParameters = null, Func<IEnumerable<IMistType>>? arguments = null,
-        IEnumerable<TypeParameter>? forwardedParameters = null, IEnumerable<IMistType>? passedToCopies = null)
+        IEnumerable<TypeParameter>? forwardedParameters = null, IEnumerable<IMistType>? passedToCopies = null,
+        IEnumerable<TypeParameter>? lent = null, IEnumerable<TypeParameter>? placedParameters = null)
     {
         current = new ClosingWitnesses(
             new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
@@ -145,7 +156,11 @@ internal sealed partial class ClosingWitnesses : IDisposable
             new HashSet<TypeParameter>(plainParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(plainlyFactoredParameters ?? [], ReferenceEqualityComparer.Instance),
             new HashSet<TypeParameter>(forwardedParameters ?? [], ReferenceEqualityComparer.Instance),
-            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []));
+            new HashSet<IMistType>(passedToCopies ?? [], ReferenceEqualityComparer.Instance), arguments ?? (() => []),
+            new HashSet<TypeParameter>(lent ?? [], ReferenceEqualityComparer.Instance))
+        {
+            placed = new HashSet<TypeParameter>(placedParameters ?? [], ReferenceEqualityComparer.Instance),
+        };
         return current;
     }
 
@@ -175,9 +190,18 @@ internal sealed partial class ClosingWitnesses : IDisposable
         SlotSensitivity sensitivity,
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
-        IEnumerable<TypeParameter>? sizedParameters = null)
+        IEnumerable<TypeParameter>? sizedParameters = null,
+        IReadOnlySet<TypeParameter>? lent = null)
     {
         var needing = Needing(sensitivity);
+        var storing = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+
+        if(lent is { Count: > 0 })
+        {
+            needing.UnionWith(lent);
+            storing.UnionWith(lent.Concat(sensitivity.Reaching(SlotSensitivity.Kind.Storage)).Concat(sensitivity.Reaching(SlotSensitivity.Kind.Static)));
+        }
+
         var found = new HashSet<TypeParameter>(sizedParameters ?? [], ReferenceEqualityComparer.Instance);
         var fills = closings.Where(fill => !SlotSensitivity.IsClrGeneric(fill.Definition)).ToList();
         var linked = answers.ToList();
@@ -194,7 +218,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
                     var parameter = definition.TypeParametersList[i];
 
                     if(!found.Contains(parameter) && needing.Contains(parameter) && !Specialized(parameter)
-                        && (Carries(arguments[i], found) || (parameter.ConstraintsList.OfType<ConstructorConstraint>().Any()
+                        && (Carries(arguments[i], found) || (storing.Contains(parameter) && EnclosingWitnesses.Stored(arguments[i]).Any(each => lent!.Contains(each) && found.Contains(each)))
+                            || (parameter.ConstraintsList.OfType<ConstructorConstraint>().Any()
                             && Defaultability.DeclarationOf(arguments[i]) is { } built && StoresWitness(built, found))))
                     {
                         changed |= found.Add(parameter);
@@ -222,14 +247,28 @@ internal sealed partial class ClosingWitnesses : IDisposable
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
         IEnumerable<IMistType> stackAllocated,
-        IEnumerable<ClrConstructed> constructedByClr)
+        IEnumerable<ClrConstructed> constructedByClr,
+        Func<LengthClosings, HashSet<TypeParameter>>? absent = null)
     {
         var every = closings.ToList();
         var fills = every.FindAll(fill => !SlotSensitivity.IsClrGeneric(fill.Definition));
         var linked = answers.ToList();
         var lengths = new LengthClosings(every, linked);
+        var absences = absent?.Invoke(lengths);
+
+        if(absences is { Count: 0 })
+        {
+            return absences;
+        }
+
         var found = new HashSet<TypeParameter>(sensitivity.Sensitive.Where(parameter => parameter.DeclaringType is ConcreteType && !Specialized(parameter)
-            && sensitivity.ReasonsOf(parameter).Any(reason => reason.Kind == SlotSensitivity.Kind.Static) && lengths.Splits(parameter)), ReferenceEqualityComparer.Instance);
+            && sensitivity.ReasonsOf(parameter).Any(reason => reason.Kind == SlotSensitivity.Kind.Static)
+            && (absences?.Contains(parameter) ?? lengths.Splits(parameter))), ReferenceEqualityComparer.Instance);
+
+        if(absences is not null)
+        {
+            lengths.HoldAbsences();
+        }
 
         if(found.Count > 0)
         {
@@ -315,7 +354,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         return found;
     }
 
-    private static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
+    internal static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
     {
         var hosts = SourceTypes.Of(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
         return hosts.Concat(hosts.OfType<IMethodHost>().SelectMany(host => host.MethodsList))
@@ -388,7 +427,25 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool Carries(IMistType type)
     {
-        return current is not null && Carries(type, current.witnessed);
+        return current is not null && (Carries(type, current.witnessed) || LentTo(type).Any());
+    }
+
+    public static bool IsLent(TypeParameter parameter)
+    {
+        return current?.lent.Contains(TypeParameterReach.Declared(parameter)) == true && IsWitnessed(parameter);
+    }
+
+    public static bool LendsTo(IMistType type)
+    {
+        return current?.lent.Count > 0 && (type is ConstructedType { Enclosing: null } closing ? closing.Definition : type) is StructType { DeclaringType: MemberType } nested && LentTo(nested).Any();
+    }
+
+    public static IEnumerable<TypeParameter> LentTo(IMistType type)
+    {
+        return current?.lent.Count > 0
+            ? SlotSensitivity.Bare(type).Where(nested => EnclosingWitnesses.IsWithin(nested, (BodyEmitter.EnclosingType ?? FieldReceiver.Emitting) as MemberType))
+                .SelectMany(EnclosingWitnesses.Stored).Where(IsLent)
+            : [];
     }
 
     public static bool IsWitnessed(TypeParameter parameter)
@@ -398,7 +455,24 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private static bool Declares => current?.declares == true;
 
-    public static bool HoldsLengths => current?.sized.Count > 0;
+    public static bool HoldsLengths => current?.sized.Count > 0 || HoldsAbsences;
+
+    public static bool HoldsAbsences => current?.placed.Count > 0;
+
+    public static bool Places(TypeParameter parameter)
+    {
+        return current?.placed.Contains(TypeParameterReach.Declared(parameter)) == true;
+    }
+
+    public static bool OnlyPlaces(TypeParameter parameter)
+    {
+        return Places(parameter) && IsPlain(parameter) && !current!.sized.Contains(TypeParameterReach.Declared(parameter));
+    }
+
+    public static string Passed(string witness, TypeParameter from, TypeParameter? into)
+    {
+        return into is not null && Places(from) && !Places(into) ? $"{witness}.Unplaced()" : witness;
+    }
 
     public static bool AnyPassedToCopies => current?.passedToCopies.Count > 0;
 

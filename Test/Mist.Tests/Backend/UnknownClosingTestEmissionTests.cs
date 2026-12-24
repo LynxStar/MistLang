@@ -223,7 +223,8 @@ public sealed class UnknownClosingTestEmissionTests
         cell.TypeParametersList.Add(new TypeParameter("T", 0, cell.Scope, cell));
         var slot = new TypeParameter("N", 1, cell.Scope, cell) { IsDependent = true, Domain = model.Type("Int32") };
         cell.TypeParametersList.Add(slot);
-        var asked = new ConstructedType(cell, [UnknownType.Instance, new UnknownValueType(model.Type("Int32"))]);
+        var sized = new ConstructedType(cell, [UnknownType.Instance, new LiftedType(model.Type("Int32"), 3L)]);
+        var asked = new ConstructedType(cell, [sized, new UnknownValueType(model.Type("Int32"))]);
         var source = new LocalVariable("source", asked);
         var subject = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", boxed ? SizedSequenceTypes.OptionalOf(asked) : held));
         using var routes = SlotRoutes.Enter([slot]);

@@ -23,4 +23,17 @@ internal static class AccessSite
 
         return (owner, owner?.Assembly);
     }
+
+    public static IReadOnlyList<TypeParameter> Conditions(Scope scope)
+    {
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is MethodScope { Conditions: { Count: > 0 } conditions })
+            {
+                return conditions;
+            }
+        }
+
+        return [];
+    }
 }

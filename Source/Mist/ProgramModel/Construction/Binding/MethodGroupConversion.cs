@@ -128,7 +128,7 @@ internal static class MethodGroupConversion
                 .ToList();
             return closings
                 .Where(match => !OverloadResolution.BreaksOverload(
-                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner))
+                    match.Method, match.Substitution, closings.Select(rival => ((IOverload)rival.Method, rival.Substitution)), interner, group.CallerConditions))
                 .ToDictionary(match => match.Method);
         }
 
@@ -178,7 +178,7 @@ internal static class MethodGroupConversion
                 return new ErrorExpression(group.Node, [group]);
             }
 
-            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage);
+            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(reference.Method, reference.TypeArguments, closing, group.Node, boundIn, reference.CatchAdapter?.AdaptedStorage, group.SourceReceiver);
             if(reference.TypeArguments.Count > 0)
             {
                 context.ProgramModel.VariadicUses.Record(reference.Method, reference.TypeArguments);

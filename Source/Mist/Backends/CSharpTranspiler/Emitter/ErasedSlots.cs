@@ -28,6 +28,14 @@ internal static class ErasedSlots
         return SlotRoutes.Carried(carried).Count > 0 || method.ParametersList.Exists(parameter => Erases(parameter.Type));
     }
 
+    public static bool Rechosen(Method left, Method right)
+    {
+        var pairs = left.ParametersList.Zip(right.ParametersList).Select(pair => (Left: pair.First.Type, Right: pair.Second.Type)).ToList();
+
+        return pairs.Exists(pair => Erases(pair.Left) || Erases(pair.Right))
+            && !pairs.Exists(pair => (Erases(pair.Left) && ReceiverRivals.IsScalar(pair.Right)) || (Erases(pair.Right) && ReceiverRivals.IsScalar(pair.Left)));
+    }
+
     public static bool Erases(IMistType type)
     {
         return type switch

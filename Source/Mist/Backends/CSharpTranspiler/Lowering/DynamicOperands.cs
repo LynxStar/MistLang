@@ -81,7 +81,7 @@ internal static class DynamicOperands
     /// </summary>
     public static string? TypeInGeneric(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
     {
-        if(!UnionSpecialization.IsRespelledForView(argument) || Unconverted(argument).Type is UnknownType or TypeParameter)
+        if(!UnionSpecialization.IsRespelledForView(argument) || Unconverted(argument).Type is UnknownType)
         {
             return null;
         }

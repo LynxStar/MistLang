@@ -158,17 +158,21 @@ public sealed partial class ConvertedViewCopyTests
         Assert.Equal("(string)(this.V.N)", BodyEmitter.RenderInitialized(entry, new DiagnosticBag()));
     }
 
-    [Fact]
-    public void AnArgumentReadInsideACopyFromItsOwnParameterIsWrittenInItsType()
+    [Theory]
+    [InlineData("a member of a class over it", "Pick((string)(b.N))")]
+    [InlineData("the parameter's own value", "Pick((object)(b))")]
+    public void AnArgumentReadInsideACopyFromItsOwnParameterIsWrittenInItsType(string read, string expected)
     {
-        var held = HandBuiltRefinements.Local(slots.Closed(box, parent.TypeParametersList[0]), "b");
-        var call = Call(null, Method(HandBuiltModel.Class("Tool"), "Pick", slots.Refinements.String),
-            Read(held, new Field("N", slots.Refinements.String, default, default) { DeclaringType = box }));
+        var element = parent.TypeParametersList[0];
+        var ofMember = read == "a member of a class over it";
+        var held = HandBuiltRefinements.Local(ofMember ? slots.Closed(box, element) : element, "b");
+        Expression value = ofMember ? Read(held, new Field("N", slots.Refinements.String, default, default) { DeclaringType = box }) : held;
+        var call = Call(null, Method(parent, "Pick", value.Type), value);
         var written = "";
 
         _ = InTheCopy(() => written = BodyEmitter.Render(call, new DiagnosticBag()));
 
-        Assert.EndsWith("Pick((string)(b.N))", written, StringComparison.Ordinal);
+        Assert.Equal(expected, written);
     }
 
     [Fact]

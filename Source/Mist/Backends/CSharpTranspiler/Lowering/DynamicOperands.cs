@@ -92,11 +92,22 @@ internal static class DynamicOperands
         }
 
         var target = BodyEmitter.Unaliased(TypeNameEmitter.Closed(closed ?? parameter.Type));
-        var holdsNull = OptionalUnion.IsOptional(target) || !EmittedType.IsValue(target);
         var isNamed = Spells(target)
             ? TypeParameterReach.Carried(parameter.Type).Count == 0 || (callee?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring))
             : !Respells(target);
-        return holdsNull && isNamed && !TakesLocation(parameter, callee, closed) ? StaticType(target) : null;
+        return HoldsNull(target) && isNamed && !TakesLocation(parameter, callee, closed) ? StaticType(target) : null;
+    }
+
+    public static string? TypeInGeneric(Expression value)
+    {
+        return UnionSpecialization.IsRespelledForView(value) && !OptionalUnion.IsVoid(value.Type) && HoldsNull(value.Type) && !Spells(value.Type) && !Respells(value.Type)
+            ? TypeNameEmitter.Emit(value.Type) : null;
+    }
+
+    private static bool HoldsNull(IMistType type)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(type));
+        return OptionalUnion.IsOptional(closed) || !EmittedType.IsValue(closed);
     }
 
     private static Expression Unconverted(Expression value)

@@ -236,7 +236,7 @@ public sealed class UnknownEntryTests
         var pattern = PatternFragments.Members(made, null, PatternFragments.On(made.Fields[1], made, PatternFragments.Test(shape.Integer)));
         var test = new IsPatternExpression(HandBuiltModel.Node(), Answered(DeclarationFragments.Method(box, "Make", made), made), pattern, shape.Integer);
 
-        Assert.StartsWith("(MistUnknown.Enter<dynamic, (object e0, ", Render(test), StringComparison.Ordinal);
+        Assert.StartsWith("MistUnknown.Enter<dynamic, (object e0, ", Render(test), StringComparison.Ordinal);
         Assert.EndsWith($" is {{ Item2: {Integer} }}", Render(test), StringComparison.Ordinal);
     }
 

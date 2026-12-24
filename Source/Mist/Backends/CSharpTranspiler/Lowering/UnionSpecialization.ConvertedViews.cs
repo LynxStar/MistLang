@@ -16,12 +16,14 @@ internal sealed partial class UnionSpecialization
 {
     private HashSet<object> copiedForViews = [];
 
+    private BoundViews? boundViews;
+
     public static bool IsRespelledForView(Expression value)
     {
         return active is { copiedForViews.Count: > 0 } plan && DynamicOperands.Is(value)
             && ((current is { } copy && TypeParameterOccurrences.BearsUnknown(copy) && plan.IsCopiedForView(copy.Definition as MistType))
                 || (currentMethod is { } method && method.Arguments.Any(TypeParameterOccurrences.BearsUnknown) && plan.copiedForViews.Contains(method.Method))
-                || BodyWalker.DescendantsAndSelf(value).OfType<Expression>().Any(read => CopiedBodies.Member(read) is var (owner, _) && plan.IsCopiedForView(owner) && DynamicOperands.Spells(read.Type)));
+                || plan.boundViews!.Read(value));
     }
 
     private bool IsCopiedForView(MistType? type)
@@ -72,6 +74,7 @@ internal sealed partial class UnionSpecialization
 
         plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
         plan.copiedForViews = forViews;
+        plan.boundViews = new BoundViews(plan.IsCopiedForView, forViews.Count == 0 ? [] : SourceBodies.Of(model).Select(root => root.Root));
         return (plan, reported);
     }
 

@@ -86,7 +86,25 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaningOutside(SourceRoot root)
         {
             var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
-            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !Rebinds(node, value => IsReadFromCopy(value) && !IsCalledAlike(node, value)));
+            var views = new BoundViews(IsCopied, [root.Root]);
+            return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Delivers(node) && !RedeclaresFor(node, views) && !Rebinds(node, value => IsReadFromCopy(value) && !IsCalledAlike(node, value)));
+        }
+
+        /// <summary>
+        /// Whether the node applies an operator, a conversion or an indexer to a bound view whose own class may declare another.
+        /// Its operand has no type to be written in, and the runtime binder looks such a member up on the object.
+        /// </summary>
+        private bool RedeclaresFor(object node, BoundViews views)
+        {
+            Func<MemberType, bool>? declares = node switch
+            {
+                BinaryExpression { Operator: not null } or UnaryExpression { Operator: not null } => type => type.OperatorsList.Count > 0,
+                ImplicitConversionExpression { Operator: not null } or CastExpression { Operator: not null } => type => type.CastOperatorsList.Count > 0,
+                IndexExpression { Indexer: not null } => type => type.IndexersList.Count > 0,
+                _ => null,
+            };
+            return declares is not null && BodyWalker.ChildrenOf(node).OfType<Expression>().Where(views.Holds).Select(view => Definition(Present(view.Type))).OfType<MemberType>()
+                .Any(viewed => Deriving(viewed, model).Any(type => !ReferenceEquals(type, viewed) && declares(type)));
         }
 
         private bool IsCalledAlike(object node, Expression value)

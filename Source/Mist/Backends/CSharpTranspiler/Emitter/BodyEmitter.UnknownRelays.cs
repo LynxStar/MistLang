@@ -192,6 +192,13 @@ internal static partial class BodyEmitter
     // C# compiles a member, list or union pattern only against a static type. Every other pattern keeps asking the value itself, whose own type may convert to its declared one only in parts.
     private static bool EmitStatically(Expression value, int precedence, IEnumerable<Pattern> tested, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(DynamicOperands.TypeInGeneric(value) is { } typed && tested.SelectMany(BodyWalker.DescendantsAndSelf).Any(each => each is CatchAllPattern { Binding: not null }))
+        {
+            writer.Append($"({typed})");
+            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
+            return true;
+        }
+
         if(!ReadsAtRunTime(value) || (TypeParameterOccurrences.BearsUnknown(value.Type) && !UnknownEntries.IsTuple(value.Type) && !UnknownEntries.IsArray(value.Type))
             || !((TypeNameEmitter.Closed(value.Type) is UnionType union && !OptionalUnion.IsOptional(union)) || tested.Any(ReadsMembersUntyped)))
         {
@@ -201,6 +208,14 @@ internal static partial class BodyEmitter
         var read = UnknownEntries.Read(RenderAt(value, PrefixPrecedence, diagnostics), value.Type);
         writer.Append(precedence > PrefixPrecedence ? $"({read})" : read);
         return true;
+    }
+
+    private static void EmitTypedReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var typed = DynamicOperands.TypeInGeneric(receiver);
+        writer.Append(typed is null ? "" : $"(({typed})");
+        EmitSubExpression(receiver, typed is null ? PostfixPrecedence : PrefixPrecedence, writer, diagnostics);
+        writer.Append(typed is null ? "" : ")");
     }
 
     private static bool ReadsAtRunTime(Expression value)

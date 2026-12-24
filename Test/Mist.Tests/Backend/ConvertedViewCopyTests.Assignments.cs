@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -141,6 +142,77 @@ public sealed partial class ConvertedViewCopyTests
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
 
         Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData("a pattern over text", true, "(string)this.V.N is var x")]
+    [InlineData("a pattern over text", false, "this.V.N is var x")]
+    [InlineData("a pattern over a class another derives from", true, "(Gem)this.V.N is var x")]
+    [InlineData("a pattern over a number", true, "this.V.N is var x")]
+    [InlineData("a tuple literal", true, "((Gem)(this.V.N), 1)")]
+    [InlineData("a tuple literal", false, "(this.V.N, 1)")]
+    public void AValueReadFromACopyIsWrittenInItsTypeWhereCSharpTakesTheTypeFromTheValue(string holder, bool another, string expected)
+    {
+        var gem = HandBuiltModel.Class("Gem");
+        _ = HandBuiltModel.Class("Ruby", gem);
+        var type = holder switch { "a pattern over text" => slots.Refinements.String, "a pattern over a number" => slots.Int, _ => gem };
+        var derived = Chain(parent, "tuple");
+        HoldAnother(another);
+        var read = Read(Held(parent.TypeParametersList[0]), new Field("N", type, default, default) { DeclaringType = box });
+        Expression held = holder == "a tuple literal"
+            ? new TupleLiteralExpression(HandBuiltModel.Node(), [read, HandBuiltModel.Literal(slots.Int, 1L)], [null, null], new TupleType([gem, slots.Int]))
+            : new IsPatternExpression(HandBuiltModel.Node(), read, PatternFragments.Any(type, new LocalVariable("x", type)), slots.Int);
+        Runs(derived, held);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(expected, BodyEmitter.Render(held, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData("an argument", true, "Pick((string)(x.N))")]
+    [InlineData("an argument", false, "Pick(x.N)")]
+    [InlineData("the view itself", true, "Pick((object)(x))")]
+    [InlineData("a receiver", true, "((string)x.N).Size")]
+    [InlineData("an operand", true, "((string)x.N) + ((string)x.N)")]
+    public void AValueReadThroughAViewAPatternBindsFromACopyIsWrittenInItsType(string used, bool another, string expected)
+    {
+        var text = slots.Refinements.String;
+        var derived = Chain(parent, "tuple");
+        HoldAnother(another);
+        var bound = new LocalVariable("x", view);
+        var held = HandBuiltRefinements.Read(bound);
+        var read = Read(held, new Field("N", text, default, default) { DeclaringType = box });
+        Expression use = used switch
+        {
+            "an argument" => Call(null, Method(derived, "Pick", text), read),
+            "the view itself" => Call(null, Method(derived, "Pick", view), held),
+            "a receiver" => Read(read, new Field("Size", slots.Int, default, default) { DeclaringType = HandBuiltModel.Class("Holder") }),
+            _ => new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.Add, read, text),
+        };
+        Runs(derived, new IsPatternExpression(HandBuiltModel.Node(), Held(parent.TypeParametersList[0]), PatternFragments.Any(view, bound), slots.Int));
+        Runs(derived, use);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(expected, BodyEmitter.Render(use, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ABaseStaysGenericWhereAnObjectMayRedeclareTheOperatorAppliedToAViewAPatternBinds(bool redeclares, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var own = Named("Y", view);
+        var negate = new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", box)], default) { DeclaringType = box };
+        own.OperatorsList.AddRange(redeclares ? [new Operator(OperatorKind.Minus, slots.Int, [new Parameter("a", own)], default) { DeclaringType = own }] : []);
+        var bound = new LocalVariable("x", view);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Held(parent.TypeParametersList[0]), PatternFragments.Any(view, bound), slots.Int);
+        var applied = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, HandBuiltRefinements.Read(bound), slots.Int) { Operator = negate };
+
+        Runs(derived, new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, applied, slots.Int));
+
+        Assert.Equal(copied, Copied(parent));
     }
 
     [Fact]

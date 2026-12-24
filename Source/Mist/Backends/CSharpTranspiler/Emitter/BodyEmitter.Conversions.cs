@@ -709,7 +709,8 @@ internal static partial class BodyEmitter
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
             using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
-            var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null);
+            var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null)
+                ?? (DynamicOperands.TypeInGeneric(element) is { } typed ? ($"({typed})(", ")") : null);
             writer.Append(cast?.Opening ?? "");
             EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
             writer.Append(cast?.Closing ?? "");

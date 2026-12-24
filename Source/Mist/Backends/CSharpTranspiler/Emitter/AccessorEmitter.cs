@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -33,6 +34,12 @@ internal static class AccessorEmitter
             _ => null,
         };
         var receiving = structure is null ? null : FieldReceiver.Emitting as StructType ?? structure;
+
+        if(receiving is not null && RefStructMembers.Boxed(receiving, owner, accessor) is not null)
+        {
+            writer.WriteLine($"{header} => {BodyEmitter.UnreachedBody()};");
+            return;
+        }
 
         using var defaults = (receiving ?? declaring) is ConcreteType concrete ? DefaultWitnesses.UsingStored(concrete) : null;
         using var naming = BodyEmitter.EnterAccessorBody((receiving ?? declaring) as ConcreteType, declaring);

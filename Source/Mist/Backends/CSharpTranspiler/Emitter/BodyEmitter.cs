@@ -93,6 +93,12 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
         ConstructorExit? constructorExit = null, string? construction = null)
     {
+        if(owner is not null && RefStructMembers.Boxed(owner, method) is not null)
+        {
+            writer.WriteLine($"{UnreachedBody()};");
+            return;
+        }
+
         var previous = EnclosingType;
         var previousWriter = BodyWriter;
         var previousExit = activeConstructorExit;
@@ -164,6 +170,11 @@ internal static partial class BodyEmitter
             BodyWriter = previousWriter;
             activeConstructorExit = previousExit;
         }
+    }
+
+    public static string UnreachedBody()
+    {
+        return $"throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}()";
     }
 
     public static void EmitSynchronousMethodBody(

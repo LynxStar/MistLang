@@ -25,14 +25,15 @@ internal static class RespelledGroups
     public static bool Applies(FunctionReferenceExpression reference)
     {
         var declaration = AsyncPromotion.Declaration(Callee(reference));
+        var (witnessed, _) = QualifiedCall.Witnessed(reference.Method, reference.Receiver, reference.DefaultClosing, receiver: null);
         return AsyncLentLocations.NeedsLocationArgument(declaration)
             || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
                 || ValuePack.PackParameterOf(parameter) is not null)
             || QualifiedCall.RunsPromoted(reference.Method, reference.Receiver)
             || (reference is { Receiver: not null, DefaultClosing: { } closing } && TypeParameterOccurrences.BearsUnknown(closing))
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
-            || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
-            || ConstructorWitnesses.Of(reference.Method.TypeParametersList).Count > 0
+            || witnessed.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
+            || ConstructorWitnesses.Of(witnessed.TypeParametersList).Count > 0
             || ContextKeyWitnesses.Ordinals(reference.Method).Count > 0
             || ConstructorWitnesses.StaticParameters(reference.Method).Count > 0
             || ExtensionCalls.Carrier(reference.Method) is not null
@@ -210,9 +211,11 @@ internal static class RespelledGroups
     {
         var method = reference.Method;
         var packed = PackArguments(reference, arguments);
+        var (witnessed, closed) = QualifiedCall.Witnessed(method, reference.Receiver, reference.DefaultClosing, receiverType ?? BodyEmitter.BareOwner(method));
         return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
-            .Concat(DefaultWitnesses.MethodArguments(method, reference.TypeArguments, receiverType ?? BodyEmitter.BareOwner(method), reference.ContextTypes,
-                    defaultClosing: DefaultWitnesses.DefaultClosing(method, reference.Receiver?.Type, reference.DefaultClosing))
+            .Concat(DefaultWitnesses.MethodArguments(witnessed, reference.TypeArguments, closed, reference.ContextTypes,
+                    defaultClosing: DefaultWitnesses.DefaultClosing(witnessed, reference.Receiver?.Type,
+                        ReferenceEquals(witnessed, method) ? reference.DefaultClosing : null))
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed.Select((argument, index) => Forward(reference, argument, index)));
     }

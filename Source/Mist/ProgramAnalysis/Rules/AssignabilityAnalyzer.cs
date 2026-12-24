@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -17,6 +18,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     {
         var interner = context.Model.TypeInterner;
         var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
+        var armTypes = new Lazy<IReadOnlyDictionary<Expression, IMistType>>(() => CommonArmType.Of(context.Nodes, interner));
 
         foreach(var node in context.Nodes)
         {
@@ -67,7 +69,12 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
             foreach(var target in ValueTargets.Of(node, interner))
             {
-                Check(context, target, abstractArguments);
+                Check(context, target, abstractArguments, armTypes);
+            }
+
+            foreach(var (value, to) in TupleRefinementSites.Converted(context, node))
+            {
+                CheckTuples(context, value, to, node is CastExpression ? ProgramAnalysisDiagnostics.AmbiguousCast : ProgramAnalysisDiagnostics.AmbiguousImplicitConversion);
             }
 
             foreach(var site in SlotBorrowArguments.Of(node))
@@ -85,7 +92,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Declared(type, interner))
             {
-                Check(context, target, abstractArguments);
+                Check(context, target, abstractArguments, armTypes);
             }
         }
 
@@ -93,7 +100,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Getters(block))
             {
-                Check(context, target, abstractArguments);
+                Check(context, target, abstractArguments, armTypes);
             }
         }
 
@@ -152,10 +159,18 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
+    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments, Lazy<IReadOnlyDictionary<Expression, IMistType>> armTypes)
     {
         var interner = context.Model.TypeInterner;
-        var descriptor = Assignability.Judge(target, interner);
+        var descriptor = Assignability.JudgeSlot(target, interner);
+        var isCarried = new Lazy<bool>(() => target.Value is { } arm && armTypes.Value.TryGetValue(arm, out var common)
+            && CommonArmType.Carries(arm, common, target.To, interner));
+
+        if(descriptor == ProgramAnalysisDiagnostics.NoImplicitConversion && !target.RequiresIdentity
+            && ConversionClassifier.WidensRefinement(target.From, target.To, interner) && isCarried.Value)
+        {
+            descriptor = null;
+        }
 
         if(descriptor is null && target.AbstractParameter is { } declared)
         {
@@ -172,6 +187,31 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
             context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
+        }
+
+        if(descriptor is null && !target.RequiresIdentity)
+        {
+            CheckTuples(context, target.Value ?? (target.At is { } read ? new ElementReadExpression(read, target.From) : null), target.To,
+                ProgramAnalysisDiagnostics.AmbiguousImplicitConversion, isCarried);
+        }
+    }
+
+    private static void CheckTuples(AnalysisContext context, Expression? value, IMistType target, MistDiagnostic ambiguity, Lazy<bool>? isCarried = null)
+    {
+        if(value is null)
+        {
+            return;
+        }
+
+        foreach(var (entering, slot, tuples) in TupleRefinementSites.Ambiguous(value, target, context.Model.TypeInterner))
+        {
+            if(TupleEntry.Entered(entering, slot) is null && isCarried?.Value == true)
+            {
+                continue;
+            }
+
+            context.Report(ambiguity, entering.Node, [value], DiagnosticSnapshot.Type(entering.Type), DiagnosticSnapshot.Type(slot),
+                new SequenceValue(SlotKind.Symbol, [.. tuples.Select(tuple => new SymbolValue(DiagnosticSnapshot.Type(tuple).Identity, $"'{TypeDisplay.Mist(tuple)}'"))]));
         }
     }
 

@@ -134,7 +134,12 @@ internal static partial class BodyEmitter
                 : null;
     }
 
-    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null, string? unnamed = null)
+    internal static List<string> BaseSlotValues(IMistType? closing, DiagnosticBag? diagnostics)
+    {
+        return SlotValues(closing, diagnostics, nominal: closing is not null && !UnionSpecialization.Opens(closing) ? SlotRoutes.Closing(closing) : null);
+    }
+
+    internal static List<string> SlotValues(IMistType? closing, DiagnosticBag? diagnostics, string? receiver = null, string? unnamed = null, ConstructedType? nominal = null)
     {
         var values = new List<string>();
 
@@ -161,8 +166,8 @@ internal static partial class BodyEmitter
         {
             var argument = WitnessArgument(constructed, parameter);
             values.Add(receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && ClosingWitnesses.IsWitnessed(carried)
-                ? $"{receiver}.{ClosingWitnesses.Name(carried)}"
-                : Witness(argument, diagnostics));
+                ? ClosingWitnesses.Passed($"{receiver}.{ClosingWitnesses.Name(carried)}", carried, parameter)
+                : Witness(argument, diagnostics, slot: parameter, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
         }
 
         return values;
@@ -259,11 +264,11 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
             hidden.Add(Witness(argument, diagnostics, captured => invocation.Captures.Contains(captured.Capture)
                 ? null
-                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture)));
+                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -324,9 +329,9 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
-            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture)));
+            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -387,7 +392,7 @@ internal static partial class BodyEmitter
         };
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        return closing is null || HoldsContestedSlots(owner, receiver) ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+        return closing is null || HoldsContestedSlots(owner, receiver) ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: NominalClosing(owner, receiver));
     }
 
     private static bool HoldsContestedSlots(MemberType owner, Expression? receiver)
@@ -514,6 +519,11 @@ internal static partial class BodyEmitter
         for(var i = 0; i < method.ParametersList.Count; i++)
         {
             var type = Unaliased(TypeNameEmitter.Closed(method.ParametersList[i].Type));
+
+            if(ClosingWitnesses.IsLent(slot) && SlotRoutes.Enclosed(type) is { } lent && ClosingWitnesses.Stored(lent).Contains(slot) && ReferenceEquals(SlotRoutes.Argument(type, slot), slot))
+            {
+                return (i, lent, slot);
+            }
 
             if(type is MemberType nested && SlotRoutes.ValueRouted(nested).FirstOrDefault(carried => ReferenceEquals(SlotRoutes.Argument(nested, carried), slot)) is { } own)
             {

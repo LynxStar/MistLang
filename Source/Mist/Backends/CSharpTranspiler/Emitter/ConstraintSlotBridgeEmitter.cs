@@ -124,12 +124,13 @@ internal static class ConstraintSlotBridgeEmitter
                 && SlotSignatures.Answers(slot, method, substitution, nearer.Substitution, interner: null));
     }
 
+    /// <summary>Whether a forwarder answers the slot, other than one <see cref="ReplacesDefault"/> writes only because the abstract has no copy.</summary>
     public static bool Forwards(ConcreteType type, Method slot, ConformanceAnalyzer.Filler answer, TypeSubstitution substitution, List<ConformanceAnalyzer.Filler> fillers)
     {
         return answer.Method is { } source
             && ((AsyncPromotion.IsPromoted(source) && !slot.Modifiers.IsAsync)
                 || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
-                || Diverges(slot, source, substitution, answer.Substitution)
+                || BridgesCopied(slot, source, substitution, answer.Substitution) || !SamePassing(slot, source)
                 || HiddenBelow(slot, source, substitution, fillers)
                 || MemberAccessibility.Confines(source, type)
                 || (slot.DeclaringType is AbstractType definition
@@ -143,10 +144,19 @@ internal static class ConstraintSlotBridgeEmitter
 
     public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
     {
+        return BridgesCopied(slot, source, substitution, inherited) || ReplacesDefault(slot, source, inherited);
+    }
+
+    private static bool BridgesCopied(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
         var renaming = SlotSignatures.Closing(slot, source, substitution);
         return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming)
-            || NeedsNominalBridge(slot, source, renaming, inherited)
-            || (slot.Body is not null && slot.DeclaringType is { } contract && !UnionSpecialization.Specializes(contract) && TakesOnlyViews(slot, source, inherited));
+            || NeedsNominalBridge(slot, source, renaming, inherited);
+    }
+
+    public static bool ReplacesDefault(Method slot, Method source, TypeSubstitution inherited)
+    {
+        return slot.Body is not null && slot.DeclaringType is { } contract && !UnionSpecialization.Specializes(contract) && TakesOnlyViews(slot, source, inherited);
     }
 
     private static bool TakesOnlyViews(Method slot, Method answer, TypeSubstitution inherited)

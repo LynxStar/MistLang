@@ -40,14 +40,14 @@ internal sealed partial class UnionSpecialization
     /// nominal closing there. A copy can close another generic so, and a finished plan is what knows its copies, so one that
     /// lacks a declaration is made again with it, and one the copies of a bound leave without an end again without them.
     /// </summary>
-    private bool AddRefused(ProgramModelClass model, HashSet<Method> refusedMethods, HashSet<MemberType> refusedTypes, AskedBounds asked)
+    private bool AddRefused(ProgramModelClass model, Requests requests)
     {
         if(!model.TypeInterner.ConstructedTypes.Any(TypeParameterOccurrences.BearsUnknown))
         {
             return false;
         }
 
-        var before = refusedMethods.Count + refusedTypes.Count;
+        var before = requests.Methods.Count + requests.Types.Count;
         List<TypeSubstitution> closings = [TypeSubstitution.Empty, .. ClosedWithUnknown()];
 
         foreach(var call in Calls(model, [.. methods.Keys]).Where(call => IsCopiable(call.Method)))
@@ -55,9 +55,9 @@ internal sealed partial class UnionSpecialization
             List<TypeParameter> parameters = [.. call.BlockArguments.Count > 0 ? call.Method.DeclaringBlock!.TypeParametersList : [], .. call.Method.TypeParametersList];
             foreach(var (argument, bound) in closings.SelectMany(closing => Refused(parameters, [.. call.BlockArguments, .. call.Arguments], closing)))
             {
-                _ = refusedMethods.Add(call.Method);
-                Require(argument, refusedTypes);
-                RequireBound(bound, refusedTypes, asked);
+                _ = requests.Methods.Add(call.Method);
+                Require(argument, requests.Types);
+                RequireBound(bound, requests);
             }
         }
 
@@ -65,13 +65,13 @@ internal sealed partial class UnionSpecialization
         {
             foreach(var (argument, bound) in closings.SelectMany(closing => Refused(named.Definition is MemberType definition ? definition.TypeParametersList : [], named.TypeArguments, closing)))
             {
-                Require(named, refusedTypes);
-                Require(argument, refusedTypes);
-                RequireBound(bound, refusedTypes, asked);
+                Require(named, requests.Types);
+                Require(argument, requests.Types);
+                RequireBound(bound, requests);
             }
         }
 
-        return refusedMethods.Count + refusedTypes.Count > before;
+        return requests.Methods.Count + requests.Types.Count > before;
     }
 
     private IEnumerable<TypeSubstitution> ClosedWithUnknown()
@@ -105,14 +105,14 @@ internal sealed partial class UnionSpecialization
         }
     }
 
-    private void RequireBound(IMistType bound, HashSet<MemberType> requested, AskedBounds asked)
+    private void RequireBound(IMistType bound, Requests requests)
     {
         foreach(var (_, definition, substitution) in AbstractInheritance.Reached([bound], interner: null))
         {
             _ = bounds.Add(definition);
-            if(!types.ContainsKey(definition) && RespelledAnswers.HoldsView(definition, substitution) && asked.Add(definition))
+            if(!types.ContainsKey(definition) && RespelledAnswers.HoldsView(definition, substitution))
             {
-                _ = requested.Add(definition);
+                requests.AddBound(definition);
             }
         }
     }
@@ -144,20 +144,35 @@ internal sealed partial class UnionSpecialization
                 && !TypeParameterOccurrences.BearsUnknown(pair.Second) && DynamicOperands.Respells(substitution.Apply(pair.Second, interner: null)));
     }
 
-    private sealed class AskedBounds
+    /// <summary>What a plan is made with beyond the closings the program names: a bound is taken back where its copies have no end.</summary>
+    private sealed class Requests
     {
         private readonly HashSet<MemberType> pending = [];
 
         private readonly HashSet<MemberType> settled = [];
 
-        public bool Add(MemberType bound)
+        public HashSet<MemberType> Types { get; private init; } = [];
+
+        public HashSet<Method> Methods { get; private init; } = [];
+
+        public Requests With(IEnumerable<MemberType> types)
         {
-            return !settled.Contains(bound) && pending.Add(bound);
+            var widened = new Requests { Types = [.. Types, .. types], Methods = [.. Methods] };
+            widened.settled.UnionWith(settled);
+            return widened;
         }
 
-        public bool Withdraw(HashSet<MemberType> requested)
+        public void AddBound(MemberType bound)
         {
-            requested.ExceptWith(pending);
+            if(!settled.Contains(bound) && Types.Add(bound))
+            {
+                _ = pending.Add(bound);
+            }
+        }
+
+        public bool Withdraw()
+        {
+            Types.ExceptWith(pending);
             settled.UnionWith(pending);
             var isAny = pending.Count > 0;
             pending.Clear();

@@ -9,13 +9,14 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class UnknownClosingCopyTests
+public sealed partial class UnknownClosingCopyTests
 {
     private readonly HandBuiltSlots slots = new();
     private readonly ClassType box;
@@ -256,10 +257,10 @@ public sealed class UnknownClosingCopyTests
     [InlineData("inherited", true)]
     [InlineData("qualified", false)]
     [InlineData("arity", false)]
-    [InlineData("mapped", false)]
-    [InlineData("weaker", false)]
-    [InlineData("tuple names", false)]
-    public void AnAbstractIsCopiedOnlyWhereTheMemberOfTheCopyAnswersItWithoutAForwarder(string answer, bool copied)
+    [InlineData("mapped", true)]
+    [InlineData("weaker", true)]
+    [InlineData("tuple names", true)]
+    public void AnAbstractIsCopiedOnlyWhereTheMemberOfTheCopyAnswersIt(string answer, bool copied)
     {
         var view = Named("view");
         var closing = slots.Closed(sight, view);
@@ -313,10 +314,10 @@ public sealed class UnknownClosingCopyTests
 
     [Theory]
     [InlineData(true, Accessibility.Public)]
-    [InlineData(false, Accessibility.Internal)]
+    [InlineData(true, Accessibility.Internal)]
     [InlineData(true, Accessibility.Internal, Accessibility.Public)]
     [InlineData(false)]
-    public void AGenericSlotAsksForACopyOfItsAbstractOnlyWhereACopyOfItsAnswerIsPublic(bool copied, params Accessibility[] calledWith)
+    public void AGenericSlotAsksForACopyOfItsAbstractOnlyWhereItIsCalled(bool copied, params Accessibility[] calledWith)
     {
         var built = slots.Refinements.Built;
         _ = built.Model.RegisterType(sight);
@@ -340,10 +341,10 @@ public sealed class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData(Accessibility.Protected, true, false)]
-    [InlineData(Accessibility.Protected, false, true)]
-    [InlineData(Accessibility.Public, true, true)]
-    public void AMemberConfinedByAProtectedTypeAsksForNoCopyOfTheAbstractItAnswers(Accessibility key, bool taken, bool copied)
+    [InlineData(Accessibility.Protected, true)]
+    [InlineData(Accessibility.Protected, false)]
+    [InlineData(Accessibility.Public, true)]
+    public void AMemberConfinedByAProtectedTypeAsksForACopyOfTheAbstractItAnswers(Accessibility key, bool taken)
     {
         var outer = HandBuiltModel.Class("Out");
         outer.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
@@ -359,7 +360,72 @@ public sealed class UnknownClosingCopyTests
         _ = slots.Closed(root, Named("view"));
 
         Assert.True(Copied(root));
+        Assert.True(Copied(sight));
+    }
+
+    [Theory]
+    [InlineData("element", "nothing", true)]
+    [InlineData("element", "growing closing", false)]
+    [InlineData("element", "tuple closing", false)]
+    [InlineData("known", "nothing", false)]
+    public void AForwardedResultHasItsAbstractCopiedOnlyWhereACopyCanStandIn(string returned, string beside, bool copied)
+    {
+        Forwarded(sight, returned);
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        switch(beside)
+        {
+            case "growing closing":
+                _ = slots.Closed(sight, slots.Closed(box, sight.TypeParametersList[0]));
+                break;
+            case "tuple closing":
+                _ = slots.Closed(sight, new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
+                break;
+            default:
+                break;
+        }
+
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        Assert.True(Copied(parent, diagnostics));
         Assert.Equal(copied, Copied(sight));
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallThroughAForwardedResultKeepsTheAbstractGenericOnlyWhereItCouldReachAnotherOverload(bool rivalled)
+    {
+        Forwarded(sight, "element");
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+        Method(box, "Id", slots.Int);
+        if(rivalled)
+        {
+            Method(box, "Id", slots.Int, text);
+        }
+
+        var read = Call(HandBuiltRefinements.Local(slots.Closed(sight, Named("view")), "s"), sight.MethodsList[0], Named("view"));
+        Runs(HandBuiltRefinements.Evaluate(Call(read, box.MethodsList[0], slots.Int)));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(!rivalled, Copied(sight));
+    }
+
+    [Fact]
+    public void AnAbstractThatCannotBeCopiedLeavesTheCopyOfAnother()
+    {
+        var other = new AbstractType("ISound<>", "Probe", new Scope(null), null, null) { Assembly = sight.Assembly };
+        other.TypeParametersList.Add(new TypeParameter("T", 0, other.Scope, other));
+        Forwarded(other, "element");
+        Forwarded(sight, "element");
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+        _ = slots.Closed(other, slots.Closed(box, other.TypeParametersList[0]));
+
+        Assert.False(Copied(other));
+        Assert.True(Copied(sight));
     }
 
     [Theory]
@@ -384,15 +450,18 @@ public sealed class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData("method", "nothing", false)]
-    [InlineData("parameter", "nothing", false)]
-    [InlineData("method", "forwarded slot", false)]
-    [InlineData("parameter", "forwarded slot", false)]
+    [InlineData("method", "nothing", true)]
+    [InlineData("parameter", "nothing", true)]
+    [InlineData("method", "no member", false)]
+    [InlineData("parameter", "no member", false)]
+    [InlineData("method", "tuple closing", false)]
+    [InlineData("method", "forwarded slot", true)]
+    [InlineData("parameter", "forwarded slot", true)]
     [InlineData("method", "growing closing", false)]
     [InlineData("parameter", "growing closing", false)]
     [InlineData("parameter", "required slot", true)]
     [InlineData("qualified", "nothing", true)]
-    public void ASlotWithADefaultBodyAsksForNoCopyOfItsAbstractUnlessAQualifiedMemberFillsIt(string slot, string beside, bool copied)
+    public void ASlotWithADefaultBodyHasItsAbstractCopiedWhereAMemberOfTheCopyAnswersIt(string slot, string beside, bool copied)
     {
         Answers(slot);
         var promised = sight.MethodsList[0];
@@ -403,6 +472,12 @@ public sealed class UnknownClosingCopyTests
 
         switch(beside)
         {
+            case "no member":
+                parent.MethodsList.Clear();
+                break;
+            case "tuple closing":
+                _ = slots.Closed(sight, new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
+                break;
             case "forwarded slot":
                 Method(sight, "Item", sight.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
                 Method(parent, "Item", parent.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["x", "y"]));
@@ -439,128 +514,116 @@ public sealed class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData("view", true, true)]
-    [InlineData("view", false, false)]
-    [InlineData("known", true, false)]
-    [InlineData("unknown", true, false)]
-    public void AMethodClosedWithAViewWhereItsParameterIsBoundedIsCopiedWithTheClassAndTheBoundOfTheView(string element, bool bounded, bool copied)
-    {
-        var built = slots.Refinements.Built;
-        Sighted("method", hasBody: true);
-        var via = Bounded(element == "unknown" ? slots.Int : slots.Closed(parent, Named(element)), Named(element), bounded);
-
-        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
-
-        Assert.Equal(copied, UnionSpecialization.Specializes(via));
-        Assert.Equal(copied, UnionSpecialization.Specializes(parent));
-        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
-    }
-
-    [Theory]
-    [InlineData("view", false, true)]
-    [InlineData("view", true, true)]
-    [InlineData("unknown", true, false)]
-    [InlineData("known", true, false)]
-    public void AClassDerivingFromAViewClosedBaseMeetsTheBoundOfACopiedMethod(string element, bool hasBody, bool copied)
-    {
-        Sighted("parameter", hasBody);
-        var derived = HandBuiltModel.Class("H", slots.Closed(parent, Named(element)));
-        _ = slots.Refinements.Built.Model.RegisterType(derived);
-        var via = Bounded(derived, Named(element));
-
-        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
-
-        Assert.Equal(copied, UnionSpecialization.Specializes(via));
-        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
-    }
-
-    [Theory]
-    [InlineData("parameter", true)]
-    [InlineData("method", false)]
-    public void ABoundWhoseCopiesHaveNoEndStaysOneInterfaceWhereEachDefaultItLosesHasACompanion(string slot, bool kept)
-    {
-        Sighted(slot, hasBody: true);
-        _ = slots.Closed(sight, slots.Closed(box, sight.TypeParametersList[0]));
-        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
-        _ = Bounded(slots.Closed(parent, Named("view")), Named("view"));
-        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
-
-        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics);
-
-        Assert.Equal(kept ? [] : [BackendDiagnostics.UnboundedSpecialization.Number], diagnostics.Admitted.Select(reported => reported.Number));
-        Assert.Equal(!kept, UnionSpecialization.Specializes(sight));
-        Assert.Equal(kept, ViewSlots.Has(sight.MethodsList[0]));
-    }
-
-    [Fact]
-    public void ACompanionTakesAnyObjectAndIsNamedOnlyWhereAViewIsHanded()
-    {
-        Sighted("parameter", hasBody: true);
-        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
-        var closed = slots.Closed(parent, Named("view"));
-        var (slot, promised, answer) = (sight.MethodsList[0], new CSharpWriter(), new CSharpWriter());
-        var any = false;
-
-        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
-        ViewSlots.EmitContract(slot, promised);
-        using(TypeEmitter.Specializing(closed))
-        {
-            ConstraintSlotBridgeEmitter.Emit(parent, answer, new DiagnosticBag(), ref any);
-        }
-
-        var name = ViewSlots.CallName(slot, slots.Closed(sight, Named("view")));
-        Assert.Equal($"int {name}(object? x) => Take((T)x!);", promised.ToString().Trim());
-        Assert.Contains($"int Probe.ISight<Probe.Box<object>>.{name}(object? x) => this.Take(x);", answer.ToString(), StringComparison.Ordinal);
-        Assert.Null(ViewSlots.CallName(slot, slots.Closed(sight, Named("known"))));
-        Assert.Null(ViewSlots.CallName(slot, closed));
-    }
-
-    [Theory]
-    [InlineData(false, "int Probe.ISight<Probe.Box<object>>.Item(Probe.Box<object> x, (int a, int b) z) => this.Item((object)x, z);")]
-    [InlineData(true, "int Probe.{0}.Item(dynamic x, (int a, int b) z) => this.Item((object)x, z);")]
-    public void AForwarderIsWrittenInTheClosingOfACopiedAbstract(bool copied, string expected)
-    {
-        Sighted("parameter", hasBody: !copied);
-        foreach(var (type, names) in new (MemberType, string[])[] { (sight, ["a", "b"]), (parent, ["x", "y"]) })
-        {
-            type.MethodsList.Add(new Method("Item", slots.Int, [new Parameter("x", type.TypeParametersList[0]), new Parameter("z", new NamedTupleType(new TupleType([slots.Int, slots.Int]), [.. names]))],
-                new MemberModifiers { Accessibility = Accessibility.Public })
-            { DeclaringType = type });
-        }
-
-        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
-        var (closed, writer, any) = (slots.Closed(parent, Named("view")), new CSharpWriter(), false);
-
-        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
-        using(TypeEmitter.Specializing(closed))
-        {
-            ConstraintSlotBridgeEmitter.Emit(parent, writer, new DiagnosticBag(), ref any);
-        }
-
-        var name = UnionSpecialization.InstancesOf(sight).Select(UnionSpecialization.Name).SingleOrDefault() ?? "";
-        Assert.Contains(expected.Replace("{0}", name, StringComparison.Ordinal), writer.ToString().Split('\n').Select(line => line.Trim()));
-    }
-
-    private void Sighted(string slot, bool hasBody)
+    [InlineData("member", true)]
+    [InlineData("default", false)]
+    public void ADefaultThatCreatesOverTheParameterKeepsTheAbstractGenericWhereAClassKeepsIt(string answeredBy, bool copied)
     {
         _ = slots.Refinements.Built.Model.RegisterType(sight);
+        var element = sight.TypeParametersList[0];
+        var creation = new NewExpression(HandBuiltModel.Node(), slots.Closed(box, element), [], null, [], null);
+        sight.MethodsList.Add(new Method("All", slots.Closed(box, element), [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = sight,
+            Body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(creation)),
+        });
+        Method(parent, "All", slots.Closed(box, parent.TypeParametersList[0]));
         parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
-        Answers(slot);
-        var promised = sight.MethodsList[0];
-        sight.MethodsList[0] = new Method(promised.Name, promised.ReturnType, promised.ParametersList, promised.Modifiers) { DeclaringType = sight, Body = hasBody ? HandBuiltModel.Block() : null };
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        var other = HandBuiltModel.Class("Other");
+        other.BaseAbstractTypes.Add(slots.Closed(sight, answeredBy == "default" ? Named("view") : slots.Int));
+        _ = slots.Refinements.Built.Model.RegisterType(other);
+        Runs();
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
     }
 
-    private Method Bounded(IMistType item, IMistType element, bool bounded = true)
+    [Theory]
+    [InlineData("sound", false)]
+    [InlineData("local", true)]
+    public void AnAnsweredDefaultKeepsTheAbstractGenericWhereItsResultBecomesAView(string target, bool copied)
     {
-        var host = HandBuiltModel.Class("Host");
-        var via = new Method("Via", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = host, DeclarationNode = HandBuiltModel.Node() };
-        var (held, closing) = (new TypeParameter("S", 0, host.Scope, null) { DeclaringMethod = via }, new TypeParameter("T", 1, host.Scope, null) { DeclaringMethod = via });
-        held.ConstraintsList.AddRange(bounded ? [new TypeConstraint(slots.Closed(sight, closing))] : []);
-        via.TypeParametersList.AddRange([held, closing]);
-        host.MethodsList.Add(via);
-        _ = slots.Refinements.Built.Model.RegisterType(host);
-        slots.Refinements.Built.Model.GenericCalls.Record(via, [item, element]);
-        return via;
+        var sound = new AbstractType("ISound<>", "Probe", new Scope(null), null, null) { Assembly = sight.Assembly };
+        sound.TypeParametersList.Add(new TypeParameter("T", 0, sound.Scope, sound));
+        box.BaseAbstractTypes.Add(slots.Closed(sound, box.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Model.RegisterType(sight);
+        var element = sight.TypeParametersList[0];
+        sight.MethodsList.Add(new Method("All", slots.Closed(box, element), [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = sight, Body = HandBuiltModel.Block() });
+        Method(parent, "All", slots.Closed(box, parent.TypeParametersList[0]));
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        var result = slots.Closed(box, Named("view"));
+        var read = Call(HandBuiltRefinements.Local(slots.Closed(sight, Named("view")), "s"), sight.MethodsList[0], result);
+        Runs(HandBuiltRefinements.Need(read, target == "sound" ? slots.Closed(sound, Named("view")) : result));
+
+        Assert.True(Copied(parent));
+        Assert.Equal(copied, Copied(sight));
+    }
+
+    [Theory]
+    [InlineData("element", true)]
+    [InlineData("element", false)]
+    [InlineData("tuple", true)]
+    [InlineData("array", true)]
+    [InlineData("function", true)]
+    [InlineData("known", true)]
+    [InlineData("known", false)]
+    public void AForwarderIsSpelledAsTheAbstractItImplementsDeclaresTheSlot(string returned, bool copied)
+    {
+        var element = sight.TypeParametersList[0];
+        Answers("method");
+        Method(sight, "Pick", returned switch
+        {
+            "tuple" => new TupleType([element, slots.Int]),
+            "array" => slots.Closed(slots.Array, element, slots.Literal(1)),
+            "function" => new FunctionType([element], element),
+            _ => element,
+        }, element);
+        if(copied)
+        {
+            parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+            _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+            _ = slots.Closed(parent, Named("view"));
+        }
+
+        var closing = slots.Closed(sight, Named(returned == "known" ? "known" : "view"));
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
+
+        var slot = sight.MethodsList[1];
+        var forwarder = MethodEmitter.Forwarder(slot, slot, "Pick", new DiagnosticBag(), TypeSubstitution.ForReceiver(closing)).Signature;
+        Assert.Equal(copied ? Declared(slot, closing) : returned == "known" ? "Box<int> Pick(Box<int> x)" : "Box<object> Pick(Box<object> x)", forwarder.Replace("Probe.", "", StringComparison.Ordinal));
+    }
+
+    private static InvocationExpression Call(Expression receiver, Method method, IMistType result)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, result, member: new MethodGroupResult([method])), [], result, method, []);
+    }
+
+    private void Runs(params Statement[] statements)
+    {
+        var caller = HandBuiltModel.Class("Caller");
+        caller.MethodsList.Add(new Method("Run", slots.Int, [], new MemberModifiers()) { DeclaringType = caller, Body = HandBuiltModel.Block(statements) });
+        _ = slots.Refinements.Built.Model.RegisterType(caller);
+        slots.Refinements.Built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit { SourcePath = "hand-built.mist", Types = { sight, parent, box, caller } });
+    }
+
+    private void Forwarded(AbstractType type, string returned)
+    {
+        var name = $"Read{type.Name}";
+        Method(type, name, returned == "known" ? slots.Int : type.TypeParametersList[0], type.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
+        Method(parent, name, returned == "known" ? slots.Int : parent.TypeParametersList[0], parent.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["x", "y"]));
+        parent.BaseAbstractTypes.Add(slots.Closed(type, parent.TypeParametersList[0]));
+    }
+
+    private static string Declared(Method slot, ConstructedType closing)
+    {
+        using var copy = TypeEmitter.Specializing(closing);
+        return MethodEmitter.EmitSignature(slot, new DiagnosticBag()).Replace("Probe.", "", StringComparison.Ordinal);
     }
 
     private static Method Taking(MemberType type)

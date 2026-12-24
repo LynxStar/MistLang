@@ -598,5 +598,7 @@ internal sealed record FactorySupply(IMistType Named, string Delegate, string Fa
 {
     public string? Owner { get; init; }
 
+    public string? Erased { get; init; }
+
     public string Key => Owner is null ? Delegate : $"{Delegate}, {Owner}";
 }

@@ -24,6 +24,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object. The
 /// constructor of a type derived from such a closing gives it one, so the base is the same only where CLR code may skip it.
 /// An absence is not held either where such a struct builds or defaults the closing, since its zero has no delegate to ask.
+/// Static storage that starts from the zero of a struct its type parameter names has none either.
 /// </summary>
 internal sealed class LengthClosings
 {
@@ -106,7 +107,7 @@ internal sealed class LengthClosings
         });
     }
 
-    public HashSet<TypeParameter> Unheld(IReadOnlyCollection<IMistType> zeroedByName, IEnumerable<ClrConstructed> constructedByClr)
+    public HashSet<TypeParameter> Unheld(IReadOnlyCollection<IMistType> zeroedByName, IEnumerable<ClrConstructed> constructedByClr, IReadOnlyCollection<IMistType>? statics = null)
     {
         zeroing.UnionWith(zeroedByName.SelectMany(SlotSensitivity.Parameters));
         var named = constructedByClr.ToList();
@@ -140,6 +141,14 @@ internal sealed class LengthClosings
             leave(closing);
         }
 
+        if(holdsAbsences)
+        {
+            var starting = new HashSet<TypeParameter>((statics ?? []).SelectMany(SlotSensitivity.Parameters), ReferenceEqualityComparer.Instance);
+            Reach(starting, (parameter, argument) => starting.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
+            _ = starting.SelectMany(Fills).ToList().Exists(type => StampRepresentation.Holds(type, held => builds(held)));
+            _ = (statics ?? []).ToList().Exists(type => StampRepresentation.Holds(type, held => TakesParameter(held) && builds(held)));
+        }
+
         foreach(var product in holdsAbsences ? BuiltThrough([.. building]) : [])
         {
             leave(product);
@@ -153,9 +162,31 @@ internal sealed class LengthClosings
             for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
             {
                 unheld.UnionWith(owner.TypeParametersList);
+            }
+
+            _ = builds(held);
+        }
+
+        bool builds(IMistType held)
+        {
+            for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
+            {
                 building.UnionWith(owner.TypeParametersList.Where(StoresDelegate));
             }
+
+            return false;
         }
+    }
+
+    private static bool TakesParameter(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is TypeParameter || Delegated(type).Any(TakesParameter);
+    }
+
+    private static IEnumerable<IMistType> Delegated(IMistType type)
+    {
+        return BodyEmitter.Unaliased(type) is ConstructedType { Definition: IHasTypeParameters generic } constructed
+            ? constructed.TypeArguments.Where((_, i) => i < generic.TypeParametersList.Count && StoresDelegate(generic.TypeParametersList[i])) : [];
     }
 
     private static IEnumerable<ConstructedType> Bases(IMistType type)
@@ -282,9 +313,7 @@ internal sealed class LengthClosings
                 TypeParameter parameter => Fills(parameter),
                 ITupleType tuple => tuple.ElementTypes,
                 UnionType union => OptionalUnion.InnerType(union) is { } inner ? [inner] : [],
-                ConstructedType { Definition: IHasTypeParameters generic } constructed => constructed.TypeArguments
-                    .Where((_, i) => i < generic.TypeParametersList.Count && StoresDelegate(generic.TypeParametersList[i])),
-                _ => [],
+                _ => Delegated(next),
             })
             {
                 pending.Push(BodyEmitter.Unaliased(passed));

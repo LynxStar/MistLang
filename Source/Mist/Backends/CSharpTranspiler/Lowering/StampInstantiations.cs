@@ -32,9 +32,9 @@ internal static class StampInstantiations
         return Instances(model, [.. elementTypes], open: null);
     }
 
-    public static IReadOnlyList<IMistType> Closings(ProgramModelClass model, IReadOnlyList<IMistType> types)
+    public static IReadOnlyList<IMistType> Closings(ProgramModelClass model, IReadOnlyList<IMistType> types, bool keepsLengths = false)
     {
-        return Instances(model, types, open: null, follows: _ => true);
+        return Instances(model, types, open: null, follows: _ => true, keepsLengths);
     }
 
     public static IReadOnlyList<IMistType> Candidates(ProgramModelClass model)
@@ -54,11 +54,11 @@ internal static class StampInstantiations
     }
 
     private static List<IMistType> Instances(ProgramModelClass model, IReadOnlyList<IMistType> allocated, Dictionary<TypeParameter, int>? open,
-        Func<IMistType, bool>? follows = null)
+        Func<IMistType, bool>? follows = null, bool keepsLengths = false)
     {
         var admits = DefaultClosings.Admission(model);
-        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.Supplies, admits);
-        var instances = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
+        var bindings = Bindings(model, allocated, open, follows ?? StampRepresentation.Supplies, admits, keepsLengths);
+        var instances = new Dictionary<string, (string Name, IMistType Type)>(StringComparer.Ordinal);
 
         var declared = open is null && follows is null
             ? DefaultClosings.Of(model, allocated, Edges(model).Select(edge => edge.Argument))
@@ -66,10 +66,11 @@ internal static class StampInstantiations
 
         foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings, open is not null, admits)).Concat(declared))
         {
-            _ = instances.TryAdd(TypeNameEmitter.Emit(instance) + Owners(instance, open), instance);
+            var name = TypeNameEmitter.Emit(instance) + Owners(instance, open);
+            _ = instances.TryAdd(keepsLengths ? $"{name}|{instance.FullyQualifiedName}" : name, (name, instance));
         }
 
-        return [.. instances.Values];
+        return [.. instances.Values.OrderBy(instance => instance.Name, StringComparer.Ordinal).Select(instance => instance.Type)];
     }
 
     private static string Owners(IMistType type, Dictionary<TypeParameter, int>? open)
@@ -89,7 +90,8 @@ internal static class StampInstantiations
     }
 
     private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(
-        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows, Func<IMistType, bool> admits)
+        ProgramModelClass model, IReadOnlyList<IMistType> elementTypes, Dictionary<TypeParameter, int>? open, Func<IMistType, bool> follows, Func<IMistType, bool> admits,
+        bool keepsLengths)
     {
         var edges = Edges(model).ToList();
         edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument)).Where(follows)));
@@ -122,7 +124,7 @@ internal static class StampInstantiations
                     }
 
                     grew |= bound.Count < Limit && bound.TryAdd(
-                        (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance)) + Owners(instance, open), instance);
+                        (parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance) + (keepsLengths ? $"|{instance.FullyQualifiedName}" : "")) + Owners(instance, open), instance);
                 }
             }
 

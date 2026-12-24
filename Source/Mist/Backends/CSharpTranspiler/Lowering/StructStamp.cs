@@ -119,7 +119,7 @@ internal static class StructStamp
 
     public static IReadOnlyList<FactorySupply> Refused(IMistType element)
     {
-        return [.. Refusing(element).SelectMany(ZeroedFactories.Refused)];
+        return [.. Refusing(element).SelectMany(held => ZeroedFactories.Refused(held))];
     }
 
     private static List<IMistType> Refusing(IMistType element, bool declaresZero = true)
@@ -131,7 +131,7 @@ internal static class StructStamp
         {
             _ = StampRepresentation.Holds(closed, held =>
             {
-                if(ZeroedFactories.Refused(held).Any())
+                if(ZeroedFactories.Refused(held, startsStatic: !declaresZero).Any())
                 {
                     holders.Add(held);
                 }
@@ -337,7 +337,7 @@ internal static class StructStamp
         var flattened = new StructFlattener(diagnostics).Flatten(definition);
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = BodyEmitter.SlotValues(type, diagnostics);
-        arguments.AddRange(use is Use.Held or Use.Zero ? HiddenFields(definition, type) : DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
+        arguments.AddRange(use is Use.Held or Use.Zero ? HiddenFields(definition, type, use) : DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
         arguments.AddRange(use is Use.Held or Use.Zero ? [] : ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
@@ -350,9 +350,9 @@ internal static class StructStamp
         return $"{TypeNameEmitter.Emit(type)}.{StructAncestorFactory.Name(flattened)}({string.Join(", ", arguments)})";
     }
 
-    private static IEnumerable<string> HiddenFields(StructType definition, IMistType type)
+    private static IEnumerable<string> HiddenFields(StructType definition, IMistType type, Use use)
     {
-        var refused = ZeroedFactories.Refused(type).ToDictionary(supply => supply.Field, StringComparer.Ordinal);
+        var refused = ZeroedFactories.Refused(type, startsStatic: use == Use.Zero).ToDictionary(supply => supply.Field, StringComparer.Ordinal);
         return DefaultWitnesses.Stored(definition).Select(DefaultConstraintWitness.Name)
             .Concat(ConstructorWitnesses.Names(ConstructorWitnesses.RequiredBy(type)))
             .Select(field => refused.TryGetValue(field, out var supply) ? HeldFactories.Of(supply) : "null!");

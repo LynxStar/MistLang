@@ -145,7 +145,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var constructedByClr = ClrConstruction.ByTypeValue(nodes).ToList();
         var zeroed = stackAllocated.Concat(LengthClosings.Enumerated(nodes)).ToList();
         var sized = Sized(sensitivity, closings, answers, zeroed, constructedByClr);
-        var placed = Sized(sensitivity, closings, answers, zeroed, constructedByClr, lengths => AbsentClosings.Split(model, lengths));
+        var placed = Sized(sensitivity, closings, answers, zeroed, constructedByClr, lengths => AbsentClosings.Split(model, lengths), StartedFromZero(model));
         var passed = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter)).SelectMany(fill => SlotSensitivity.NestedInRouted(fill.Argument)).ToList();
 
         if(sized.Count == 0 && placed.Count == 0)
@@ -311,7 +311,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
         IEnumerable<(Method Slot, Method Answer)> answers,
         IReadOnlyCollection<IMistType> zeroed,
         IEnumerable<ClrConstructed> constructedByClr,
-        Func<LengthClosings, HashSet<TypeParameter>>? absent = null)
+        Func<LengthClosings, HashSet<TypeParameter>>? absent = null,
+        IReadOnlyCollection<IMistType>? statics = null)
     {
         var every = closings.ToList();
         var fills = every.FindAll(fill => !SlotSensitivity.IsClrGeneric(fill.Definition));
@@ -335,7 +336,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
         if(found.Count > 0)
         {
-            found.ExceptWith(lengths.Unheld(zeroed, constructedByClr));
+            found.ExceptWith(lengths.Unheld(zeroed, constructedByClr, statics));
         }
 
         var changed = found.Count > 0;
@@ -421,6 +422,14 @@ internal sealed partial class ClosingWitnesses : IDisposable
         }
 
         return found;
+    }
+
+    private static List<IMistType> StartedFromZero(ProgramModelClass model)
+    {
+        var types = SourceTypes.Of(model).OfType<MemberType>().ToList();
+        return [.. types.OfType<ConcreteType>().SelectMany(type => type.FieldsList).Where(field => field is { Modifiers.IsStatic: true, Initializer: null }).Select(field => field.Type)
+            .Concat(types.SelectMany(type => type.PropertiesList).Where(property => property is { Modifiers.IsStatic: true, Initializer: null, HasBackingStorage: true }).Select(property => property.Type))
+            .Where(type => BodyEmitter.Unaliased(type) is not UnionType)];
     }
 
     internal static IEnumerable<TypeParameter> Declared(ProgramModelClass model)

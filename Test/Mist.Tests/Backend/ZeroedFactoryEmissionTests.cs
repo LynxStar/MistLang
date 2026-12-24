@@ -630,19 +630,72 @@ public sealed class ZeroedFactoryEmissionTests
         Assert.All(emitted, text => Assert.Contains("() => new Probe.Split<B>(__closing_Bǀheld)", text, StringComparison.Ordinal));
     }
 
-    private (ConcreteType Maker, ConcreteType Split, Func<IDisposable> Plain) Splitting()
+    [Fact]
+    public void ArraysOfAStructBuildingATypeAtTwoLengths_EachHoldTheFactoryOfTheirOwnLength()
+    {
+        var slots = new HandBuiltSlots();
+        var (three, five) = (slots.ArrayOf(slots.Literal(3)), slots.ArrayOf(slots.Literal(5)));
+        var (maker, split, plain) = Splitting(three, five);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = plain();
+
+        var (first, _) = EmitWithRuntime(Array(Construct(maker, Construct(split, three))));
+        var (second, _) = EmitWithRuntime(Array(Construct(maker, Construct(split, five))));
+
+        Assert.Contains("(MistHeldFactory.Of<System.Func<Probe.Split<int[]>>>(() => new Probe.Split<int[]>(MistClosing<int[]>.Plain.At([(int)(3)])))", first, StringComparison.Ordinal);
+        Assert.Contains("(MistHeldFactory.Of<System.Func<Probe.Split<int[]>>>(() => new Probe.Split<int[]>(MistClosing<int[]>.Plain.At([(int)(5)])))", second, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ZeroOfAStructDefaultingATypeAtTwoLengths_DefaultsTheFirstLengthTheProgramWrites()
+    {
+        var slots = new HandBuiltSlots();
+        var defaulting = Parameter(shapes.Type("Defaulting", isStruct: true), defaultConstrained: true);
+        var split = shapes.Type("Split", isStruct: true);
+        var s = Parameter(split, "S");
+        _ = Close(defaulting, Construct(split, slots.ArrayOf(slots.Literal(5))));
+        _ = Close(defaulting, Construct(split, slots.ArrayOf(slots.Literal(3))));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([s], sizedParameters: [s], plainParameters: [s]);
+
+        var (_, runtime) = EmitWithRuntime(new DefaultExpression(HandBuiltModel.Node(), defaulting));
+
+        Assert.Contains("(() => Probe.Split<int[]>.__CreateDefault(MistClosing<int[]>.Plain.At([(int)(5)])));", runtime, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticStorageOfAStructBuildingTheTypesOwnParameter_StartsFromTheZero()
+    {
+        var (maker, _, plain) = Splitting();
+        var cell = shapes.Type("Cell");
+        var c = Parameter(cell, "C");
+        c.ConstraintsList.Add(new ConstructorConstraint([]));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = plain();
+        _ = model.TypeInterner.GetOrCreateConstructedType(cell, [Construct(shapes.Types.OfType<ConcreteType>().Single(type => type.Name == "Split"), shapes.String)]);
+        using var zeroed = Entered();
+        using var emitting = FieldReceiver.Holding(cell, "Cell<C>", []);
+        using var native = ConstructorWitnesses.NativeScope();
+
+        Assert.DoesNotContain("MistHeldFactory", StructStamp.ForStaticStorage(Construct(maker, c), new DiagnosticBag()) ?? "", StringComparison.Ordinal);
+    }
+
+    private (ConcreteType Maker, ConcreteType Split, Func<IDisposable> Plain) Splitting(params IMistType[] closings)
     {
         var built = Maker();
         var split = shapes.Type("Split");
         _ = Parameter(split, "S");
-        _ = Close(built, Construct(split, shapes.String));
-        _ = Close(built, Construct(split, Optional(shapes.String)));
+        foreach(var closing in closings.Length == 0 ? [shapes.String, Optional(shapes.String)] : closings)
+        {
+            _ = Close(built, Construct(split, closing));
+        }
+
         return ((ConcreteType)built.DeclaringType!, split, plain);
 
         IDisposable plain()
         {
             var witnessed = shapes.Types.OfType<ConcreteType>().SelectMany(type => type.TypeParametersList).Where(parameter => parameter != built).ToList();
-            return ClosingWitnesses.Enter(witnessed, [built], witnessed, witnessed, [built], placedParameters: witnessed);
+            return ClosingWitnesses.Enter(witnessed, [built], witnessed, witnessed, [built], placedParameters: closings.Length == 0 ? witnessed : []);
         }
     }
 

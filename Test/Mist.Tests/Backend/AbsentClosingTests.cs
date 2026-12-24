@@ -103,6 +103,40 @@ public sealed class AbsentClosingTests
         Assert.Equal(zeroed ? [] : [t], ClosingWitnesses.Sized(sensitivity, fills, [], zeroed ? [Construct(maker, Construct(registry, shapes.String))] : [], [], _ => [t]));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypeAStructBuildsIsLeftWholeWhereStaticStorageOfATypeParameterStartsFromTheStructsZero(bool startsFromZero)
+    {
+        var maker = shapes.Type("Maker", isStruct: true);
+        Parameter(maker, "M").ConstraintsList.Add(new ConstructorConstraint([]));
+        var cell = shapes.Type("Cell");
+        var c = Parameter(cell, "C");
+        cell.FieldsList.Add(new Field("held", startsFromZero ? c : Optional(c), OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = cell });
+        _ = model.TypeInterner.GetOrCreateConstructedType(cell, [model.TypeInterner.GetOrCreateConstructedType(maker, [Close(shapes.String)])]);
+        Declare(Close(shapes.String), Close(Optional(shapes.String)));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter(model, new DiagnosticBag());
+
+        Assert.Equal(!startsFromZero, ClosingWitnesses.HoldsAbsences);
+    }
+
+    [Fact]
+    public void AStaticStructIsLeftToItsZeroOnlyWhereItBuildsTheTypeParameterItself()
+    {
+        var maker = shapes.Type("Maker", isStruct: true);
+        Parameter(maker, "M").ConstraintsList.Add(new ConstructorConstraint([]));
+        var cell = shapes.Type("Cell");
+        var c = Parameter(cell, "C");
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills =
+            [(registry, [shapes.String]), (registry, [Optional(shapes.String)]), (registry, [c]), (maker, [Construct(registry, c)]), (cell, [shapes.String])];
+        var sensitivity = SlotSensitivity.Discover([], [registry], fills, null);
+
+        Assert.Contains(t, ClosingWitnesses.Sized(sensitivity, fills, [], [], [], _ => [t], [Construct(maker, Construct(registry, c))]));
+        fills.AddRange([(maker, [c]), (cell, [Construct(registry, shapes.String)])]);
+        Assert.Empty(ClosingWitnesses.Sized(sensitivity, fills, [], [], [], _ => [t], [Construct(maker, c)]));
+    }
+
     [Fact]
     public void ATypeSplitOnlyByLengthsIsHandedNoAbsence()
     {

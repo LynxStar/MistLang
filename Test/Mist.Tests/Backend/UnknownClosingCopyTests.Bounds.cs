@@ -49,6 +49,53 @@ public sealed partial class UnknownClosingCopyTests
     }
 
     [Theory]
+    [InlineData("view", true)]
+    [InlineData("unknown", false)]
+    public void ABoundOverAConstructionOfTheParameterAsksForACopyOnlyWhereTheParameterHoldsAView(string element, bool copied)
+    {
+        Sighted("parameter", hasBody: false);
+        var conformer = HandBuiltModel.Class("H");
+        conformer.BaseAbstractTypes.Add(slots.Closed(sight, slots.Closed(box, Named(element))));
+        _ = slots.Refinements.Built.Model.RegisterType(conformer);
+        var via = Bounded(conformer, Named(element), constructed: true);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
+        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
+    }
+
+    [Theory]
+    [InlineData("view", "known", true)]
+    [InlineData("view", "unknown", false)]
+    [InlineData("tuple", "known", true)]
+    [InlineData("tuple", "unknown", false)]
+    [InlineData("array", "known", true)]
+    [InlineData("array", "unknown", false)]
+    public void AClassThatAlsoImplementsTheBoundAsCSharpSpellsItAsksForNoCopy(string shape, string also, bool copied)
+    {
+        Sighted("parameter", hasBody: false);
+        var conformer = HandBuiltModel.Class("H");
+        conformer.BaseAbstractTypes.AddRange([slots.Closed(sight, shaped(Named("view"))), slots.Closed(sight, shaped(also == "unknown" ? UnknownType.Instance : slots.Int))]);
+        _ = slots.Refinements.Built.Model.RegisterType(conformer);
+        var via = Bounded(conformer, shaped(Named("view")));
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
+
+        IMistType shaped(IMistType element)
+        {
+            return shape switch
+            {
+                "tuple" => new TupleType([element, slots.Int]),
+                "array" => slots.Closed(slots.Array, element, slots.Literal(1)),
+                _ => element,
+            };
+        }
+    }
+
+    [Theory]
     [InlineData("parameter", true)]
     [InlineData("method", false)]
     public void ABoundWhoseCopiesHaveNoEndStaysOneInterfaceWhereEachDefaultItLosesHasACompanion(string slot, bool kept)
@@ -130,12 +177,12 @@ public sealed partial class UnknownClosingCopyTests
         sight.MethodsList[0] = new Method(promised.Name, promised.ReturnType, promised.ParametersList, promised.Modifiers) { DeclaringType = sight, Body = hasBody ? HandBuiltModel.Block() : null };
     }
 
-    private Method Bounded(IMistType item, IMistType element, bool bounded = true)
+    private Method Bounded(IMistType item, IMistType element, bool bounded = true, bool constructed = false)
     {
         var host = HandBuiltModel.Class("Host");
         var via = new Method("Via", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = host, DeclarationNode = HandBuiltModel.Node() };
         var (held, closing) = (new TypeParameter("S", 0, host.Scope, null) { DeclaringMethod = via }, new TypeParameter("T", 1, host.Scope, null) { DeclaringMethod = via });
-        held.ConstraintsList.AddRange(bounded ? [new TypeConstraint(slots.Closed(sight, closing))] : []);
+        held.ConstraintsList.AddRange(bounded ? [new TypeConstraint(slots.Closed(sight, constructed ? slots.Closed(box, closing) : closing))] : []);
         via.TypeParametersList.AddRange([held, closing]);
         host.MethodsList.Add(via);
         _ = slots.Refinements.Built.Model.RegisterType(host);

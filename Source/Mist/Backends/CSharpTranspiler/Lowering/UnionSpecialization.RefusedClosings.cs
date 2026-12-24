@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -138,10 +139,36 @@ internal sealed partial class UnionSpecialization
 
     private static bool MeetsOnlyNominally(IMistType argument, IMistType bound, TypeSubstitution substitution)
     {
-        return SlotLift.Definition(BodyEmitter.Unaliased(argument)) is MemberType { Assembly.Kind: not MistAssemblyKind.Ambient }
-            && BodyEmitter.Unaliased(bound) is ConstructedType { Definition: MemberType definition } written
-            && definition.TypeParametersList.Zip(written.TypeArguments).Any(pair => !ClrSpelling.IsCovariant(definition, pair.First)
-                && !TypeParameterOccurrences.BearsUnknown(pair.Second) && DynamicOperands.Respells(substitution.Apply(pair.Second, interner: null)));
+        if(SlotLift.Definition(BodyEmitter.Unaliased(argument)) is not MemberType { Assembly.Kind: not MistAssemblyKind.Ambient }
+            || BodyEmitter.Unaliased(bound) is not ConstructedType { Definition: MemberType definition } written
+            || !definition.TypeParametersList.Zip(written.TypeArguments).Any(pair => !ClrSpelling.IsCovariant(definition, pair.First)
+                && TypeParameterReach.Carried(pair.Second).Any(parameter => DynamicOperands.Respells(substitution.Apply(parameter, interner: null)))))
+        {
+            return false;
+        }
+
+        List<TypeParameter> carried = [.. TypeParameterReach.Carried(written)];
+        var asked = TypeSubstitution.ForParameters(carried, [.. carried.Select(parameter => AsSpelled(substitution.Apply(parameter, interner: null)))]).Apply(written, interner: null);
+        return !Ascending(argument).Any(reached => ConversionRelation.IsIdentity(reached, asked));
+    }
+
+    /// <summary>The type with each part C# spells <c>dynamic</c> made <c>unknown</c>, as C# reads it in a type argument.</summary>
+    private static IMistType AsSpelled(IMistType type)
+    {
+        return DynamicOperands.Spells(type) ? UnknownType.Instance : BodyEmitter.Unaliased(type) switch
+        {
+            ITupleType tuple => new TupleType([.. tuple.ElementTypes.Select(AsSpelled)]),
+            ConstructedType array when Indexability.ArrayElement(array) is { } element => new ConstructedType(array.Definition, [AsSpelled(element), .. array.TypeArguments.Skip(1)]),
+            _ => type,
+        };
+    }
+
+    private static IEnumerable<IMistType> Ascending(IMistType type)
+    {
+        var chain = ConformanceAnalyzer.ReceiverChain(BodyEmitter.Unaliased(type)).ToList();
+        return chain.Select(each => each.Reached).Concat(AbstractInheritance.Reached(
+            [BodyEmitter.Unaliased(type), .. chain.SelectMany(each => SlotLift.Reached(each.Type).Select(listed => each.Substitution.Apply(listed, interner: null)))], interner: null)
+            .Select(each => each.Type));
     }
 
     /// <summary>What a plan is made with beyond the closings the program names: a bound is taken back where its copies have no end.</summary>

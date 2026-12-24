@@ -989,7 +989,10 @@ internal static partial class BodyEmitter
         // An implied receiver is handed on where the callee writes it, a method's name being no value to wrap.
         var marks = expression is MethodReferenceExpression ? [] : LifetimeLowering.MarksAfter(expression);
         LifetimeLowering.Open(marks, writer);
+        var element = LastingReads.ElementType(expression);
+        writer.Append(element is null ? "" : $"(new {element}[] {{ ");
         EmitUnmarked(expression, writer, diagnostics);
+        writer.Append(element is null ? "" : " })[0]");
         LifetimeLowering.Close(marks, writer);
         if(choice is { } selected)
         {

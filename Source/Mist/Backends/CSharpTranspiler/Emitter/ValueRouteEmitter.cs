@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -26,7 +27,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ValueRouteEmitter
 {
     public static bool EmitMembers(MemberType type, IReadOnlyList<InheritedSlot> inherited,
-        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics, VariadicUseRegistry? uses = null)
     {
         var written = false;
 
@@ -76,7 +77,7 @@ internal static class ValueRouteEmitter
 
         written |= EmitReencoding(type, writer, diagnostics);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
-        written |= AbstractDispatch.EmitDispatchers(type, explicitDispatchers, writer, diagnostics);
+        written |= AbstractDispatch.EmitDispatchers(type, explicitDispatchers, writer, diagnostics, uses);
 
         foreach(var closing in Answered(type))
         {

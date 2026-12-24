@@ -283,6 +283,43 @@ public sealed class QualifiedValueRouteEmissionTests
         return slots.Closed(sized, slots.Literal(value));
     }
 
+    [Theory]
+    [InlineData(false, "return this.Take_{0}<")]
+    [InlineData(true, "return this.Take\u01C0Restated\u01C0Probe_ISized_{0}<")]
+    public void AMethodWithATypePackIsDispatchedOncePerWidth(bool byDefault, string call)
+    {
+        var slot = Packed(sized, byDefault ? DeclarationFragments.Returning(HandBuiltModel.Literal(slots.Int, 1L)) : null);
+        var only = Implementing(1);
+        if(!byDefault)
+        {
+            _ = Packed(only, DeclarationFragments.Returning(HandBuiltModel.Literal(slots.Int, 2L)));
+        }
+
+        var uses = new VariadicUseRegistry();
+        _ = uses.Record(slot, [1]);
+        _ = uses.Record(slot, [2]);
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = Dispatchers(only, uses);
+
+        Assert.Equal(2, lines.Count(line => line.Contains(".Take", StringComparison.Ordinal) && line.StartsWith("int Probe.ISized.", StringComparison.Ordinal)));
+        foreach(var width in new[] { 1, 2 })
+        {
+            var at = lines.FindIndex(line => line.StartsWith($"int Probe.ISized.Take_{width}<", StringComparison.Ordinal));
+            Assert.StartsWith(string.Format(System.Globalization.CultureInfo.InvariantCulture, call, width), lines[at + 2], StringComparison.Ordinal);
+        }
+    }
+
+    private Method Packed(MemberType owner, Mist.ProgramModel.Model.Statements.Block? body)
+    {
+        var method = new Method("Take", slots.Int, [], Public) { DeclaringType = owner, Scope = owner.Scope, Body = body };
+        var pack = new TypeParameter("U", 0, owner.Scope, null) { PackKind = TypePackKind.Unbracketed };
+        method.TypeParametersList.Add(pack);
+        method.ParametersList.Add(new Parameter("u", pack));
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     private ClassType Implementing(params long[] values)
     {
         var type = HandBuiltModel.Class("Both");
@@ -320,10 +357,10 @@ public sealed class QualifiedValueRouteEmissionTests
             [new MethodMapping(Plain(owner, source), sized.MethodsList[0], At(value))], [], HandBuiltModel.Node()));
     }
 
-    private static List<string> Dispatchers(ConcreteType type)
+    private static List<string> Dispatchers(ConcreteType type, VariadicUseRegistry? uses = null)
     {
         var writer = new CSharpWriter();
-        _ = AbstractDispatch.EmitDispatchers(type, [], writer, new DiagnosticBag());
+        _ = AbstractDispatch.EmitDispatchers(type, [], writer, new DiagnosticBag(), uses);
         return [.. writer.ToString().Split('\n').Select(line => line.Trim())];
     }
 

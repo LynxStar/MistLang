@@ -153,7 +153,7 @@ internal static partial class TypeEmitter
             }
 
             var explicitDispatchers = new HashSet<(Method Slot, string Signature)>();
-            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics);
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics, uses);
 
             if(concrete is not null)
             {

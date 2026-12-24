@@ -33,10 +33,10 @@ internal static class RefStructDefaults
 
     public static Use? Boxed(IMistType receiver, IMistType closing, Method slot)
     {
-        return Boxed(receiver, closing, slot, []);
+        return Boxed(receiver, closing, slot, new HashSet<object>(ReferenceEqualityComparer.Instance));
     }
 
-    private static Use? Boxed(IMistType receiver, IMistType closing, Method slot, HashSet<Method> visited)
+    private static Use? Boxed(IMistType receiver, IMistType closing, Method slot, HashSet<object> visited)
     {
         if(slot.Body is not { } body || !visited.Add(slot))
         {
@@ -44,18 +44,41 @@ internal static class RefStructDefaults
         }
 
         var nodes = BodyWalker.DescendantsAndSelf(body).ToList();
-        var confined = nodes.Select(Confined).OfType<ThisExpression>().ToHashSet(ReferenceEqualityComparer.Instance);
+        var named = RefStructMembers.Named(nodes);
+        var captured = nodes.Where(node => node is LambdaExpression or LocalFunctionStatement).SelectMany(Captured).ToHashSet(ReferenceEqualityComparer.Instance);
+        var chosen = nodes.OfType<SwitchExpression>().Where(isSelf).SelectMany(choice => choice.Arms).Select(arm => arm.Result);
+        var confined = nodes.Select(Confined).OfType<Expression>().Where(isSelf).Concat(chosen).Except(captured, ReferenceEqualityComparer.Instance).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        var boxed = nodes.Where(node => Extended(node) is ThisExpression && !RunsOwn(receiver, closing, node, visited)).Select(Extended).OfType<ThisExpression>().FirstOrDefault()
-            ?? nodes.OfType<ThisExpression>().FirstOrDefault(self => !confined.Contains(self));
+        var boxed = nodes.Where(node => isSelf(Extended(node)) && !RunsOwn(receiver, closing, node, visited)).Select(Extended).FirstOrDefault()
+            ?? nodes.OfType<Expression>().FirstOrDefault(self => isSelf(self) && !confined.Contains(self));
+
+        if(boxed is null && nodes.OfType<FunctionReferenceExpression>().FirstOrDefault(group => (group.Receiver is null || isSelf(group.Receiver)) && RefStructPositions.HoldsReceiver(group)) is { } held)
+        {
+            return new Use(held, held.Type);
+        }
 
         return boxed is not null ? new Use(boxed, closing)
-            : nodes.OfType<InvocationExpression>().Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null);
+            : nodes.OfType<InvocationExpression>().Where(call => Operands.ReceiverOf(call) is var on && (on is null || isSelf(on)))
+                .Select(call => Called(receiver, closing, call, visited)).FirstOrDefault(found => found is not null)
+                ?? RefStructMembers.Answering(receiver, nodes, visited);
+
+        bool isSelf(object? value)
+        {
+            return RefStructMembers.Self(value, named) is not null;
+        }
     }
 
-    private static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<Method> visited)
+    private static IEnumerable<LocalReferenceExpression> Captured(object function)
     {
-        if(Operands.ReceiverOf(call) is not (null or ThisExpression) || QualifiedAnswers.SlotOwner(call.Method) is not { } owner)
+        var nodes = BodyWalker.DescendantsAndSelf(function).ToList();
+        var bound = RefStructMembers.Bound(nodes).Select(match => match.Local).ToHashSet();
+
+        return nodes.OfType<LocalReferenceExpression>().Where(name => !bound.Contains(name.Local));
+    }
+
+    internal static Use? Called(IMistType receiver, IMistType closing, InvocationExpression call, HashSet<object> visited)
+    {
+        if(QualifiedAnswers.SlotOwner(call.Method) is not { } owner)
         {
             return null;
         }
@@ -82,7 +105,7 @@ internal static class RefStructDefaults
     /// Whether a call bound to an extension runs a member the ref struct has. An extension with the shape of the object's
     /// <c>GetHashCode</c> or <c>Equals</c> is called on the instance, where a member of any accessibility comes first.
     /// </summary>
-    private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<Method> visited)
+    private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<object> visited)
     {
         if(node is not InvocationExpression { Method: { Modifiers.IsStatic: false } extension } call
             || (extension.Name, extension.ParametersList.Count) is not (("GetHashCode", 0) or ("Equals", 1)))
@@ -138,7 +161,7 @@ internal static class RefStructDefaults
             MethodGroupExpression group => group.Receiver,
             FunctionReferenceExpression reference => reference.Receiver,
             IndexExpression index => index.Receiver,
-            AssignmentExpression assignment => assignment.Target,
+            AssignmentExpression { Target: ThisExpression self } => self,
             CloneExpression clone => clone.Source,
             ForEachStatement loop => loop.Collection,
             ExpressionStatement statement => statement.Expression,
@@ -154,5 +177,5 @@ internal static class RefStructDefaults
         return BodyWalker.DescendantsAndSelf(pattern).Any(node => node is TypeTestPattern);
     }
 
-    internal sealed record Use(ThisExpression Self, IMistType Abstract);
+    internal sealed record Use(Expression Self, IMistType Target);
 }

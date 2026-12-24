@@ -21,6 +21,7 @@ public sealed class InheritedCarrierEmissionTests
     [Theory]
     [InlineData(Accessibility.Public, Accessibility.Public)]
     [InlineData(Accessibility.Internal, Accessibility.Public)]
+    [InlineData(Accessibility.Internal, Accessibility.Protected)]
     public void ACarrierOfAProtectedDotNetTypeIsDeclaredOnceAndTakesTheTypeFromEachClassThatNamesIt(Accessibility outer, Accessibility nested)
     {
         var (native, part) = DeclareNative();

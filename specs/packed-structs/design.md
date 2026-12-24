@@ -24,11 +24,12 @@ packed(ushort) { ... } ──builder──▶ PackedGroup ──▶ PackedLayout
 
 ### The group
 
-`StructType` gains `PackedGroups`, a list of `PackedGroup`:
+`ConcreteType` gains `PackedGroups`, a list of `PackedGroup`. It is on the type that structs and classes
+share, so that a group written in a class is modelled too and Stage 5 can refuse it there:
 
 | Member | Meaning |
 |---|---|
-| `Storage` | a private `Field` of the storage type, in the struct's field list, which no name in source reaches |
+| `Storage` | a private `Field` of the storage type, in the struct's field list, which no name in source reaches. It is named `__packed0_DeviceState`: the group's position and the struct's name |
 | `Entries` | in the order written: a packed field with its written width, or a count of reserved bits |
 
 Because the storage is an ordinary field, everything that asks what a struct stores already has the right
@@ -69,8 +70,9 @@ predicate admits.
 ### A struct that is only its group
 
 `PackedGroups.OnlyGroup(type)` answers the group of a Group_Only_Struct and null for every other type: one
-group, no other instance field, no stored property, no base struct. The binder asks it for `==` and for the
-casts; the emitter asks it for the same two.
+group, no other instance field, no stored property, no base struct, not a `ref struct`. Two decisions rest on
+it and nothing else does: `CompareAsNumbers(left, right)` and `Conversion(operand, target)`. The binder, Stage 5
+and the emitter all ask those two, so they cannot disagree about which struct is one number.
 
 ## Grammar
 
@@ -95,16 +97,22 @@ that parses today parses differently. The pretty printer learns the form.
 | `(ushort)h` | a built-in explicit conversion from a Group_Only_Struct to its storage type |
 | `(Header)n` | a built-in explicit conversion whose type is `Header?`, as the cast to an enum is |
 
-Nothing else binds differently.
+Nothing else binds differently. A cast operator or an `==` that the struct declares is found first, as it is
+for every type, so a struct keeps the last word about its own conversions.
 
 ## Stage 5
 
 One new rule, `PackedGroupAnalyzer`, reports what the layout refuses and what the declaration may not hold.
 Each decision is a function over the group that a Tier 1 test calls directly.
 
-`StorageLocations` gains one row, so that a reference to a packed field is refused with wording of its own.
+`StorageLocations` gains two rows, one for each way a member is named, so that a reference to a packed field
+is refused with wording of its own.
 
-`CastAnalyzer` admits the two conversions.
+`CastAnalyzer` admits the two conversions. A number that the storage type would not take is refused there
+with a diagnostic of its own, `MIST0743`, which names the storage type.
+
+A `readonly struct` that inherits a group is refused at the struct, as one that declares a group is refused at
+the group. Building showed the need: without it the mistake reached the C# compiler.
 
 Stampability needs no change: the group's storage is a field of a whole number type.
 
@@ -122,10 +130,21 @@ A group is its storage field. A packed field is a C# property over it:
 | `packed(ushort) { ... }` | `private ushort` field |
 | `public bool Ready;` at bit 1 | `public bool Ready { readonly get => ((storage >> 1) & 1) != 0; set => storage = (storage & ~mask) \| (bits << 1); }` |
 | a whole number field | the bits, sign-extended when the type is signed |
-| an enum field | the member with that number |
-| `a == b` | compares the two storage fields |
-| `(ushort)h` | the storage, with the defaults put back (below) |
-| `(Header)n` | a generated check of every field's bits and of the reserved bits, then the storage |
+| an enum field | the member with that number, through the conversion the enum already has from its number |
+| `a == b` | C# `==` and `!=` on the struct, which compare the two storage fields; not emitted where the struct declares its own |
+| `(ushort)h` | a hidden method of the struct: the storage, with the defaults put back (below) |
+| `(Header)n` | a hidden static method: a check of the reserved bits and of every field whose width holds a pattern that is no value, then the storage |
+
+The check of a field is written over its bits, never over its value, so one form serves every kind:
+`((bits >> 5) & 0x7) is not (<= 0x4)` for a 3-bit enum of five members. `PackedField.Patterns` gives the runs
+of bits that are values, and a Tier 1 test holds the emitted check to `PackedLayout.Admits` for every number
+of a 16-bit group.
+
+**Places that took an automatic property for storage.** A packed field has automatic accessors and no storage
+of its own, so five places in the backend learn the difference, each by one condition:
+`PropertyEmitter` (hands the property to `PackedEmitter`), `StructAncestorFactory.HoldsState`,
+`UnsafeReach.IsAuto`, `CloneCopyEmitter.AutoProperties` and `ConstructionLowering.TracksPropertyStorage`.
+In the frontend `TypeMemberLookup` hides the storage field from names in source.
 
 **Clear storage is the default.** A field whose default is not 0 is stored as the difference from its
 default: its bits exclusive-or the default's bits. Clear storage then means "every field at its default", so
@@ -136,7 +155,16 @@ number and never shows this.
 
 This is why a packed field's initializer must be a constant (Requirement 5.2).
 
-**Measured sizes** go here once the first version runs: a million of a group alone, and beside an `int`.
+**Measured sizes.** Bytes allocated for an array of a million, measured with the first version:
+
+| Element | Bytes |
+|---|---|
+| a struct that is one `packed(ushort)` group of two `bool`s, a 3-bit range and a 2-bit enum | 2,000,024 |
+| the same group beside an `int` | 8,000,024 |
+| the same four fields unpacked, beside nothing | 12,000,024 |
+
+Beside an `int` the group's two bytes are padded to four. These are the C# backend's numbers and no
+requirement promises them.
 
 ## Alternatives Considered
 
@@ -185,20 +213,27 @@ Made when the owner accepts the design, not before.
 Numbers from `MIST0730`; no other branch uses that block. A task that adds one also adds its row to the
 book's diagnostics reference, which is generated.
 
-| Error | Stage | Example text |
-|---|---|---|
-| not a group | frontend | `'pack(...) { ... }' is not a member. A group of fields that share storage is written 'packed(type) { ... }'.` |
-| not `reserved` | frontend | `'gap 3;' is not a packed field. Bits that no field takes are written 'reserved 3;'.` |
-| group outside a struct | Stage 5 | `A packed group belongs in a struct, and 'Holder' is a class.` |
-| storage is not a whole number | Stage 5 | `'double' cannot hold a packed group. Its storage is one of byte, sbyte, ushort, short, uint, int, ulong or long.` |
-| a modifier a packed field cannot take | Stage 5 | `Packed field 'Count' cannot be static: a packed group is part of each value.` |
-| no fixed width | Stage 5 | `Packed field 'Name' has type 'string', which has no fixed number of bits. A packed field is a bool, a whole number, a whole number with a range, or an enum of whole numbers.` |
-| width not written | Stage 5 | `Packed field 'State' has type 'Mode', which needs 2 bits today and may grow. Write its width: 'Mode State : 2;'.` |
-| width too small | Stage 5 | `Packed field 'State' is written as 2 bits and its type 'Mode' needs 3.` |
-| does not fit | Stage 5 | `This packed group needs 17 bits and 'ushort' has 16. 'Length' would take bits 9 to 16.` |
-| no default | Stage 5 | `Packed field 'Row' has no default: its type 'Slot' does not admit 0. Give it an initializer, such as 'Slot Row : 4 = 1;'.` |
-| initializer is not a constant | Stage 5 | `The initializer of packed field 'Level' must be a literal or an enum member.` |
-| a reference to a packed field | Stage 5 | today's `MIST0209`, saying `packed field 'Enabled', which shares its storage with the other fields of its group` |
+| Number | Error | Stage | Example text |
+|---|---|---|---|
+| `MIST0730` | not a group | frontend | `'pack(...) { ... }' is not a member. A group of fields that share storage is written 'packed(type) { ... }', and a constructor names each of its parameters.` |
+| `MIST0731` | not `reserved` | frontend | `'gap 3;' is not a packed field. Bits that no field takes are written 'reserved 3;'.` |
+| `MIST0732` | group outside a struct | Stage 5 | `A packed group belongs in a struct, and 'Holder' is a class.` |
+| `MIST0733` | group in a `readonly struct`, declared or inherited | Stage 5 | `A packed group cannot be in readonly struct 'Fixed'. A packed field is written by storing its whole group, and a readonly struct stores nothing after it is made.` At the group, or at the struct that inherits it |
+| `MIST0734` | storage is not a whole number | Stage 5 | `'double' cannot hold a packed group. Its storage is one of byte, sbyte, ushort, short, uint, int, ulong or long.` |
+| `MIST0735` | a modifier a packed field cannot take | Stage 5 | `Packed field 'Last' cannot be 'static'. A packed field takes 'public', 'private', 'protected' or 'internal' and no other modifier.` |
+| `MIST0736` | no fixed width | Stage 5 | `Packed field 'Name' has type 'string', which has no fixed number of bits. A packed field is a bool, a whole number, a whole number with a range, or an enum of whole numbers declared in Mist.` |
+| `MIST0737` | width not written | Stage 5 | `Packed field 'State' has type 'Mode', which needs 2 bits today and may grow. Write its width: 'Mode State : 2;'.` |
+| `MIST0738` | width too small | Stage 5 | `Packed field 'Count' is written as 4 bits and its type 'int' needs 32.` |
+| `MIST0739` | width or `reserved` count outside 1 to 64 | Stage 5 | `The number of bits of packed field 'Flag' must be a whole number from 1 to 64.` |
+| `MIST0740` | does not fit | Stage 5 | `This packed group needs 9 bits and 'byte' has 8. 'Last' would take bits 8 to 8.` |
+| `MIST0741` | no default | Stage 5 | `Packed field 'Which' has no default: its type 'Bare' marks no member 'default'. Give it an initializer, such as 'Bare Which : 1 = Bare.One;'.` |
+| `MIST0742` | initializer is not a constant | Stage 5 | `The initializer of packed field 'Computed' must be a literal, a negated literal or an enum member.` |
+| `MIST0743` | a number the storage type would not take | Stage 5 | `Cannot cast 'int' to 'Header'. 'Header' is one packed group, so a cast to it takes a number of its storage type 'ushort', and 'int' does not convert to 'ushort' implicitly. Cast the number to 'ushort' first.` |
+| `MIST0209` | a reference to a packed field | Stage 5 | today's diagnostic, saying `packed field 'Enabled', which shares its storage with the other fields of its group` |
+
+The two frontend errors are the only ones that need the words as written. Every other rule is judged in
+Stage 5 over the model: a group in a class, a modifier and a storage type are recorded by the builder and
+refused there, so each is a decision a Tier 1 test calls.
 
 ## Testing Strategy
 
@@ -207,13 +242,16 @@ book's diagnostics reference, which is generated.
 | `PackedLayout`: offsets, needed widths at every boundary, signed ranges, enums, 64 bits, each refusal | 1 | `ProgramAnalysis/Packed/` tests over hand-built types |
 | the default's number, with and without an initializer | 1 | the same |
 | which numbers are values: each kind, reserved bits, the highest bit | 1 | the same |
-| `OnlyGroup`: one group, two groups, an extra field, a stored property, a base | 1 | over hand-built structs |
+| `OnlyGroup`: one group, two groups, an extra field, a stored property, a base, a `ref struct`, a class | 1 | over hand-built structs |
 | `==` and the casts admitted and refused | 1 | `OperatorAdmissibility` and the cast decision, over hand-built types |
 | the reference refusal's wording | 1 | `StorageLocations` over a hand-built access |
-| the declaration rules: class, modifiers, misspelled words | 2 | the builder over a parsed member, with a stub provider |
+| the declaration rules: a class, a `readonly struct`, modifiers | 1 | the analyzer's decision over a hand-built group |
+| each refusal reported once, at its place, with its text | 2 | the analyzer run over a hand-built declaration |
+| the misspelled words; what the builder makes of a parsed group | 2 | the builder over a parsed member, with a stub provider |
 | the grammar: the form parses, prints and parses again; `packed` and `reserved` stay names | 2 | parser tests |
 | slot arithmetic: read, write, neighbours kept, at the lowest, highest and boundary values of every width from 1 to 64 and at every offset | 1 | `PackedSlot`, by property test; the compiler uses the same functions to compute a group's default bits |
 | the emitted text of an accessor and of each conversion, for each kind of field | 1 | the emitter's function of a slot, compared with expected C# text |
+| what the emitted check refuses is what the layout refuses, for every number of a 16-bit group | 1 | the same |
 | the whole feature, running | 6 | the one `AllFeaturesV2` baseline, through the `PackedStructs` sample |
 
 "Changing one field leaves its neighbours" is proven twice. The masks and shifts are one function of a slot,

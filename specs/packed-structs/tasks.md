@@ -89,12 +89,16 @@ files; an existing file gets the smallest hook that reaches it.
     `Emitter/PackedEmitter.cs`, `Descriptors/ProgramAnalysisDiagnostics.Packed.cs`.
   - _Requirements: 6_
 
-- [ ] 6. The sample
-  - [ ] 6.1 `samples/PackedStructs`: programs 1, 2 and 3; every field of one group at its lowest and highest
-        value with its neighbours printed; defaults in `new T()`, an array, a nested field and generic code.
-  - [ ] 6.2 Reference it from `AllFeaturesV2`, call its `RunDemo()`, check its lines by hand, add them to the
+- [x] 6. The sample
+  - [x] 6.1 `samples/PackedStructs`: programs 1, 2 and 3; every field of one group at its lowest and highest
+        value with its neighbours and the group's number printed; defaults in `new T()`, an array, a nested
+        field, a class field, generic code and a list.
+  - [x] 6.2 Reference it from `AllFeaturesV2`, call its `RunDemo()`, check its lines by hand, add them to the
         baseline, and record the provenance in `samples/AGENTS.md`.
-  - [ ] 6.3 The measured sizes into `design.md`; the mistakes of program 6 tried by hand.
+  - [x] 6.3 The measured sizes into `design.md`; the mistakes of program 6 tried by hand, the two tasks
+        included.
+  - [x] 6.4 The spec brought in line with what building showed: the diagnostics as numbered and worded, a
+        `readonly struct` that inherits a group, the number a cast takes, and the limits found by trying.
   - Files: `samples/PackedStructs/mist.toml` and `Program.mist` (new), `samples/AllFeaturesV2/mist.toml`,
     `samples/AllFeaturesV2/Program.mist`, `samples/__baselines__/AllFeaturesV2.out`, `samples/AGENTS.md`.
   - Tier 6 is the existing `AllFeaturesV2` test; no test is added.

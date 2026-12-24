@@ -234,8 +234,8 @@ Measured at `77e27b340` with the compiler built from that commit.
 - **Needed_Width**: the fewest bits that hold every value of a Packed_Field's type.
 - **Reserved_Bits**: bits of the storage that no Packed_Field takes, written `reserved N;` or left over above
   the last field.
-- **Group_Only_Struct**: a struct that has no base struct and whose only instance storage is one
-  Packed_Group.
+- **Group_Only_Struct**: a struct that has no base struct, is not a `ref struct`, and whose only instance
+  storage is one Packed_Group. Static members, methods and computed properties do not count as storage.
 - **Number** of a Group_Only_Struct value: the whole number whose bits are the Packed_Fields at their
   positions and 0 elsewhere.
 - **Compiler**: the Mist compiler, from source text to emitted code.
@@ -280,7 +280,8 @@ public struct Sample
 8. A Packed_Field SHALL take an accessibility modifier and no other. IF it is written `static`, `readonly`
    or with an ownership word, THEN THE Compiler SHALL report an error at the field.
 9. IF a Packed_Group is written in a `readonly struct`, THEN THE Compiler SHALL report an error at the group.
-   See "Not Covered".
+   IF a `readonly struct` inherits one from a base struct, THEN THE Compiler SHALL report the same error at
+   the struct. See "Not Covered".
 10. A Packed_Field's name SHALL follow the rules of every member name: two members of one name are refused
     as they are today.
 
@@ -320,12 +321,14 @@ packed(uint)
 3. A Packed_Field of `bool` or of a whole number type SHALL take its Needed_Width when no width is written.
 4. A Packed_Field of a refinement or of an enum SHALL write its width. IF it does not, THEN THE Compiler
    SHALL report an error at the field that gives the Needed_Width and the corrected declaration.
-5. A written width SHALL be a whole number from 1 to 64. IF it is less than the Needed_Width, THEN THE
-   Compiler SHALL report an error at the field that gives both numbers. A width never narrows a type:
+5. A written width SHALL be a whole number from 1 to 64. IF it is not, THEN THE Compiler SHALL report an
+   error at the field. IF it is less than the Needed_Width, THEN THE Compiler SHALL report an error at the
+   field that gives both numbers. A width never narrows a type:
    `int Count : 4;` is refused, and a range such as `int >= 0 and < 16` is the way to say it.
 6. A written width greater than the Needed_Width SHALL be accepted. The field holds the values of its type
    and no others.
-7. `reserved N;` SHALL take N bits, where N is a whole number from 1 to 64.
+7. `reserved N;` SHALL take N bits, where N is a whole number from 1 to 64. IF it is not, THEN THE Compiler
+   SHALL report an error at the entry.
 8. WHEN the type of a Packed_Field later needs more bits than its written width, as when an enum gains
    members, THE Compiler SHALL report the error of criterion 5. No field moves.
 
@@ -358,11 +361,14 @@ d.Enabled = !d.Enabled;
 
 string text = d switch
 {
-    { Enabled: true, State: Mode.Active } => "running",
+    { Enabled: true, Level: 7 } => "urgent",
     { Enabled: true } => "on",
     _ => "off"
 };
 ```
+
+An enum member inside such a pattern, `{ State: Mode.Active }`, is refused today for every field, packed or
+not (`MIST0011`). That limit is the pattern's and is not changed here.
 
 #### Acceptance Criteria
 
@@ -440,15 +446,20 @@ if(read is Header h)
 2. `(T)value`, where `value` is a Group_Only_Struct whose Storage_Type is `T`, SHALL give its Number.
 3. `(S)number`, where `S` is a Group_Only_Struct and `number` could be assigned to a variable of its
    Storage_Type, SHALL have the type `S?`. It SHALL be present exactly when every Packed_Field's bits are a
-   value of that field's type and every Reserved_Bit is 0.
+   value of that field's type and every Reserved_Bit is 0. IF `number` is a whole number that could not be
+   assigned to the Storage_Type, as an `int` variable cast to a struct over `ushort`, THEN THE Compiler SHALL
+   report an error at the cast that names the Storage_Type.
 4. For every value `x` of a Group_Only_Struct `S` with Storage_Type `T`, `(S)(T)x` SHALL be present and equal
    to `x`.
 5. WHERE the Storage_Type is signed, the Number SHALL have the same bits. A field on the highest bit makes
    the Number negative.
 6. Neither conversion SHALL be implicit.
 7. A struct that is not a Group_Only_Struct SHALL have none of these, and SHALL be refused as it is today:
-   `MIST0200` for `==`, and the existing error for the cast.
+   `MIST0200` for `==`, and the existing error for the cast, `MIST0149`. A `ref struct` is among them: it
+   cannot be optional (`MIST0248`), so its cast back would have no type.
 8. THE Compiler SHALL produce no way for a program to fail when it runs in Requirements 4 to 6.
+9. Two optionals SHALL compare as they do today, which is not at all: `Header? == Header?` is `MIST0200`,
+   as `int? == int?` is.
 
 ### Requirement 7: Mistakes
 
@@ -467,7 +478,7 @@ error for a Mist feature.
    | A field type with no fixed width | refused, Requirement 2.2 |
    | A reference to a packed field | refused, Requirement 4.5 |
    | An enum that gains a member | refused at the field when it no longer fits; otherwise nothing moves, Requirement 2.8 |
-   | Two tasks that write neighbouring fields | allowed; see "For the owner", choice 7 |
+   | Two tasks that write neighbouring fields | allowed; see "For the owner", choice 7. Tried by hand: over 20,000 rounds every ordinary write landed and some packed writes were lost |
 
 3. An enum's members keep whatever numbers the enum gives them. A member inserted in the middle of an enum
    that writes no values renumbers the members after it, in a packed field as anywhere else an enum is

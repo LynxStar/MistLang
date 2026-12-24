@@ -1559,7 +1559,7 @@ internal static partial class BodyEmitter
                 writer.Append(selected);
                 break;
 
-            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics):
+            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics) || EmitConfinedStore(assignment, writer, diagnostics):
                 break;
 
             case AssignmentExpression assignment:

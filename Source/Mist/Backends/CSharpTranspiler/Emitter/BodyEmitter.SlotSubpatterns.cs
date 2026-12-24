@@ -46,7 +46,12 @@ internal static partial class BodyEmitter
     private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
     {
         return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern)
-            || ReadThrough(property, subpattern) is not null;
+            || ReadThrough(property, subpattern) is not null || ReadsRelay(property, subpattern);
+    }
+
+    private static bool ReadsRelay(PropertyPattern property, PropertySubpattern subpattern)
+    {
+        return subpattern.Member is PropertyResult && ConfinedDefaultRelays.IsProperty(BaseMembers.PatternName(property, subpattern));
     }
 
     private static IMistType? ReadThrough(PropertyPattern property, PropertySubpattern subpattern)
@@ -246,7 +251,7 @@ internal static partial class BodyEmitter
         {
             var subpattern = property.Subpatterns[next];
             var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || UnsafeReach.Refuses(property, subpattern)
-                || ReadThrough(property, subpattern) is not null;
+                || ReadThrough(property, subpattern) is not null || ReadsRelay(property, subpattern);
             if(keyed && !PatternCalls.TestsOrBinds(subpattern.Pattern))
             {
                 continue;
@@ -372,7 +377,7 @@ internal static partial class BodyEmitter
 
     private static string? UnsharedRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
     {
-        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern) && ReadThrough(property, subpattern) is null)
+        if(InstanceSlotReads.Through(property, subpattern) is null && !UnsafeReach.Refuses(property, subpattern) && ReadThrough(property, subpattern) is null && !ReadsRelay(property, subpattern))
         {
             return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }

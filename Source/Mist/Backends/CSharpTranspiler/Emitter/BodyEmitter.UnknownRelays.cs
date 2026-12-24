@@ -8,6 +8,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -133,6 +134,21 @@ internal static partial class BodyEmitter
         writer.Append($"(({UnknownPlaceRelays.Spelled(relay, assignment.Target.Type)})(object)");
         EmitBaseReceiver(root, writer, diagnostics);
         writer.Append(").Store(");
+        EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
+        writer.Append(")");
+        return true;
+    }
+
+    private static bool EmitConfinedStore(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(assignment is not { IsCoalescing: false, Target: MemberAccessExpression { Member: PropertyResult { Property: var stored } } target }
+            || QualifiedCall.Name(QualifiedCall.Receiver(target.Receiver), stored) is not { } name || !ConfinedDefaultRelays.IsProperty(name)
+            || ConfinedDefaultRelays.Storing(Render(target, diagnostics), ContainsAwait(assignment.Value)) is not { } store)
+        {
+            return false;
+        }
+
+        writer.Append($"{store}(");
         EmitEntering(assignment.Value, assignment.Target.Type, writer, diagnostics);
         writer.Append(")");
         return true;

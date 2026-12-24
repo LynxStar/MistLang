@@ -140,6 +140,39 @@ public sealed class UnknownInferenceRelayTests
     }
 
     [Theory]
+    [InlineData("class", true)]
+    [InlineData("struct", true)]
+    [InlineData("view", true)]
+    [InlineData("view", false)]
+    public void ARelayedDefaultRenamesItsOwnParameterWhereTheInheritingTypeHasOneOfThatName(string receiver, bool isInferred)
+    {
+        var use = Default(shape.Contract);
+        use.TypeParametersList[0].DeclaringMethod = use;
+        use.ParametersList.Add(new Parameter("mine", shape.Contract.TypeParametersList[0]));
+        ConcreteType hammer = receiver == "struct" ? shape.Fragment.Struct("Hammer") : shape.Fragment.Class("Hammer");
+        var held = DeclarationFragments.Parameter(hammer, hammer.Scope, "T");
+        var closing = new ConstructedType(shape.Contract, [held]);
+        hammer.BaseAbstractTypes.Add(closing);
+        var isView = receiver == "view";
+        IMistType closed = isView ? UnknownType.Instance : shape.Integer;
+        IMistType given = isInferred ? UnknownType.Instance : shape.Integer;
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), Local("holder", new ConstructedType(hammer, [closed])), use.Name, shape.Integer, [given]);
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(), callee, [Local("view", new ConstructedType(box, [given])), Local("held", given), Local("own", closed)], shape.Integer, use, parameterTypes: null);
+        using var relays = UnknownLocationRelays.Enter([call]);
+
+        var own = IdentifierSpelling.Generated("T", "own");
+        var taken = TypeNameEmitter.Emit(new ConstructedType(box, [held])).Replace("<T>", $"<{own}>", StringComparison.Ordinal);
+        var target = isView ? $"(({TypeNameEmitter.Emit(closing)})this)" : "this";
+        var (item, entered) = isInferred ? ("object", $"({own})item") : (own, "item");
+        var (mine, forwarded) = isView ? ("object", "(T)mine") : ("T", "mine");
+
+        Assert.Equal(
+            $"public {TypeNameEmitter.Emit(shape.Integer)} {UnknownLocationRelays.Of(call)?.Name}<{own}>({taken} view, {item} item, {mine} mine) => {target}.Use<{own}>(view, {entered}, {forwarded});",
+            Emit(hammer));
+    }
+
+    [Theory]
     [InlineData("optional")]
     [InlineData("abstract")]
     [InlineData("bare")]

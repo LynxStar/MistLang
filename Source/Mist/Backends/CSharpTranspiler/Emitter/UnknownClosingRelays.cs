@@ -141,6 +141,7 @@ internal static class UnknownClosingRelays
         var target = closing is null ? "this" : $"(({TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)})this)";
         var restated = lent.Count > 0 && closing is ConstructedType { TypeArguments: var written }
             && written.Any(argument => TypeNameEmitter.Emit(argument) != TypeNameEmitter.EmitNominal(argument));
+        using var writing = closing is null ? null : DependentCarrierNames.WritingInto(type);
         using var closed = stated is not null && closing is not null ? Closed(type, closing)
             : closing is ConstructedType constructed ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(constructed)) : null;
 
@@ -165,6 +166,7 @@ internal static class UnknownClosingRelays
     {
         var method = relay.Method;
         var target = method.DeclaringType is AbstractType ? Default(relay) : $"{(method.Modifiers.IsStatic ? "" : "this.")}{OverloadNames.Spelled(method)}";
+        using var writing = relay.Closing is null ? null : DependentCarrierNames.WritingInto(relay.Owner);
         using var closed = relay.Closing is null ? null : Closed(relay.Owner, relay.Closing);
         EmitRelay(method, relay.Name, target, relay.Lent, relay.Returned, writer, diagnostics, stated);
     }

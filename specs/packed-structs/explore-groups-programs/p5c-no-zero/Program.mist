@@ -1,0 +1,30 @@
+using Standard;
+
+namespace P5c;
+
+public type Slot = int >= 1 and <= 4;
+
+public struct Seat
+{
+    packed(byte)
+    {
+        public bool Taken;
+        public Slot Row;
+    }
+}
+
+public struct OrdinarySeat
+{
+    public bool Taken;
+    public Slot Row;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var s = new Seat();
+        var o = new OrdinarySeat();
+        Console.WriteLine($"{s.Taken} {o.Taken}");
+    }
+}

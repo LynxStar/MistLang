@@ -1,0 +1,31 @@
+using Standard;
+
+namespace P5b;
+
+public enum Mode { Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct WithEnum
+{
+    public bool Enabled;
+    public Mode State;
+}
+
+public struct WithRange
+{
+    public bool Enabled;
+    public Priority Level;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = new WithEnum();
+        var b = new WithEnum[3];
+        var c = new WithRange();
+        var d = new WithRange[3];
+        Console.WriteLine($"{b.Length} {d.Length} {a.Enabled} {c.Enabled}");
+    }
+}

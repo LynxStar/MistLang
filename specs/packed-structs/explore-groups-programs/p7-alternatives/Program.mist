@@ -1,0 +1,83 @@
+using Standard;
+
+namespace P7;
+
+public enum Mode { Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct Two
+{
+    packed(byte) Flags
+    {
+        public bool Enabled;
+        public bool Ready;
+        private bool spare;
+        public bool Locked;
+    }
+
+    public int ErrorCount;
+
+    packed(ushort) Levels
+    {
+        public Priority Level : 3;
+        public Mode State : 2;
+        public byte Channel at 8;
+    }
+
+    public static bool operator ==(Two a, Two b)
+    {
+        return a.Flags == b.Flags && a.Levels == b.Levels && a.ErrorCount == b.ErrorCount;
+    }
+
+    public static bool operator !=(Two a, Two b)
+    {
+        return !(a == b);
+    }
+
+    public static explicit operator ushort(Two t)
+    {
+        return t.Levels;
+    }
+}
+
+public class Program
+{
+    private static int packed(int packed)
+    {
+        return packed + 1;
+    }
+
+    public static void Main(string[] args)
+    {
+        var t = new Two();
+        t.Locked = true;
+        t.Channel = 255;
+        t.Level = 7;
+        Console.WriteLine($"two groups: flags {t.Flags}, levels {t.Levels}, errors {t.ErrorCount}");
+        t.State = Mode.Paused;
+        t.Level = 0;
+        t.Channel = 0;
+        Console.WriteLine($"neighbours kept: flags {t.Flags}, levels {t.Levels}, state {t.State}");
+        t.State = Mode.Idle;
+        t.Level = 7;
+        t.Channel = 255;
+        Console.WriteLine($"neighbours kept: levels {t.Levels}, level {t.Level}, state {t.State}, channel {t.Channel}");
+
+        var u = new Two { Locked = true, Level = 7, Channel = 255 };
+        Console.WriteLine($"a written operator: {t == u}");
+        u.ErrorCount = 1;
+        Console.WriteLine($"a written operator: {t == u}");
+        ushort raw = (ushort)t;
+        Console.WriteLine($"a written cast: {raw}");
+
+        Two? back = Two.FromLevels(raw);
+        if (back is Two b)
+        {
+            Console.WriteLine($"one group read back, the rest default: flags {b.Flags}, level {b.Level}, errors {b.ErrorCount}");
+        }
+
+        var packed = 4;
+        Console.WriteLine($"packed is still a name: {Program.packed(packed)}");
+    }
+}

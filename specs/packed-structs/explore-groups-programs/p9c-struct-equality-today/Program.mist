@@ -1,0 +1,19 @@
+using Standard;
+
+namespace P9c;
+
+public struct Pair
+{
+    public int Left;
+    public int Right;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var a = new Pair();
+        var b = new Pair();
+        Console.WriteLine($"{a == b}");
+    }
+}

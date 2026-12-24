@@ -1,0 +1,40 @@
+using Standard;
+
+namespace P7c;
+
+public type Signed = int >= -4 and < 4;
+
+public struct Inner
+{
+    packed(byte)
+    {
+        public bool On;
+    }
+}
+
+public struct Outer
+{
+    packed(ushort)
+    {
+        public bool Started = true;
+        public Signed Offset;
+        public Inner Nested;
+    }
+}
+
+public class Holder
+{
+    packed(byte)
+    {
+        public bool Open;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var o = new Outer();
+        Console.WriteLine($"{o.Started}");
+    }
+}

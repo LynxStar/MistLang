@@ -1,0 +1,73 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace P4;
+
+// Written by hand here. In the design the importer writes it from the .NET enum: one bool per
+// member with one bit, at that bit; members with several bits become static presets.
+public struct Attributes
+{
+    packed(int) Bits
+    {
+        public bool ReadOnly;
+        public bool Hidden;
+        public bool SystemFile;
+        public bool Directory at 4;
+        public bool Archive;
+    }
+}
+
+[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method])]
+public class MarkAttribute : Attribute
+{
+}
+
+[Mark]
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var path = Path.GetTempFileName();
+
+        Console.WriteLine("the array form of specs/flags-enums:");
+        File.SetAttributes(path, [FileAttributes.ReadOnly]);
+        FileAttributes found = File.GetAttributes(path);
+        Console.WriteLine($"  read-only: {found[FileAttributes.ReadOnly]}");
+        found[FileAttributes.ReadOnly] = false;
+        File.SetAttributes(path, found);
+        FileAttributes after = File.GetAttributes(path);
+        Console.WriteLine($"  read-only after clearing: {after[FileAttributes.ReadOnly]}");
+
+        Console.WriteLine("a packed group over the same number:");
+        File.SetAttributes(path, [FileAttributes.ReadOnly]);
+        int number = File.GetAttributes(path);
+        Attributes? read = Attributes.FromBits(number);
+        if (read is Attributes a)
+        {
+            Console.WriteLine($"  read-only: {a.ReadOnly}");
+            a.ReadOnly = false;
+            FileAttributes back = (FileAttributes)a.Bits ?? [];
+            File.SetAttributes(path, back);
+            FileAttributes again = File.GetAttributes(path);
+            Console.WriteLine($"  read-only after clearing: {again[FileAttributes.ReadOnly]}");
+        }
+
+        Console.WriteLine("a bit .NET has no name for:");
+        FileAttributes strange = (FileAttributes)1073741825 ?? [];
+        int strangeNumber = strange;
+        Attributes? carried = Attributes.FromBits(strangeNumber);
+        if (carried is Attributes c)
+        {
+            Console.WriteLine($"  read-only: {c.ReadOnly}, number {c.Bits}");
+            c.ReadOnly = false;
+            c.Hidden = true;
+            var options = new EnumerationOptions();
+            options.AttributesToSkip = (FileAttributes)c.Bits ?? [];
+            int kept = options.AttributesToSkip;
+            Console.WriteLine($"  through .NET and back: {kept}, the unnamed bit is still on: {kept == 1073741826}");
+        }
+
+        File.Delete(path);
+    }
+}

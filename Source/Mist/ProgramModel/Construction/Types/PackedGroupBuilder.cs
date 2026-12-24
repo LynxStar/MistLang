@@ -33,7 +33,7 @@ internal static class PackedGroupBuilder
         var scope = new MemberScope(typeDef.Scope);
         var storageType = scopeResolver.ResolveWithFailure(node.Storage, scope);
         var index = typeDef.PackedGroups.Count;
-        var storage = new Field($"__packed{index}", storageType.Type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private })
+        var storage = new Field($"__packed{typeDef.Name}{index}", storageType.Type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private })
         {
             TypeIsFailed = storageType.IsFailed,
             DeclaringType = typeDef,

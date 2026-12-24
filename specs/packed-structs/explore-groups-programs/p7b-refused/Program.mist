@@ -1,0 +1,35 @@
+using Standard;
+
+namespace P7b;
+
+public type Priority = int >= 0 and < 8;
+
+public struct DeviceState
+{
+    packed(ushort) Word
+    {
+        public bool Enabled;
+        public Priority Level : 3;
+        public bool Late at 2;
+    }
+
+    reserved(ushort)
+    {
+        public bool Other;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var d = new DeviceState();
+        d.Level = 9;
+        d.Word = 3;
+        int count = 12;
+        d.Level = count;
+        readonly DeviceState fixed = new DeviceState();
+        fixed.Enabled = true;
+        Console.WriteLine($"{d.Level}");
+    }
+}

@@ -1,0 +1,100 @@
+using Standard;
+using System;
+using System.Collections.Generic;
+
+namespace P5;
+
+public enum Mode { Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct DeviceState
+{
+    packed(ushort)
+    {
+        public bool Enabled;
+        public bool Ready;
+        public Priority Level;
+        public Mode State;
+    }
+
+    public int ErrorCount;
+}
+
+public struct Compact
+{
+    packed(ushort)
+    {
+        public bool Enabled;
+        public bool Ready;
+        public Priority Level;
+        public Mode State;
+    }
+}
+
+public struct Spread
+{
+    public bool Enabled;
+    public bool Ready;
+    public int Level;
+    public int State;
+}
+
+public class Box<T>
+{
+    public T Held;
+
+    public Box(T held)
+    {
+        Held = held;
+    }
+}
+
+public class Program
+{
+    private static T Pick<T>(T first, T second, bool wantFirst)
+    {
+        if (wantFirst)
+        {
+            return first;
+        }
+
+        return second;
+    }
+
+    public static void Main(string[] args)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var compact = new Compact[1000000];
+        var afterCompact = GC.GetAllocatedBytesForCurrentThread();
+        var mixed = new DeviceState[1000000];
+        var afterMixed = GC.GetAllocatedBytesForCurrentThread();
+        var spread = new Spread[1000000];
+        var afterSpread = GC.GetAllocatedBytesForCurrentThread();
+        Console.WriteLine($"a million of the group alone: {afterCompact - before} bytes");
+        Console.WriteLine($"a million of the group beside an int: {afterMixed - afterCompact} bytes");
+        Console.WriteLine($"a million with ordinary fields: {afterSpread - afterMixed} bytes");
+
+        compact[999999].Level = 7;
+        compact[999999].State = Mode.Paused;
+        mixed[5].Ready = true;
+        mixed[5].ErrorCount = 9;
+        Console.WriteLine($"last: {compact[999999].Level} {compact[999999].State} {compact[999998].Level} {compact[999998].State}");
+        Console.WriteLine($"mixed: {mixed[5].Ready} {mixed[5].ErrorCount} {mixed[4].Ready} {spread[0].Level}");
+
+        var three = new DeviceState[3];
+        Console.WriteLine($"new T[3]: {three.Length} {three[2].Enabled} {three[2].Level} {three[2].State} {three[2].ErrorCount}");
+
+        var last = Pick<Compact>(compact[0], compact[999999], false);
+        Console.WriteLine($"generic method: {last.Level} {last.State}");
+
+        var box = new Box<DeviceState>(mixed[5]);
+        box.Held.Level = 4;
+        Console.WriteLine($"generic class: {box.Held.Ready} {box.Held.Level} {box.Held.ErrorCount}");
+
+        var list = new List<DeviceState>();
+        list.Add(mixed[5]);
+        list.Add(new DeviceState { Enabled = true, State = Mode.Active });
+        Console.WriteLine($"generic container: {list.Count} {list[0].Ready} {list[1].Enabled} {list[1].State}");
+    }
+}

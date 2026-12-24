@@ -1,0 +1,12 @@
+using Standard;
+
+namespace P9d;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int bits = 6;
+        Console.WriteLine($"{bits & 2}");
+    }
+}

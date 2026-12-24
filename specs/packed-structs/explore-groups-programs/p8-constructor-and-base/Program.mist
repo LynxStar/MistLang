@@ -1,0 +1,55 @@
+using Standard;
+
+namespace P8;
+
+public type Priority = int >= 0 and < 8;
+
+public struct Base
+{
+    packed(byte)
+    {
+        public bool Enabled;
+        public Priority Level;
+    }
+
+    public int Count;
+
+    public Base(Priority level)
+    {
+        Level = level;
+        Count = 1;
+    }
+}
+
+public struct Plain
+{
+    packed(byte)
+    {
+        public bool Enabled;
+        public Priority Level;
+    }
+
+    public int Count;
+}
+
+public struct Derived : Plain
+{
+    packed(byte) More
+    {
+        public bool Extra;
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var b = new Base(6);
+        Console.WriteLine($"constructor: {b.Enabled} {b.Level} {b.Count}");
+        var d = new Derived();
+        d.Enabled = true;
+        d.Level = 3;
+        d.Extra = true;
+        Console.WriteLine($"derived: {d.Enabled} {d.Level} {d.Extra} {d.More} {d.Count}");
+    }
+}

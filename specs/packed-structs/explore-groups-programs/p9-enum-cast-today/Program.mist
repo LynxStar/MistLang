@@ -1,0 +1,16 @@
+using Standard;
+
+namespace P9;
+
+public enum Mode { Idle, Active, Paused }
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        byte raw = Mode.Paused;
+        Mode? back = (Mode)raw;
+        Mode? bad = (Mode)7;
+        Console.WriteLine($"{raw} {back} {bad}");
+    }
+}

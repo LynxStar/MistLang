@@ -114,7 +114,8 @@ internal static partial class BodyEmitter
                     && SameLocationType(argument.Type, closedTarget ?? parameter!.Type)
                     ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics)
                     : late is not null && relay?.Lends(parameter!) == true ? RenderReadonlyLocation(argument, closedTarget ?? parameter!.Type, diagnostics) : null;
-                var cast = target is not null && relay?.Exact.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
+                var cast = target is not null && relay?.Exact.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target)
+                    : relay?.Stated is not null && SlotBases.Erases(target) ? TypeNameEmitter.Dynamic : null;
                 writer.Append(cast is null ? "" : $"(({cast})(");
                 EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference, dispatched && cast is null);
                 writer.Append(cast is null ? "" : "))");

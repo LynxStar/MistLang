@@ -23,7 +23,12 @@ internal static partial class TypeNameEmitter
     public static string EmitNamed(IMistType type)
     {
         var spelled = Emit(type);
-        return spelled == Dynamic && Unaliased(Closed(type)) is ConstructedType constructed ? EmitConstructed(constructed, named: true) : spelled;
+        return Unaliased(Closed(type)) is ConstructedType constructed && (spelled == Dynamic || Erased(constructed)) ? EmitConstructed(constructed, named: true) : spelled;
+    }
+
+    private static bool Erased(ConstructedType constructed)
+    {
+        return SlotBases.Answered(constructed) is { Definition: MemberType definition } && SlotBases.Erases(definition);
     }
 
     private static string EmitConstructed(ConstructedType constructed, bool named = false)
@@ -55,7 +60,7 @@ internal static partial class TypeNameEmitter
             return task;
         }
 
-        if(SlotBases.Answered(constructed) is { } based)
+        if(!(named && Erased(constructed)) && SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }

@@ -38,6 +38,9 @@ internal sealed partial class SlotBases : IDisposable
     [ThreadStatic]
     private static SlotBases? current;
 
+    [ThreadStatic]
+    private static HashSet<MemberType>? withheld;
+
     private readonly HashSet<MemberType> based;
     private readonly HashSet<MemberType> answering;
     private readonly IReadOnlyDictionary<MemberType, IReadOnlyList<Aggregate>> aggregates;
@@ -360,8 +363,10 @@ internal sealed partial class SlotBases : IDisposable
         return Unwrapped(type) is ConstructedType { Definition: MemberType definition } closing
             && Eligible(definition)
             && closing.TypeArguments.Count == definition.TypeParametersList.Count
-            && closing.TypeArguments.Where((_, ordinal) => definition.TypeParametersList[ordinal].IsDependent).Any(IsUnknown)
-            && !closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Any(HoldsUnknown)
+            && (Erases(definition)
+                ? closing.TypeArguments.All(argument => argument is UnknownType)
+                : closing.TypeArguments.Where((_, ordinal) => definition.TypeParametersList[ordinal].IsDependent).Any(IsUnknown)
+                    && !closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Any(HoldsUnknown))
                 ? closing
                 : null;
     }
@@ -374,9 +379,39 @@ internal sealed partial class SlotBases : IDisposable
             && !LengthErasure.IsLengthIndexed(new ConstructedType(definition, definition.TypeParametersList))
             && SlotLift.Lifted(definition).Count == 0
             && SlotLift.Synthesized(definition).Count == 0
-            && definition.TypeParametersList.Exists(parameter => parameter.IsDependent)
+            && definition.TypeParametersList.Count > 0
+            && (!Erases(definition) || (definition.Assembly.Kind is not MistAssemblyKind.Ambient && withheld?.Contains(definition) != true))
             && definition.TypeParametersList.TrueForAll(parameter => !parameter.IsPack
                 && (!parameter.IsDependent || (parameter.Domain is { } domain && DependentCarrierNames.Keyword(domain) is not null)));
+    }
+
+    public static IDisposable Withholding(IEnumerable<MemberType> copied)
+    {
+        withheld = new HashSet<MemberType>(copied, ReferenceEqualityComparer.Instance);
+        return new WithheldCopies();
+    }
+
+    private sealed class WithheldCopies : IDisposable
+    {
+        public void Dispose()
+        {
+            withheld = null;
+        }
+    }
+
+    public static bool Erases(MemberType definition)
+    {
+        return !definition.TypeParametersList.Exists(parameter => parameter.IsDependent);
+    }
+
+    public static bool Erases(IMistType? type)
+    {
+        return Answered(type) is { Definition: MemberType definition } && Erases(definition);
+    }
+
+    public static IEnumerable<TypeParameter> Unknowable(MemberType definition)
+    {
+        return Erases(definition) ? definition.TypeParametersList : Getters(definition);
     }
 
     public static string Name(MemberType definition)
@@ -391,7 +426,7 @@ internal sealed partial class SlotBases : IDisposable
             return SeparateName(new ConstructedType(definition, definition.TypeParametersList));
         }
 
-        var ordinary = definition.TypeParametersList.Where(parameter => !parameter.IsDependent).Select(DependentCarrierNames.Parameter).ToList();
+        var ordinary = Erases(definition) ? [] : definition.TypeParametersList.Where(parameter => !parameter.IsDependent).Select(DependentCarrierNames.Parameter).ToList();
         return ordinary.Count == 0 ? Name(definition) : $"{Name(definition)}<{string.Join(", ", ordinary)}>";
     }
 
@@ -403,7 +438,7 @@ internal sealed partial class SlotBases : IDisposable
             return TypeNames.Of(definition.NamespaceName, SeparateName(closing));
         }
 
-        var ordinary = closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Select(TypeNameEmitter.Emit).ToList();
+        var ordinary = Erases(definition) ? [] : closing.TypeArguments.Where((_, ordinal) => !definition.TypeParametersList[ordinal].IsDependent).Select(TypeNameEmitter.Emit).ToList();
         var name = TypeNames.Of(definition.NamespaceName, Name(definition));
         return ordinary.Count == 0 ? name : $"{name}<{string.Join(", ", ordinary)}>";
     }
@@ -525,7 +560,7 @@ internal sealed partial class SlotBases : IDisposable
     private static IEnumerable<IMistType> OrdinaryArguments(ConstructedType closing)
     {
         var definition = (MemberType)closing.Definition;
-        return closing.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count && !definition.TypeParametersList[ordinal].IsDependent);
+        return Erases(definition) ? [] : closing.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count && !definition.TypeParametersList[ordinal].IsDependent);
     }
 
     private static bool Answerable(ConstructedType closing)

@@ -15,7 +15,7 @@ internal static class TypeBaseList
         // A struct's base is flattened in, and naming it here would have C# read it as an interface.
         if(type is ConcreteType { BaseType: { } baseType } and not StructType)
         {
-            bases.Add(UnionSpecialization.Opens(baseType) ? TypeNameEmitter.EmitNamed(baseType) : TypeNameEmitter.EmitNominal(baseType));
+            bases.Add(UnionSpecialization.Opens(baseType) ? TypeNameEmitter.EmitNamed(baseType) : TypeNameEmitter.EmitBase(baseType));
         }
 
         foreach(var abstractRef in SlotLift.Reached(type))

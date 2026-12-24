@@ -134,6 +134,18 @@ internal sealed partial class UnionSpecialization
         });
     }
 
+    /// <summary>
+    /// The declarations emitted once per closing where every view is <c>dynamic</c>, and the abstracts they reach. Such a
+    /// declaration keeps that route: a nominal base (<see cref="SlotBases"/>) would have to stand for a class that has no
+    /// one C# generic, and the copy made for the view itself would list the abstract's base without answering it.
+    /// </summary>
+    public static IReadOnlyList<MemberType> Copied(ProgramModelClass model)
+    {
+        using var plan = Enter(model, new DiagnosticBag());
+        var copied = model.TypesByFQN.Values.OfType<MemberType>().Where(Specializes).ToList();
+        return [.. copied, .. copied.SelectMany(type => ProgramAnalysis.Rules.ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), model.TypeInterner, type)).Select(reached => reached.Abstract)];
+    }
+
     public static bool Specializes(IMistType definition)
     {
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
@@ -952,6 +964,7 @@ internal sealed partial class UnionSpecialization
     private static bool HoldsUnspelled(ConstructedType closing)
     {
         return SlotSensitivity.Constructed(closing).Any(each => SlotBases.Asked(each) is { Definition: MemberType definition }
+            && (!SlotBases.Erases(definition) || (ReferenceEquals(each, closing) && SlotBases.Has(definition)))
             && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted));
     }
 

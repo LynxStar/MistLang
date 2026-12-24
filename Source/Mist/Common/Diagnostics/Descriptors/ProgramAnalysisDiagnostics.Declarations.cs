@@ -90,7 +90,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0722"),
         Title: "Duplicate member name",
         Template: "Type '{type}' already declares a member named '{member}'. Only methods share a name, and only with other methods.",
-        Description: "A field, a property or a method has the name of another member of the same type. One name can stand for several methods, which their parameters tell apart, but a field or a property shares its name with no other member. Rename one of the two.",
+        Description: "A field, a property, a method or a nested type has the name of another member of the same type. One name can stand for several methods, which their parameters tell apart, but a field, a property or a nested type shares its name with no member of another kind. Rename one of the two.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

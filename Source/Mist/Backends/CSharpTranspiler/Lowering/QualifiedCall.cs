@@ -89,7 +89,7 @@ internal static class QualifiedCall
         {
             return copied.Restated ?? copied.Answer switch
             {
-                { Qualified: true } qualified => CallName(qualified.Member),
+                { Qualified: true } qualified => CallName(qualified.Member, receiver),
                 { Mapping: not null, Member: Method mapped } => OverloadNames.Spelled(mapped),
                 { Mapping: not null, Member: Property mapped } => IdentifierSpelling.Of(mapped.Name),
                 { } => CopyName(StructRestatement(TypeNameEmitter.Closed(receiver!), selected, copied.Closing)),
@@ -101,7 +101,7 @@ internal static class QualifiedCall
         {
             return within switch
             {
-                { Qualified: true } => CallName(within.Member),
+                { Qualified: true } => CallName(within.Member, receiver),
                 { Member: Method { DeclaringType: not AbstractType } } => MappedName(within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => IdentifierSpelling.Of(mapped.Name),
                 _ => CopyName(StructRestatement(receiver, within.Member, within.Closing)),
@@ -128,7 +128,7 @@ internal static class QualifiedCall
         return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
             ? only switch
             {
-                { Qualified: true } => CallName(only.Member),
+                { Qualified: true } => CallName(only.Member, type),
                 { Member: Method { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
                 { Member: Property { DeclaringType: ConcreteType } mapped } when IsDerived(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
                 _ => InheritedDefaultName(emitted, selected),
@@ -594,7 +594,7 @@ internal static class QualifiedCall
     {
         return receiver is not null && selected is not null
             && QualifiedAnswers.At(DefaultSlots.ConcreteReceiver(receiver), closing, selected, writer) is { Qualified: true } answer
-            ? CallName(answer.Member) : null;
+            ? CallName(answer.Member, receiver) : null;
     }
 
     private static QualifiedAnswers.ClosingAnswer? Within(IMistType? receiver, object? selected, bool onSelf, bool throughDefault = false)
@@ -673,9 +673,9 @@ internal static class QualifiedCall
     /// A call by name sees the slot, whose result is no task, so where the member was promoted to async the call names a form
     /// that completes it, as the explicit implementation of the closing does.
     /// </summary>
-    private static string CallName(object member)
+    private static string CallName(object member, IMistType? receiver)
     {
-        return member is Method method && AsyncPromotion.IsPromoted(method) ? CompletedName(method) : HiddenName(member);
+        return ConfinedDefaultRelays.QualifiedName(receiver, member) is { } relay ? relay : member is Method method && AsyncPromotion.IsPromoted(method) ? CompletedName(method) : HiddenName(member);
     }
 
     public static string CompletedName(Method method)

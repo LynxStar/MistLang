@@ -1,0 +1,90 @@
+using Standard;
+using System;
+
+type Priority = int >= 0 and < 8;
+
+public struct DeviceBits
+{
+    private ushort bits = 0;
+
+    private static ushort Bit(bool on)
+    {
+        if(on)
+        {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private static ushort Small(int value)
+    {
+        ushort result = 0;
+        ushort one = 1;
+        for(int i = 0; i < value; i++)
+        {
+            result = result + one;
+        }
+
+        return result;
+    }
+
+    public bool Enabled
+    {
+        get { return bits % 2 == 1; }
+        set
+        {
+            ushort two = 2;
+            bits = bits - bits % two + Bit(value);
+        }
+    }
+
+    public bool Ready
+    {
+        get { return bits / 2 % 2 == 1; }
+        set
+        {
+            ushort two = 2;
+            bits = bits - bits / two % two * two + Bit(value) * two;
+        }
+    }
+
+    // The slip: the getter reads Level at 4, the setter writes it at 2, over Ready.
+    public Priority Level
+    {
+        get
+        {
+            int wide = bits / 4 % 8;
+            if(wide is Priority level)
+            {
+                return level;
+            }
+
+            return 0;
+        }
+        set
+        {
+            ushort two = 2;
+            ushort eight = 8;
+            bits = bits - bits / two % eight * two + Small(value) * two;
+        }
+    }
+
+    public int Raw
+    {
+        get { return bits; }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        DeviceBits d = new DeviceBits();
+        d.Enabled = true;
+        d.Ready = true;
+        Console.WriteLine($"before: {d.Enabled} {d.Ready} {d.Level} raw {d.Raw}");
+        d.Level = 4;
+        Console.WriteLine($"after Level = 4: {d.Enabled} {d.Ready} {d.Level} raw {d.Raw}");
+    }
+}

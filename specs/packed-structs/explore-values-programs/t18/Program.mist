@@ -1,0 +1,12 @@
+using Standard;
+using System;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int bits = 6;
+        int masked = bits & 3;
+        Console.WriteLine($"{masked}");
+    }
+}

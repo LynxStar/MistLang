@@ -1,0 +1,49 @@
+using Standard;
+using System;
+
+public struct Holder
+{
+    private ushort bits = 0;
+
+    private static ushort Bit(bool on)
+    {
+        if(on)
+        {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    public bool Enabled
+    {
+        get { return bits % 2 == 1; }
+        set { bits = bits - bits % 2 + Bit(value); }
+    }
+
+    public bool Ready
+    {
+        get { return bits / 2 % 2 == 1; }
+        set
+        {
+            ushort two = 2;
+            bits = bits - bits / two % two * two + Bit(value) * two;
+        }
+    }
+
+    public int Raw
+    {
+        get { return bits; }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Holder holder = new Holder();
+        holder.Enabled = true;
+        holder.Ready = true;
+        Console.WriteLine($"{holder.Raw}");
+    }
+}

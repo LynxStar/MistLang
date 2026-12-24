@@ -5,8 +5,10 @@ from the values and adds no way to lay out a struct. Everything it decides is a 
 not a decision.
 
 **The answer in short.** Mist does not need declared packed storage for flags: programs 1 and 4 run on this
-branch without it. It does need it for program 3, and for programs 2 and 5 wherever the size is a
-requirement and not a hope. This design has nothing to offer those three.
+branch without it. It does not need it to reach a size either: a struct packed by hand over a `ushort` field
+holds program 2's four fields in two bytes today (`p2short`). It needs it so that the compiler knows where the
+fields are. By hand, in programs 2, 3 and 5, a wrong position compiles and damages a neighbouring field with
+no message (`p2slip`). This design has nothing to offer those three.
 
 ## What was built, and what was not
 
@@ -263,8 +265,8 @@ generic container: Active
 through a ref: False
 ```
 
-It is not in two bytes, and this design cannot say "two bytes". A set does not help: `Level` and `State` are
-not yes-or-no.
+As a struct of ordinary fields it is not in two bytes, and nothing this design adds can say "two bytes". A
+set does not help: `Level` and `State` are not yes-or-no.
 
 What the compiler would have to generate was written by hand, to see what Mist offers without the feature
 (`p2hand`, today's compiler):
@@ -314,16 +316,78 @@ neighbours kept: True True 0 Active 3 raw 35
 neighbours kept: False True 0 Paused 3 raw 66
 ```
 
-It works, and it shows the cost. There is no `&`, so every field is `/` and `%` with positions written twice.
-An `int` does not reach a `ushort` today, so the store is an `int` with a refinement, four bytes and not two.
-The cast is `MIST0149` (`t13`). The `is ushort` pattern that this message recommends passes Mist and then
-fails in the emitted C# (`t13b`), with
-`error MIST0003: An expression of type 'int' cannot be handled by a pattern of type 'ushort'.`
-That is a defect of the compiler, reported as MIST-4227, and not a rule of the language, so two bytes by
-hand may become possible when it is settled. A value of the refinement `Word` does not convert to a `ushort`
-field either (`MIST0157`), and `Convert.ToUInt16` is not there (`MIST0301`, both in `t13c`). Each getter
-has to prove its own range again with a pattern and invent a fallback that can never be reached. A `ref` to
-such a property is `MIST0209` (`d2c`).
+It works, and it shows the cost. There is no `&` (`t18`, `MIST0120: Unexpected character '&'`), so every
+field is `/` and `%` with positions written twice. Each getter has to prove its own range again with a
+pattern and invent a fallback that can never be reached. A `ref` to such a property is `MIST0209` (`d2c`).
+
+`p2hand` stores an `int` with a refinement, which is four bytes. The store can be a `ushort` today, and then
+the four fields are in two bytes (`p2short`, today's compiler; the same output on this branch):
+
+```mist
+public struct DeviceBits
+{
+    private ushort bits = 0;
+
+    private static ushort Small(int value)
+    {
+        ushort result = 0;
+        ushort one = 1;
+        for(int i = 0; i < value; i++)
+        {
+            result = result + one;
+        }
+
+        return result;
+    }
+
+    public Priority Level
+    {
+        get { ... }
+        set
+        {
+            ushort four = 4;
+            ushort eight = 8;
+            bits = bits - bits / four % eight * four + Small(value) * four;
+        }
+    }
+    ...
+}
+
+public struct Device
+{
+    public DeviceBits Bits;
+    public int ErrorCount;
+}
+```
+
+```text
+True True 7 Active raw 63
+neighbours kept: True True 0 Active raw 35
+neighbours kept: False True 0 Paused raw 66
+2000024 bytes for 1000000
+with an int error count beside it: 8000024 bytes for 1000000
+```
+
+The three states and raw numbers are those of `p2hand`. The last two lines are the sizes of
+`new DeviceBits[1000000]` and `new Device[1000000]`.
+
+What the two bytes cost by hand, beyond the costs of `p2hand`:
+
+- **Every constant is a named `ushort` local.** `ushort` arithmetic stays `ushort`, but one `int` literal in
+  the expression makes it `int`. With the setter written `bits = bits - bits % 2 + Bit(value);` the result
+  is `Program.mist(21,22): error MIST0157: Cannot implicitly convert type 'int' to 'ushort'.` (`t17`).
+- **An `int` value comes in through a loop.** A `Priority` or an enum's number is an `int`, and none of the
+  four ways tried to convert it to a `ushort` works today. The cast is `MIST0149` (`t13`). The `is ushort`
+  pattern that this message recommends passes Mist and then fails in the emitted C# (`t13b`), with
+  `error MIST0003: An expression of type 'int' cannot be handled by a pattern of type 'ushort'.`
+  That is a defect of the compiler, reported as MIST-4227, and not a rule of the language. A value of the
+  refinement `Word` does not convert to a `ushort` field either (`MIST0157`), and `Convert.ToUInt16` is not
+  there (`MIST0301`, both in `t13c`). So `Small` counts up to the value. A `switch` was not tried.
+- **Nothing checks the positions.** In `p2slip` the setter of `Level` writes at 2 where its getter reads
+  at 4. It builds with "0 warning(s)" and prints `before: True True 0 raw 3`, then
+  `after Level = 4: True False 2 raw 9`. `Ready` is lost and `Level` reads 2.
+
+So the size can be had by hand today, and the checking cannot.
 
 ### 3. An outside format — run by hand; the design adds nothing
 
@@ -451,8 +515,8 @@ refused it. `p4` therefore passes the value with the unnamed bit to `Enumeration
 
 | Question | Result |
 |---|---|
-| Size of a million | 24,000,184 bytes for the device state as it is today, two `bool`, two `int` and one enum field (`t14`, today; a Mist enum field holds a reference, and the emitted C# of `p2` declares `sealed record class Mode`). 12,000,024 bytes without the enum field; 8,000,024 for one `ushort` and one `int` (`p5size`, today). So two bytes and an `int` would be a third of today's size. |
-| `new T[3]` | Refused today for the device state, twice over (`t14` fills its array with `new Array<WithEnum, 1000000>(i => new WithEnum())`, which is allowed): a field of a refined type is "not stampable" even when the type allows 0 and the field has an initializer (`p2arr`, `MIST0225`), and so is a field of an enum that names a default (`p5enum`, `MIST0225`). This holds for an ordinary struct, so all three explorations meet it. |
+| Size of a million | 24,000,184 bytes for the device state as it is today, two `bool`, two `int` and one enum field (`t14`, today; a Mist enum field holds a reference, and the emitted C# of `p2` declares `sealed record class Mode`). 12,000,024 bytes without the enum field; 8,000,024 for one `ushort` and one `int` (`p5size`, today). The device state packed by hand in a `ushort` takes 2,000,024 bytes, and the same 8,000,024 with its `int` error count beside it (`p2short`, today). So two bytes and an `int` are a third of today's size, and Mist reaches them by hand. |
+| `new T[3]` | Refused today for the device state, twice over (`t14` fills its array with `new Array<WithEnum, 1000000>(i => new WithEnum())`, which is allowed): a field of a refined type is "not stampable" even when the type allows 0 and the field has an initializer (`p2arr`, `MIST0225`), and so is a field of an enum that names a default (`p5enum`, `MIST0225`). This holds for an ordinary struct, so all three explorations meet it. The struct packed by hand has only a `ushort` field, and `new DeviceBits[1000000]` and `new Device[1000000]` are both allowed (`p2short`, today). |
 | Generic method, generic container | Work over the struct (`p2`) and over a set enum (`m6b`): `generic container: ReadWrite True`. |
 | A field whose type does not allow 0 | `MIST0287` at the field today, and `MIST0225` for the array (`d5a`). Unchanged by this design. |
 | A set enum as a field and in an array | With `default None = []`: `new T(): None 0`, then `struct field: Write 0` after `h.Rights.Write = true` (`m6b`). Without it, `MIST0181` at the field (`m12`). `new Permissions[3]` is `MIST0225` either way (`m6`, and `m6c` with the default). |
@@ -510,8 +574,9 @@ stampability, emission as a number, the missing-arm rule below, and construction
 form. Automatic packing would be emission only, and large: every read, write and initializer of a packed
 field.
 
-**What it cannot express.** A field wider than one answer. A stated size. Stated positions, and so any
-outside format. A reserved bit. A flag of a .NET value that has no name.
+**What it cannot express.** A field wider than one answer. A stated size, other than the one an ordinary
+`ushort` field packed by hand already states (`p2short`). Stated positions, and so any outside format. A
+reserved bit. A flag of a .NET value that has no name.
 
 **What it makes easy to get wrong.**
 
@@ -564,10 +629,12 @@ its memory was not measured.
 cannot pass back to .NET without a conversion, and a combined member such as `ReadWrite` or `All` is not a
 field.
 
-**Packing by hand with properties.** Tried as the fallback for programs 2 and 3 (`p2hand`, `p3`). It runs and
-it is correct. Dropped as an answer: positions are written twice with nothing checking them, there is no
-`&`, and today an `int` does not reach a `ushort`, so it does not even reach two bytes. The last of these
-rests on a compiler defect and not on a rule (`t13b`, MIST-4227); the first two stay.
+**Packing by hand with properties.** Tried as the fallback for programs 2 and 3 (`p2hand`, `p2short`, `p3`).
+It runs, it is correct, and with a `ushort` store it reaches two bytes today (`p2short`). Dropped as an
+answer all the same, for three reasons. Positions are written twice with nothing checking them, and a wrong
+one builds with no warning and damages a neighbouring field (`p2slip`). There is no `&` (`t18`). And an `int`
+reaches the `ushort` only through named constants and a counting loop (`t17`, `t13`, `t13b`, `t13c`). The
+third is partly a compiler defect (MIST-4227) and needs no new feature to repair; the first does.
 
 **Automatic packing.** Dropped as a recommendation, for the reasons under Part 3: it cannot promise a size,
 it turns off silently, and it would add lost changes to programs that are correct today. It could be right
@@ -598,17 +665,23 @@ for fields that are never written after construction, which this exploration did
 | Program | Needed? |
 |---|---|
 | 1. Permissions | No. Runs here without it. |
-| 2. Device state | Yes, as stated: "in two bytes" is a size, and only a declaration can promise one. Without that sentence, no. |
-| 3. An outside format | Yes. Nothing else can state positions. Mist can do it by hand today, badly. |
+| 2. Device state | Not for the two bytes: a `ushort` field packed by hand gives them today, and 8,000,024 bytes for a million with the error count (`p2short`). Yes for the checking: by hand a wrong position builds with no warning and damages a neighbouring field (`p2slip`). |
+| 3. An outside format | Yes, for the checking. The positions are the format. Mist reads and writes it by hand today, with each position written once to read and once to write and nothing to check that they agree (`p3`). |
 | 4. .NET flags | No. Runs here without it, and declared storage would have to work to match it (unnamed bits, combinations, identity). |
-| 5. Many small records | Yes, if the size matters enough to be relied on, which is the point of the program. |
+| 5. Many small records | The same answer as program 2. The size is there by hand today, 2,000,024 bytes for a million and 8,000,024 with the error count (`p2short`). The checking is not. |
 | 6. Mistakes | Three of the five exist only because storage is declared. The two that remain here, a member added in the middle and two tasks, are worse here: silent. |
 
-So: **yes, Mist needs it, for values that are more than yes-or-no and for formats defined elsewhere, and not
-for flags.** This exploration's proposal to whoever compares the three is to take the member form for .NET
-flags as it is, to let the chosen packed design carry programs 2, 3 and 5, and to decide between a set enum
-and a packed struct of `bool` fields for program 1 by one question: whether a packed struct gets `==`, a
-`switch` arm, and text that names its fields. If it does, the set enum is not needed.
+So: **Mist does not need declared packed storage for flags, and does not need it to reach a size or a
+position. It needs it for the compiler to know the layout of values that are more than yes-or-no and of
+formats defined elsewhere.** Two bytes by hand run today (`p2short`), and so does the outside header (`p3`),
+but every position is arithmetic written once to read and once to write, and a slip is silent (`p2slip`).
+Whether that is need enough is a judgement. This exploration's is yes for programs 2, 3 and 5; a reader who
+finds the hand-written form acceptable has the programs above to answer no with.
+
+This exploration's proposal to whoever compares the three is to take the member form for .NET flags as it
+is, to let the chosen packed design carry programs 2, 3 and 5, and to decide between a set enum and a packed
+struct of `bool` fields for program 1 by one question: whether a packed struct gets `==`, a `switch` arm,
+and text that names its fields. If it does, the set enum is not needed.
 
 ## Facts measured about Mist today
 
@@ -633,6 +706,10 @@ All with the compiler built from `77e27b340`, before this exploration's change.
 | `if(wide is ushort small)` on an `int` passes Mist and fails in the emitted C#: `MIST0003` (MIST-4227) | `t13b` |
 | A value of a refinement of `int` assigned to a `ushort` field is `MIST0157`; `Convert.ToUInt16` is `MIST0301` | `t13c` |
 | The device state as a struct, the hand-packed struct and the header by hand all run | `p2`, `p2hand`, `p3` |
+| `ushort` arithmetic stays `ushort`, so a struct packed by hand over a `ushort` field runs. A million take 2,000,024 bytes, and 8,000,024 with an `int` beside it. `new T[1000000]` is allowed for both | `p2short` |
+| One `int` literal in a `ushort` expression makes it `int`: `MIST0157` | `t17` |
+| `&` is not a character of the language: `MIST0120` | `t18` |
+| A hand-packed setter that writes at the wrong position builds with no warning and changes a neighbouring field | `p2slip` |
 
 Seen on the way and not part of this work: a struct field named `System` makes the emitted C# fail with
 `MIST0003` ("An object reference is required for the non-static field, method, or property

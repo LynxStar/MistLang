@@ -125,7 +125,17 @@ internal static class ConstraintSlotBridgeEmitter
     {
         var renaming = SlotSignatures.Closing(slot, source, substitution);
         return !SameConstraints(slot, source, renaming, inherited) || !SameChannels(slot, source, renaming)
-            || NeedsNominalBridge(slot, source, renaming, inherited);
+            || NeedsNominalBridge(slot, source, renaming, inherited)
+            || (slot.Body is not null && slot.DeclaringType is { } contract && !UnionSpecialization.Specializes(contract) && TakesOnlyViews(slot, source, inherited));
+    }
+
+    private static bool TakesOnlyViews(Method slot, Method answer, TypeSubstitution inherited)
+    {
+        var respelled = slot.ParametersList.Zip(answer.ParametersList).Where(pair => IsNominalOnly(pair.First.Type, pair.Second.Type, inherited)).ToList();
+        using var closing = TypeNameEmitter.Substituting(inherited);
+
+        return respelled.Count > 0 && respelled.TrueForAll(pair => !pair.Second.Modifier.IsRef && DynamicOperands.Spells(pair.Second.Type))
+            && !IsNominalOnly(slot.ReturnType, answer.ReturnType, inherited);
     }
 
     internal static bool NeedsNominalBridge(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)

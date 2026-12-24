@@ -36,6 +36,8 @@ public sealed class ViewClosedBaseEmissionTests
     [InlineData(MistAssemblyKind.Ambient, true, false, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take(k);")]
     [InlineData(MistAssemblyKind.Ambient, false, false, "")]
     [InlineData(MistAssemblyKind.Self, true, false, "")]
+    [InlineData(MistAssemblyKind.Self, true, true, "int Probe.ISlot<Probe.Bag<object>>.Take(Probe.Bag<object> k) => this.Take(k);")]
+    [InlineData(MistAssemblyKind.Self, false, true, "")]
     public void AMethodTakingAViewAnswersAnInterfaceNoCopyIsMadeOfAndADefaultItWouldLoseTo(MistAssemblyKind declaredIn, bool unknown, bool hasBody, string expected)
     {
         contract.Assembly = new("Contracts", declaredIn);
@@ -47,6 +49,33 @@ public sealed class ViewClosedBaseEmissionTests
         ConstraintSlotBridgeEmitter.Emit(Conformer(unknown), writer, new DiagnosticBag(), ref any);
 
         Assert.Equal(expected, writer.ToString().Trim());
+    }
+
+    [Theory]
+    [InlineData("returned")]
+    [InlineData("lent")]
+    [InlineData("tuple")]
+    public void ADefaultIsKeptWhereItsForwarderCouldNotConvertTheView(string position)
+    {
+        contract.Assembly = new("Contracts", MistAssemblyKind.Self);
+        foreach(var type in new MemberType[] { contract, parent })
+        {
+            var element = type.TypeParametersList[0];
+            var taken = position switch
+            {
+                "lent" => new Parameter("a", element, new ParameterModifier(true, true, default, ByRefDirection.Ref)),
+                "tuple" => new Parameter("a", new TupleType([element, built.Type("Int32")])),
+                _ => new Parameter("a", element),
+            };
+            type.MethodsList.Add(new Method("Give", position == "returned" ? element : built.Type("Int32"), [taken], Public) { DeclaringType = type, Body = HandBuiltModel.Block() });
+        }
+
+        var writer = new CSharpWriter();
+        var any = false;
+
+        ConstraintSlotBridgeEmitter.Emit(Conformer(unknown: true), writer, new DiagnosticBag(), ref any);
+
+        Assert.Equal("", writer.ToString());
     }
 
     [Theory]

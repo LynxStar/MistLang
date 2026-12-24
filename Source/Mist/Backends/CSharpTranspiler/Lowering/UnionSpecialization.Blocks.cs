@@ -47,8 +47,11 @@ internal sealed partial class UnionSpecialization
 
         private readonly CarriedParameters carried;
 
-        public BlockMethods(ProgramModelClass model, CarriedParameters carried)
+        private readonly HashSet<Method> refused;
+
+        public BlockMethods(ProgramModelClass model, CarriedParameters carried, HashSet<Method> refused)
         {
+            this.refused = refused;
             this.carried = carried;
             foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block is { TypeParametersList.Count: > 0, DeclarationNode: not null }))
             {
@@ -112,7 +115,7 @@ internal sealed partial class UnionSpecialization
         {
             foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
             {
-                if(candidate.ProducesAbsence || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
+                if(refused.Contains(candidate.Method) || candidate.ProducesAbsence || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
                 {
                     copied.Add(candidate.Method, [.. candidate.Block.TypeParametersList, .. candidate.Method.TypeParametersList]);
                     _ = requiredMethods.Add(candidate.Method);

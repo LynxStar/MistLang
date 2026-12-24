@@ -438,6 +438,34 @@ public sealed class UnknownClosingCopyTests
         Assert.Equal(closing == "view" ? $"Probe.{copy}" : $"MistContext.Pure<(Probe.{copy}, object)>", key);
     }
 
+    [Theory]
+    [InlineData("view", true, true)]
+    [InlineData("view", false, false)]
+    [InlineData("known", true, false)]
+    [InlineData("unknown", true, false)]
+    public void AMethodClosedWithAViewWhereItsParameterIsBoundedIsCopiedWithTheClassAndTheBoundOfTheView(string element, bool bounded, bool copied)
+    {
+        var built = slots.Refinements.Built;
+        _ = built.Model.RegisterType(sight);
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        Answers("method");
+        sight.MethodsList[0] = new Method("Read", sight.TypeParametersList[0], [], sight.MethodsList[0].Modifiers) { DeclaringType = sight, Body = HandBuiltModel.Block() };
+        var host = HandBuiltModel.Class("Host");
+        var via = new Method("Via", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = host, DeclarationNode = HandBuiltModel.Node() };
+        var (item, held) = (new TypeParameter("S", 0, host.Scope, null) { DeclaringMethod = via }, new TypeParameter("T", 1, host.Scope, null) { DeclaringMethod = via });
+        item.ConstraintsList.AddRange(bounded ? [new TypeConstraint(slots.Closed(sight, held))] : []);
+        via.TypeParametersList.AddRange([item, held]);
+        host.MethodsList.Add(via);
+        _ = built.Model.RegisterType(host);
+        built.Model.GenericCalls.Record(via, [element == "unknown" ? slots.Int : slots.Closed(parent, Named(element)), Named(element)]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
+        Assert.Equal(copied, UnionSpecialization.Specializes(parent));
+        Assert.Equal(copied, UnionSpecialization.Specializes(sight));
+    }
+
     private static Method Taking(MemberType type)
     {
         var element = new TypeParameter("U", 0, type.Scope, null);

@@ -13,17 +13,18 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
-    private static (UnionSpecialization Plan, Withheld Reported) Plan(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled)
+    private static (UnionSpecialization Plan, Withheld Reported) Plan(
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained)
     {
         var views = new ConvertedViews(model);
-        var (plan, reported) = Attempt(model, diagnostics, respelled, views);
+        var (plan, reported) = Attempt(model, diagnostics, respelled, constrained, views);
         var refused = new HashSet<MemberType>();
         var together = true;
 
         while(!plan.unbounded && views.Found.Where(each => !plan.types.ContainsKey(each) && !refused.Contains(each)).ToList() is { Count: > 0 } asking)
         {
             var asked = together ? asking : asking.GetRange(0, 1);
-            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(asked));
+            var (widened, widenedReported) = Attempt(model, diagnostics, respelled, constrained, views.Asking(asked));
             if(widened.StandsInFor(plan, model) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
             {
                 (plan, reported) = (widened, widenedReported);
@@ -40,10 +41,10 @@ internal sealed partial class UnionSpecialization
     }
 
     private static (UnionSpecialization Plan, Withheld Reported) Attempt(
-        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, ConvertedViews views)
+        ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> constrained, ConvertedViews views)
     {
         UnionSpecialization? plan = null;
-        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, views));
+        var reported = diagnostics.Withhold(() => plan = Discover(model, diagnostics, respelled, constrained, views));
         return (plan!, reported);
     }
 

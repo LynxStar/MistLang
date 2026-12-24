@@ -112,17 +112,18 @@ internal sealed partial class UnionSpecialization
         try
         {
             var respelled = new HashSet<MemberType>();
+            var refused = new HashSet<Method>();
             Withheld reported;
             UnionSpecialization plan;
             do
             {
                 active = enclosing;
-                (plan, reported) = Plan(model, diagnostics, respelled);
+                (plan, reported) = Plan(model, diagnostics, respelled, refused);
                 active = plan;
                 plan.FindApart(model);
                 plan.dependencies = plan.Place(model);
             }
-            while(!plan.unbounded && plan.AddRespelled(model, respelled));
+            while(!plan.unbounded && (plan.AddRefused(model, refused, respelled) | plan.AddRespelled(model, respelled)));
 
             reported.Commit();
             plan.dependencies.ReportConfinedStructs(diagnostics);
@@ -543,14 +544,14 @@ internal sealed partial class UnionSpecialization
         return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
     }
 
-    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, ConvertedViews views)
+    private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics, HashSet<MemberType> respelled, HashSet<Method> refused, ConvertedViews views)
     {
         var interner = model.TypeInterner;
         SlotLift.InternBounds(interner);
         var carried = new CarriedParameters();
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();
-        var requiredMethods = new HashSet<Method>();
+        var requiredMethods = new HashSet<Method>(refused);
 
         // A projected type nothing has read declares no method a body calls, so it has none to specialize.
         var read = model.TypesByFQN.Values.OfType<MemberType>().Where(type => !type.OwesDeclarations).ToList();
@@ -597,7 +598,7 @@ internal sealed partial class UnionSpecialization
 
         var dispatched = new DispatchedMethods(model, methodOwners);
         dispatched.RequireSeeded(requiredMethods);
-        var blocks = new BlockMethods(model, carried);
+        var blocks = new BlockMethods(model, carried, refused);
         var calls = Calls(model, requiredMethods);
         var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>(respelled);

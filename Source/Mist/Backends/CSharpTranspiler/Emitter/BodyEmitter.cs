@@ -1397,6 +1397,11 @@ internal static partial class BodyEmitter
                 EmitSwitch(switchExpression, writer, diagnostics);
                 break;
 
+            case CastExpression { Operator: null, IsConditional: false } cast when PackedGroups.Conversion(cast.Operand.Type, cast.TargetType) is { } packed:
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => PackedEmitter.Convert(packed, cast.TargetType, Render(cast.Operand, diagnostics)), diagnostics));
+                break;
+
             case CastExpression { Operator: { } called, IsConditional: false } cast when CastLowering.ByLocation(called):
                 writer.Append(LocationConversionCall(called, cast, diagnostics));
                 break;

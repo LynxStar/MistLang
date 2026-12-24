@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -156,6 +157,13 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 : null;
         }
 
+        if(PackedGroups.Conversion(cast.Operand.Type, cast.TargetType) is { } packed)
+        {
+            return packed == PackedConversion.ToNumber || Assignability.Judge(cast.Operand, PackedGroups.OnlyGroup(cast.TargetType)!.Storage.Type, interner) is null
+                ? null
+                : ProgramAnalysisDiagnostics.PackedNumberNotStorage;
+        }
+
         if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
             || ConstantConversion.Fits(cast.Operand, cast.TargetType)
             || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner))
@@ -220,6 +228,16 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                     DiagnosticSnapshot.Type(parameter),
                     Assignability.OperandRemedy(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
             }
+        }
+        else if(PackedGroups.Conversion(cast.Operand.Type, cast.TargetType) == PackedConversion.FromNumber && PackedGroups.OnlyGroup(cast.TargetType) is { } group)
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.PackedNumberNotStorage,
+                cast.Node,
+                [cast, cast.Operand],
+                DiagnosticSnapshot.Type(cast.Operand.Type),
+                DiagnosticSnapshot.Type(cast.TargetType),
+                DiagnosticSnapshot.Type(group.Storage.Type));
         }
         else if(!UnheldCopies.Report(context, cast.Operand.Type, cast.TargetType, cast.Node, [cast, cast.Operand]))
         {

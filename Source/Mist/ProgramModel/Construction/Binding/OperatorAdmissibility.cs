@@ -76,6 +76,7 @@ internal static class OperatorAdmissibility
                     || (Is(leftBase, WellKnownTypes.String) && Is(rightBase, WellKnownTypes.String))
                     || SameEnum(left, right)
                     || SameForeignOrAnonymous(left, right)
+                    || PackedGroups.CompareAsNumbers(leftBase, rightBase)
                     ? wellKnown(WellKnownTypes.Boolean)
                     : null,
             BinaryOperatorKind.LessThan or BinaryOperatorKind.GreaterThan

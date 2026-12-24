@@ -144,6 +144,111 @@ public sealed class PackedEmitterTests
         Assert.True(PackedGroups.IsStorage(group.Storage));
     }
 
+    [Fact]
+    public void TheNumberOfAGroupWhoseDefaultsAreZeroIsItsStorage()
+    {
+        var group = Header(out _);
+        var layout = PackedLayout.Of(group);
+
+        Assert.Equal("this.s", PackedEmitter.Number(layout, "this.s", "ushort"));
+        Assert.Equal("unchecked((ushort)bits)", PackedEmitter.Stored(layout, "bits", "ushort"));
+    }
+
+    [Fact]
+    public void TheNumberOfAGroupWithDefaultsPutsThemBack()
+    {
+        var owner = PackedFragments.Holder();
+        var group = f.Group(owner, "SByte");
+        _ = PackedFragments.Add(group, "Enabled", f.Bool, null, f.H.Literal(true));
+        _ = PackedFragments.Add(group, "Delta", f.Range(-4, 3), 4, f.Number(-1));
+        var layout = PackedLayout.Of(group);
+
+        Assert.Equal(0x1FUL, layout.DefaultMask);
+        Assert.Equal("unchecked((sbyte)(unchecked((ulong)(byte)this.s) ^ 0x1FUL))", PackedEmitter.Number(layout, "this.s", "sbyte"));
+        Assert.Equal("unchecked((sbyte)(bits ^ 0x1FUL))", PackedEmitter.Stored(layout, "bits", "sbyte"));
+    }
+
+    [Fact]
+    public void TheWayBackRefusesReservedBitsAndEveryPatternThatIsNoValueOfItsField()
+    {
+        var group = Header(out _);
+
+        Assert.Equal(
+            [
+                "(bits & 0x10UL) != 0UL",
+                "((bits >> 5) & 0x7UL) is not (<= 0x4UL)",
+            ],
+            PackedEmitter.Refused(PackedLayout.Of(group), "bits"));
+    }
+
+    [Fact]
+    public void TheWayBackSpellsEachRunOfValuesByItsBits()
+    {
+        var owner = PackedFragments.Holder();
+        var group = f.Group(owner, "UInt32");
+        var sparse = f.Enum("Sparse", ("Low", -2, false), ("Zero", 0, true), ("Five", 5, false), ("Six", 6, false));
+        _ = PackedFragments.Add(group, "Which", sparse, 4);
+        _ = PackedFragments.Add(group, "Delta", f.Range(-4, 3), 4);
+        _ = PackedFragments.Add(group, "Wide", f.Bool, 2);
+        _ = PackedFragments.Add(group, "Mid", f.Range(2, 5, "Mid"), 3, f.Number(2));
+        _ = PackedFragments.Add(group, "Whole", f.Of("Byte"));
+
+        Assert.Equal(
+            [
+                "(bits & 0xFFE00000UL) != 0UL",
+                "((bits >> 0) & 0xFUL) is not (0x0UL or >= 0x5UL and <= 0x6UL or 0xEUL)",
+                "((bits >> 4) & 0xFUL) is not (<= 0x3UL or >= 0xCUL)",
+                "((bits >> 8) & 0x3UL) is not (<= 0x1UL)",
+                "((bits >> 10) & 0x7UL) is not (>= 0x2UL and <= 0x5UL)",
+            ],
+            PackedEmitter.Refused(PackedLayout.Of(group), "bits"));
+    }
+
+    [Fact]
+    public void AGroupThatTakesEveryNumberRefusesNone()
+    {
+        var group = f.Group(PackedFragments.Holder(), "UInt16");
+        _ = PackedFragments.Add(group, "Low", f.Of("Byte"));
+        _ = PackedFragments.Add(group, "High", f.Of("SByte"));
+
+        Assert.Empty(PackedEmitter.Refused(PackedLayout.Of(group), "bits"));
+    }
+
+    [Fact]
+    public void WhatTheEmittedCheckRefusesIsWhatTheLayoutRefuses()
+    {
+        var group = Header(out _);
+        var layout = PackedLayout.Of(group);
+        var kind = layout.Fields[1];
+
+        for(var number = 0UL; number <= 0xFFFF; number++)
+        {
+            var refused = (number & 0x10UL) != 0UL || !kind.Patterns.Any(pattern => pattern.Low <= ((number >> 5) & 0x7UL) && ((number >> 5) & 0x7UL) <= pattern.High);
+            Assert.Equal(layout.Admits(number), !refused);
+        }
+    }
+
+    [Fact]
+    public void ACastIsACallOfTheStructsOwnConversion()
+    {
+        var group = Header(out var owner);
+
+        Assert.Equal("(h).__PackedNumber()", PackedEmitter.Convert(PackedConversion.ToNumber, group.Storage.Type, "h"));
+        Assert.Equal("Header.__PackedFrom(unchecked((ushort)(n)))", PackedEmitter.Convert(PackedConversion.FromNumber, owner, "n"));
+    }
+
+    private PackedGroup Header(out ProgramModel.Model.Types.StructType owner)
+    {
+        owner = PackedFragments.Holder("Header");
+        var group = f.Group(owner, "UInt16");
+        var kind = f.Enum("Kind", ("Data", 0, true), ("Ack", 1, false), ("Nack", 2, false), ("Ping", 3, false), ("Pong", 4, false));
+        _ = PackedFragments.Add(group, "Version", f.Range(0, 15, "Version"), 4);
+        _ = group.Reserve(1);
+        _ = PackedFragments.Add(group, "Kind", kind, 3);
+        _ = PackedFragments.Add(group, "Length", f.Of("Byte"));
+        return group;
+    }
+
     private (PackedLayout Layout, PackedField Field) Second(string storage, ProgramModel.Contracts.Types.IMistType type, int? width = null, ProgramModel.Model.Expressions.Expression? initializer = null)
     {
         var group = f.Group(PackedFragments.Holder(), storage);

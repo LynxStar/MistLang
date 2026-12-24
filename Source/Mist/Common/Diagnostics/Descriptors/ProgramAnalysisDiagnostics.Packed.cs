@@ -117,4 +117,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic PackedNumberNotStorage = new(
+        DiagnosticNumber.Mint("MIST0743"),
+        Title: "Number is not the group's storage",
+        Template: "Cannot cast '{source}' to '{target}'. '{target}' is one packed group, so a cast to it takes a number of its storage type '{storage}', and '{source}' does not convert to '{storage}' implicitly. Cast the number to '{storage}' first.",
+        Description: "A struct that stores nothing but one packed group converts from a number of the group's storage type, and the result is absent when the number is not a value of the struct. A number of a wider type could lose bits on the way, so it is not taken. Cast the number to the storage type first, which says that the upper bits are not wanted.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("storage", SlotKind.Type)]);
 }

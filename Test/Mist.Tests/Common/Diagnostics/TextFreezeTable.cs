@@ -261,6 +261,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.PackedGroupDoesNotFit"] = "This packed group needs arg0 bits and 'arg1' has arg2. arg3 would take bits arg4 to arg5.",
         ["ProgramAnalysisDiagnostics.PackedFieldNoDefault"] = "Packed field 'arg0' has no default: its type 'arg1' arg2. Give it an initializer, such as 'arg3'.",
         ["ProgramAnalysisDiagnostics.PackedInitializerNotConstant"] = "The initializer of packed field 'arg0' must be a literal, a negated literal or an enum member.",
+        ["ProgramAnalysisDiagnostics.PackedNumberNotStorage"] = "Cannot cast 'arg0' to 'arg1'. 'arg1' is one packed group, so a cast to it takes a number of its storage type 'arg2', and 'arg0' does not convert to 'arg2' implicitly. Cast the number to 'arg2' first.",
         ["ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern"] = "This pattern binds 'arg0', an owned value inside the tested value 'arg1'; a pattern lends only the whole value. arg2",
         ["ProgramAnalysisDiagnostics.OwnedMemberBoundByPattern|absent:scrutinee"] = "This pattern binds 'arg0', an owned value inside the tested value; a pattern lends only the whole value. arg2",
         ["ProgramAnalysisDiagnostics.MovingPatternSourceNotOwner"] = "'is owned' moves only an owned local, an owned parameter or a temporary; the tested value 'arg0' is arg1.",

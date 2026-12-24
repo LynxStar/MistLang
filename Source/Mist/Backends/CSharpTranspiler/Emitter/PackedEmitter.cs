@@ -1,7 +1,10 @@
 using System.Globalization;
 using Mist.ProgramAnalysis.Packed;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -14,6 +17,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class PackedEmitter
 {
+    public const string NumberName = "__PackedNumber";
+
+    public const string FromName = "__PackedFrom";
+
     public static void EmitProperty(Property property, StructType? self, bool hides, CSharpWriter writer)
     {
         var group = property.Packed!.Group;
@@ -30,6 +37,80 @@ internal static class PackedEmitter
         {
             writer.WriteLine($"readonly get => {Read(layout, field, storage, TypeNameEmitter.Emit(property.Type), Underlying(field))};");
             writer.WriteLine($"set => {storage} = {Write(layout, field, storage, TypeNameEmitter.Emit(group.Storage.Type), "value")};");
+        }
+    }
+
+    public static void EmitNumber(MistType type, string typeName, CSharpWriter writer, ref bool anyEmitted)
+    {
+        if(PackedGroups.OnlyGroup(type) is not { } group)
+        {
+            return;
+        }
+
+        var layout = PackedLayout.Of(group);
+        var storageType = TypeNameEmitter.Emit(group.Storage.Type);
+        var storage = IdentifierSpelling.Of(group.Storage.Name);
+        TypeEmitter.SeparateMember(writer, ref anyEmitted);
+        writer.WriteLine($"public readonly {storageType} {NumberName}() => {Number(layout, Storage(group), storageType)};");
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static {typeName}? {FromName}({storageType} number)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"var bits = {Raw(layout, "number")};");
+            foreach(var refused in Refused(layout, "bits"))
+            {
+                writer.WriteLine($"if({refused})");
+                using(writer.Block())
+                {
+                    writer.WriteLine("return null;");
+                }
+
+                writer.WriteBlankLine();
+            }
+
+            writer.WriteLine($"var value = default({typeName});");
+            writer.WriteLine($"value.{storage} = {Stored(layout, "bits", storageType)};");
+            writer.WriteLine("return value;");
+        }
+
+        if(!DeclaresComparison(type))
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static bool operator ==({typeName} left, {typeName} right) => left.{storage} == right.{storage};");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static bool operator !=({typeName} left, {typeName} right) => left.{storage} != right.{storage};");
+        }
+    }
+
+    public static string Convert(PackedConversion conversion, IMistType target, string operand)
+    {
+        return conversion == PackedConversion.ToNumber
+            ? $"({operand}).{NumberName}()"
+            : $"{TypeNameEmitter.Emit(target)}.{FromName}(unchecked(({TypeNameEmitter.Emit(PackedGroups.OnlyGroup(target)!.Storage.Type)})({operand})))";
+    }
+
+    public static string Number(PackedLayout layout, string storage, string storageType)
+    {
+        return layout.DefaultMask == 0 ? storage : $"unchecked(({storageType})({Raw(layout, storage)} ^ {Hex(layout.DefaultMask)}))";
+    }
+
+    public static string Stored(PackedLayout layout, string bits, string storageType)
+    {
+        return layout.DefaultMask == 0 ? $"unchecked(({storageType}){bits})" : $"unchecked(({storageType})({bits} ^ {Hex(layout.DefaultMask)}))";
+    }
+
+    public static IEnumerable<string> Refused(PackedLayout layout, string bits)
+    {
+        if(layout.ReservedMask != 0)
+        {
+            yield return $"({bits} & {Hex(layout.ReservedMask)}) != 0UL";
+        }
+
+        foreach(var field in layout.Fields.Where(field => !field.EveryPatternIsAValue))
+        {
+            var slot = field.Slot;
+            var admitted = string.Join(" or ", field.Patterns.Select(pattern => Pattern(pattern.Low, pattern.High, slot.Mask)));
+            yield return $"(({bits} >> {slot.Offset}) & {Hex(slot.Mask)}) is not ({admitted})";
         }
     }
 
@@ -82,6 +163,20 @@ internal static class PackedEmitter
     public static string Hex(ulong value)
     {
         return "0x" + value.ToString("X", CultureInfo.InvariantCulture) + "UL";
+    }
+
+    private static string Pattern(ulong low, ulong high, ulong mask)
+    {
+        return low == high ? Hex(low)
+            : low == 0 ? $"<= {Hex(high)}"
+            : high == mask ? $">= {Hex(low)}"
+            : $">= {Hex(low)} and <= {Hex(high)}";
+    }
+
+    private static bool DeclaresComparison(MistType type)
+    {
+        return type is MemberType { OperatorsList: var declared } && declared.Exists(op => op.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual
+            && op.ParametersList.TrueForAll(parameter => ReferenceEquals(PackedGroups.OnlyGroup(parameter.Type), PackedGroups.OnlyGroup(type))));
     }
 
     private static string Differing(string bits, PackedSlot slot)

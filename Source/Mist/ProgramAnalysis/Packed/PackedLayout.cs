@@ -23,7 +23,6 @@ internal enum PackedKind
 
 internal readonly record struct PackedRange(Int128 Low, Int128 High);
 
-/// <param name="Admitted">The numbers that are values of the field's type, as sorted ranges that do not touch.</param>
 internal sealed record PackedField(PackedEntry Entry, PackedSlot Slot, PackedKind Kind, ImmutableArray<PackedRange> Admitted)
 {
     public Property Property => Entry.Field!;
@@ -35,9 +34,31 @@ internal sealed record PackedField(PackedEntry Entry, PackedSlot Slot, PackedKin
         var value = Slot.Value(bits);
         return Admitted.Any(range => range.Low <= value && value <= range.High);
     }
+
+    public IEnumerable<(ulong Low, ulong High)> Patterns
+    {
+        get
+        {
+            var patterns = new List<(ulong Low, ulong High)>();
+            foreach(var range in Admitted)
+            {
+                var (low, high) = (Int128.Max(range.Low, Slot.Lowest), Int128.Min(range.High, Slot.Highest));
+                if(high >= 0 && low <= high)
+                {
+                    patterns.Add((Slot.Bits(Int128.Max(low, 0)), Slot.Bits(high)));
+                }
+
+                if(low < 0 && low <= high)
+                {
+                    patterns.Add((Slot.Bits(low), Slot.Bits(Int128.Min(high, -1))));
+                }
+            }
+
+            return patterns.OrderBy(pattern => pattern.Low);
+        }
+    }
 }
 
-/// <param name="Entry">The entry the refusal is about; null when it is about the group or its storage type.</param>
 internal sealed record PackedRefusal(MistDiagnostic Descriptor, PackedEntry? Entry, ImmutableArray<SlotValue> Values, bool AtStorage = false);
 
 /// <summary>
@@ -102,9 +123,6 @@ internal sealed class PackedLayout
 
     public ulong ReservedMask => fields.Aggregate(StorageMask, (mask, packed) => mask & ~packed.Slot.Placed);
 
-    /// <summary>
-    /// What turns storage into the group's number and back: the default of every field, at its place.
-    /// </summary>
     public ulong DefaultMask => fields.Aggregate(0UL, (mask, packed) => mask | (packed.Slot.DefaultBits << packed.Slot.Offset));
 
     public static PackedLayout Of(PackedGroup group)

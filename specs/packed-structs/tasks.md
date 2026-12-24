@@ -73,16 +73,20 @@ files; an existing file gets the smallest hook that reaches it.
     `ProgramModel/PackedGroups.cs`.
   - _Requirements: 4, 5.1, 5.4, 5.5, 8_
 
-- [ ] 5. `==` and the two conversions
-  - [ ] 5.1 `PackedGroups.OnlyGroup`.
-  - [ ] 5.2 `OperatorAdmissibility` admits `==` and `!=`; the cast's type in `OperatorBinder.Cast`; `CastAnalyzer`
-        admits both conversions.
-  - [ ] 5.3 Emission of the comparison, of the Number and of the checked way back.
-  - [ ] 5.4 Tier 1: `OnlyGroup`; the two decisions admitted and refused; the emitted text of the check.
-  - [ ] 5.5 Programs 1 and 3 of the guide, run by hand.
-  - Files: `ProgramModel/PackedGroups.cs` (new), `Binding/OperatorAdmissibility.cs`,
-    `Binding/Expressions/OperatorBinder.Cast.cs`, `ProgramAnalysis/Rules/CastAnalyzer.cs`, `Emitter/BodyEmitter.cs`,
-    `Emitter/PackedEmitter.cs`.
+- [x] 5. `==` and the two conversions
+  - [x] 5.1 `PackedGroups.OnlyGroup`, and the two decisions that rest on it: which pair of operands compares, and
+        which cast is a conversion to or from the number.
+  - [x] 5.2 `OperatorAdmissibility` admits `==` and `!=`; the cast's type in `OperatorBinder.Cast`; `CastAnalyzer`
+        admits both conversions, and refuses a number the storage type would not take with `MIST0743`.
+  - [x] 5.3 Emission of the comparison, of the Number and of the checked way back.
+  - [x] 5.4 Tier 1: `OnlyGroup`; the two decisions admitted and refused; the emitted text of the check. Tier 2:
+        the new refusal's position and text.
+  - [x] 5.5 Programs 1 and 3 of the guide, run by hand; every number of a 16-bit and of a signed 8-bit group
+        cast there and back.
+  - Files: `ProgramModel/PackedGroups.cs`, `Binding/OperatorAdmissibility.cs`,
+    `Binding/Expressions/OperatorBinder.Cast.cs`, `ProgramAnalysis/Rules/CastAnalyzer.cs`,
+    `ProgramAnalysis/Packed/PackedLayout.cs`, `Emitter/BodyEmitter.cs`, `Emitter/TypeEmitter.cs`,
+    `Emitter/PackedEmitter.cs`, `Descriptors/ProgramAnalysisDiagnostics.Packed.cs`.
   - _Requirements: 6_
 
 - [ ] 6. The sample

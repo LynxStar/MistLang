@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -74,7 +75,7 @@ internal static partial class TypeEmitter
         // GetHashCode it could keep in step, and C#'s demand for them is the target's rather than the
         // program's. Suppressed instead of synthesized.
         var declaresEquality = type is ConcreteType { OperatorsList: var declared }
-            && declared.Exists(op => op.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual);
+            && (declared.Exists(op => op.Kind is OperatorKind.EqualEqual or OperatorKind.NotEqual) || PackedGroups.OnlyGroup(type) is not null);
 
         if(declaresEquality)
         {
@@ -177,6 +178,7 @@ internal static partial class TypeEmitter
             SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
             UnknownPlaceRelays.EmitAnswers(type, writer, ref anyEmitted);
             AbstractFactoryEmitter.Emit(type, writer, ref anyEmitted);
+            PackedEmitter.EmitNumber(type, typeName, writer, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.

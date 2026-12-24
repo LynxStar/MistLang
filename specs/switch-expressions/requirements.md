@@ -117,11 +117,13 @@ The compiler parses and formats switch expressions, resolves arm results, checks
 
 #### Acceptance Criteria
 
-1. WHEN a Switch_Arm's pattern is subsumed by a preceding arm's pattern (the preceding arm matches all values that the later arm would match), THE Type_Checker SHALL report a diagnostic error indicating the arm is unreachable.
+1. EXCEPT for a trailing Catch_All_Arm as criterion 6 permits, WHEN a Switch_Arm's pattern is subsumed by a preceding arm's pattern (the preceding arm matches all values that the later arm would match), THE Type_Checker SHALL report a diagnostic error indicating the arm is unreachable.
 2. WHEN a Catch_All_Arm (`_` or `var` pattern) appears before other arms, THE Type_Checker SHALL report a diagnostic error for each subsequent arm indicating it is unreachable.
 3. WHEN a constant pattern arm appears after another arm with the same constant pattern, THE Type_Checker SHALL report a diagnostic error indicating the duplicate arm is unreachable.
 4. WHEN a Switch_Arm's pattern can match no value of the Scrutinee's type, THE Type_Checker SHALL report a diagnostic error at the pattern.
 5. WHEN a Switch_Arm in a generic declaration can never run whatever types the type parameters are closed with, THE Type_Checker SHALL report the same error, whether or not the program closes the declaration. An arm that some closing reaches SHALL be accepted, also in a program whose own closings never reach it.
+
+6. A Catch_All_Arm (`_` or `var`) SHALL be accepted after arms that already cover every value, for every scrutinee type, including `bool` and generic code. An earlier catch-all still makes every following arm unreachable. Every other unreachable arm remains an error.
 
 ### Requirement 8: When Guard Type Checking
 

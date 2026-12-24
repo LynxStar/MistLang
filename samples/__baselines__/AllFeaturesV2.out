@@ -3401,3 +3401,14 @@ an array parameter: 3 elements
 grouped: 1234567
 hex: 255
 === CLR Flags Done ===
+Bitwise: low=1, both=7, moved=8, xor=6, not=-6
+Byte: mask=15, changed=5, complement=251
+Widths: -1, -4, 1, -4, 1
+Shift: unsigned=1, signed=-2, picked=16
+Precedence: True, 3
+Bounds: 3, 3, 1
+Enum constant: 8
+Patterns: True, True, True
+Exact types: True, True, True, True, True, execute
+Switch: five, yes, integer, 5, yes, yes
+Compatibility: 30, 0, True

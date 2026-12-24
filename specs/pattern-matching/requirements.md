@@ -63,6 +63,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
    f. **Property pattern**: an optional type reference followed by `{` property subpattern list `}` optionally followed by an identifier for binding.
    g. **List pattern**: `[` comma-separated element patterns `]` where each element is either a Pattern or a Slice_Pattern (`..` optionally followed by an identifier).
    h. **Parenthesized pattern**: `(` Pattern `)` for explicit grouping.
+   i. **Exact constant pattern**: `==` followed by a constant expression, in `is` and switch arms, composed with `and`, `or` and `not`. For existing non-packed types it matches the same values as the constant alone. It does not extend type bounds: `int == 5` remains an error.
 6. THE Grammar SHALL define a `PropertySubpattern` rule as a name identifier, a colon, and a Pattern (e.g., `Name: "John"`).
 7. THE Grammar SHALL define a `ListPatternElement` rule that is either a Pattern or a Slice_Pattern (`DOTDOT` optionally followed by an identifier).
 8. WHEN a pattern is parsed, THE Parser SHALL produce an AST node that captures the pattern kind and all sub-components (type references, identifiers, subpatterns, operators, constants).
@@ -90,7 +91,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 3. THE Pretty_Printer SHALL format a var pattern as `var identifier`.
 4. THE Pretty_Printer SHALL format a discard pattern as `_`.
 5. THE Pretty_Printer SHALL format a constant pattern as the literal value.
-6. THE Pretty_Printer SHALL format a relational pattern as `operator constant` (e.g., `> 0`, `<= 100`).
+6. THE Pretty_Printer SHALL retain `==` on an exact constant pattern and SHALL format a relational pattern as `operator constant` (e.g., `> 0`, `<= 100`).
 7. THE Pretty_Printer SHALL format a property pattern as `{ Name: subpattern, ... }`, optionally preceded by a type name and optionally followed by an identifier.
 8. THE Pretty_Printer SHALL format a list pattern as `[element1, element2, ..]`.
 9. THE Pretty_Printer SHALL format a slice pattern as `..` optionally followed by an identifier.

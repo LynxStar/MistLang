@@ -19,6 +19,7 @@ internal sealed partial class NestedUnionDependencies
     {
         var apart = new Dictionary<string, List<IMistType>>(StringComparer.Ordinal);
         var mixed = new Dictionary<string, List<IMistType>>(StringComparer.Ordinal);
+        var hidden = new Dictionary<string, (CarrierVisibility.Site Holder, List<IMistType> Parts)>(StringComparer.Ordinal);
         foreach(var union in model.TypeInterner.UnionTypes.Where(union => !CSharpEmitterV2.IsOpen(union) && NamesRestricted(union)))
         {
             var parts = Named(union).ToList();
@@ -43,9 +44,14 @@ internal sealed partial class NestedUnionDependencies
             {
                 mixed[union.FullyQualifiedName] = isProtected;
             }
+
+            if(ProtectedHolder(sites) is { } holder && Refused(restricted, holder) is { Count: > 0 } refused && refused.TrueForAll(CanWiden))
+            {
+                hidden[union.FullyQualifiedName] = (holder, refused);
+            }
         }
 
-        foreach(var type in apart.Count == 0 && mixed.Count == 0 ? [] : SourceTypes.Of(model).OfType<MemberType>())
+        foreach(var type in apart.Count == 0 && mixed.Count == 0 && hidden.Count == 0 ? [] : SourceTypes.Of(model).OfType<MemberType>())
         {
             foreach(var (places, receiver) in Sites(type))
             {
@@ -54,7 +60,11 @@ internal sealed partial class NestedUnionDependencies
                     .Concat(bodies.Value[type].SelectMany(root => BodyTypes(root, receiver)).SelectMany(Unions).Select(union => union.FullyQualifiedName))
                     .Where(apart.ContainsKey).Distinct(StringComparer.Ordinal).SelectMany(name => apart[name])
                     .Where(part => !places.Exists(place => Definition(place) is ClassType { BaseType: { } parent } && IsAmbient(parent) && Reaches(places.SkipWhile(inner => inner != place), part)));
-                foreach(var part in exposed.Concat(written))
+                var beyond = hidden.Count == 0 ? [] : DeclaredHere(type).SelectMany(each => Closed(each.Types, each.Method, receiver))
+                    .Concat(bodies.Value[type].SelectMany(root => BodyTypes(root, receiver))).SelectMany(Unions).Select(union => union.FullyQualifiedName)
+                    .Where(hidden.ContainsKey).Distinct(StringComparer.Ordinal).Select(name => hidden[name])
+                    .Where(entry => !places.Exists(place => entry.Holder.IsOwnedBy(Definition(place) as MemberType, place as ConstructedType))).SelectMany(entry => entry.Parts);
+                foreach(var part in exposed.Concat(written).Concat(beyond))
                 {
                     yield return part;
                 }
@@ -65,6 +75,22 @@ internal sealed partial class NestedUnionDependencies
         {
             return signature.Select(type => receiver.Apply(type, interner: null)).SelectMany(Unions).Select(union => union.FullyQualifiedName);
         }
+    }
+
+    /// <summary>
+    /// The class that holds a union's struct for the classes deriving from it. A part this class names only from its own place
+    /// would make the struct private there.
+    /// </summary>
+    private static CarrierVisibility.Site? ProtectedHolder(List<CarrierVisibility.Site> sites)
+    {
+        var holders = sites.FindAll(site => sites.TrueForAll(other => site.CanName(other, other.Access)));
+        return holders.TrueForAll(site => site.Access == Accessibility.Protected && !IsAmbient(site.Owner)) ? holders.FirstOrDefault() : null;
+    }
+
+    private List<IMistType> Refused(List<IMistType> parts, CarrierVisibility.Site holder)
+    {
+        var places = Places((IMistType?)holder.Construction ?? holder.Owner).ToList();
+        return parts.FindAll(part => !Admits(part, Accessibility.Protected, places));
     }
 
     internal static IEnumerable<UnionType> Unions(IMistType type)

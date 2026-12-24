@@ -161,6 +161,27 @@ public sealed class InheritedCarrierEmissionTests
         Assert.Contains($"{(named ? "internal" : "private")} class Hidden", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("the holder", "private readonly struct", "private class Hidden")]
+    [InlineData("a derived class", "private protected readonly struct", "internal class Hidden")]
+    public void ACarrierOfAProtectedTypeAndAPrivateOneAroundItsHolderReachesADerivedClassThatNamesIt(string naming, string spelled, string hiddenPart)
+    {
+        var outer = Declare("Outer");
+        var (hidden, root, leaf) = (Declare("Hidden", outer), Declare("Root", outer), Declare("Leaf", outer));
+        var part = Declare("Part", root);
+        hidden.Modifiers = Public with { Accessibility = Accessibility.Private };
+        part.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        leaf.BaseType = root;
+        AddToSelf(outer);
+        var holder = naming == "the holder" ? root : leaf;
+        holder.FieldsList.Add(new Field("Held", built.Interner.GetOrCreateUnionType([part, hidden]), OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Private }) { DeclaringType = holder });
+
+        var emitted = EmitCarriers([[part, hidden]], [], outer);
+
+        Assert.Contains($"\n        {spelled} Union_Hidden_Part", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {hiddenPart}", emitted, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// C# refuses a member typed by a struct less visible than itself, so the struct a derived class exposes is internal and the
     /// protected type in it reaches as far.

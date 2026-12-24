@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -40,6 +41,41 @@ internal static class ErasedSlots
             FunctionType function => function.ParameterTypes.Any(Erases) || Erases(function.ReturnType),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// What separates a type from another of its C# spelling: each literal its slots leave out and each reference it holds
+    /// as an optional, placed by where they stand, or nothing. A slot a type parameter fills names no value to tell by.
+    /// </summary>
+    public static string Dropped(IMistType type)
+    {
+        return type switch
+        {
+            ConstructedType constructed when SlotLift.Erased(constructed) is { } lifted => Dropped(lifted),
+            ConstructedType { Definition: IHasTypeParameters generic } constructed => Placed(
+                [.. constructed.TypeArguments.Select((argument, i) => IsDropped(constructed, generic, i)
+                    ? argument is LiftedType literal ? literal.FullyQualifiedName : ""
+                    : Dropped(argument)), constructed.Enclosing is { } enclosing ? Dropped(enclosing) : ""]),
+            TypeAlias { AliasedType: { } aliased } => Dropped(aliased),
+            RefinedType refined => Dropped(refined.BaseType),
+            UnionType when OptionalUnion.InnerType(type) is { } inner => $"{Dropped(inner)}{(TypeNameEmitter.IsReferenceKind(inner) ? "?" : "")}",
+            UnionType union => Placed(union.Constituents.Select(Dropped)),
+            ITupleType tuple => Placed(tuple.ElementTypes.Select(Dropped)),
+            FunctionType function => Placed(function.ParameterTypes.Append(function.ReturnType).Select(Dropped)),
+            _ => "",
+        };
+    }
+
+    public static string Placed(IEnumerable<string> dropped)
+    {
+        var parts = dropped.ToList();
+        return parts.TrueForAll(part => part.Length == 0) ? "" : $"({string.Join(",", parts)})";
+    }
+
+    private static bool IsDropped(ConstructedType constructed, IHasTypeParameters generic, int ordinal)
+    {
+        return (LengthErasure.IsLengthIndexed(constructed) && ordinal == 1)
+            || (ordinal < generic.TypeParametersList.Count && generic.TypeParametersList[ordinal] is { IsDependent: true } slot && SlotRoutes.IsValueRouted(slot));
     }
 
     private static bool ErasesIn(ConstructedType constructed)

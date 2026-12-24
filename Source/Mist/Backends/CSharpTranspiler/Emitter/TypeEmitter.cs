@@ -519,7 +519,8 @@ internal static partial class TypeEmitter
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
             {
-                if(closedConstraints.Take(i).Any(earlier => ConstraintClosureMap.SameFactory(earlier, witness)))
+                if(closedConstraints.Take(i).Any(earlier => ConstraintClosureMap.SameFactory(earlier, witness)
+                    && ConstructorConstraintInterfaces.Member(earlier.Signature) == ConstructorConstraintInterfaces.Member(witness.Signature)))
                 {
                     continue;
                 }
@@ -600,7 +601,7 @@ internal static partial class TypeEmitter
         var parameters = ConstructorConstraintInterfaces.Parameters(witness.Factory);
         var arguments = ConstructorConstraintInterfaces.Arguments(witness);
 
-        writer.WriteLine($"public static {self} {ConstructorConstraintInterfaces.MemberName}({parameters})");
+        writer.WriteLine($"public static {self} {ConstructorConstraintInterfaces.Member(witness.Signature)}({parameters})");
         using(writer.Block())
         {
             writer.WriteLine($"return new {self}({arguments});");

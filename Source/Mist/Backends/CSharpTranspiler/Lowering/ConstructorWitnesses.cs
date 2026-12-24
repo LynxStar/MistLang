@@ -287,12 +287,20 @@ internal static partial class ConstructorWitnesses
 
     public static string FromInterface(NewExpression creation, IMistType product)
     {
-        var member = $"{TypeNameEmitter.Emit(creation.Type)}.{ConstructorConstraintInterfaces.MemberName}";
+        var member = $"{TypeNameEmitter.Emit(creation.Type)}.{Member(product, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())}";
         var arity = creation.Arguments.Count;
 
         return creation.ParameterTypes is { } signature && signature.Count == arity && arity <= DelegateCeiling.Inputs
             && product is TypeParameter parameter && Of([parameter]).Count(witness => witness.Signature.Count == arity) > 1
             ? $"(({DelegateType(product, signature)}){member})" : member;
+    }
+
+    private static string Member(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        var written = product is TypeParameter parameter && Select(parameter, signature) is { } selected
+            ? ((parameter as AssociatedType)?.Slot.ConstraintsList ?? parameter.ConstraintsList).OfType<ConstructorConstraint>().ElementAt(selected.Index).ParameterTypes
+            : signature;
+        return ConstructorConstraintInterfaces.Member(written);
     }
 
     private static string FromConstraint(ConstructorFactoryWitness witness)
@@ -519,7 +527,7 @@ internal static partial class ConstructorWitnesses
 
         var arguments = string.Join(", ", ArgumentNames(signature, depth));
         var target = product is TypeParameter && signature.Count > 0
-            ? $"{TypeNameEmitter.Emit(product)}.{ConstructorConstraintInterfaces.MemberName}"
+            ? $"{TypeNameEmitter.Emit(product)}.{Member(product, signature)}"
             : $"new {TypeNameEmitter.Emit(product)}";
         return $"({LambdaParameters(signature, depth)}) => {target}({arguments})";
     }

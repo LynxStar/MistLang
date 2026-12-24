@@ -99,6 +99,8 @@ public sealed class NarrowedArmTests
     [InlineData("open-parameter-property-twice", true)]
     [InlineData("open-parameter-disjunction", true)]
     [InlineData("open-parameter-type-after-the-parameter", true)]
+    [InlineData("open-parameter-void-after-the-parameter", false)]
+    [InlineData("open-list-void-after-the-parameter", false)]
     [InlineData("open-parameter-type-after-another", false)]
     [InlineData("open-parameter-parameter-after-a-type", false)]
     [InlineData("open-member-type-twice", true)]
@@ -339,6 +341,8 @@ public sealed class NarrowedArmTests
                 => (hold, [property(pet, new NegatedPattern(HandBuiltModel.Node(), pets, any(pets, test(integer, integer), three(dog, dog))))], property(pet, three(dog, dog))),
             "list-property-after-its-whole-constituent" => (unknown, [items(pets, test(dog, dog))], items(pets, three(dog, dog))),
             "open-parameter-type-after-the-parameter" => (open, [test(open)], three(dog)),
+            "open-parameter-void-after-the-parameter" => (open, [test(open)], test(h.Built.Type("Void"))),
+            "open-list-void-after-the-parameter" => (unknown, [items(open, test(open))], items(open, test(h.Built.Type("Void")))),
             "open-parameter-type-after-another" => (open, [test(cat)], three(dog)),
             "open-parameter-parameter-after-a-type" => (open, [test(dog)], test(open)),
             "open-member-constant-beside-a-negated-constituent" => (hold,

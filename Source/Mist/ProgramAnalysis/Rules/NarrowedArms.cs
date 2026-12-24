@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -14,7 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// A tuple or list arm is judged with each of its positions narrowed so, and a property arm with each member it tests.
 /// An earlier arm counts only where it tests the same constituent, and only for the part that can be read exactly.
 /// Over a type parameter, a constant is judged within its own type and a test within the type it names, which holds
-/// whatever the parameter is closed with. Each is a pass of its own: narrowing more positions can leave an earlier arm
+/// whatever the parameter is closed with. A test for void is not judged there, since a test of the parameter itself
+/// does not match the void of an optional closing. Each is a pass of its own: narrowing more positions can leave an earlier arm
 /// unreadable.
 /// </summary>
 internal static class NarrowedArms
@@ -55,7 +57,7 @@ internal static class NarrowedArms
         if(input is TypeParameter parameter)
         {
             if(pass.Judged is Judged.KnownTypes || (pass.Judged is Judged.Constants && later is not ComparisonPattern)
-                || Target(later, input) is not var (named, _) || named is UnionType or UnknownType or ErrorType)
+                || Target(later, input) is not var (named, _) || named is UnionType or UnknownType or ErrorType || OptionalUnion.IsVoid(named))
             {
                 return null;
             }

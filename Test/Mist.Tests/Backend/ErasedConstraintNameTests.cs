@@ -78,6 +78,23 @@ public sealed class ErasedConstraintNameTests
     }
 
     [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    public void ASlotCSharpTellsApartByAClassBesideAnArray_KeepsItsName(bool structure, bool choosesArray, bool renamed)
+    {
+        IMistType type = structure ? Declare(new StructType("View", "Probe", new Scope(null), null, null)) : word;
+        var chosen = Go("IA", choosesArray ? Sized(2) : type);
+        var rival = Go("IB", choosesArray ? type : Sized(2));
+        Call(chosen, Bounded(chosen, rival));
+
+        using var names = OverloadNames.Enter(built.Model);
+
+        Assert.Equal(renamed, OverloadNames.Of(rival) is not null || OverloadNames.Of(chosen) is not null);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ACopyForOneType_ReachesARenamedSlotThroughThatTypesOwnAnswer(bool structure)

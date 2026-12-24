@@ -69,9 +69,22 @@ internal static class ErasedConstraints
             .Select(each => OverloadSignature.Of(chosen, each.Substitution, interner: null)).ToHashSet(StringComparer.Ordinal);
 
         return reached.Where(each => !ReferenceEquals(each.Definition, chosen.DeclaringType))
-            .SelectMany(each => each.Definition.MethodsList.Where(slot => !slot.Modifiers.IsStatic && AbsorbedOverloads.Rivals(slot, chosen) && ErasedSlots.Rechosen(slot, chosen)
+            .SelectMany(each => each.Definition.MethodsList.Where(slot => !slot.Modifiers.IsStatic && AbsorbedOverloads.Rivals(slot, chosen) && ErasedSlots.Rechosen(slot, chosen) && !slot.ParametersList.Zip(chosen.ParametersList).Any(IsToldApart)
                 && !signatures.Contains(OverloadSignature.Of(slot, each.Substitution, interner: null))))
             .SelectMany(slot => new[] { slot, chosen }.Where(IsRenamed).OrderByDescending(ErasedSlots.Rechosen).Take(1));
+    }
+
+    private static bool IsToldApart((Parameter Left, Parameter Right) pair)
+    {
+        var (left, right) = (BodyEmitter.Unaliased(pair.Left.Type), BodyEmitter.Unaliased(pair.Right.Type));
+        return IsUnrelated(left, right) || IsUnrelated(right, left);
+    }
+
+    private static bool IsUnrelated(IMistType array, IMistType type)
+    {
+        return Indexability.ArrayElement(array) is not null && !ErasedSlots.Erases(type)
+            && (type is ConstructedType constructed ? constructed.Definition : type) is ClassType { CastOperatorsList.Count: 0 }
+            && !ConversionRelation.IsImplicit(array, type);
     }
 
     // DistinctAnswerEmitter writes no answer under another name for a dependent abstract.

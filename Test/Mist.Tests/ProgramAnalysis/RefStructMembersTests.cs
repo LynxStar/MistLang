@@ -304,19 +304,19 @@ public sealed class RefStructMembersTests
         var chosen = new SwitchExpression(node, self, [new SwitchArm(node, Binding("var", bound), null, name)], contract);
         Statement[] body = shape switch
         {
-            "lambda" => [Lambda(new SwitchExpression(node, self, [new SwitchArm(node, Binding("var", bound), null, Read(read, name))], Integer))],
+            "lambda" => [lambda(new SwitchExpression(node, self, [new SwitchArm(node, Binding("var", bound), null, Read(read, name))], Integer))],
             "local function" => [new LocalFunctionStatement(new Method("f", Integer, [], DeclarationFragments.Public) { Body = HandBuiltModel.Block(binding, LifetimeFragments.Run(Read(read, name))) }, [])],
             "selection" => [LifetimeFragments.Run(Read(read, chosen))],
             "name of a selection" => [LifetimeFragments.Run(new IsPatternExpression(node, chosen, Binding("var", second), boolean)), LifetimeFragments.Run(Read(read, other))],
-            "selection in a lambda" => [Lambda(Read(read, chosen))],
-            "selection captured by a lambda" => [binding, Lambda(Read(read, Chosen(name, name)))],
+            "selection in a lambda" => [lambda(Read(read, chosen))],
+            "selection captured by a lambda" => [binding, lambda(Read(read, Chosen(name, name)))],
             "stored selection" => [new LocalDeclarationStatement(new LocalVariable("t", contract), chosen)],
             _ => [binding, LifetimeFragments.Run(Read(read, Chosen(name, self)))],
         };
 
         AssertRefused(Call(Member(contract, "D", HandBuiltModel.Block(body))), refused);
 
-        Statement Lambda(Expression result)
+        Statement lambda(Expression result)
         {
             return LifetimeFragments.Run(new LambdaExpression(node, [], result, null, false, new FunctionType([], Integer)));
         }

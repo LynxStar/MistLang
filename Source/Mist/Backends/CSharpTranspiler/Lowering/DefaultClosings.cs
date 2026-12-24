@@ -104,8 +104,18 @@ internal sealed class DefaultClosings
         }
 
         var open = allocated.Where(DeclaresDefault).Select(type => (Type: type, Parameters: Parameters(type))).Where(entry => entry.Parameters.Count > 0).ToList();
-        var byParameter = ClosingFills.Of(model).Where(fill => !fill.Parameters.Zip(fill.Arguments).Any(pair => IsConfined(pair.First, pair.Second) || AnonymousTypeArguments.HasNoName(pair.Second)))
-            .SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
+        var fills = ClosingFills.Of(model).Where(fill => !fill.Arguments.Any(AnonymousTypeArguments.HasNoName) && Confined(fill).All(IsCopied)).ToList();
+        var unconfined = fills.FindAll(fill => !Confined(fill).Any());
+        var closed = Close(model, open, unconfined);
+
+        // Followed apart, so that these take no room from the closings above, and kept only where no value is lost.
+        return fills.Count == unconfined.Count ? closed
+            : closed.Concat(Close(model, open, fills).Where(type => TypeParameterOccurrences.BearsCapture(type) && !StorageStamping.ReadsCapture(type)));
+    }
+
+    private static IEnumerable<IMistType> Close(ProgramModelClass model, List<(IMistType Type, List<TypeParameter> Parameters)> open, IEnumerable<ClosingFill> fills)
+    {
+        var byParameter = fills.SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
             .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
         var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter, model.Clones);
 
@@ -138,9 +148,15 @@ internal sealed class DefaultClosings
         return type is not (ClassType or AbstractType or ConstructedType { Definition: ClassType or AbstractType }) && !DeclaredZero.Holds(type);
     }
 
-    private static bool IsConfined(TypeParameter parameter, IMistType argument)
+    private static IEnumerable<TypeParameter> Confined(ClosingFill fill)
     {
-        return TypeParameterOccurrences.BearsCapture(argument) && (parameter.IsDependent || SlotSensitivity.RoutedClosings(argument).Count > 0);
+        return fill.Parameters.Zip(fill.Arguments).Where(pair => TypeParameterOccurrences.BearsCapture(pair.Second)
+            && (pair.First.IsDependent || SlotSensitivity.RoutedClosings(pair.Second).Count > 0)).Select(pair => pair.First);
+    }
+
+    private static bool IsCopied(TypeParameter parameter)
+    {
+        return !parameter.IsDependent && (parameter.DeclaringMethod is { } method ? UnionSpecialization.Specializes(method) : parameter.DeclaringType is { } owner && UnionSpecialization.Specializes(owner));
     }
 
     private List<(TypeParameter Source, ClosingFill Fill, List<TypeParameter> Declarations)> Open(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills)

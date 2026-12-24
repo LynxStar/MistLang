@@ -232,6 +232,36 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void ADefaultClosedInACopyOverARunTimeClosingIsRegisteredWhereItReadsNoCapturedValue(bool copied, bool reads, bool registers)
+    {
+        var model = slots.Refinements.Built.Model;
+        var hold = Generic("Hold<>");
+        var held = hold.TypeParametersList[0];
+        var top = Top(holdsParameter: false);
+        var unit = new CompilationUnit { SourcePath = "hold.mist" };
+        unit.Types.Add(hold);
+        model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        _ = model.RegisterType(hold);
+        _ = copied ? GenericDefaultShapes.Slot(hold, "either", slots.Refinements.Built.Interner.GetOrCreateUnionType([held, slots.Int])) : null;
+        _ = reads ? GenericDefaultShapes.Slot(top, "part", top.TypeParametersList[0]) : null;
+        var closing = slots.Closed(cell, slots.Capture(new LocalVariable("n", slots.Int)).Value);
+        _ = slots.Closed(hold, closing);
+        using var routes = SlotRoutes.Enter([n]);
+        using var anchors = SlotAnchors.Enter([]);
+        using var copies = UnionSpecialization.Enter(model, new DiagnosticBag());
+        var diagnostics = new DiagnosticBag();
+        using var emission = EmissionDiagnostics.Enter(diagnostics);
+
+        var runtime = Emit(slots.Closed(top, held)).Runtime;
+
+        Assert.Equal(registers, runtime.Contains($"if(type == typeof({TypeNameEmitter.Emit(slots.Closed(top, closing))}))", StringComparison.Ordinal));
+        Assert.DoesNotContain(diagnostics.ToImmutableArray(), diagnostic => diagnostic.Number.Value == "MIST0499");
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ABareNestedStructsWitnessCarriesTheValuesItsEnclosingTypeLends(bool generic)

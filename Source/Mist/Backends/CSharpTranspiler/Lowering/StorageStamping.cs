@@ -303,6 +303,12 @@ internal static class StorageStamping
             : Declared(type) ?? (HoldsRouted(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : null);
     }
 
+    public static bool ReadsCapture(IMistType type)
+    {
+        using var unreported = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return BodyEmitter.OutsideBody(() => Value(type) ?? "").Captures.Count > 0;
+    }
+
     private static string RegistryValue(IMistType type)
     {
         var (value, captures) = BodyEmitter.OutsideBody(() => Value(type)!);

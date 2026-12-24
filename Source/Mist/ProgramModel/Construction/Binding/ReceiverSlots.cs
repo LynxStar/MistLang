@@ -85,9 +85,11 @@ internal static class ReceiverSlots
         return captures.Count == 0 ? (paths, []) : (owned, captures);
     }
 
-    public static (ConstructedType? Closing, IReadOnlyList<SlotCapture> Captures) Own(Expression receiver, Indexer indexer, TypeInterner interner)
+    public static (ConstructedType? Closing, IReadOnlyList<SlotCapture> Captures) Own(
+        Expression receiver, Indexer indexer, TypeInterner interner, IReadOnlyList<ConstructedType>? path = null)
     {
-        return Constrained(receiver) && SlotReads.Holdings(receiver.Type).FirstOrDefault(closing => Indexability.Indexers(closing).Contains(indexer)) is { } holding
+        return Constrained(receiver) && SlotReads.Holdings(receiver.Type).Where(closing => Indexability.Indexers(closing).Contains(indexer))
+                .OrderByDescending(closing => path is [var head, ..] && ReferenceEquals(closing, head)).FirstOrDefault() is { } holding
             ? Own(receiver, holding, interner)
             : (null, []);
     }

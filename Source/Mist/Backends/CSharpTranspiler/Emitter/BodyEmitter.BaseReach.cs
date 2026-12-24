@@ -75,12 +75,17 @@ internal static partial class BodyEmitter
     {
         return BaseMembers.CountRead(index, index.Receiver) is { Member: PropertyResult count }
             && (ClosingProperties.IsKeyed(count, index.Receiver.Type) || UnsafeReach.Refuses(count.Property, index.Receiver)
-                || QualifiedCall.IsConstrainedInCopy(index.Receiver.Type, count.Property));
+                || QualifiedCall.IsConstrainedInCopy(index.Receiver.Type, count.Property) || HiddenSlot.AmongClosings(index) is not null);
     }
 
     private static void EmitReachedIndex(IndexExpression index, Reach? reach, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var (receiver, _, position) = RenderIndexParts(index, reach, diagnostics);
+        if(reach is null && HiddenSlot.AmongClosings(index) is { } closing)
+        {
+            receiver = $"(({TypeNameEmitter.EmitUnannotated(closing)}){receiver})";
+        }
+
         var marker = reach is null ? OverloadNames.Marker(index.Indexer) is { } own ? OverloadNames.MarkerArgument(own) : null : BaseMembers.MarkerArgument(reach);
         writer.Append($"{receiver}[{(marker is null ? "" : $"{marker}, ")}{position}]");
     }

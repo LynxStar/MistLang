@@ -26,17 +26,9 @@ internal static class QualifiedMembers
             return null;
         }
 
-        var name = qualifier.AbstractName.Lexeme;
+        var (definition, typeArguments) = resolver.ResolveAbstract(qualifier.AbstractName.Lexeme, qualifier.AbstractTypeArgs, scope, qualifier);
 
-        if(qualifier.AbstractTypeArgs is not { } arguments)
-        {
-            return resolver.ResolveNamedType(name, scope, qualifier);
-        }
-
-        var definition = resolver.ResolveNamedType(ScopeResolver.BuildArityName(name, 1 + arguments.TypeArguments.Length), scope, qualifier);
-        var typeArguments = resolver.ResolveTypeArguments(arguments, scope, definition);
-
-        return definition is ErrorType ? definition : resolver.Interner.GetOrCreateConstructedType(definition, typeArguments);
+        return definition is ErrorType || typeArguments is null ? definition : resolver.Interner.GetOrCreateConstructedType(definition, typeArguments);
     }
 
     public static MemberModifiers Admit(

@@ -429,7 +429,7 @@ internal static class QualifiedCall
             ?? (DefaultSlots.CompetingClosings(closed, selected).Count > 1 ? new Constrained(type, reached, found.Substitution, answer) : null);
     }
 
-    private static IMistType? Named(TypeParameter parameter, AbstractType owner, IReadOnlyList<ConstructedType>? path)
+    public static IMistType? Named(TypeParameter parameter, AbstractType owner, IReadOnlyList<ConstructedType>? path)
     {
         var named = ConformanceAnalyzer.ReachedTypes(ConstrainingAbstracts(parameter), interner: null, conformer: null).Where(each => ReferenceEquals(each.Abstract, owner))
             .Select(each => TypeNameEmitter.Closed(each.Type)).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();

@@ -126,6 +126,59 @@ public sealed class DuplicateNameTests
         Assert.Equal(DiagnosticHelper.ResolveLocation(parameter).Location, finding.Location);
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void EachLaterParameterOfANameIsPairedWithTheFirst()
+    {
+        var first = Declared("n", 10);
+        var second = Declared("n", 20);
+        var third = Declared("n", 30);
+
+        var repeats = DuplicateNames.InParameters([first, Declared("N", 15), second, Declared("m", 25), third, new Parameter("m", fragment.Built.Type("Int32"))]);
+
+        Assert.Equal(
+            [("n", second.DeclarationNode!, (SyntaxNode?)first.DeclarationNode), ("n", third.DeclarationNode!, first.DeclarationNode)],
+            repeats.Select(repeat => (repeat.Name, repeat.Later, repeat.Earlier)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("method", false, true)]
+    [InlineData("indexer", false, true)]
+    [InlineData("method", true, false)]
+    [InlineData("indexer", true, false)]
+    public void ARepeatedParameterIsReportedOnlyWhereNoBodyDeclaresIt(string kind, bool hasBody, bool reported)
+    {
+        var type = fragment.Abstract("IA");
+        var later = Declared("n", 30);
+        List<Parameter> parameters = [Declared("n", 20), later];
+        var body = hasBody ? HandBuiltModel.Block() : null;
+
+        if(kind == "method")
+        {
+            type.MethodsList.Add(new Method("M", fragment.Built.Type("Int32"), parameters, DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(10), Body = body });
+        }
+        else
+        {
+            type.IndexersList.Add(new Indexer(fragment.Built.Type("Int32"), parameters, DeclarationFragments.Public)
+            {
+                DeclarationNode = HandBuiltModel.Node(10),
+                Getter = new PropertyAccessor { IsAuto = !hasBody, Body = body },
+            });
+        }
+
+        var findings = fragment.Run(new DeclarationShapeAnalyzer());
+
+        Assert.Equal(
+            reported ? [("MIST0367", DiagnosticHelper.ResolveLocation(later.DeclarationNode!).Location)] : [],
+            findings.Select(finding => (finding.Number.Value, finding.Location)));
+    }
+
+    private Parameter Declared(string name, int offset)
+    {
+        return new Parameter(name, fragment.Built.Type("Int32")) { DeclarationNode = DeclarationFragments.At<ParameterNode>(offset) };
+    }
+
     private SyntaxNode Declare(MemberType type, string kind, string name, int offset)
     {
         var integer = fragment.Built.Type("Int32");

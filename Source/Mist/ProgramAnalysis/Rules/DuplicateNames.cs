@@ -50,6 +50,17 @@ internal static class DuplicateNames
         }
     }
 
+    public static IEnumerable<NameRepeat> InParameters(List<Parameter> parameters)
+    {
+        foreach(var named in parameters.Where(parameter => parameter.DeclarationNode is not null).GroupBy(parameter => parameter.Name, StringComparer.Ordinal))
+        {
+            foreach(var later in named.Skip(1))
+            {
+                yield return new NameRepeat(named.Key, later.DeclarationNode!, named.First().DeclarationNode);
+            }
+        }
+    }
+
     private static SyntaxNode? Declaration(Method method, int ordinal)
     {
         return method.DeclarationNode is MethodDeclarationNode { TypeParams: { } parameters }

@@ -380,7 +380,7 @@ internal sealed partial class SlotBases : IDisposable
             && SlotLift.Lifted(definition).Count == 0
             && SlotLift.Synthesized(definition).Count == 0
             && definition.TypeParametersList.Count > 0
-            && (!Erases(definition) || (definition.Assembly.Kind is not MistAssemblyKind.Ambient && withheld?.Contains(definition) != true))
+            && (!Erases(definition) || (definition is not StructType && definition.Assembly.Kind is not MistAssemblyKind.Ambient && withheld?.Contains(definition) != true))
             && definition.TypeParametersList.TrueForAll(parameter => !parameter.IsPack
                 && (!parameter.IsDependent || (parameter.Domain is { } domain && DependentCarrierNames.Keyword(domain) is not null)));
     }

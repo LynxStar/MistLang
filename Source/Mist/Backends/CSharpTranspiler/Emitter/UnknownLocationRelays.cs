@@ -97,6 +97,11 @@ internal static partial class UnknownLocationRelays
         return node is ExtensionPropertyAccessExpression property ? ExtensionPropertyCalls.Getter(property) : node as InvocationExpression;
     }
 
+    public static bool Engages(Expression reached)
+    {
+        return reached is InvocationExpression { Method: not null } call && Relaying(call) is not null;
+    }
+
     public static UnknownLocationRelay? Of(InvocationExpression call)
     {
         return current is { Count: > 0 } relays && Relaying(call) is { } lending ? Find(relays, lending) : null;

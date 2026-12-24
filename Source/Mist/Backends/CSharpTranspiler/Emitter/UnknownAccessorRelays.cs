@@ -61,6 +61,11 @@ internal static class UnknownAccessorRelays
         return scope;
     }
 
+    public static bool Engages(Expression access)
+    {
+        return Lending(access, suspending: null) is not null;
+    }
+
     public static UnknownAccessorRelay? Of(Expression access, PropertyAccessor? suspending = null)
     {
         return current is { Count: > 0 } relays && Lending(access, suspending) is { } lending ? Find(relays, lending) : null;

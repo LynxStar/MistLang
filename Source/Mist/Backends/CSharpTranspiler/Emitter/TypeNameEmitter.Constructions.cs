@@ -60,7 +60,7 @@ internal static partial class TypeNameEmitter
             return task;
         }
 
-        if(!(named && Erased(constructed)) && SlotBases.Answered(constructed) is { } based)
+        if(!((named || asking) && Erased(constructed)) && SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }

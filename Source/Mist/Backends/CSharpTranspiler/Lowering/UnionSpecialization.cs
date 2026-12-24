@@ -137,13 +137,48 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// The declarations emitted once per closing where every view is <c>dynamic</c>, and the abstracts they reach. Such a
     /// declaration keeps that route: a nominal base (<see cref="SlotBases"/>) would have to stand for a class that has no
-    /// one C# generic, and the copy made for the view itself would list the abstract's base without answering it.
+    /// one C# generic, and the copy made for the view itself would list the abstract's base without answering it. A copy
+    /// made for <c>unknown</c> writes every closing over its type parameter as a view no body was read for, and a class
+    /// that derives from a closing with <c>unknown</c> makes each such closing a C# class over <c>object</c> that no view
+    /// converts to, so the declarations those closings name are listed with it.
     /// </summary>
     public static IReadOnlyList<MemberType> Copied(ProgramModelClass model)
     {
         using var plan = Enter(model, new DiagnosticBag());
         var copied = model.TypesByFQN.Values.OfType<MemberType>().Where(Specializes).ToList();
-        return [.. copied, .. copied.SelectMany(type => ProgramAnalysis.Rules.ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), model.TypeInterner, type)).Select(reached => reached.Abstract)];
+        var closings = model.TypeInterner.ConstructedTypes.ToList();
+        var opened = closings.Where(closing => Specializes(closing.Definition))
+            .SelectMany(closing => ((MemberType)closing.Definition).TypeParametersList.Where((_, ordinal) => ordinal < closing.TypeArguments.Count && closing.TypeArguments[ordinal] is UnknownType))
+            .Concat(SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).OfType<ProgramModel.Model.Expressions.InvocationExpression>()
+                .Where(call => call.Method is { } method && Specializes(method))
+                .SelectMany(call => call.Method!.TypeParametersList.Where((_, ordinal) => TypeArguments(call) is { } stated && ordinal < stated.Count && stated[ordinal] is UnknownType)))
+            .ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var named = model.TypesByFQN.Values.OfType<MemberType>()
+            .SelectMany(type => type.BaseAbstractTypes.Append((type as ConcreteType)?.BaseType)).OfType<IMistType>().Select(BodyEmitter.Unaliased).OfType<ConstructedType>()
+            .Where(closing => closing.Definition is MemberType).ToList();
+
+        while(named.Sum(closing => ((MemberType)closing.Definition).TypeParametersList
+            .Where((_, ordinal) => ordinal < closing.TypeArguments.Count
+                && (closing.TypeArguments[ordinal] is UnknownType || (closing.TypeArguments[ordinal] is TypeParameter carried && opened.Contains(TypeParameterReach.Declared(carried)))))
+            .Count(opened.Add)) > 0)
+        {
+        }
+
+        var viewed = closings.Where(closing => closing.Definition is MemberType definition
+                && closing.TypeArguments.Any(argument => argument is TypeParameter parameter && opened.Contains(TypeParameterReach.Declared(parameter))
+                    && !ReferenceEquals(TypeParameterReach.Declared(parameter).DeclaringType, definition)))
+            .Select(closing => (MemberType)closing.Definition);
+        return [.. copied, .. copied.SelectMany(type => ProgramAnalysis.Rules.ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), model.TypeInterner, type)).Select(reached => reached.Abstract), .. viewed];
+    }
+
+    private static IReadOnlyList<IMistType>? TypeArguments(ProgramModel.Model.Expressions.InvocationExpression call)
+    {
+        return call.Receiver switch
+        {
+            ProgramModel.Model.Expressions.MemberAccessExpression access => access.TypeArguments,
+            ProgramModel.Model.Expressions.MethodReferenceExpression reference => reference.TypeArguments,
+            _ => null,
+        };
     }
 
     public static bool Specializes(IMistType definition)

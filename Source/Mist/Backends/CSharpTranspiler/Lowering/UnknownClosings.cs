@@ -280,7 +280,9 @@ internal static class UnknownClosings
         writer.WriteBlankLine();
         var itself = exact ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Exactly<>) ? held == asked.GetGenericArguments()[0] : " : "";
         itself += implementing ? "asked.IsGenericType && asked.GetGenericTypeDefinition() == typeof(Implementing<>) ? asked.GetGenericArguments()[0].IsAssignableFrom(held) : " : "";
-        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => {itself}asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => {itself}asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked) || Names(held, asked);");
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static bool Names({type} held, {type} asked) => held.IsInterface && asked.IsGenericType && held.IsAssignableFrom(asked) && {TypeNames.Of("System.Array")}.TrueForAll(asked.GetGenericArguments(), each => each == typeof(object));");
 
         if(exact)
         {

@@ -86,22 +86,21 @@ internal sealed partial class UnionSpecialization
             LambdaExpression lambda when views is not null && taken is IFunctionType function => Results(lambda).Any(result => HandsView(result, (written as IFunctionType)?.ReturnType, function.ReturnType, closing, views)),
             LambdaExpression => false,
             VoidLiteralExpression or DefaultExpression when taken is IFunctionType => false,
-            FunctionReferenceExpression group => NominalDelegates.Lacks(declared, taken, Handed(group)),
+            FunctionReferenceExpression group => NominalDelegates.Lacks(declared, taken, NominalDelegates.Handed(group)),
             ArrayLiteralExpression => DynamicOperands.Respells(taken),
             _ when taken is IFunctionType => !DynamicOperands.Is(value) && NominalDelegates.Lacks(declared, taken, closing.Apply(value.Type, interner: null)),
             _ => IsView(closing.Apply(value.Type, interner: null), taken, views),
         });
     }
 
-    private static IEnumerable<Expression> Results(LambdaExpression lambda)
+    internal static IEnumerable<Expression> Results(LambdaExpression lambda)
     {
         return lambda.Result is { } result ? [result] : lambda.Body is { } body ? BodyWalker.Returned(body, byReference: false) : [];
     }
 
-    private static IMistType Handed(FunctionReferenceExpression group)
+    internal static bool IsView(IMistType held, IMistType target)
     {
-        return group is { Receiver: { } view, Method.Modifiers.IsStatic: false } && DynamicOperands.Spells(view.Type) ? group.Type
-            : new FunctionType([.. group.Method.ParametersList.Select(parameter => parameter.Type)], group.Method.ReturnType);
+        return IsView(held, target, views: null);
     }
 
     private static bool IsView(IMistType held, IMistType target, ConvertedViews? views)

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -109,8 +110,8 @@ public sealed class UnknownReceiverLambdaTests
     }
 
     [Theory]
-    [InlineData("alone", "held.Take((__e1) => ((System.Func<dynamic, int>)(")]
-    [InlineData("beside a view", "held.Take(((System.Func<dynamic, int>)((dynamic n) =>")]
+    [InlineData("alone", @"^held\.Take\(\(__e\d+\) => \(\(System\.Func<dynamic, int>\)\(")]
+    [InlineData("beside a view", @"^held\.Take\(\(\(System\.Func<dynamic, int>\)\(\(dynamic n\) =>")]
     public void ALambdaPassedToAnInheritedMethodFitsTheNominalClosing(string handed, string opening)
     {
         var view = Crate();
@@ -120,7 +121,7 @@ public sealed class UnknownReceiverLambdaTests
 
         var written = Render(handed == "alone" ? Over(view, held, Take(taken), lambda) : Over(view, held, Take(taken, element), lambda, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("y", view))));
 
-        Assert.StartsWith(opening, written, StringComparison.Ordinal);
+        Assert.Matches(opening, written);
     }
 
     [Theory]
@@ -136,6 +137,66 @@ public sealed class UnknownReceiverLambdaTests
         using var binding = RuntimeBinding.Enter(views: true);
 
         Assert.StartsWith(opening, Render(Over(view, held, Take(answersClosing ? new FunctionType([element, view], element) : new FunctionType([element], view)), group)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("lambda", "((System.Func<Refusal.Crate<object>, Refusal.Crate<object>>)(")]
+    [InlineData("lambda in a tuple", "(((System.Func<Refusal.Crate<object>, Refusal.Crate<object>>, int))(")]
+    [InlineData("lambda taking a fixed view", "((System.Func<Refusal.Crate<object>, dynamic, dynamic>)(")]
+    [InlineData("lambda answering another closing", "((System.Func<Refusal.Crate<object>, Refusal.Crate<object>>)(")]
+    [InlineData("lambda that takes no view and answers another closing", "((System.Func<int, dynamic>)(")]
+    [InlineData("lambda answering an array", "((System.Func<Refusal.Crate<object>, dynamic[]>)(")]
+    [InlineData("group", "((System.Func<Refusal.Crate<object>, dynamic>)")]
+    [InlineData("group answering a parameter", "((System.Func<Refusal.Crate<object>, Refusal.Crate<object>>)")]
+    public void AFunctionHandedToABaseConstructorIsCastToTheNominalClosingUnlessCSharpHasNoConversionThroughIt(string handed, string opening)
+    {
+        var view = Crate();
+        IMistType answer = handed == "lambda answering an array" ? new ConstructedType(new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, box.Scope, null, null!), [view]) : view;
+        var answered = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("a", handed.EndsWith("another closing", StringComparison.Ordinal) ? new ConstructedType(view.Definition, [shape.Integer]) : answer));
+        IMistType[] fixedViews = handed == "lambda taking a fixed view" ? [view] : [];
+        var closed = new FunctionType([handed.Contains("takes no view", StringComparison.Ordinal) ? shape.Integer : view, .. fixedViews], answer);
+        var made = new Method("Make", handed == "group" ? view : element, [new Parameter("k", view)], new MemberModifiers { IsStatic = true }) { DeclaringType = box };
+        Expression function = handed.StartsWith("group", StringComparison.Ordinal) ? new FunctionReferenceExpression(HandBuiltModel.Node(), null, made, closed)
+            : new LambdaExpression(HandBuiltModel.Node(), [.. closed.ParameterTypes.Index().Select(taken => new LocalVariable($"n{taken.Index}", taken.Item))], answered, null, false, closed);
+        var taken = new FunctionType([element, .. fixedViews], answer);
+        var isTuple = handed == "lambda in a tuple";
+        var constructor = Constructed(isTuple ? new TupleType([taken, shape.Integer]) : taken);
+        _ = Constructed(shape.Integer);
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([isTuple ? Pair(function, closed) : function], constructor.ParametersList, [isTuple ? new TupleType([closed, shape.Integer]) : closed],
+            writer, new DiagnosticBag(), constructor, initializes: true);
+
+        Assert.StartsWith(opening, writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, "held.Take((((System.Func<dynamic, int>, int))(")]
+    [InlineData(true, "held.Take((((System.Func<Refusal.Crate<object>, int>, int))(")]
+    public void ALambdaInATupleForAnInheritedMethodIsCastToTheNominalClosingOnlyWhereTheCallIsBoundAtRunTime(bool besideView, string opening)
+    {
+        var view = Crate();
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", HandBuiltModel.Class("Holder", new ConstructedType(box, [view]))));
+        var closed = new FunctionType([view], shape.Integer);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("n", view)], HandBuiltModel.Literal(shape.Integer), null, false, closed);
+        var pair = new TupleType([new FunctionType([element], shape.Integer), shape.Integer]);
+        var taking = besideView ? Take(pair, element) : Take(pair);
+        _ = besideView ? Take(shape.Integer, element) : Take(shape.Integer);
+        Expression[] arguments = besideView ? [Pair(lambda, closed), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("y", view))] : [Pair(lambda, closed)];
+
+        Assert.StartsWith(opening, Render(Over(view, held, taking, arguments)), StringComparison.Ordinal);
+    }
+
+    private TupleLiteralExpression Pair(Expression first, IMistType type)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(shape.Integer)], [null, null], new TupleType([type, shape.Integer]));
+    }
+
+    private Constructor Constructed(IMistType taken)
+    {
+        var constructor = new Constructor(box.Name, box, [new Parameter("k", taken)], default) { DeclaringType = box };
+        box.ConstructorsList.Add(constructor);
+        return constructor;
     }
 
     [Fact]

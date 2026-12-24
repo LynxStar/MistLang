@@ -25,11 +25,11 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static NominalSlot? nominalSlot;
 
-    private static NominalScope HandingNominally(Expression argument, IMistType? declared, bool initializes)
+    private static NominalScope HandingNominally(Expression argument, IMistType? declared, bool initializes, bool isBoundLate)
     {
         var scope = new NominalScope(nominalLambdas, nominalSlot);
         nominalLambdas = new HashSet<LambdaExpression>(DynamicOperands.NominalLambdas(argument, declared), ReferenceEqualityComparer.Instance);
-        nominalSlot = new NominalSlot(argument, declared, initializes);
+        nominalSlot = new NominalSlot(argument, declared, initializes, isBoundLate);
         return scope;
     }
 
@@ -42,16 +42,18 @@ internal static partial class BodyEmitter
             return pinned;
         }
 
-        if(!handed.Initializes && !NominalDelegates.Lacks(handed.Declared, TypeNameEmitter.Closed(slot), TypeNameEmitter.Closed(slot)))
+        var closed = TypeNameEmitter.Closed(slot);
+        if(!handed.Initializes && !NominalDelegates.Lacks(handed.Declared, closed, closed, convertsTuples: !handed.IsBoundLate))
         {
             nominalLambdas = null;
             return pinned;
         }
 
-        return handed.Declared is { } declared ? TypeNameEmitter.EmitDeclared(isWhole ? declared : UnionSpecialization.Present(declared), slot) : TypeNameEmitter.EmitNominal(slot);
+        return handed.Declared is { } declared && !(handed.Initializes && NominalDelegates.Carries(declared, closed, argument))
+            ? TypeNameEmitter.EmitDeclared(isWhole ? declared : UnionSpecialization.Present(declared), slot) : TypeNameEmitter.EmitNominal(slot);
     }
 
-    private sealed record NominalSlot(Expression Argument, IMistType? Declared, bool Initializes);
+    private sealed record NominalSlot(Expression Argument, IMistType? Declared, bool Initializes, bool IsBoundLate);
 
     private sealed class NominalScope(HashSet<LambdaExpression>? enclosing, NominalSlot? enclosingSlot) : IDisposable
     {

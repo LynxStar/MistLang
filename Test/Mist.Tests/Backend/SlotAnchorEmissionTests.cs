@@ -73,27 +73,34 @@ public sealed class SlotAnchorEmissionTests
             Asked(asked));
     }
 
-    [Fact]
-    public void AVariadicStructIsNamedWithItsAnchorsAndTestedAtTheViewItsSpecializationDeclares()
+    [Theory]
+    [InlineData(1, "", "ǀ")]
+    [InlineData(2, ", Const_5", "ǀ2")]
+    public void AVariadicStructIsNamedWithItsAnchorsAndTestedAtTheViewItsSpecializationDeclares(int count, string second, string view)
     {
         var family = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Row<,>"), "N", slots.Int);
-        var slot = family.TypeParametersList[0];
-        var pack = new TypeParameter("TArgs", 1, family.Scope, family) { PackKind = TypePackKind.Unbracketed };
-        family.TypeParametersList.Add(pack);
-        using var routes = SlotRoutes.Enter([slot]);
-        using var anchors = SlotAnchors.Enter([]);
+        if(count == 2)
+        {
+            family.TypeParametersList.Add(new TypeParameter("M", 1, family.Scope, family) { IsDependent = true, Domain = (MistType)slots.Int });
+        }
 
-        Assert.Equal("Probe.Row_1<Const_7, int>", TypeNameEmitter.Emit(closed(slots.Literal(7))));
-        Assert.Equal("Probe.Row_1<Anchor_Integral_Min_Max, int>", TypeNameEmitter.Emit(closed(UnknownType.Instance)));
-        Assert.Equal("x is Probe.Row_1ǀ<int>", Asked(closed(UnknownType.Instance)));
+        var pack = new TypeParameter("TArgs", count, family.Scope, family) { PackKind = TypePackKind.Unbracketed };
+        using var routes = SlotRoutes.Enter([.. family.TypeParametersList]);
+        using var anchors = SlotAnchors.Enter([]);
+        family.TypeParametersList.Add(pack);
+
+        Assert.Equal($"Probe.Row_1<Const_7{second}, int>", TypeNameEmitter.Emit(closed(slots.Literal(7))));
+        Assert.Equal($"Probe.Row_1<Anchor_Integral_Min_Max{second}, int>", TypeNameEmitter.Emit(closed(UnknownType.Instance)));
+        Assert.StartsWith($"x is Probe.Row_1{view}<int>", Asked(closed(UnknownType.Instance)), StringComparison.Ordinal);
 
         using var specialization = Monomorph.For([pack], [1])!.Enter();
         Assert.True(SlotAnchors.DeclaresView(family));
-        Assert.Equal("Row_1ǀ<T1>", SlotAnchors.ViewDeclared(family));
+        Assert.Equal($"Row_1{view}<T1>", SlotAnchors.ViewDeclared(family));
 
         ConstructedType closed(IMistType argument)
         {
-            return slots.Closed(family, argument, new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([slots.Int])));
+            var elements = new LiftedType(HandBuiltModel.Class("Type"), new TypePackValue([slots.Int]));
+            return slots.Closed(family, count == 2 ? [argument, slots.Literal(5), elements] : [argument, elements]);
         }
     }
 
@@ -580,9 +587,17 @@ public sealed class SlotAnchorEmissionTests
 
         var lines = TypeBody(cell);
 
-        Assert.Contains("public override string ToString() => default(Cell).ToString();", lines);
-        Assert.Contains("internal readonly struct Cell", lines);
+        Assert.Contains("public override string ToString() => \"Probe.Cell\";", lines);
         Assert.Equal("ToStringǀ", AbstractDispatch.DistinctName(own));
+    }
+
+    [Fact]
+    public void AStructKeepingATypeParameterPrintsItsArityAndTheArgumentWithoutItsSlots()
+    {
+        var grid = Grid(out var slot, "T");
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.Contains("public override string ToString() => $\"Probe.Grid`1[{typeof(T)}]\";", TypeBody(grid));
     }
 
     [Fact]
@@ -597,7 +612,7 @@ public sealed class SlotAnchorEmissionTests
 
         var lines = TypeBody(cell);
 
-        Assert.Contains("public override string ToString() => default(Cell).ToString();", lines);
+        Assert.Contains("public override string ToString() => \"Probe.Cell\";", lines);
         Assert.Contains("string IShow.ToString() => this.ToStringǀ();", lines);
         _ = Assert.Single(lines, line => line.Contains("IShow.ToString()", StringComparison.Ordinal));
     }

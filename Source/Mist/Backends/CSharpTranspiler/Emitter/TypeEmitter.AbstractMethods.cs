@@ -53,7 +53,7 @@ internal static partial class TypeEmitter
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         var closes = SlotOptionals.Closes(method);
-        if(method.Body is not null && !closes && (AbstractDispatch.Dispatched(method) || DefaultMemberDuplication.KeepsBody(method)))
+        if(method.Body is not null && !closes && (AbstractDispatch.Dispatched(method) || DefaultMemberDuplication.KeepsBody(method) || OvertakenDefaults.Keeps(method)))
         {
             var signature = MethodEmitter.EmitSignature(method, diagnostics);
             WriteHeader(prefix + signature, MethodEmitter.ConstraintLines(method), writer);

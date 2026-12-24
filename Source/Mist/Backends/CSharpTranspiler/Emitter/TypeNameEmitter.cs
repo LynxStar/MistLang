@@ -16,6 +16,9 @@ internal static partial class TypeNameEmitter
     private static Frame? substituting;
 
     [ThreadStatic]
+    private static Dictionary<string, string>? opened;
+
+    [ThreadStatic]
     private static bool keying;
 
     [ThreadStatic]
@@ -52,6 +55,16 @@ internal static partial class TypeNameEmitter
         var enclosing = substituting;
         substituting = new Frame(UnionSpecialization.Shared(substitution).Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
+    }
+
+    /// <summary>
+    /// Spells each of <paramref name="parts"/> as the type parameter the declaration being written has in its place.
+    /// </summary>
+    public static IDisposable Opening(IReadOnlyList<IMistType> parts)
+    {
+        var outer = opened;
+        opened = parts.Count == 0 ? outer : parts.Index().ToDictionary(part => part.Item.FullyQualifiedName, part => $"ǀConfined{part.Index}", StringComparer.Ordinal);
+        return new OpeningScope(outer);
     }
 
     public static IDisposable Unsubstituted()
@@ -173,6 +186,10 @@ internal static partial class TypeNameEmitter
         }
 
         type = closed;
+        if(opened?.GetValueOrDefault(type.FullyQualifiedName) is { } parameter)
+        {
+            return parameter;
+        }
 
         return type switch
         {
@@ -468,6 +485,14 @@ internal static partial class TypeNameEmitter
         public void Dispose()
         {
             substituting = enclosing;
+        }
+    }
+
+    private sealed class OpeningScope(Dictionary<string, string>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            opened = outer;
         }
     }
 

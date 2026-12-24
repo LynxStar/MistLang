@@ -20,7 +20,9 @@ internal static partial class UnionCarrierEmitter
     public static void Emit(
         UnionCarriers.Carrier carrier, IEnumerable<UnionCarriers.Carrier> carriers, CSharpWriter writer)
     {
-        var (name, union, site) = carrier;
+        var (_, union, site) = carrier;
+        using var opening = TypeNameEmitter.Opening(carrier.Confined);
+        var name = carrier.Own();
         var inline = StoredLocations.StoresInline(union);
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
@@ -32,13 +34,13 @@ internal static partial class UnionCarrierEmitter
         }
 
         var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union, site?.IsAssemblyOnly == true);
-        var described = ClosingWitnesses.Describe(name);
+        var described = ClosingWitnesses.Describe(carrier.Name);
         var contracts = new[] { HeldUnions.Used ? HeldUnions.Contract : null, described?.Contract }.OfType<string>().ToList();
-        writer.WriteLine($"{access}{modifier}struct {name}{(contracts.Count > 0 ? $" : {string.Join(", ", contracts)}" : "")}");
+        writer.WriteLine($"{access}{modifier}struct {name}{(contracts.Count > 0 ? $" : {string.Join(", ", contracts)}" : "")}{ConfinedParts.Constraints(carrier.Confined)}");
 
         using(writer.Block())
         {
-            EmitStorage(name, union, inline, writer);
+            EmitStorage(carrier.Name, union, inline, writer);
 
             if(described is { } answer)
             {
@@ -106,7 +108,7 @@ internal static partial class UnionCarrierEmitter
             // admits; the carrier is where C# can be told so once, rather than at each use site.
             foreach(var source in carriers)
             {
-                if(source.Name == name || Widening(source, carrier) is not var (narrow, wide, arms, reaches)
+                if(source.Name == carrier.Name || Widening(source, carrier) is not var (narrow, wide, arms, reaches)
                     || (reaches && !Declares(carrier, source)))
                 {
                     continue;

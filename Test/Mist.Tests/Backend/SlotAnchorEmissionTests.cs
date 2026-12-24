@@ -135,6 +135,21 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
+    public void ABindingTestedAgainstALiteralSlotOfAValueHeldAsUnknownFollowsOnlyBooleanTests()
+    {
+        var grid = Grid(out var slot, "T");
+        var held = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        var asked = slots.Closed(grid, UnknownType.Instance, slots.Literal(3));
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Matches(
+            @"is object (__e\d+) && MistǀUnknownClosing\.Is\(\1, [^&]*\) && \(bool\)\(\(\(dynamic\)\1\)\.__M == 3\) && \(\(dynamic\)\1\)\.ǀAs<Const_3>\(\) is var d\)$",
+            PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(held, "o"),
+                new TypeTestPattern(HandBuiltModel.Node(), asked, new LocalVariable("d", asked)), slots.Refinements.Bool)));
+    }
+
+    [Fact]
     public void AnAsHoldingAnUnknownArgumentAsksTheObjectAndAnswersACopyOfIt()
     {
         var grid = Grid(out var slot, "T");

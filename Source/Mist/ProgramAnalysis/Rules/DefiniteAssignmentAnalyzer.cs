@@ -29,10 +29,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var constructor = root.Member as Constructor;
-            var storage = constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
+            var unassigned = constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
                 && ReferenceEquals(root.Root, constructor.Body)
                 ? Unassigned(owner, constructor.Modifiers.IsStatic)
                 : [];
+            var storage = unassigned.ConvertAll(slot => slot.Member);
 
             var graph = context.GraphOf(root);
             var functionReads = LocalFunctionReads.Of(graph);
@@ -55,11 +56,11 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            foreach(var member in storage.Where(member => !solution.AtExit.Contains(member)))
+            foreach(var (member, type) in unassigned.Where(slot => !solution.AtExit.Contains(slot.Member)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.FieldNotDefinitelyAssigned, constructor.DeclarationNode!, [],
-                    new NameValue(NameOf(member)), new NameValue(constructor.Name), DiagnosticSnapshot.Type(TypeOf(member)));
+                    new NameValue(NameOf(member)), new NameValue(constructor.Name), DiagnosticSnapshot.Type(type));
             }
         }
     }
@@ -80,16 +81,17 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         });
     }
 
-    private static List<object> Unassigned(ConcreteType owner, bool isStatic)
+    private static List<(object Member, IMistType Type)> Unassigned(ConcreteType owner, bool isStatic)
     {
         if(isStatic)
         {
-            return StorageDefaults.StaticWithoutRefinementValue(owner).Select(slot => slot.Member).ToList();
+            return StorageDefaults.StaticWithoutRefinementValue(owner).Select(slot => (slot.Member, slot.Type)).ToList();
         }
 
         return InstanceStorage.Of(owner)
             .Where(slot => !Defaultability.IsUndecided(slot.Type) && !StorageDefaults.HasConstructorDefault(slot))
-            .Select(slot => slot.Member)
+            .Select(slot => (slot.Member, slot.Type))
+            .Concat(StorageDefaults.InheritedWithoutDefault(owner))
             .ToList();
     }
 
@@ -100,16 +102,6 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             Field field => field.Name,
             Property property => property.Name,
             LocalVariable local => local.Name,
-            _ => throw new InvalidOperationException($"ICE: {member.GetType().Name} is not storage definite assignment tracks."),
-        };
-    }
-
-    private static IMistType TypeOf(object member)
-    {
-        return member switch
-        {
-            Field field => field.Type,
-            Property property => property.Type,
             _ => throw new InvalidOperationException($"ICE: {member.GetType().Name} is not storage definite assignment tracks."),
         };
     }

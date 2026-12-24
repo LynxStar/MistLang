@@ -39,7 +39,7 @@ internal static class DefaultSynthesis
     /// </summary>
     public static string? Expression(IMistType type, string? construction = null)
     {
-        type = TypeNameEmitter.Closed(type);
+        type = DefaultWitnesses.Unfilled(TypeNameEmitter.Closed(type));
 
         if(DefaultWitnesses.RestatedSource(type) is { } passed)
         {

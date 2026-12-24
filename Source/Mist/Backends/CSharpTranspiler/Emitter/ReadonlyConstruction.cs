@@ -61,7 +61,7 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
         }
 
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
-        var accessibility = MemberModifierEmitter.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
+        var accessibility = MemberAccessibility.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor), owner, constructor);
         writer.WriteLine($"{accessibility}static async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {AsyncConstruction.Factory(constructor)}({string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters))})");
         using(writer.Block())
         {

@@ -22,6 +22,13 @@ internal sealed partial class ClosingWitnesses
                 writer.WriteBlankLine();
             }
 
+            if(ReadsHidden)
+            {
+                var described = describes ? $"default(T) is {Describer} described ? ({Runtime}<T>)described.DescribeHidden() ?? Plain : " : "";
+                writer.WriteLine($"public static readonly {Runtime}<T> Hidden = {described}Plain;");
+                writer.WriteBlankLine();
+            }
+
             writer.WriteLine("public readonly object[] Values;");
             writer.WriteBlankLine();
 
@@ -219,7 +226,15 @@ internal sealed partial class ClosingWitnesses
             writer.WriteLine($"internal interface {Describer}");
             using(writer.Block())
             {
-                writer.WriteLine("object Describe();");
+                if(ReadsZeroed)
+                {
+                    writer.WriteLine("object Describe();");
+                }
+
+                if(ReadsHidden)
+                {
+                    writer.WriteLine("object DescribeHidden();");
+                }
             }
         }
     }

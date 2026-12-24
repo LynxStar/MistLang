@@ -2017,6 +2017,10 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(EmitViewedExtension(invocation, writer, diagnostics) is { } viewed)
+        {
+            marker = viewed;
+        }
         else if(invocation.Receiver is MemberAccessExpression extended
             && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
         {
@@ -3085,9 +3089,9 @@ internal static partial class BodyEmitter
 
         var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
         var restated = ConstructorWitnesses.Restated(newExpression);
-        var declaration = restated is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
-        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = restated?.Witness ?? ConstructorWitnesses.ForCreation(newExpression);
+        var declaration = constructionFactory is null ? ProgramModel.Construction.Defaultability.DeclarationOf(product) : null;
+        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var splitConstructor = initialize || constructionFactory is not null ? null
             : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
         if(splitConstructor is not null && selected is null)
@@ -3237,6 +3241,12 @@ internal static partial class BodyEmitter
             return copied;
         }
 
+        if(method is not null && receiverType is null && copying is not null
+            && UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(copying)) is { } inherited)
+        {
+            return inherited;
+        }
+
         var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
         var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
             ? UnionSpecialization.Current()
@@ -3378,7 +3388,7 @@ internal static partial class BodyEmitter
         {
             if(memberAccess is { Receiver: ThisExpression, IsConditional: false } && slot.DeclaringType is StructType)
             {
-                writer.Append(SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
+                writer.Append((SlotReach.IsContested(slot) ? SlotReach.Typed(slot, ProjectedValue(closing, slot, diagnostics)) : null) ?? SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
                 return;
             }
 

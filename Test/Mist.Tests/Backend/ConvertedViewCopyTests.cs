@@ -529,6 +529,27 @@ public sealed partial class ConvertedViewCopyTests
         Assert.StartsWith(expected, written, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ACopyNamesTheClassOfAListHandedToWhatSuchACallAnswers()
+    {
+        var element = parent.TypeParametersList[0];
+        var list = HandBuiltRefinements.Local(slots.Closed(Generic("Shelf<>"), element), "l");
+        var sight = slots.Closed(Sight(), element);
+        var joining = new Method("Join", sight, [new Parameter("k", sight)], new MemberModifiers { IsClrProjected = true })
+        {
+            DeclaringType = HandBuiltModel.Class("Tool"),
+            ClrReceiver = default(ParameterModifier),
+        };
+        var joined = Call(Projected(list, "an extension method", handsLambda: true, sight), joining, list);
+        var written = "";
+        var isDynamic = true;
+
+        _ = InTheCopy(() => (written, isDynamic) = (BodyEmitter.Render(joined, new DiagnosticBag()), DynamicOperands.Is(joined)));
+
+        Assert.EndsWith(".Join((Probe.Shelf<dynamic>)(l))", written, StringComparison.Ordinal);
+        Assert.False(isDynamic);
+    }
+
     [Theory]
     [InlineData(true, "var w = ")]
     [InlineData(false, "Probe.ISight<Probe.Box<object>> w = ")]

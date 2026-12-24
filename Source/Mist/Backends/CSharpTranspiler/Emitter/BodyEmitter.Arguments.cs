@@ -98,6 +98,7 @@ internal static partial class BodyEmitter
             var bound = (casts || callee?.ClrReceiver is not null) && taking is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee) : null;
             using var nominal = taking is null ? null
                 : HandingNominally(argument, initializes ? DynamicOperands.TakesNominalClosing(taking, callee) : isTyped && DynamicOperands.TakesInheritedClosing(taking, callee, receiver));
+            bound = bound is not null && DynamicOperands.NamesArgument(argument, receiver) ? TypeNameEmitter.EmitNamed(argument.Type) : bound;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {

@@ -22,7 +22,7 @@ internal static class DynamicOperands
             MemberAccessExpression access => Is(access.Receiver),
             ExtensionPropertyAccessExpression access => Is(access.Receiver),
             IndexExpression index => Is(index.Receiver) || Is(index.Index),
-            InvocationExpression call => Dispatches(call) && !NamesReceiver(call),
+            InvocationExpression call => !NamesReceiver(call) && (ExtendedNamed(call) is { } named ? Is(named) : Dispatches(call)),
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } => false,
             BinaryExpression binary => Is(binary.Left) || Is(binary.Right),
             UnaryExpression unary => Is(unary.Operand),
@@ -55,6 +55,16 @@ internal static class DynamicOperands
     {
         return call is { Receiver: MemberAccessExpression { Receiver.Type: { } viewed and not TypeParameter }, Method: { ClrReceiver: null or { IsRef: false }, Modifiers: { IsRef: false } and ({ IsClrProjected: true } or { IsIntrinsic: true }) } }
             && call.Arguments.Any(OverloadPinning.LacksType) && TypeParameterReach.Carried(viewed).Count > 0 && Spells(viewed);
+    }
+
+    private static Expression? ExtendedNamed(InvocationExpression call)
+    {
+        return call is { Method.ClrReceiver: not null, Receiver: MemberAccessExpression { Receiver: var extended } } && IsNamedClosing(extended) ? extended : null;
+    }
+
+    public static bool NamesArgument(Expression argument, Expression? receiver)
+    {
+        return argument.Type is not TypeParameter && TypeParameterReach.Carried(argument.Type).Count > 0 && Spells(argument.Type) && IsNamedClosing(receiver);
     }
 
     public static bool IsNamedClosing(Expression? expression)

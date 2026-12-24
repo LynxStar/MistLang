@@ -216,6 +216,36 @@ public sealed class UnknownEntryTests
             $"{Viewed} p = MistUnknown.Enter<dynamic, {Viewed}>((object)__e1, __part0 => ((object)__part0.Item1, ({Integer})__part0.Item2));", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(1, true, "view.Make().Item2")]
+    [InlineData(7, true, "view.Make().Rest.Item1")]
+    [InlineData(1, false, "pair.e1")]
+    [InlineData(7, false, "pair.e7")]
+    public void ANamedElementTheRuntimeBinderReadsIsReadByItsPosition(int index, bool isAnswered, string expected)
+    {
+        var made = Named(8);
+        var tuple = isAnswered ? Answered(DeclarationFragments.Method(box, "Make", made), made) : (Expression)Local("pair", made);
+
+        Assert.Equal(expected, Render(new MemberAccessExpression(HandBuiltModel.Node(), tuple, $"e{index}", shape.Integer, member: new FieldResult(made.Fields[index], made, []))));
+    }
+
+    [Fact]
+    public void APatternThatNamesAnElementOfAnAnsweredTupleReadsTheTupleItsCallerSpells()
+    {
+        var made = Named(2);
+        var pattern = PatternFragments.Members(made, null, PatternFragments.On(made.Fields[1], made, PatternFragments.Test(shape.Integer)));
+        var test = new IsPatternExpression(HandBuiltModel.Node(), Answered(DeclarationFragments.Method(box, "Make", made), made), pattern, shape.Integer);
+
+        Assert.StartsWith("(MistUnknown.Enter<dynamic, (object e0, ", Render(test), StringComparison.Ordinal);
+        Assert.EndsWith($" is {{ Item2: {Integer} }}", Render(test), StringComparison.Ordinal);
+    }
+
+    private NamedTupleType Named(int count)
+    {
+        var elements = Enumerable.Range(0, count).ToList();
+        return new NamedTupleType(new TupleType([.. elements.Select(i => i == 0 ? UnknownType.Instance : (IMistType)shape.Integer)]), [.. elements.Select(i => $"e{i}")]);
+    }
+
     private InvocationExpression Answered(Method make, IMistType made)
     {
         var view = Local("view", new ConstructedType(box, [UnknownType.Instance]));

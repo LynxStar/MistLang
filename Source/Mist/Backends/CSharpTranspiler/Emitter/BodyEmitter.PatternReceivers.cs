@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -109,14 +108,10 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(HeldUnions.IsViewed && scrutinee is not SwitchExpression && DynamicOperands.Is(scrutinee) && TypeParameterOccurrences.BearsUnknown(scrutinee.Type))
+        if(scrutinee is not SwitchExpression && OpensRead(scrutinee.Type, patterns) && DynamicOperands.Is(scrutinee))
         {
-            var read = RenderAt(scrutinee, PrefixPrecedence, diagnostics);
-            if(OpenedRead(read, scrutinee.Type, patterns) is var opened && opened != read)
-            {
-                writer.Append(opened);
-                return;
-            }
+            writer.Append(OpenedRead(RenderAt(scrutinee, PrefixPrecedence, diagnostics), scrutinee.Type, patterns));
+            return;
         }
 
         EmitLiftedCarrier(scrutinee, precedence, writer, diagnostics);

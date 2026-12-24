@@ -75,8 +75,26 @@ internal static partial class BodyEmitter
     private static string OpenedRead(string read, IMistType type, params IEnumerable<Pattern> patterns)
     {
         return UnknownUnions.ReadingView(type) is var (opening, closing) ? $"{opening}{read}{closing}"
-            : HeldUnions.IsViewed && UnknownEntries.IsTuple(type) && patterns.All(IsPositional) ? $"(({TypeNameEmitter.Dynamic}){UnknownEntries.Read(read, type)})"
+            : patterns.Any(NamesElement) ? $"({UnknownEntries.Read(read, type)})"
+            : OpensElements(type, patterns) ? $"(({TypeNameEmitter.Dynamic}){UnknownEntries.Read(read, type)})"
             : read;
+    }
+
+    private static bool OpensRead(IMistType type, IEnumerable<Pattern> patterns)
+    {
+        return UnknownUnions.ReadingView(type) is not null || patterns.Any(NamesElement) || OpensElements(type, patterns);
+    }
+
+    private static bool OpensElements(IMistType type, IEnumerable<Pattern> patterns)
+    {
+        return HeldUnions.IsViewed && UnknownEntries.IsTuple(type) && patterns.All(IsPositional);
+    }
+
+    private static bool NamesElement(Pattern pattern)
+    {
+        return pattern is PropertyPattern property
+            ? property is { TypeTest: null, Subpatterns.Count: > 0 } && TypeNameEmitter.TupleSlots(property.NarrowedType) is not null
+            : pattern is NegatedPattern or ConjunctionPattern or DisjunctionPattern && Parts(pattern).Any(NamesElement);
     }
 
     private static bool IsPositional(Pattern pattern)

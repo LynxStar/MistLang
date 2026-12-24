@@ -130,16 +130,18 @@ public sealed class CopiedOperatorEmissionTests
     }
 
     [Theory]
-    [InlineData(false, false, "__construct_T_0()", "__default_T()")]
-    [InlineData(false, true, "__construct_T_0()", "__default_T()")]
-    [InlineData(true, false, "new Probe.Ring<Anchor_Integral_Min_Max>(captured)", "Probe.Ring<Anchor_Integral_Min_Max>.__CreateDefault(captured)")]
+    [InlineData(false, false, false, "__construct_T_0()", "__default_T()")]
+    [InlineData(false, true, false, "__construct_T_0()", "__default_T()")]
+    [InlineData(true, false, false, "new Probe.Ring<Anchor_Integral_Min_Max>(default)", "Probe.Ring<Anchor_Integral_Min_Max>.__CreateDefault(default)")]
+    [InlineData(true, false, true, "new Probe.Ring<Anchor_Integral_Min_Max>(Config.Size)", "Probe.Ring<Anchor_Integral_Min_Max>.__CreateDefault(Config.Size)")]
     public void ACopyClosedOverARunTimeValue_BuildsItThroughWhatItsSiteSuppliedExceptInStaticStorage(
-        bool inStaticStorage, bool held, string creation, string zero)
+        bool inStaticStorage, bool held, bool shared, string creation, string zero)
     {
         var (owner, parameter, _) = Copied(isStruct: true);
         parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
         parameter.ConstraintsList.Add(new ConstructorConstraint([]));
-        var (slot, product) = Captured();
+        var (slot, product) = Captured(shared ? SharedSize() : null);
+        var diagnostics = new DiagnosticBag();
         var holder = new ClassType("Holder<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
         var content = new TypeParameter("H", 0, holder.Scope, holder);
         content.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
@@ -151,9 +153,11 @@ public sealed class CopiedOperatorEmissionTests
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
         using var copy = TypeEmitter.Specializing(closed);
         using var storage = inStaticStorage ? ConstructorWitnesses.NativeScope() : null;
+        using var emission = EmissionDiagnostics.Enter(diagnostics);
 
-        Assert.Equal(creation, BodyEmitter.Render(new NewExpression(HandBuiltModel.Node(), parameter, [], null, [], []), new DiagnosticBag()));
-        Assert.Equal(zero, BodyEmitter.Render(new DefaultExpression(HandBuiltModel.Node(), parameter), new DiagnosticBag()));
+        Assert.Equal(creation, BodyEmitter.Render(new NewExpression(HandBuiltModel.Node(), parameter, [], null, [], []), diagnostics));
+        Assert.Equal(zero, BodyEmitter.Render(new DefaultExpression(HandBuiltModel.Node(), parameter), diagnostics));
+        Assert.Equal(inStaticStorage && !shared, diagnostics.ToImmutableArray().Any(diagnostic => diagnostic.Number.Value == "MIST0499"));
     }
 
     [Fact]
@@ -261,13 +265,21 @@ public sealed class CopiedOperatorEmissionTests
         return conversion;
     }
 
-    private (TypeParameter Slot, ConstructedType Product) Captured()
+    private FieldReferenceExpression SharedSize()
+    {
+        var config = HandBuiltModel.Class("Config");
+        config.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var size = new Field("Size", built.Type("Int32"), OwnershipKind.Unrestricted, Static) { DeclaringType = config };
+        return new FieldReferenceExpression(HandBuiltModel.Node(), size, built.Type("Int32"));
+    }
+
+    private (TypeParameter Slot, ConstructedType Product) Captured(Expression? initializer = null)
     {
         var integer = built.Type("Int32");
         var ring = new StructType("Ring<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
         var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = integer };
         ring.TypeParametersList.Add(slot);
-        var capture = new SlotCapture("captured", integer, integer, Local("captured", integer), 0);
+        var capture = new SlotCapture("captured", integer, integer, initializer ?? Local("captured", integer), 0);
         return (slot, built.Interner.GetOrCreateConstructedType(ring, [capture.Value]));
     }
 

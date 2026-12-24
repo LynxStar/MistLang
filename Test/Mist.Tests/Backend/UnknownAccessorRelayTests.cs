@@ -169,7 +169,9 @@ public sealed class UnknownAccessorRelayTests
     {
         var property = new Property("Stored", element, DeclarationFragments.Public)
         {
-            DeclaringType = box, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() }, Setter = setter,
+            DeclaringType = box,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = setter,
         };
         box.PropertiesList.Add(property);
         return new MemberAccessExpression(HandBuiltModel.Node(), View(), property.Name, UnknownType.Instance, member: new PropertyResult(property, box, []));

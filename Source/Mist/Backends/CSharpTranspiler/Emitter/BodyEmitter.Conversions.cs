@@ -705,6 +705,7 @@ internal static partial class BodyEmitter
             }
 
             var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
+            using var viewed = ThroughElement(element, slot);
             using var spelled = inferred ? SpellingSlots(element) : typeless ? WithoutTarget(element) : null;
             var cast = (typeless ? Typed(element, slot ?? element.Type) : null) ?? (inferred ? SlotCast(element, slot) : null);
             writer.Append(cast?.Opening ?? "");

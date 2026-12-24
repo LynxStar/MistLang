@@ -1,0 +1,14 @@
+using Standard;
+using System;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int wide = 40000;
+        if(wide is ushort small)
+        {
+            Console.WriteLine($"{small}");
+        }
+    }
+}

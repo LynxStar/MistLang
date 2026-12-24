@@ -1,0 +1,29 @@
+using Standard;
+using System;
+
+public enum Odd : bool[]
+{
+    Read,
+    GetHashCode
+}
+
+public enum Plain : bool[]
+{
+    Read,
+    Write
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Odd p = [Odd.Read];
+        p.GetHashCode = true;
+        Console.WriteLine($"a flag named GetHashCode: {p}, after the dot {p.GetHashCode}, in brackets {p[Odd.GetHashCode]}");
+
+        Plain q = [Plain.Read];
+        string text = q.ToString();
+        int hash = q.GetHashCode();
+        Console.WriteLine($"no flag of that name: ToString() gives {text}, GetHashCode() gives a number: {hash == hash}");
+    }
+}

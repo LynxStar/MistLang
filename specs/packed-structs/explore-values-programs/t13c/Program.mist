@@ -1,0 +1,24 @@
+using Standard;
+using System;
+
+type Word = int >= 0 and < 65536;
+
+public struct Holder
+{
+    public ushort Bits;
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        int wide = 40000;
+        Holder holder = new Holder();
+        if(wide is Word word)
+        {
+            holder.Bits = word;
+        }
+        holder.Bits = Convert.ToUInt16(wide);
+        Console.WriteLine($"{holder.Bits}");
+    }
+}

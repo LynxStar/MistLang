@@ -1,0 +1,53 @@
+using Standard;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+public enum Permissions : bool[]
+{
+    Read,
+    Write
+}
+
+public class Program
+{
+    private static FileAccess shared = [];
+    private static Permissions own = [];
+    private static int sharedWrong = 0;
+    private static int ownWrong = 0;
+
+    public static void Main(string[] args)
+    {
+        for(int round = 0; round < 300; round++)
+        {
+            shared = [];
+            own = [];
+            Parallel.For(0, 2, i =>
+            {
+                for(int n = 0; n < 20001; n++)
+                {
+                    if(i == 0)
+                    {
+                        shared.Read = n % 2 == 0;
+                        own.Read = n % 2 == 0;
+                    }
+                    else
+                    {
+                        shared.Write = n % 2 == 0;
+                        own.Write = n % 2 == 0;
+                    }
+                }
+            });
+            if(!(shared.Read && shared.Write))
+            {
+                sharedWrong = sharedWrong + 1;
+            }
+            if(!(own.Read && own.Write))
+            {
+                ownWrong = ownWrong + 1;
+            }
+        }
+        Console.WriteLine($"member form, two flags of one .NET value ended wrong in some round: {sharedWrong > 0}");
+        Console.WriteLine($"member form, two flags of one set enum value ended wrong in some round: {ownWrong > 0}");
+    }
+}

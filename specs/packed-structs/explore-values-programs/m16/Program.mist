@@ -1,0 +1,18 @@
+using Standard;
+using System;
+
+public enum Odd : bool[]
+{
+    Read,
+    GetHashCode
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        Odd p = [Odd.Read];
+        int hash = p.GetHashCode();
+        Console.WriteLine($"{hash}");
+    }
+}

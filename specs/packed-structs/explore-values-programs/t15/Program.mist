@@ -1,0 +1,15 @@
+using Standard;
+using System;
+using System.IO;
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        FileAttributes found = [FileAttributes.Hidden, FileAttributes.ReadOnly];
+        string text = found.ToString();
+        int hash = found.GetHashCode();
+        Console.WriteLine($"{text} {hash}");
+        Console.WriteLine($"{found.GetType()}");
+    }
+}

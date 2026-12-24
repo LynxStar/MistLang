@@ -30,6 +30,8 @@ The rough parts, so that nobody takes them for more:
 - A member's value is not checked. In `m11b` a member written `Two = 5` and a combination that names a later
   member both compile, and the program stops when it starts with a `TypeInitializationException`. A real
   version refuses both at the member.
+- The member form tries the flag before any other member of the value, so a flag hides a method of the same
+  name (`m16`). The proposal under Part 2 is the opposite.
 - No tests, no format check, no full test run, no sample, no book text, as the brief allows. The whole
   solution builds with no warning. The existing `ClrFlags` sample prints the same 95 lines with the compiler
   before and after the change.
@@ -109,9 +111,23 @@ if(found.Hidden) { ... }
 of the array form and adds no rule: the binder builds the same two nodes, so every existing rule and refusal
 applies unchanged. It works for .NET flags enums and for set enums.
 
-It hides nothing today: a .NET enum value has no members in Mist. `found.HasFlag(...)` is `MIST0301` with
-the compiler before the change and after it (`m8`). Proposal for a real version: if a flags enum ever has a
-member and an instance member of one name, the instance member wins and the flag is reached with brackets.
+What it can hide. A .NET enum value has a few members in Mist today: `found.ToString()`,
+`found.GetHashCode()` and `found.GetType()` run (`t15`, today's compiler: `ReadOnly, Hidden 3`, then
+`System.IO.FileAttributes`). `HasFlag`, `CompareTo`, `Equals` and `GetTypeCode` are `MIST0301`, and
+`ToString("X")` is `MIST0385` (`m8`, `t16`), with the compiler before the change and after it. The member
+form hides one of these only when a flag has the same name. No member of `FileAttributes` has, and `t15`
+prints the same on this branch.
+
+When a flag does have such a name, the rough version lets the flag win, because it tries the flag before any
+other member. With `enum Odd : bool[] { Read, GetHashCode }`, `p.GetHashCode()` is refused (`m16`):
+`Program.mist(15,21): error MIST0364: A value of type 'bool' is not a function, so it cannot be called.`
+`p.GetHashCode` with no call reads the flag, and a set enum with no such member keeps both methods (`m16b`).
+A .NET flags enum with such a member was not tried. The proposal for a real version is the opposite of what
+was built: when a flags enum has a member and an instance member of one name, the instance member wins and
+the flag is reached with brackets.
+
+A change through the dot is an expression, as with brackets: `bool was = p.Read = false;` (`m14`, which
+prints `Write False`).
 
 A combined member reads as "all of them on": `p.ReadWrite` is false when only `Write` is on (`p1`).
 `found.None` is refused with the array form's own error (`m8`, `MIST0701`).
@@ -299,9 +315,15 @@ neighbours kept: False True 0 Paused 3 raw 66
 ```
 
 It works, and it shows the cost. There is no `&`, so every field is `/` and `%` with positions written twice.
-An `int` does not narrow to `ushort` (`t13`, `MIST0149`), so the store is an `int` with a
-refinement, four bytes and not two. Each getter has to prove its own range again with a pattern and invent a
-fallback that can never be reached. A `ref` to such a property is `MIST0209` (`d2c`).
+An `int` does not reach a `ushort` today, so the store is an `int` with a refinement, four bytes and not two.
+The cast is `MIST0149` (`t13`). The `is ushort` pattern that this message recommends passes Mist and then
+fails in the emitted C# (`t13b`), with
+`error MIST0003: An expression of type 'int' cannot be handled by a pattern of type 'ushort'.`
+That is a defect of the compiler, reported as MIST-4227, and not a rule of the language, so two bytes by
+hand may become possible when it is settled. A value of the refinement `Word` does not convert to a `ushort`
+field either (`MIST0157`), and `Convert.ToUInt16` is not there (`MIST0301`, both in `t13c`). Each getter
+has to prove its own range again with a pattern and invent a fallback that can never be reached. A `ref` to
+such a property is `MIST0209` (`d2c`).
 
 ### 3. An outside format — run by hand; the design adds nothing
 
@@ -443,7 +465,7 @@ refused it. `p4` therefore passes the value with the unnamed bit to `Enumeration
 | A field type with no fixed width | Cannot be written. A set's members are all one answer wide. With automatic packing a `string` field is simply left unpacked. |
 | A reference to a packed field | Run, `m1` (an argument) and `m2` (a `ref` local). From `m1`: `Program.mist(20,19): error MIST0703: A flag is not a variable of its own. Assign it with '=', or pass 'p'.` This is the array form's rule, reached unchanged. With automatic packing there is no error: the `ref` works and the struct is not packed. |
 | An enum that gains a member and moves the fields after it | Nothing is refused. Run, `m13`: `Write is 2, and 4 once Append is added before it`, and `a stored 4 read by the old program: Execute`. A stored number silently changes meaning. The proposal, not built, is that a set enum has no conversion to or from a number, so there is nothing to move. |
-| Two tasks that write neighbouring fields | Nothing is refused, and a change is lost. Run on `main`'s compiler with the array form, `t12`: `two bool fields ended wrong in some round: False`, `two flags of one value ended wrong in some round: True`. The member form gives the same (`m9b`). |
+| Two tasks that write neighbouring fields | Nothing is refused, and a change is lost. Run on `main`'s compiler with the array form, `t12`: `two bool fields ended wrong in some round: False`, `two flags of one value ended wrong in some round: True`. The member form gives the same on this branch, for a .NET value and for a set enum (`m9b`): `member form, two flags of one .NET value ended wrong in some round: True`, `member form, two flags of one set enum value ended wrong in some round: True`. These lines depend on timing: each run makes 300 rounds, and a quiet host could print `False`. |
 
 Other refusals, all existing rules reached through the member form (`m10`): a readonly field, `MIST0262`; a
 property with no setter, `MIST0215`; a member of the enum itself, `Permissions.ReadWrite.Execute = true`,
@@ -500,6 +522,8 @@ outside format. A reserved bit. A flag of a .NET value that has no name.
   with `mist build`, since `--quiet` hides warnings), although `flags-enums` Requirement 12 asks for
   `MIST0148`.
 - Storing a set enum as a number, as above.
+- Naming a flag after a method the value has. In the rough version a flag named `GetHashCode` takes
+  `p.GetHashCode()` away (`m16`).
 
 **The questions in section 6 of the owner's note.**
 
@@ -542,7 +566,8 @@ field.
 
 **Packing by hand with properties.** Tried as the fallback for programs 2 and 3 (`p2hand`, `p3`). It runs and
 it is correct. Dropped as an answer: positions are written twice with nothing checking them, there is no
-`&`, and an `int` does not narrow to a smaller number, so it does not even reach two bytes.
+`&`, and today an `int` does not reach a `ushort`, so it does not even reach two bytes. The last of these
+rests on a compiler defect and not on a rule (`t13b`, MIST-4227); the first two stay.
 
 **Automatic packing.** Dropped as a recommendation, for the reasons under Part 3: it cannot promise a size,
 it turns off silently, and it would add lost changes to programs that are correct today. It could be right
@@ -595,6 +620,8 @@ All with the compiler built from `77e27b340`, before this exploration's change.
 | `==` on two structs is `MIST0200` | `t02` |
 | The array form keeps an unnamed bit through a change and a .NET property; it prints the number; the loop passes over it | `t03` |
 | `found.ReadOnly`, `found.None` and `found.HasFlag(...)` on a .NET flags value are `MIST0301` | `t04`, `m8` |
+| `found.ToString()`, `found.GetHashCode()` and `found.GetType()` on a .NET flags value run | `t15` |
+| `found.CompareTo(...)`, `found.Equals(...)` and `found.GetTypeCode()` are `MIST0301`; `found.ToString("X")` is `MIST0385` | `t16` |
 | An enum with the base `bool[]` is `MIST0166` | `t10` |
 | A `ref` to a struct's property is `MIST0209` | `d2c` |
 | A struct with a refined field, or with an enum field, cannot be made with `new T[3]`: `MIST0225` | `p2arr`, `p5enum` |
@@ -603,6 +630,8 @@ All with the compiler built from `77e27b340`, before this exploration's change.
 | Two tasks writing two flags of one shared value lose a change; two `bool` fields do not; neither is refused | `t12` |
 | A `switch` over `FileAccess` that names every member and has no `_` gets no warning | `m4b` |
 | An `int` does not narrow to `ushort` with a cast: `MIST0149` | `t13` |
+| `if(wide is ushort small)` on an `int` passes Mist and fails in the emitted C#: `MIST0003` (MIST-4227) | `t13b` |
+| A value of a refinement of `int` assigned to a `ushort` field is `MIST0157`; `Convert.ToUInt16` is `MIST0301` | `t13c` |
 | The device state as a struct, the hand-packed struct and the header by hand all run | `p2`, `p2hand`, `p3` |
 
 Seen on the way and not part of this work: a struct field named `System` makes the emitted C# fail with

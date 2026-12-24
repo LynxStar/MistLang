@@ -26,6 +26,8 @@ separately, whole numbers first.
 1. `a & b == c` means `(a & b) == c`. In C# it means `a & (b == c)`, which is almost never wanted (Requirement 3).
 2. A shift by more than the number has bits is refused when the program is compiled. In C#, `1 << 32` is 1
    (Requirement 2).
+3. `b & 0x0F` on a `byte` is a `byte`, although `b + 1` is an `int` today. Without this, masking a `byte` would not
+   compile (Requirement 1.3).
 
 ## Requirements
 
@@ -36,11 +38,21 @@ separately, whole numbers first.
 1. `a & b`, `a | b`, `a ^ b` and `~a` SHALL apply to every whole number type.
 2. THE result type of `&`, `|` and `^` SHALL be the one `+` gives for the same operands, and the result type of
    `~` SHALL be its operand's. A `byte & byte` is a `byte`, and `~` on a `byte` is a `byte`.
-3. `a << n` and `a >> n` SHALL have the type of `a`. Bits shifted out SHALL be dropped. `>>` SHALL fill with 0
+3. WHERE one side of `&`, `|` or `^` is a constant that fits the other side's type, it SHALL take that type. `~` on a
+   constant SHALL be worked out in the type it takes. So these compile for a `byte` named `b`:
+
+   ```mist
+   byte low = b & 0x0F;
+   b &= ~0x04;
+   ```
+
+4. `a << n` and `a >> n` SHALL have the type of `a`. Bits shifted out SHALL be dropped. `>>` SHALL fill with 0
    for an unsigned type and with the sign for a signed one.
-4. `&=`, `|=`, `^=`, `<<=` and `>>=` SHALL work wherever `+=` does.
-5. IF an operand is not a whole number, THEN THE Compiler SHALL report an error at it. `bool` SHALL keep `&&`,
+5. `&=`, `|=`, `^=`, `<<=` and `>>=` SHALL work wherever `+=` does.
+6. IF an operand is not a whole number, THEN THE Compiler SHALL report an error at it. `bool` SHALL keep `&&`,
    `||` and `!` and gain none of these.
+7. An enum SHALL NOT become its number to be an operand. For an enum without `packed` the error SHALL name `packed`:
+   `Mode.Active | Mode.Paused` is what somebody writes who meant a set of flags.
 
 ### Requirement 2: How Far a Shift Goes
 
@@ -68,10 +80,11 @@ int Pick(int bits, int n)
 
 #### Acceptance Criteria
 
-1. WHERE `b` is known to be from 0 to `k`, `a & b` SHALL be known to be from 0 to `k`. So `x & 7` is accepted
-   where `int >= 0 and < 8` is expected.
-2. WHERE both sides are constants, the result SHALL be a constant.
-3. Nothing else SHALL be known about a result beyond its type.
+1. WHERE either side of `&` is known to be from 0 to `k`, the result SHALL be known to be from 0 to `k`. So `x & 7`
+   and `7 & x` are accepted where `int >= 0 and < 8` is expected.
+2. WHERE `a` is known to be from 0 to `k` and `n` is a constant, `a >> n` SHALL be known to be from 0 to `k >> n`.
+3. WHERE both sides are constants, the result SHALL be a constant.
+4. Nothing else SHALL be known about a result beyond its type.
 
 ### Requirement 5: Constants in Enums
 
@@ -83,9 +96,10 @@ int Pick(int bits, int n)
 
 #### Acceptance Criteria
 
-1. `|` between types SHALL stay a union, in a declaration, in a type argument and after `is`.
+1. `|` between types SHALL stay a union: in a declaration, in a type argument, after `is` and where a type is used as
+   a value. The number in a bound SHALL end before a `|`, so `int >= 0 | string` stays a union of two types.
 2. `^1` in an index or a range SHALL stay "from the end".
-3. `List<List<int>>` SHALL keep closing both types.
+3. `List<List<int>>` SHALL keep closing both types. `>>` SHALL be a shift only when nothing stands between the two.
 4. Every program that compiles today SHALL compile and print the same.
 
 ### Requirement 7: Sample and Book

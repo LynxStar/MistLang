@@ -113,21 +113,10 @@ internal sealed partial class UnionSpecialization
         var enclosing = active;
         try
         {
-            var respelled = new HashSet<MemberType>();
-            Withheld reported;
-            UnionSpecialization plan;
-            do
-            {
-                active = enclosing;
-                (plan, reported) = Plan(model, diagnostics, respelled);
-                active = plan;
-                plan.FindApart(model);
-                plan.dependencies = plan.Place(model);
-            }
-            while(!plan.unbounded && plan.AddRespelled(model, respelled));
-
+            var (plan, reported) = Converted(model, diagnostics, enclosing);
+            active = plan;
             reported.Commit();
-            plan.dependencies.ReportConfinedStructs(diagnostics);
+            plan.dependencies!.ReportConfinedStructs(diagnostics);
         }
         catch
         {
@@ -146,6 +135,12 @@ internal sealed partial class UnionSpecialization
     public static bool Closes(AssociatedType slot)
     {
         return slot.Receiver is { DeclaringMethod: null, DeclaringType: { } owner } && Specializes(owner);
+    }
+
+    public static bool IsOverCopied(IMistType written)
+    {
+        return active is { types.Count: > 0 } && TypeParameterReach.Carried(written).Any(parameter =>
+            TypeParameterReach.Source(parameter) is { DeclaringMethod: null, DeclaringType: AbstractType owner } && Specializes(owner));
     }
 
     public static bool Specializes(Method method)

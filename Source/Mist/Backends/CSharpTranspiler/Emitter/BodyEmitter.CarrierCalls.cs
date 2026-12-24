@@ -34,7 +34,7 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
         var declaredName = call.Method!.Name;
-        writer.Append($"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
+        writer.Append($"{ExtensionCalls.HeldCarrier(call.Method, arguments, parameters) ?? carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
         if(!call.Method.Modifiers.IsStatic)
         {
             if(StructReceivers.ByLocation(call.Method))

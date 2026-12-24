@@ -2,23 +2,25 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The types a newtype over another closing needs of that closing, whose C# class is not the one the newtype is nested in:
-/// those the storage and methods it reaches are declared with, and those its own members name.
+/// The types a newtype needs of a C# class it is not nested in: those its own members name where the source's declaration could
+/// (newtypes spec Requirement 3.5), and those the storage and methods it reaches in another closing are declared with.
 /// </summary>
 internal sealed partial class NestedUnionDependencies
 {
-    private IEnumerable<IMistType> ReachedApart()
+    private IEnumerable<IMistType> ReachedApart(ProgramModelClass model)
     {
         var declared = UnionSpecialization.ReachedApart()
             .SelectMany(member => Sites(Declaring(member)).SelectMany(site => Written(member).Select(type => site.Receiver.Apply(type, interner: null))))
             .SelectMany(Named);
 
-        return declared.Concat(UnionSpecialization.ClonesApart().SelectMany(NamedApart));
+        return declared.Concat(model.TypesByFQN.Values.OfType<ConcreteType>().Where(type => type.Scope.Parent is CloneScope).SelectMany(NamedApart));
     }
 
     private IEnumerable<IMistType> NamedApart(ConcreteType clone)

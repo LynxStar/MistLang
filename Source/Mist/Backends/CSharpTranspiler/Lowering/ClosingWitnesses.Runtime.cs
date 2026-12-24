@@ -107,7 +107,7 @@ internal sealed partial class ClosingWitnesses
             using(writer.Block())
             {
                 var shared = StorageStamping.Used() ? $"{TypeNames.Of("MistDefault")}<T>.Value" : "default(T)";
-                writer.WriteLine($"return stamp == null ? {(Declares ? $"Declared == null ? {shared} : Declared(Values)" : shared)} : stamp(Values);");
+                writer.WriteLine($"return {(Declares ? "Declared != null ? Declared(Values) : " : "")}stamp == null ? {shared} : stamp(Values);");
             }
 
             writer.WriteBlankLine();

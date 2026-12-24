@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -156,12 +157,51 @@ internal static partial class BodyEmitter
         }
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+        var nominal = closing is null ? null : NominalClosing(owner, receiver);
+        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: nominal);
         var factories = StaticHolders.Factories(owner);
         values = factories.Count == 0 ? values
             : values.Concat(closing is null ? factories.Select(ReadFactory) : ConstructorWitnesses.Arguments(factories, closing));
 
-        return StaticHolders.Through(TypeNameEmitter.EmitNamed(closing ?? new ConstructedType(owner, owner.TypeParametersList)), values);
+        return StaticHolders.Through(nominal is null ? TypeNameEmitter.EmitNamed(closing ?? new ConstructedType(owner, owner.TypeParametersList)) : TypeNameEmitter.EmitNominal(nominal), values);
+    }
+
+    /// <summary>
+    /// The closing of a base as C# reaches it from the type a static is named through. Naming that type spells a view among its
+    /// arguments <c>dynamic</c>, and each base clause then spells its own views nominally unless the base is opened. A struct
+    /// declares a copy of the static instead, whose parameters are spelled in the struct, so there a view is <c>dynamic</c>.
+    /// </summary>
+    private static ConstructedType? NominalClosing(MemberType owner, Expression? receiver)
+    {
+        if(!SlotRoutes.Carried(owner).Any(ClosingWitnesses.IsWitnessed)
+            || StaticThrough(receiver) is not { } through || ReferenceEquals(through, owner) || (receiver is null && through is StructType))
+        {
+            return null;
+        }
+
+        var written = receiver is null ? null : Unaliased(TypeNameEmitter.Closed(((TypeReferenceExpression)receiver).ReferencedType)) as ConstructedType;
+        var open = new ConstructedType(through, through.TypeParametersList);
+        var reached = written is null ? TypeNameEmitter.Closed(open) as ConstructedType : UnionSpecialization.Specializes(through) ? written : open;
+
+        for(var type = through; !ReferenceEquals(type, owner);)
+        {
+            if(type is not ConcreteType { BaseType: { } clause })
+            {
+                return null;
+            }
+
+            var closing = TypeSubstitution.ForReceiver(reached);
+            var spelled = Unaliased(UnionSpecialization.Specializes(type) ? closing.Apply(clause, interner: null) : clause);
+            type = (spelled as ConstructedType)?.Definition as MemberType ?? spelled as MemberType;
+            reached = spelled is ConstructedType based
+                ? closing.Apply(UnionSpecialization.Opens(based) ? TypeNameEmitter.ErasingViews(based) : based, interner: null) as ConstructedType
+                : null;
+        }
+
+        reached = through is StructType && reached is not null ? TypeNameEmitter.ErasingViews(reached) : reached;
+        return reached is null || written is null || UnionSpecialization.Specializes(through)
+            ? reached
+            : TypeSubstitution.ForReceiver(TypeNameEmitter.ErasingViews(written)).Apply(reached, interner: null) as ConstructedType;
     }
 
     internal static IMistType WrittenClosing(MemberType owner, TypeReferenceExpression reference)

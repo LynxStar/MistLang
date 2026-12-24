@@ -85,6 +85,7 @@ internal sealed partial class UnionSpecialization
     private readonly TypeInterner interner;
     private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
+    private SharedBases? shared;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
     private UnionSpecialization(
@@ -109,25 +110,36 @@ internal sealed partial class UnionSpecialization
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var enclosing = active;
+        var shared = new SharedBases();
         try
         {
-            var (plan, reported) = Converted(model, diagnostics, enclosing);
+            var (plan, reported) = Converted(model, diagnostics, enclosing, shared);
             active = plan;
             reported.Commit();
             plan.dependencies!.ReportConfinedStructs(diagnostics);
         }
         catch
         {
+            shared.Dispose();
             active = enclosing;
             throw;
         }
 
-        return new Scope(() => active = enclosing);
+        return new Scope(() =>
+        {
+            shared.Dispose();
+            active = enclosing;
+        });
     }
 
     public static bool Specializes(IMistType definition)
     {
         return definition is MemberType member && active?.types.ContainsKey(member) == true;
+    }
+
+    public static bool IsSharedBase(MistType? type)
+    {
+        return active?.shared?.Declares(type) == true;
     }
 
     public static bool Closes(AssociatedType slot)

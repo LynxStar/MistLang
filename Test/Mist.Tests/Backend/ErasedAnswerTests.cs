@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -99,6 +100,83 @@ public sealed class ErasedAnswerTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void DefaultsOfTwoAbstractsApartOnlyInANestedAnnotation_EachAnswerTheirOwn(bool structure)
+    {
+        AssertEachAnswers(structure, new Parameter("v", Sequence(fragment.Built.Type("String"))), new Parameter("v", Sequence(Optional("String"))));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultsOfTwoAbstractsApartOnlyInTheKindOfRef_EachAnswerTheirOwn(bool structure)
+    {
+        var modifier = new ParameterModifier(IsReadonly: true, IsRef: true, OwnershipKind.Unrestricted, ByRefDirection.In);
+
+        AssertEachAnswers(structure, new Parameter("v", Integer, modifier),
+            new Parameter("v", Integer, modifier with { IsReadonly = false, Direction = ByRefDirection.Ref }));
+    }
+
+    [Fact]
+    public void AMemberApartOnlyInANestedAnnotation_LeavesTheDefaultToAnswerItsOwnClosing()
+    {
+        var type = Concrete("Own", structure: false);
+        var listed = Listed(type, "IListed", new Parameter("v", Sequence(fragment.Built.Type("String"))));
+        _ = DeclarationFragments.Method(type, "Take", Integer, Sequence(Optional("String")));
+
+        Assert.Same(listed, Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => entry.Explicit).Method);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(null, false)]
+    public void AClassListingAnInheritedAbstractAgain_KeepsItsDefaultFromACopyCSharpTakesForIt(int? length, bool restated)
+    {
+        var root = Concrete("Root", structure: false);
+        root.BaseAbstractTypes.Add(contract);
+        var type = (ClassType)Concrete("Leaf", structure: false);
+        type.BaseType = root;
+        var other = fragment.Abstract("IOther");
+        QualifiedFixture.Default(other, "Go", Integer).ParametersList.Add(new Parameter("v", length is { } own ? Sized(own) : Integer));
+        type.BaseAbstractTypes.Add(other);
+
+        Assert.Equal(restated ? [slot] : [], DefaultMemberDuplication.Reimplemented(type, [contract]).Select(entry => entry.Method));
+    }
+
+    [Fact]
+    public void AStructsOverloadBesideAnAbstractsOverloadedDefaults_LeavesEachItsCopy()
+    {
+        QualifiedFixture.Default(contract, "Go", Integer).ParametersList.Add(new Parameter("v", Sized(3)));
+        var type = Concrete("Own", structure: true);
+        type.BaseAbstractTypes.Add(contract);
+        _ = DeclarationFragments.Method(type, "Go", Integer, Sized(4));
+
+        using var names = OverloadNames.Enter([contract.MethodsList], [contract, type]);
+
+        Assert.Equal(contract.MethodsList, DefaultMemberDuplication.For(type, type.MethodsList).Select(entry => entry.Method));
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(null, false)]
+    public void AGenericStructsDefaultBesideAnOverloadCSharpTakesAtSomeClosing_IsCalledByANameOfItsOwn(int? length, bool named)
+    {
+        var generic = fragment.Abstract("IGeneric");
+        var element = DeclarationFragments.Parameter(generic, generic.Scope, "T");
+        var written = QualifiedFixture.Default(generic, "Go", Integer);
+        written.ParametersList.Add(new Parameter("v", element));
+        var type = (StructType)Concrete("Own", structure: true);
+        type.BaseAbstractTypes.Add(new ConstructedType(generic, [DeclarationFragments.Parameter(type, type.Scope, "T")]));
+        _ = DeclarationFragments.Method(type, "Go", Integer, length is { } own ? Sized(own) : Integer);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList));
+
+        Assert.Equal((named, named), (copy.GeneratedName is not null, copy.AnswersClosing));
+        Assert.Equal(copy.GeneratedName, QualifiedCall.Name(new ConstructedType(type, [Sized(2)]), written));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void AMemberWhoseCSharpSignatureDiffers_LeavesTheDefaultToTheInterface(bool structure)
     {
         var type = Concrete("Own", structure);
@@ -116,6 +194,41 @@ public sealed class ErasedAnswerTests
         Assert.Equal(structure ? (false, true) : (true, false), (answer.Explicit, answer.AnswersClosing));
         Assert.Contains("IDef.Go(int[] v)", Emit(type), StringComparison.Ordinal);
         Assert.Equal(answer.GeneratedName, QualifiedCall.Name(type, slot));
+    }
+
+    private void AssertEachAnswers(bool structure, Parameter first, Parameter second)
+    {
+        var type = Concrete("Both", structure);
+        var one = Listed(type, "IOne", first);
+        var two = Listed(type, "ITwo", second);
+
+        var copies = DefaultMemberDuplication.For(type, type.MethodsList);
+
+        Assert.Equal([one, two], copies.Select(copy => copy.Method));
+        Assert.True(KeptDefaults.IsPublic(copies[0]));
+        Assert.Equal(structure ? (false, true) : (true, false), (copies[1].Explicit, copies[1].AnswersClosing));
+        Assert.Contains("ITwo.Take(", Emit(type), StringComparison.Ordinal);
+    }
+
+    private Method Listed(ConcreteType type, string name, Parameter parameter)
+    {
+        var listed = fragment.Abstract(name);
+        type.BaseAbstractTypes.Add(listed);
+        var method = QualifiedFixture.Default(listed, "Take", Integer);
+        method.ParametersList.Add(parameter);
+        return method;
+    }
+
+    private ConstructedType Sequence(IMistType element)
+    {
+        var sequence = fragment.Class("Sequence");
+        _ = DeclarationFragments.Parameter(sequence, sequence.Scope, "T");
+        return new ConstructedType(sequence, [element]);
+    }
+
+    private IMistType Optional(string name)
+    {
+        return fragment.Built.Interner.GetOrCreateUnionType([fragment.Built.Type(name), fragment.Built.Type("Void")]);
     }
 
     private static string Emit(ConcreteType type)

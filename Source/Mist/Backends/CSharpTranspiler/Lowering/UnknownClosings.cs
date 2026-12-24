@@ -32,9 +32,13 @@ internal static class UnknownClosings
     [field: ThreadStatic]
     public static bool Used { get; private set; }
 
+    [ThreadStatic]
+    private static bool records;
+
     public static void Reset()
     {
         Used = false;
+        records = false;
         standIns = null;
         marks = false;
     }
@@ -103,6 +107,21 @@ internal static class UnknownClosings
         return $"{TypeNames.Of(Runtime)}.Copy";
     }
 
+    public static (string Open, string Close)? Recorded(ConstructedType closing)
+    {
+        var made = Unanchored(closing);
+        var asked = TypeNameEmitter.EmitAsked(made);
+
+        if(TypeNameEmitter.EmitNamed(made).Replace(TypeNameEmitter.Dynamic, "object", StringComparison.Ordinal) == TypeNameEmitter.EmitNominal(made))
+        {
+            return null;
+        }
+
+        Used = true;
+        records = true;
+        return ($"{TypeNames.Of(Runtime)}.Made(", $", typeof({asked}))");
+    }
+
     private static ConstructedType Unanchored(ConstructedType asked)
     {
         var arguments = asked.TypeArguments.Select((argument, ordinal) =>
@@ -133,10 +152,21 @@ internal static class UnknownClosings
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine($"internal static class {Runtime}");
         using var body = writer.Block();
+        var held = "value?.GetType()";
+
+        if(records)
+        {
+            held = $"value is not null && made.TryGetValue(value, out var recorded) ? recorded : {held}";
+            writer.WriteLine($"private static readonly {TypeNames.Of("System.Runtime.CompilerServices.ConditionalWeakTable")}<object, {type}> made = new();");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static T Made<T>(T value, {type} closing) where T : class {{ made.AddOrUpdate(value, closing); return value; }}");
+            writer.WriteBlankLine();
+        }
+
         writer.WriteLine($"public static bool Is(object? value, params {type}[] closings)");
         using(writer.Block())
         {
-            writer.WriteLine("for (var held = value?.GetType(); held is not null; held = held.BaseType)");
+            writer.WriteLine($"for (var held = {held}; held is not null; held = held.BaseType)");
             using(writer.Block())
             {
                 writer.WriteLine("foreach (var closing in closings) { if (Fits(held, closing)) return true; }");

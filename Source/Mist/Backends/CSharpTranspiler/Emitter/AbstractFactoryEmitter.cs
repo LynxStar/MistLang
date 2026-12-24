@@ -35,9 +35,14 @@ internal static class AbstractFactoryEmitter
                     if(answered.Add(name))
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        var (delegated, value) = factory.Parameter is TypeSlot or AssociatedType ? ConstructorWitnesses.Answer(factory, closing, conformer)
-                            : (ConstructorWitnesses.ArgumentType(factory, closing), ConstructorWitnesses.Arguments([factory], closing)[0]);
-                        writer.WriteLine($"{delegated} {name} => {value};");
+                        var isSlot = factory.Parameter is TypeSlot or AssociatedType;
+                        var delegated = isSlot ? ConstructorWitnesses.Answer(factory, closing, conformer).Type : ConstructorWitnesses.ArgumentType(factory, closing);
+                        string value()
+                        {
+                            return isSlot ? ConstructorWitnesses.Answer(factory, closing, conformer).Value : ConstructorWitnesses.Arguments([factory], closing)[0];
+                        }
+
+                        writer.WriteLine($"{delegated} {name} => {(conformer is StructType structure ? SlotReach.HeldOutside(structure, value) : value())};");
                     }
                 }
             }

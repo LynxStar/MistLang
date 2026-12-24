@@ -150,6 +150,36 @@ public sealed class SlotReachDecisionTests
         }
     }
 
+    [Theory]
+    [InlineData("", "() => 0")]
+    [InlineData("factory", "__construct_R_0")]
+    [InlineData("default lambda", "__default_T switch { var __default_Tǀheld => () => __default_Tǀheld }")]
+    [InlineData("default factory lambda", "(__default_T, __construct_R_0) switch { var (__default_Tǀheld, __construct_R_0ǀheld) => () => __default_Tǀheld + __construct_R_0ǀheld }")]
+    public void AStructMemberOutsideABodyCopiesOutOnlyTheHiddenFieldsItsLambdaReads(string reads, string expected)
+    {
+        var owner = new StructType("Kept<,>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var defaulted = new TypeParameter("T", 0, owner.Scope, owner);
+        defaulted.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        var made = new TypeParameter("R", 1, owner.Scope, owner);
+        made.ConstraintsList.Add(new ConstructorConstraint([slots.Int]));
+        owner.TypeParametersList.AddRange([defaulted, made]);
+
+        var written = SlotReach.HeldOutside(owner, () => reads switch
+        {
+            "" => "() => 0",
+            "factory" => factory(),
+            "default lambda" => $"() => {BodyEmitter.ReadDefault(defaulted)}",
+            _ => $"() => {BodyEmitter.ReadDefault(defaulted)} + {factory()}",
+        });
+
+        Assert.Equal(expected, written);
+
+        string factory()
+        {
+            return BodyEmitter.ReadFactory(ConstructorWitnesses.Of([made])[0]);
+        }
+    }
+
     private Operator Operator(params Parameter[] parameters)
     {
         return new Operator(OperatorKind.Plus, slots.Int, [.. parameters], new MemberModifiers { IsStatic = true }) { DeclaringType = ring };

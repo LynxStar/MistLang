@@ -169,6 +169,32 @@ public sealed class ConfinedConstructorConstraintTests
         Assert.EndsWith("((Refusal.Host.Held<int>)(object)__arg0_0);", answer, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "(__arg0_0) => new Refusal.Host.Lock<T>(__default_T, __arg0_0);")]
+    [InlineData(true, "__default_T switch { var __default_Tǀheld => (__arg0_0) => new Refusal.Host.Lock<T>(__default_Tǀheld, __arg0_0) };")]
+    public void AStructConformerCopiesOutTheWitnessItsFactoryPassesOn(bool isStruct, string factory)
+    {
+        var (contract, _) = Slotted(Register(source.Class("Key", host, Accessibility.Private)));
+        var made = Register(source.Class("Lock<>", host));
+        _ = DefaultConstrain(made);
+        var conformer = Register<ConcreteType>(isStruct ? source.Struct("Gives<>") : source.Class("Gives<>"));
+        conformer.BaseAbstractTypes.Add(contract);
+        _ = source.Alias("Item", new ConstructedType(made, [DefaultConstrain(conformer)]), conformer);
+
+        var answer = Assert.Single(Emit(conformer), line => line.Contains("__construct_Item_0 =>", StringComparison.Ordinal));
+
+        Assert.EndsWith($"__construct_Item_0 => {factory}", answer, StringComparison.Ordinal);
+    }
+
+    private static TypeParameter DefaultConstrain(MemberType owner)
+    {
+        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
+        parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+
     private (AbstractType Contract, TypeSlot Slot) Slotted(IMistType input)
     {
         var contract = Register(new AbstractType("IKeep", "Refusal", new Scope(host.Scope), host, null) { Modifiers = host.Modifiers });

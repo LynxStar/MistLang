@@ -354,7 +354,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         return found;
     }
 
-    private static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
+    internal static IEnumerable<TypeParameter> Declared(ProgramModelClass model)
     {
         var hosts = SourceTypes.Of(model).OfType<IHasTypeParameters>().Concat(SourceTypes.ExtensionsOf(model)).ToList();
         return hosts.Concat(hosts.OfType<IMethodHost>().SelectMany(host => host.MethodsList))

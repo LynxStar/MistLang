@@ -28,7 +28,8 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<IMistType, string>? storedValues;
 
-    internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null, TypeParameter? slot = null)
+    internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null,
+        TypeParameter? slot = null, IMistType? nominal = null)
     {
         using var leaving = SlotReach.OfPassed(argument);
         var closed = Unaliased(TypeNameEmitter.Closed(argument));
@@ -38,7 +39,7 @@ internal static partial class BodyEmitter
             return ClosingWitnesses.Passed(SlotReach.Read(parameter), parameter, slot);
         }
 
-        var spelled = TypeNameEmitter.Emit(closed);
+        var spelled = nominal is null ? TypeNameEmitter.Emit(closed) : TypeNameEmitter.EmitNominal(nominal);
 
         var layout = new WitnessLayout(slot);
         layout.Walk(closed);

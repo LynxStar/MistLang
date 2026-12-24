@@ -16,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// switch around the whole query, where it is ordinary code, and the lambda reads the name. A captured value may be the
 /// lambda's own, so what reads one is named as a delegate and the lambda calls it with the value, and so is a type test
 /// that compares more than the C# type. A lambda C# writes with statements is never a tree, and what it passes may read
-/// its locals, so its values stay where they are written.
+/// its locals, so its values stay where they are written. A name a pattern binds and a member of an anonymous type have
+/// the type C# infers, so either may be a query where Mist sees only a sequence.
 /// </summary>
 internal sealed class QueriedValues : IDisposable
 {
@@ -153,13 +154,24 @@ internal sealed class QueriedValues : IDisposable
     {
         return expression is InvocationExpression { Receiver: MemberAccessExpression { Receiver: var source }, Method.DeclaringBlock.DeclarationNode: null } call
             && !OptionalUnion.IsVoid(call.Type) && call.Arguments.Any(argument => argument is LambdaExpression)
-            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => IsQueryable(node.Type));
+            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => IsQueryable(node.Type) || (IsInferred(node) && Present(source.Type) is AbstractType));
+    }
+
+    private static bool IsInferred(Expression node)
+    {
+        return node is LocalReferenceExpression { Local.IsPatternBound: true } || Present(node.Type) is AnonymousType;
+    }
+
+    private static IMistType Present(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is UnionType union && OptionalUnion.InnerType(union) is { } present ? Present(present) : PurityJudge.DefinitionOf(type);
     }
 
     private static bool IsQueryable(IMistType type)
     {
-        return PurityJudge.DefinitionOf(type) is AbstractType definition
+        var present = Present(type);
+        return present is AbstractType definition
             ? AbstractInheritance.Reached([definition], interner: null).Any(reached => reached.Definition.FullyQualifiedName == Queryable)
-            : ClrCallbacks.Implements(type, Queryable);
+            : ClrCallbacks.Implements(present, Queryable);
     }
 }

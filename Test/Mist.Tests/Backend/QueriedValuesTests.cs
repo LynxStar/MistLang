@@ -66,6 +66,36 @@ public sealed class QueriedValuesTests
     }
 
     [Fact]
+    public void AQueryCalledOnAnOptionalSource_NamesItsFactoryOutsideToo()
+    {
+        var source = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", Optional(Sequence("System.Linq.IQueryable"))));
+        var query = Select(source, Lambda("x", Create(Close(caller)), null, Close(caller)), isConditional: true);
+
+        Assert.Equal("((System.Func<Probe.Split<C>>)([MistPlaced] () => new Probe.Split<C>(__closing_C)) switch { var __e1ǀqueried => "
+            + "source?.Select((int x) => new Probe.Maker<Probe.Split<C>>(__e1ǀqueried)) })", Emit(query));
+    }
+
+    [Fact]
+    public void ASequenceBoundByAPattern_MayBeAQueryInCSharp()
+    {
+        var bound = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", Sequence("System.Collections.Generic.IEnumerable")) { IsPatternBound = true });
+
+        Assert.EndsWith("switch { var __e1ǀqueried => source.Select((int x) => new Probe.Maker<Probe.Split<C>>(__e1ǀqueried)) })",
+            Emit(Select(bound, Lambda("x", Create(Close(caller)), null, Close(caller)))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASequenceReadFromAnAnonymousValue_MayBeAQueryInCSharp()
+    {
+        var sequence = Sequence("System.Collections.Generic.IEnumerable");
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", new AnonymousType(["Source"], [sequence])));
+        var member = new MemberAccessExpression(HandBuiltModel.Node(), held, "Source", sequence);
+
+        Assert.EndsWith("switch { var __e1ǀqueried => held.Source.Select((int x) => new Probe.Maker<Probe.Split<C>>(__e1ǀqueried)) })",
+            Emit(Select(member, Lambda("x", Create(Close(caller)), null, Close(caller)))), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ALambdaPassedToAnySequenceThatIsNoQuery_KeepsItsFactory()
     {
         Assert.Equal("source.Select((int x) => new Probe.Maker<Probe.Split<C>>([MistPlaced] () => new Probe.Split<C>(__closing_C)))",
@@ -186,13 +216,13 @@ public sealed class QueriedValuesTests
         return new AbstractType(type[(dot + 1)..], type[..dot], new Scope(null), null, null);
     }
 
-    private static InvocationExpression Select(Expression receiver, LambdaExpression lambda, IMistType? result = null)
+    private static InvocationExpression Select(Expression receiver, LambdaExpression lambda, IMistType? result = null, bool isConditional = false)
     {
         var select = new Method("Select", result ?? receiver.Type, [new Parameter("selector", lambda.Type)], default)
         {
             DeclaringBlock = new ExtensionBlock("source", "System.Linq", new Scope(null), null) { ResolvedReceiverType = receiver.Type },
         };
-        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Select", select.ReturnType), [lambda], select.ReturnType, select, [lambda.Type]);
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Select", select.ReturnType, isConditional: isConditional), [lambda], select.ReturnType, select, [lambda.Type]);
     }
 
     private static UnionType Optional(IMistType type)

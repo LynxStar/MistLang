@@ -11,8 +11,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// A conformer's copy of a default is private where its closing names a type that no assembly access can widen, such as
-/// a protected type nested in a .NET base class, while a call may be written wherever that type is accessible. Such a
+/// A conformer's copy of a default, or its qualified member, is private where its closing names a type that no assembly access can
+/// widen, such as a protected type nested in a .NET base class, while a call may be written wherever that type is accessible. Such a
 /// call names an internal relay, which takes each type the relay cannot name as a type argument. A cast to the closing
 /// would box a struct and lose what the default writes to it, and would let a derived class answer for the copy.
 /// </summary>
@@ -46,12 +46,32 @@ internal static class ConfinedDefaultRelays
             }
 
             var closing = DefaultMemberDuplication.Closing(type, copy);
-            var arguments = confined.Parameters.Select(parameter => parameter.Type).Concat(confined.Returned ? [slot.ReturnType] : [])
-                .Select(named => TypeNameEmitter.Emit(substitution.Apply(closing.Apply(named, interner: null), interner: null)));
-            return $"{RelayName(copy)}<{string.Join(", ", arguments)}";
+            return Opened(RelayName(copy), slot, confined, named => substitution.Apply(closing.Apply(named, interner: null), interner: null));
         }
 
         return null;
+    }
+
+    public static string? QualifiedName(IMistType? receiver, object member)
+    {
+        if(receiver is null || member is not Method method || !IsRelayed(method))
+        {
+            return null;
+        }
+
+        var chain = ConformanceAnalyzer.ReceiverChain(DefaultSlots.ConcreteReceiver(receiver)).ToList();
+        var (declaring, _, substitution) = chain.Find(link => ReferenceEquals(link.Type, method.DeclaringType));
+        var type = chain is [(StructType absorbing, _, _), ..] ? absorbing : declaring;
+
+        return type is null || IsWrittenWithin(type) || Confined(type, method) is not { } confined ? null
+            : Opened(RelayName(method), method, confined, named => substitution.Apply(named, interner: null));
+    }
+
+    private static string Opened(string name, Method method, (List<Parameter> Parameters, bool Returned) confined, Func<IMistType, IMistType> closed)
+    {
+        var arguments = confined.Parameters.Select(parameter => parameter.Type).Concat(confined.Returned ? [method.ReturnType] : [])
+            .Select(named => TypeNameEmitter.Emit(closed(named)));
+        return $"{name}<{string.Join(", ", arguments)}";
     }
 
     public static bool IsOpen(string? name)
@@ -71,14 +91,28 @@ internal static class ConfinedDefaultRelays
             return;
         }
 
+        var name = copy.GeneratedName ?? (copy.RoutedClosing ? AbstractDispatch.ClosingRestatedName(method, copy.Closing) : OverloadNames.Spelled(method));
+        Emit(method, RelayName(copy), name, confined, writer, diagnostics);
+    }
+
+    public static void EmitQualified(ConcreteType type, Method method, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(IsRelayed(method) && Confined(type, method) is { } confined)
+        {
+            Emit(method, RelayName(method), QualifiedCall.HiddenName(method), confined, writer, diagnostics);
+        }
+    }
+
+    private static void Emit(
+        Method method, string relay, string name, (List<Parameter> Parameters, bool Returned) confined, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var inputs = confined.Parameters.Index().ToDictionary(input => input.Item, input => $"{Input}{input.Index}");
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, RelayName(copy),
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, relay,
             leadingTypeParameter: string.Join(", ", confined.Returned ? inputs.Values.Append(Result) : inputs.Values),
             erasure: new SignatureErasure(inputs, confined.Returned ? Result : null));
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var arguments = MethodEmitter.ForwardingArguments(method, spell: parameter =>
             inputs.ContainsKey(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)})(object){IdentifierSpelling.Of(parameter.Name)}!" : null);
-        var name = copy.GeneratedName ?? (copy.RoutedClosing ? AbstractDispatch.ClosingRestatedName(method, copy.Closing) : OverloadNames.Spelled(method));
         var call = $"this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({arguments})";
 
         writer.WriteBlankLine();
@@ -88,12 +122,22 @@ internal static class ConfinedDefaultRelays
 
     private static (List<Parameter> Parameters, bool Returned)? Confined(ConcreteType type, RestatedDefault copy)
     {
-        var (method, closing) = (copy.Method, DefaultMemberDuplication.Closing(type, copy));
+        return Confined(type, copy.Method, DefaultMemberDuplication.Closing(type, copy));
+    }
+
+    private static (List<Parameter> Parameters, bool Returned)? Confined(ConcreteType type, Method member)
+    {
+        return Confined(type, member, ConformanceAnalyzer.ReceiverChain(type).First(link => ReferenceEquals(link.Type, member.DeclaringType)).Substitution);
+    }
+
+    private static (List<Parameter> Parameters, bool Returned)? Confined(ConcreteType type, Method method, TypeSubstitution closing)
+    {
         var parameters = method.ParametersList.FindAll(parameter => isConfined(parameter.Type));
         var returned = isConfined(method.ReturnType);
 
         return (parameters.Count > 0 || returned)
             && !UnionSpecialization.Specializes(type)
+            && !parameters.Exists(parameter => isStackBound(parameter.Type)) && !(returned && isStackBound(method.ReturnType))
             && parameters.TrueForAll(parameter => !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter)
                 && !BorrowedCarrier.PassesLoan(parameter, method) && !ArgumentKeywords.BorrowsByRef(parameter, method) && !AsyncLentLocations.TakesCell(method, parameter))
             && !(returned && method.Modifiers.IsRef)
@@ -104,14 +148,29 @@ internal static class ConfinedDefaultRelays
         {
             return !UnionSpecialization.Admits(closing.Apply(named, interner: null), Accessibility.Internal, type);
         }
+
+        bool isStackBound(IMistType named)
+        {
+            return RefStructs.Is(TypeNameEmitter.Closed(closing.Apply(named, interner: null)));
+        }
     }
 
     private static Method? Slot(Method method)
     {
         var slot = method.SourceDeclaration ?? method;
         return slot is { Body: not null, Modifiers.IsStatic: false, DeclaringType: AbstractType }
-            && !AbstractDispatch.Dispatched(slot) && !UnionSpecialization.Specializes(slot) && !slot.TypeParametersList.Exists(parameter => parameter.IsPack)
-            && !AsyncPromotion.IsPromoted(slot) && !AsyncStructReceiver.NeedsCell(slot) ? slot : null;
+            && !AbstractDispatch.Dispatched(slot) && IsForwardable(slot) ? slot : null;
+    }
+
+    private static bool IsRelayed(Method method)
+    {
+        return method is { ImplementedClosing: not null, Modifiers.IsStatic: false } && IsForwardable(method) && !AsyncStructReceiver.HasStorageForm(method);
+    }
+
+    private static bool IsForwardable(Method method)
+    {
+        return !UnionSpecialization.Specializes(method) && !method.TypeParametersList.Exists(parameter => parameter.IsPack)
+            && !AsyncPromotion.IsPromoted(method) && !AsyncStructReceiver.NeedsCell(method);
     }
 
     private static bool IsNamed(RestatedDefault copy)
@@ -131,6 +190,11 @@ internal static class ConfinedDefaultRelays
         }
 
         return false;
+    }
+
+    private static string RelayName(Method qualified)
+    {
+        return $"{QualifiedCall.HiddenName(qualified)}_confined";
     }
 
     private static string RelayName(RestatedDefault copy)

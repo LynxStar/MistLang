@@ -83,6 +83,21 @@ public sealed class DependentValueLookupTests
         Assert.Same(size, unqualified.Property.ProjectedParameter);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypeNestedInTheBaseItDerivesFromLeavesTheBareNameToTheEnclosingBody(bool cloned)
+    {
+        var (box, size) = Declare("Box");
+        var middle = new ClassType("Middle", "Probe", new Scope(null), box, null);
+        var seven = new ConstructedType(box, [new LiftedType(Int32, 7L)]);
+        var nested = new ClassType("Nested", "Probe", new Scope(null), middle, null) { BaseType = seven };
+        var asking = cloned ? new ClassType("Clone", "Probe", new Scope(null), null, null) { BaseType = seven, CloneSource = nested } : nested;
+
+        _ = Assert.IsType<NotFoundResult>(Unqualified(asking, "N"));
+        Assert.Same(size, Assert.IsType<PropertyResult>(Qualified(asking, "N", MemberVisibility.StaticOnly)).Property.ProjectedParameter);
+    }
+
     [Fact]
     public void AnAbstractBasesProjectionIsFoundAsAClassBasesIs()
     {

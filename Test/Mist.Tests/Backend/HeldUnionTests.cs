@@ -23,6 +23,27 @@ public sealed class HeldUnionTests
     private readonly TypeParameter open = new("T", 0, new Scope(null), null);
 
     [Fact]
+    public void AUnionClosingAViewHidesFillsTheParameterItIsPassedTo()
+    {
+        var built = new HandBuiltModel();
+        var box = HandBuiltModel.Class("Box<>");
+        var stored = new TypeParameter("V", 0, box.Scope, box);
+        box.TypeParametersList.Add(stored);
+        _ = built.Interner.GetOrCreateConstructedType(box, [new UnionType([built.Type("Int32"), built.Type("String")])]);
+        var taken = new TypeParameter("T", 0, new Scope(null), null);
+
+        using(HeldUnions.Enter(built.Model))
+        {
+            Assert.False(HeldUnions.IsFilled(taken));
+        }
+
+        using var witnesses = ClosingWitnesses.Enter([], viewed: [(taken, stored)]);
+        using var held = HeldUnions.Enter(built.Model);
+
+        Assert.True(HeldUnions.IsFilled(taken));
+    }
+
+    [Fact]
     [Trait("Tier", "1")]
     public void AUnionReachesTheParameterItIsForwardedTo()
     {

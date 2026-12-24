@@ -12,7 +12,7 @@ internal static partial class ConstructorWitnesses
     internal static bool NeedsConstructionInputs(IMistType type)
     {
         var product = ClosedProduct(type);
-        return product is TypeParameter parameter ? !IsNativeAbstractParameter(parameter) && Of([parameter]).Count > 0
+        return product is TypeParameter parameter ? !IsNativeAbstractParameter(parameter) && Own(parameter).Count > 0
             : Defaultability.DeclarationOf(product) is { } declaration
                 && (DefaultWitnesses.ConstructionOf(declaration).Count > 0 || Stored(declaration).Count > 0);
     }

@@ -35,6 +35,7 @@ internal static class EnclosingWitnesses
         }
 
         var storing = sensitivity.Reaching(SlotSensitivity.Kind.Storage);
+        storing.UnionWith(sensitivity.Reaching(SlotSensitivity.Kind.Static));
         var fills = closings.SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments, (parameter, argument) =>
             new Fill(parameter, argument, SlotSensitivity.IsClrGeneric(closing.Definition)))).ToList();
         var roots = fills.Where(fill => !fill.IsClr && storing.Contains(fill.Parameter)).SelectMany(fill => Of(fill.Argument)).ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance);

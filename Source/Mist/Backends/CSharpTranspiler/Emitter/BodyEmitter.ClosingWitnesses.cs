@@ -500,7 +500,7 @@ internal static partial class BodyEmitter
     private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics, out bool omitsDefault)
     {
         var omits = false;
-        var zeroed = StructStamp.KeepsWitnessInStatics(type);
+        var zeroed = StructStamp.KeepsWitnessInStatics(type) || StructStamp.KeepsSlotInStatics(type);
         var unstamped = (!zeroed && StructStamp.HeldByValue(type) is null) || layout.Parts.Any(part => part.Argument is RefinementArgument);
         var written = unstamped ? null : ReadingStored(layout, () =>
         {

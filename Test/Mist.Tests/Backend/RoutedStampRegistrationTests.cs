@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -313,7 +314,7 @@ public sealed class RoutedStampRegistrationTests
         var name = TypeNameEmitter.Emit(nested);
         var witness = BodyEmitter.Witness(nested, null);
 
-        Assert.Contains($"__s => {name}.__FromParts(__closing_H, default(int), {(mentions ? "__closing_H.StaticStamp(), " : "")}", witness, StringComparison.Ordinal);
+        Assert.Contains($"({name})__h : {name}.__FromParts(__closing_H, default(int), {(mentions ? "__closing_H.StaticStamp(), " : "")}", witness, StringComparison.Ordinal);
         Assert.Contains($"{{ Declared = __s => {name}.__CreateDefault(__closing_H", witness, StringComparison.Ordinal);
         Assert.StartsWith($"{name}.__CreateDefault(__closing_H", StructStamp.Of(nested, new DiagnosticBag()), StringComparison.Ordinal);
     }
@@ -329,7 +330,42 @@ public sealed class RoutedStampRegistrationTests
 
         var witness = BodyEmitter.Witness(slots.Closed(top, t), null);
 
-        Assert.Contains("__s => Probe.Top<T>.__FromParts(__closing_T, default(int), __closing_T.StaticStamp(), ", witness, StringComparison.Ordinal);
+        Assert.Contains("(Probe.Top<T>)__h : Probe.Top<T>.__FromParts(__closing_T, default(int), __closing_T.StaticStamp(), ", witness, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("itself", "Probe.Top<T>.__FromParts(default(int), __closing_T.StaticStamp(), ")]
+    [InlineData("in a tuple", "(__closing_T.StaticStamp(), default(int))")]
+    [InlineData("in a struct", "Probe.Outer<T>.__FromParts(Probe.Top<T>.__FromParts(default(int), __closing_T.StaticStamp(), ")]
+    [InlineData("in a base", "Probe.Derived<T>.__FromParts(default(int), __closing_T.StaticStamp(), ")]
+    public void AStaticOfATypeThatHoldsAWitnessedParameterStartsFromTheZeroAroundItsSlot(string held, string zero)
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+        var top = Top(holdsParameter: true);
+
+        var witness = BodyEmitter.Witness(held switch
+        {
+            "in a tuple" => new TupleType([t, Number()]),
+            "in a struct" => slots.Closed(Around("Outer<>", top, inherits: false), t),
+            "in a base" => slots.Closed(Around("Derived<>", top, inherits: true), t),
+            _ => slots.Closed(top, t),
+        }, null);
+
+        Assert.Matches(@"__s => MistStamp\.Static\(typeof\((.+)\)\) is \{ \} __h \? \(\1\)__h : " + Regex.Escape(zero), witness);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AStaticThatLosesNoSlotStartsFromTheClrZero(bool routed, bool holdsParameter)
+    {
+        using var routes = SlotRoutes.Enter(routed ? [n] : []);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        Assert.Contains(", null) { Declared = ", BodyEmitter.Witness(slots.Closed(Top(holdsParameter), t), null), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -419,6 +455,17 @@ public sealed class RoutedStampRegistrationTests
         }
 
         return top;
+    }
+
+    private StructType Around(string name, StructType top, bool inherits)
+    {
+        var around = HandBuiltModel.Struct(name);
+        var u = new TypeParameter("U", 0, around.Scope, around);
+        around.TypeParametersList.Add(u);
+        u.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var closed = slots.Closed(top, u);
+        _ = inherits ? around.BaseType = closed : GenericDefaultShapes.Slot(around, "T", closed).Type;
+        return around;
     }
 
     private static StructType Number()

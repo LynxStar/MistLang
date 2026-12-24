@@ -128,6 +128,18 @@ internal static class StorageStamping
         used |= SlotRoutes.RoutesAny;
     }
 
+    public static string? RegisteredStatic(IMistType type)
+    {
+        if(program is null || !SlotRoutes.RoutesAny || SlotSensitivity.MentionsRouted(type))
+        {
+            return null;
+        }
+
+        statics ??= [];
+        used = true;
+        return $"{TypeNames.Of("MistStamp")}.Static(typeof({TypeNameEmitter.Emit(type)}))";
+    }
+
     public static bool StampsStatics()
     {
         return program is not null && statics is not null && SlotRoutes.RoutesAny;

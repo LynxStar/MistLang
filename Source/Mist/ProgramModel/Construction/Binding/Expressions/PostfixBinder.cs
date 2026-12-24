@@ -252,7 +252,7 @@ internal static partial class PostfixBinder
             var selection = OverloadResolution.Select(
                 group.Candidates, tried, group.ReceiverConstructed, typeArguments, interner,
                 writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver, retypesArrays: retypesArrays);
+                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver, retypesArrays: retypesArrays, callerConditions: group.CallerConditions);
             inferred.Add(selection, captured);
             return selection;
         });
@@ -437,6 +437,7 @@ internal static partial class PostfixBinder
                 Paths = group.Paths,
                 LessSpecific = group.LessSpecific ?? [],
                 BoundReceiverType = projected,
+                CallerConditions = AccessSite.Conditions(ctx.Scope),
             };
         }
 
@@ -479,6 +480,7 @@ internal static partial class PostfixBinder
                 Paths = paths,
                 LessSpecific = group.LessSpecific ?? [],
                 ReceiverCaptures = [.. slots, .. constrained],
+                CallerConditions = AccessSite.Conditions(ctx.Scope),
             };
         }
 

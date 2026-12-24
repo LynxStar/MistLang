@@ -40,7 +40,10 @@ internal static partial class BodyEmitter
 
         if(accessor is null || owned.Count > 0 || OptionalUnion.IsVoid(TypeNameEmitter.Closed(accessor)))
         {
-            EmitLiftedCarrier(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+            if(accessor is not null || !EmitStatically(test.Scrutinee, RelationalPrecedence, [], writer, diagnostics))
+            {
+                EmitLiftedCarrier(test.Scrutinee, accessor is null ? RelationalPrecedence : PrefixPrecedence, writer, diagnostics);
+            }
         }
         else
         {
@@ -246,6 +249,11 @@ internal static partial class BodyEmitter
 
     internal static string TestedEntry(IMistType constituent, UnionType union)
     {
+        if(UnionStorage.AsksObject(union, constituent))
+        {
+            return "Payload";
+        }
+
         var closed = TypeNameEmitter.Closed(constituent);
         var present = TypeNameEmitter.PresentOnly(constituent);
         return UnionCarrierNames.TestAccessor(
@@ -336,8 +344,9 @@ internal static partial class BodyEmitter
     {
         return pattern switch
         {
-            TypeTestPattern typeTest => typeTest.Constituent,
-            PropertyPattern property => property.TypeTest?.Constituent,
+            TypeTestPattern typeTest => typeTest is { Constituent: not null, UnionInput: { } union } && UnionStorage.AsksObject(union, typeTest.NarrowedType)
+                ? typeTest.NarrowedType : typeTest.Constituent,
+            PropertyPattern property => property.TypeTest is { } heading ? PatternConstituent(heading) : null,
             TuplePattern tuple => tuple.Constituent,
             _ => null,
         };

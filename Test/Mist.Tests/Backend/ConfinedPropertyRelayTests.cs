@@ -96,6 +96,38 @@ public sealed class ConfinedPropertyRelayTests
         Assert.Contains(written, Emit(outer), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, false, "one.__Held_One0_confined<Clr.Converter.Descriptor>().\u01C0Value = value;")]
+    [InlineData(true, false, "one.__Held_One0_confined<Clr.Converter.Descriptor>(out _).\u01C0Value = value;")]
+    [InlineData(true, true, "one.__Held_One0_confined<Clr.Converter.Descriptor>(value);")]
+    public void TheRelayOfAPropertyWithoutAGetterReadsNothing(bool isStruct, bool isRef, string written)
+    {
+        var (one, held) = Conform(isStruct, isRef, isWritten: true, isRead: false);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), Access(one, held), Local("value", descriptor), descriptor);
+        Use(outer, one, "Outside", built.Type("Void"), HandBuiltModel.Block(new ExpressionStatement(store)), new Parameter("value", descriptor));
+
+        var emitted = Emit(outer);
+
+        Assert.Contains(written, emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("(\u01C0Result)(object)", emitted, StringComparison.Ordinal);
+        Assert.Equal(!isRef, emitted.Contains("\u01C0Value { set => self.__Held_One0 = (Clr.Converter.Descriptor)(object)value!; }", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, "ref", "ref")]
+    [InlineData(true, "ref readonly", "in")]
+    public void TheViewOfAStructHoldsTheLocationItsThisAllows(bool isReadonly, string location, string passed)
+    {
+        var (one, _) = Conform(isStruct: true, isRef: false, isWritten: true);
+        one.Modifiers = one.Modifiers with { IsReadonly = isReadonly };
+
+        var emitted = Emit(outer);
+
+        Assert.Contains($"__Held_One0_confinedView<\u01C0Result>({location} Probe.Outer.One self)", emitted, StringComparison.Ordinal);
+        Assert.Contains($"private readonly {location} Probe.Outer.One self = ref self;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{{ view = new({passed} this); return ref view; }}", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void APatternOutsideTheConformerReadsTheRelayAsAnExpression()
     {
@@ -159,7 +191,7 @@ public sealed class ConfinedPropertyRelayTests
         Assert.Contains("'Descriptor'", refusal.Message, StringComparison.Ordinal);
     }
 
-    private (ConcreteType One, Property Held) Conform(bool isStruct, bool isRef, bool isWritten)
+    private (ConcreteType One, Property Held) Conform(bool isStruct, bool isRef, bool isWritten, bool isRead = true)
     {
         ConcreteType one = isStruct ? Register(new StructType("One", "Probe", new Scope(outer.Scope), outer, null))
             : Register(new ClassType("One", "Probe", new Scope(outer.Scope), outer, null));
@@ -178,7 +210,7 @@ public sealed class ConfinedPropertyRelayTests
             {
                 DeclaringType = declaring,
                 ImplementedClosing = answered,
-                Getter = isBodied ? new PropertyAccessor { Body = Returning(new DefaultExpression(HandBuiltModel.Node(), type)) } : new PropertyAccessor(),
+                Getter = !isRead ? null : isBodied ? new PropertyAccessor { Body = Returning(new DefaultExpression(HandBuiltModel.Node(), type)) } : new PropertyAccessor(),
                 Setter = !isWritten ? null : isBodied ? new PropertyAccessor { Body = HandBuiltModel.Block() } : new PropertyAccessor(),
             };
             declaring.PropertiesList.Add(property);

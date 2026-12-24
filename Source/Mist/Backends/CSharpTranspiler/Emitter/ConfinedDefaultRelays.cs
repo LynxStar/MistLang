@@ -172,25 +172,31 @@ internal static class ConfinedDefaultRelays
 
         if(!IsViewed(type, property))
         {
-            writer.WriteLine($"internal {Result} {relay}<{Result}>(){bound} {Returning(property.Type, $"this.{name}")}");
+            if(property.Getter is not null)
+            {
+                writer.WriteLine($"internal {Result} {relay}<{Result}>(){bound} {Returning(property.Type, $"this.{name}")}");
+            }
+
             return;
         }
 
         var (self, view, isStruct) = (TypeNameEmitter.Emit(RespelledGroups.OpenOwner(type)), $"{relay}View<{Result}>", type is StructType);
-        writer.WriteLine($"internal {(isStruct ? "readonly ref struct" : "sealed class")} {view}({(isStruct ? "ref " : "")}{self} self){bound}");
+        var location = type.IsReadonly ? "ref readonly" : "ref";
+        writer.WriteLine($"internal {(isStruct ? "readonly ref struct" : "sealed class")} {view}({(isStruct ? $"{location} " : "")}{self} self){bound}");
         using(writer.Block())
         {
             if(isStruct)
             {
-                writer.WriteLine($"private readonly ref {self} self = ref self;");
+                writer.WriteLine($"private readonly {location} {self} self = ref self;");
             }
 
-            writer.WriteLine($"public {Result} {Value} {{ get {Returning(property.Type, $"self.{name}")} set => self.{name} = {Taking(property.Type, Result, "value")}; }}");
+            var getter = property.Getter is null ? "" : $"get {Returning(property.Type, $"self.{name}")} ";
+            writer.WriteLine($"public {Result} {Value} {{ {getter}set => self.{name} = {Taking(property.Type, Result, "value")}; }}");
         }
 
         var unscoped = $"[{TypeNames.Of("System.Diagnostics.CodeAnalysis.UnscopedRef")}] ";
         writer.WriteBlankLine();
-        writer.WriteLine(isStruct ? $"{unscoped}internal ref {view} {relay}<{Result}>({unscoped}out {view} view){bound} {{ view = new(ref this); return ref view; }}"
+        writer.WriteLine(isStruct ? $"{unscoped}internal ref {view} {relay}<{Result}>({unscoped}out {view} view){bound} {{ view = new({(type.IsReadonly ? "in" : "ref")} this); return ref view; }}"
             : $"internal {view} {relay}<{Result}>(){bound} => new(this);");
     }
 

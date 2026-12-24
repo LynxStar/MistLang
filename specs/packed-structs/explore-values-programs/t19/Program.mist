@@ -1,0 +1,23 @@
+using Standard;
+using System;
+
+namespace T19;
+
+type Place = ushort >= 1;
+
+public class Program
+{
+    private static ushort Peek(Place place)
+    {
+        return place;
+    }
+
+    private static readonly ushort Seen = Peek(Later);
+    private static readonly Place Later = 5;
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"a ushort >= 1, read by the initializer of a field declared before it: {Seen}");
+        Console.WriteLine($"the same field read in Main: {Later}");
+    }
+}

@@ -6,9 +6,11 @@ not a decision.
 
 **The answer in short.** Mist does not need declared packed storage for flags: programs 1 and 4 run on this
 branch without it. It does not need it to reach a size either: a struct packed by hand over a `ushort` field
-holds program 2's four fields in two bytes today (`p2short`). It needs it so that the compiler knows where the
-fields are. By hand, in programs 2, 3 and 5, a wrong position compiles and damages a neighbouring field with
-no message (`p2slip`). This design has nothing to offer those three.
+holds program 2's four fields in two bytes today, and the struct writes no position and each width once
+(`p2field`). It needs it so that the compiler knows where the fields are. By hand, in programs 2, 3 and 5,
+these slips build with no warning and give wrong values: two fields over the same bits (`p2same`, `p3lap`),
+a setter that names another field (`p2name`), a width too small for its type (`p2cut`), and more fields than
+the store holds (`p2full`). This design has nothing to offer those three.
 
 ## What was built, and what was not
 
@@ -268,8 +270,8 @@ through a ref: False
 As a struct of ordinary fields it is not in two bytes, and nothing this design adds can say "two bytes". A
 set does not help: `Level` and `State` are not yes-or-no.
 
-What the compiler would have to generate was written by hand, to see what Mist offers without the feature
-(`p2hand`, today's compiler):
+What the compiler would have to generate was written by hand, to see what Mist offers without the feature.
+It was written four times, each better than the one before. The first (`p2hand`, today's compiler):
 
 ```mist
 type Word = int >= 0 and < 65536;
@@ -316,49 +318,15 @@ neighbours kept: True True 0 Active 3 raw 35
 neighbours kept: False True 0 Paused 3 raw 66
 ```
 
-It works, and it shows the cost. There is no `&` (`t18`, `MIST0120: Unexpected character '&'`), so every
-field is `/` and `%` with positions written twice. Each getter has to prove its own range again with a
-pattern and invent a fallback that can never be reached. A `ref` to such a property is `MIST0209` (`d2c`).
+It works. Three things about this first version are its own and not Mist's. The store is an `int` with a
+refinement, which is four bytes. Every position is written twice, once in the getter and once in the setter.
+And nothing ties the two: a setter that writes `Level` at 2 where its getter reads at 4 builds with
+"0 warning(s)" and prints `before: True True 0 raw 3`, then `after Level = 4: True False 2 raw 9` (`p2slip`,
+written over a `ushort` like the second version). The later versions remove all three.
 
-`p2hand` stores an `int` with a refinement, which is four bytes. The store can be a `ushort` today, and then
-the four fields are in two bytes (`p2short`, today's compiler; the same output on this branch):
-
-```mist
-public struct DeviceBits
-{
-    private ushort bits = 0;
-
-    private static ushort Small(int value)
-    {
-        ushort result = 0;
-        ushort one = 1;
-        for(int i = 0; i < value; i++)
-        {
-            result = result + one;
-        }
-
-        return result;
-    }
-
-    public Priority Level
-    {
-        get { ... }
-        set
-        {
-            ushort four = 4;
-            ushort eight = 8;
-            bits = bits - bits / four % eight * four + Small(value) * four;
-        }
-    }
-    ...
-}
-
-public struct Device
-{
-    public DeviceBits Bits;
-    public int ErrorCount;
-}
-```
+**Second: a `ushort` store, two bytes** (`p2short`, today's compiler; the same output on this branch). The
+arithmetic is that of `p2hand` on a `ushort` field, in a `DeviceBits` struct that a `Device` struct holds
+beside an `int` error count:
 
 ```text
 True True 7 Active raw 63
@@ -371,23 +339,161 @@ with an int error count beside it: 8000024 bytes for 1000000
 The three states and raw numbers are those of `p2hand`. The last two lines are the sizes of
 `new DeviceBits[1000000]` and `new Device[1000000]`.
 
-What the two bytes cost by hand, beyond the costs of `p2hand`:
+**Third: each position written once** (`p2once`, today's compiler). Positions and widths are
+`static readonly` fields of the type `ushort >= 1`, and one `Read` and one `Write` do the arithmetic for
+every field. A `switch` brings a `Priority`'s number or an enum into the `ushort`:
 
-- **Every constant is a named `ushort` local.** `ushort` arithmetic stays `ushort`, but one `int` literal in
-  the expression makes it `int`. With the setter written `bits = bits - bits % 2 + Bit(value);` the result
-  is `Program.mist(21,22): error MIST0157: Cannot implicitly convert type 'int' to 'ushort'.` (`t17`).
-- **An `int` value comes in through a loop.** A `Priority` or an enum's number is an `int`, and none of the
-  four ways tried to convert it to a `ushort` works today. The cast is `MIST0149` (`t13`). The `is ushort`
-  pattern that this message recommends passes Mist and then fails in the emitted C# (`t13b`), with
+```mist
+type Place = ushort >= 1;
+
+public struct DeviceBits
+{
+    private ushort bits = 0;
+
+    private static readonly Place LevelAt = 4;
+    private static readonly Place StateAt = 32;
+    private static readonly Place ThreeBits = 8;
+    ...
+
+    private static ushort Read(ushort store, Place at, Place wide)
+    {
+        return store / at % wide;
+    }
+
+    private static ushort Write(ushort store, Place at, Place wide, ushort value)
+    {
+        return store - store / at % wide * at + value * at;
+    }
+
+    private static ushort Small(int value)
+    {
+        return value switch { 1 => 1, 2 => 2, 3 => 3, 4 => 4, 5 => 5, 6 => 6, 7 => 7, _ => 0 };
+    }
+
+    public Priority Level
+    {
+        get { ... }
+        set { bits = Write(bits, LevelAt, ThreeBits, Small(value)); }
+    }
+    ...
+}
+```
+
+It prints the three states above and `2000024 bytes for 1000000`.
+
+**Fourth: no position written in the struct** (`p2field`, today's compiler). A small struct describes one
+field, and each field is placed after the one before it:
+
+```mist
+public struct Field
+{
+    public Place At = 1;
+    public Place Wide = 2;
+
+    public static Field After(Field before, Place wide)
+    {
+        ushort at = before.At * before.Wide;
+        if(at is Place place)
+        {
+            return new Field { At = place, Wide = wide };
+        }
+
+        return new Field { At = 1, Wide = wide };
+    }
+
+    public ushort Read(ushort store)
+    {
+        return store / At % Wide;
+    }
+
+    public ushort Write(ushort store, ushort value)
+    {
+        return store - store / At % Wide * At + value % Wide * At;
+    }
+    ...
+}
+
+public struct DeviceBits
+{
+    private ushort bits = 0;
+
+    private static readonly Field EnabledField = Field.First(2);
+    private static readonly Field ReadyField = Field.After(EnabledField, 2);
+    private static readonly Field LevelField = Field.After(ReadyField, 8);
+    private static readonly Field StateField = Field.After(LevelField, 4);
+
+    public Priority Level
+    {
+        get
+        {
+            int wide = LevelField.Read(bits);
+            if(wide is Priority level)
+            {
+                return level;
+            }
+
+            return 0;
+        }
+        set { bits = LevelField.Write(bits, Small(value)); }
+    }
+    ...
+}
+```
+
+```text
+True True 7 Active raw 63
+neighbours kept: True True 0 Active raw 35
+neighbours kept: False True 0 Paused raw 66
+2000024 bytes for 1000000
+```
+
+This is the best hand-written form this exploration found. `DeviceBits` writes no position and writes each
+width once, as its number of values (8 for three bits), and a million take two bytes each. The only position
+in the file is the 1 at which `Field` puts a first field. In the file, `Field` is 31 lines, written once for
+every packed struct, and `DeviceBits` is 86 lines for four fields.
+
+What Mist asked for on the way, each from a program on today's compiler:
+
+- **A divisor has to exclude 0 by its type.** With `ushort` parameters, `return store / at % wide;` is
+  `MIST0157` at `Program.mist(10,16)`:
+  `Cannot implicitly convert type 'Result<ushort, DivisionError>' to 'ushort'.` (`t20`). With `ushort >= 1`
+  it divides plainly (`p2once`).
+- **A position cannot be the product of two others in an initializer.** `ReadyAt = EnabledAt * OneBit` is
+  `MIST0272`, "without proving its refinement '>= 1'" (`p2derive`). So `After` narrows the product with a
+  pattern, and has to invent a result for the case that fails.
+- **One `int` literal makes a `ushort` expression an `int`.** `bits = bits - bits % 2 + Bit(value);` is
+  `Program.mist(21,22): error MIST0157: Cannot implicitly convert type 'int' to 'ushort'.` (`t17`).
+- **An `int` value reaches a `ushort` through a `switch` with one arm for each value** (`p2once`). Four other
+  ways are refused. The cast is `MIST0149` (`t13`). The `is ushort` pattern that this message recommends
+  passes Mist and then fails in the emitted C# (`t13b`), with
   `error MIST0003: An expression of type 'int' cannot be handled by a pattern of type 'ushort'.`
   That is a defect of the compiler, reported as MIST-4227, and not a rule of the language. A value of the
-  refinement `Word` does not convert to a `ushort` field either (`MIST0157`), and `Convert.ToUInt16` is not
-  there (`MIST0301`, both in `t13c`). So `Small` counts up to the value. A `switch` was not tried.
-- **Nothing checks the positions.** In `p2slip` the setter of `Level` writes at 2 where its getter reads
-  at 4. It builds with "0 warning(s)" and prints `before: True True 0 raw 3`, then
-  `after Level = 4: True False 2 raw 9`. `Ready` is lost and `Level` reads 2.
+  refinement `Word` does not convert to a `ushort` field (`MIST0157`), and `Convert.ToUInt16` is not there
+  (`MIST0301`, both in `t13c`). `p2short` used a counting loop, which the `switch` replaces.
+- **There is no single `&`** (`t18`, `MIST0120: Unexpected character '&'`), so every field is `/` and `%`.
+- **Each getter proves its range again** with a pattern, and invents a fallback that can never be reached.
+- **A `ref` to such a property is `MIST0209`** (`d2c`).
 
-So the size can be had by hand today, and the checking cannot.
+**What nothing checks.** Each program below is `p2field`, or `p2once` where the row says so, with the one
+change named. Each builds with "0 warning(s)" on today's compiler and prints wrong values. The correct first
+line is `True True 7 Active raw 63`.
+
+| Slip | Program | What it prints |
+|---|---|---|
+| Two fields placed after the same field: `StateField = Field.After(ReadyField, 4)` | `p2same` | `True True 7 Idle raw 31`: `State` was set to `Active` and `Level = 7` wrote over it. Later `neighbours kept: False True 2 Paused raw 10`: `State = Mode.Paused` made `Level` read 2. |
+| A setter that names another field: `Level`'s setter calls `ReadyField.Write` | `p2name` | `True True 0 Active raw 35`, then `neighbours kept: True False 0 Active raw 33`: `Level` never changes, and `Level = 0` turned `Ready` off. |
+| A width too small for the type: `Level` given 4 values where `Priority` has 8 | `p2cut` | `True True 3 Active raw 31`: 7 is stored as 3. The neighbours are kept, because this `Write` cuts the value to its width. |
+| The same slip in `p2once`, whose `Write` does not cut | `p2narrow` | `True True 3 Paused raw 79`: 7 reads as 3, and `State` went from `Active` to `Paused`. |
+| More fields than the store holds: a field of 1024 values and a one-bit field added after `State`, 18 bits in all | `p2full` | `count set to 600 reads 88, raw 11330`, then `last set, and enabled, set to false above, reads True, raw 11331`: the last field landed on `Enabled`. |
+| The widths declared below the positions that use them, in a version with derived `Place` fields | `p2order` | `True True 7 Idle raw 7`: every position is 1. An initializer that reads a `static readonly` field declared after it sees 0, although the type is `ushort >= 1` (`t19`). This is a defect of the compiler, reported as MIST-4284, and not a rule. `p2chain` is the same program with the widths first, and is correct. |
+| A wrong position, in the version that writes them as numbers: `StateAt = 16` in `p2once` | `p2overlap` | `True True 7 Active raw 31`, then `neighbours kept: True True 0 Idle raw 3`: `Level = 0` turned `State` from `Active` to `Idle`. |
+
+One wrong number is refused, a position that does not fit the store's type. `StateAt = 65536` is
+`Program.mist(23,45): error MIST0157: Cannot implicitly convert type 'int' to 'Place'.` (`p2far`).
+
+So the size can be had by hand today, and so can positions that nobody writes twice. The checking cannot.
+The compiler does not know which bits a field has, which accessors belong to it, how many values its type
+has, or how many bits the store has.
 
 ### 3. An outside format — run by hand; the design adds nothing
 
@@ -430,9 +536,19 @@ reserved bit on: 11013 is not a header
 ```
 
 Mist's existing rules give the right behaviour: an invalid kind and a set reserved bit both give an absent
-value, with no exception. But the positions 4096, 2048 and 256 are the whole format, and they are written
-once to read and once to write with nothing to check that they agree. In this design the program is
-**not possible** as anything better than this.
+value, with no exception. But the positions 4096, 2048 and 256 are the whole format, and `p3` writes them
+once to read and once to write.
+
+`p3once` (today's compiler) writes each once. Positions and widths are `static readonly` fields of
+`type Place = int >= 1;`, such as `KindAt = 256` and `KindWide = 8`. One helper,
+`Part(int word, Place at, Place wide)`, returns `word / at % wide` for `Read`, and `Write` returns
+`Ver * VersionAt + kind * KindAt + Size * LengthAt`. It prints the same four lines.
+
+Nothing checks the named positions against each other. `p3lap` is `p3once` with `KindAt = 128`, which is
+inside the length. It builds with "0 warning(s)" and prints `valid: 8965 is not a header`, then
+`kind 6: version 2, kind Close, length 5`: a valid header is refused and an invalid one is read.
+
+In this design the program is **not possible** as anything better than `p3once`.
 
 ### 4. .NET flags — run
 
@@ -525,7 +641,7 @@ refused it. `p4` therefore passes the value with the unnamed bit to `Enumeration
 
 | Mistake | In this design |
 |---|---|
-| Too many bits for the storage | Cannot be written for a struct: nobody states a size. For a set enum with more members than the compiler's largest number: run, `m11`, `Program.mist(6,150): error MIST0400: Enum variant 'A31' would take inferred value 2147483648, which does not fit base type 'int'. Give it an explicit value, or widen the base type.` The limit of 31 and the wording are the rough version's; the proposal is 64 and an error that says the set is full. |
+| Too many bits for the storage | Cannot be written for a struct: nobody states a size. In a struct packed by hand it can be written, and nothing is refused: the field past the end loses its top and the one after it lands on the first field (`p2full`, today). For a set enum with more members than the compiler's largest number: run, `m11`, `Program.mist(6,150): error MIST0400: Enum variant 'A31' would take inferred value 2147483648, which does not fit base type 'int'. Give it an explicit value, or widen the base type.` The limit of 31 and the wording are the rough version's; the proposal is 64 and an error that says the set is full. |
 | A field type with no fixed width | Cannot be written. A set's members are all one answer wide. With automatic packing a `string` field is simply left unpacked. |
 | A reference to a packed field | Run, `m1` (an argument) and `m2` (a `ref` local). From `m1`: `Program.mist(20,19): error MIST0703: A flag is not a variable of its own. Assign it with '=', or pass 'p'.` This is the array form's rule, reached unchanged. With automatic packing there is no error: the `ref` works and the struct is not packed. |
 | An enum that gains a member and moves the fields after it | Nothing is refused. Run, `m13`: `Write is 2, and 4 once Append is added before it`, and `a stored 4 read by the old program: Execute`. A stored number silently changes meaning. The proposal, not built, is that a set enum has no conversion to or from a number, so there is nothing to move. |
@@ -629,12 +745,16 @@ its memory was not measured.
 cannot pass back to .NET without a conversion, and a combined member such as `ReadWrite` or `All` is not a
 field.
 
-**Packing by hand with properties.** Tried as the fallback for programs 2 and 3 (`p2hand`, `p2short`, `p3`).
-It runs, it is correct, and with a `ushort` store it reaches two bytes today (`p2short`). Dropped as an
-answer all the same, for three reasons. Positions are written twice with nothing checking them, and a wrong
-one builds with no warning and damages a neighbouring field (`p2slip`). There is no `&` (`t18`). And an `int`
-reaches the `ushort` only through named constants and a counting loop (`t17`, `t13`, `t13b`, `t13c`). The
-third is partly a compiler defect (MIST-4227) and needs no new feature to repair; the first does.
+**Packing by hand with properties.** Tried as the fallback for programs 2 and 3, in four versions of the
+device state (`p2hand`, `p2short`, `p2once`, `p2field`) and two of the header (`p3`, `p3once`). It runs and
+it is correct. With a `ushort` store it reaches two bytes today. In its best form the struct writes no
+position and each width once, and a `switch` brings an `int` into the `ushort`. Dropped as an answer all the
+same, for one reason: the compiler knows nothing about the layout, so the slips listed under program 2 build
+with no warning and give wrong values (`p2same`, `p2name`, `p2cut`, `p2full`, and `p3lap` for the header).
+The rest are costs, and none of them asks for declared storage. There is no single `&` (`t18`), so the
+arithmetic is `/` and `%`. Bringing an `int` in takes a `switch` arm for each value (`p2once`). And the
+hand-written form met two compiler defects, MIST-4227 (`t13b`) and MIST-4284 (`t19`, `p2order`), which need
+a repair and not a design.
 
 **Automatic packing.** Dropped as a recommendation, for the reasons under Part 3: it cannot promise a size,
 it turns off silently, and it would add lost changes to programs that are correct today. It could be right
@@ -665,18 +785,32 @@ for fields that are never written after construction, which this exploration did
 | Program | Needed? |
 |---|---|
 | 1. Permissions | No. Runs here without it. |
-| 2. Device state | Not for the two bytes: a `ushort` field packed by hand gives them today, and 8,000,024 bytes for a million with the error count (`p2short`). Yes for the checking: by hand a wrong position builds with no warning and damages a neighbouring field (`p2slip`). |
-| 3. An outside format | Yes, for the checking. The positions are the format. Mist reads and writes it by hand today, with each position written once to read and once to write and nothing to check that they agree (`p3`). |
+| 2. Device state | Not for the two bytes, and not to keep positions out of the source: a `ushort` field packed by hand has both today (`p2field`), and takes 8,000,024 bytes for a million with the error count (`p2short`). Yes for the checking: by hand, two fields over the same bits, a setter that names another field, a width too small for its type and more fields than the store holds each build with no warning (`p2same`, `p2name`, `p2cut`, `p2full`). |
+| 3. An outside format | Yes, for the checking and nothing else. The positions are the format. Mist reads and writes it by hand today with each position written once (`p3once`). A position that overlaps another builds with no warning, refuses a valid header and reads an invalid one (`p3lap`). |
 | 4. .NET flags | No. Runs here without it, and declared storage would have to work to match it (unnamed bits, combinations, identity). |
-| 5. Many small records | The same answer as program 2. The size is there by hand today, 2,000,024 bytes for a million and 8,000,024 with the error count (`p2short`). The checking is not. |
+| 5. Many small records | The same answer as program 2. The size is there by hand today, 2,000,024 bytes for a million (`p2field`) and 8,000,024 with the error count (`p2short`). The checking is not. |
 | 6. Mistakes | Three of the five exist only because storage is declared. The two that remain here, a member added in the middle and two tasks, are worse here: silent. |
 
-So: **Mist does not need declared packed storage for flags, and does not need it to reach a size or a
-position. It needs it for the compiler to know the layout of values that are more than yes-or-no and of
-formats defined elsewhere.** Two bytes by hand run today (`p2short`), and so does the outside header (`p3`),
-but every position is arithmetic written once to read and once to write, and a slip is silent (`p2slip`).
-Whether that is need enough is a judgement. This exploration's is yes for programs 2, 3 and 5; a reader who
-finds the hand-written form acceptable has the programs above to answer no with.
+So: **Mist does not need declared packed storage for flags. It does not need it to reach a size or a
+position, or to write each position only once. It needs it for the compiler to know the layout of values
+that are more than yes-or-no and of formats defined elsewhere.** By hand today the layout is an agreement
+between a struct's accessors that the compiler cannot see. Programs show four things it would check with a
+declared layout and does not check now:
+
+- that no two fields share bits (`p2same`, `p3lap`, and `p2overlap` where positions are numbers);
+- that a field's accessors use that field's bits (`p2name`);
+- that a width holds every value of the field's type (`p2cut`, `p2narrow`);
+- that the fields fit the store (`p2full`).
+
+Each slip builds with no warning, and all but `p2full` are one word or one number. Each is also an ordinary
+bug, and a test that sets every field to its largest value and reads them all back would find it; no such
+test was written here. A declared layout would not catch everything either: no design can tell that a
+format's positions are wrong when they agree with each other.
+
+Whether that is need enough is a judgement. This exploration's is yes for programs 2, 3 and 5, and the yes
+rests on checking alone. Size and positions are not reasons: `p2field` has both. A reader who finds `p2field`
+acceptable, 86 lines for four fields over a 31-line helper with these slips left to tests, has that program
+to answer no with.
 
 This exploration's proposal to whoever compares the three is to take the member form for .NET flags as it
 is, to let the chosen packed design carry programs 2, 3 and 5, and to decide between a set enum and a packed
@@ -708,8 +842,18 @@ All with the compiler built from `77e27b340`, before this exploration's change.
 | The device state as a struct, the hand-packed struct and the header by hand all run | `p2`, `p2hand`, `p3` |
 | `ushort` arithmetic stays `ushort`, so a struct packed by hand over a `ushort` field runs. A million take 2,000,024 bytes, and 8,000,024 with an `int` beside it. `new T[1000000]` is allowed for both | `p2short` |
 | One `int` literal in a `ushort` expression makes it `int`: `MIST0157` | `t17` |
-| `&` is not a character of the language: `MIST0120` | `t18` |
+| A single `&` is refused: `MIST0120` | `t18` |
 | A hand-packed setter that writes at the wrong position builds with no warning and changes a neighbouring field | `p2slip` |
+| A `switch` with literal arms returns a `ushort` from an `int` and from an enum. With positions as `static readonly` fields of type `ushort >= 1` and one `Read` and `Write`, each position is written once. A million take 2,000,024 bytes | `p2once` |
+| Dividing a `ushort` by a `ushort` parameter gives a `Result<ushort, DivisionError>`: `MIST0157` | `t20` |
+| A `static readonly` field of type `ushort >= 1` cannot be initialized with the product of two others: `MIST0272` | `p2derive` |
+| It can be initialized by a method that narrows the product with a pattern, when the fields it reads are declared above it | `p2chain` |
+| When they are declared below it, it builds with no warning and they read as 0 (MIST-4284) | `t19`, `p2order` |
+| A struct that describes one field, with each field placed after the one before, packs the device state with no position written in the device's struct. A million take 2,000,024 bytes | `p2field` |
+| In that form, two fields after the same field, a setter that names another field, a width too small for its type, and more fields than the store holds each build with no warning and print wrong values | `p2same`, `p2name`, `p2cut`, `p2full` |
+| With positions as numbers, a wrong position or a width too small for its type builds with no warning and changes a neighbouring field | `p2overlap`, `p2narrow` |
+| A position of 65536 in a `ushort >= 1` field is `MIST0157` | `p2far` |
+| The header with each position written once runs. With one position inside another field it builds with no warning, refuses a valid header and reads an invalid one | `p3once`, `p3lap` |
 
 Seen on the way and not part of this work: a struct field named `System` makes the emitted C# fail with
 `MIST0003` ("An object reference is required for the non-static field, method, or property

@@ -1,0 +1,20 @@
+using Standard;
+using System;
+
+namespace T20;
+
+public class Program
+{
+    private static ushort Read(ushort store, ushort at, ushort wide)
+    {
+        return store / at % wide;
+    }
+
+    public static void Main(string[] args)
+    {
+        ushort store = 22;
+        ushort four = 4;
+        ushort eight = 8;
+        Console.WriteLine($"{Read(store, four, eight)}");
+    }
+}

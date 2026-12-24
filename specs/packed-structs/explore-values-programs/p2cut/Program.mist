@@ -1,0 +1,157 @@
+using Standard;
+using System;
+
+namespace P2Cut;
+
+type Priority = int >= 0 and < 8;
+type Place = ushort >= 1;
+
+public enum Mode : int
+{
+    default Idle = 0,
+    Active = 1,
+    Paused = 2
+}
+
+public struct Field
+{
+    public Place At = 1;
+    public Place Wide = 2;
+
+    public static Field First(Place wide)
+    {
+        return new Field { At = 1, Wide = wide };
+    }
+
+    public static Field After(Field before, Place wide)
+    {
+        ushort at = before.At * before.Wide;
+        if(at is Place place)
+        {
+            return new Field { At = place, Wide = wide };
+        }
+
+        return new Field { At = 1, Wide = wide };
+    }
+
+    public ushort Read(ushort store)
+    {
+        return store / At % Wide;
+    }
+
+    public ushort Write(ushort store, ushort value)
+    {
+        return store - store / At % Wide * At + value % Wide * At;
+    }
+}
+
+public struct DeviceBits
+{
+    private ushort bits = 0;
+
+    private static readonly Field EnabledField = Field.First(2);
+    private static readonly Field ReadyField = Field.After(EnabledField, 2);
+    private static readonly Field LevelField = Field.After(ReadyField, 4);
+    private static readonly Field StateField = Field.After(LevelField, 4);
+
+    private static ushort Bit(bool on)
+    {
+        if(on)
+        {
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private static ushort Small(int value)
+    {
+        return value switch
+        {
+            1 => 1,
+            2 => 2,
+            3 => 3,
+            4 => 4,
+            5 => 5,
+            6 => 6,
+            7 => 7,
+            _ => 0
+        };
+    }
+
+    private static ushort Number(Mode mode)
+    {
+        return mode switch
+        {
+            Mode.Active => 1,
+            Mode.Paused => 2,
+            _ => 0
+        };
+    }
+
+    public bool Enabled
+    {
+        get { return EnabledField.Read(bits) == 1; }
+        set { bits = EnabledField.Write(bits, Bit(value)); }
+    }
+
+    public bool Ready
+    {
+        get { return ReadyField.Read(bits) == 1; }
+        set { bits = ReadyField.Write(bits, Bit(value)); }
+    }
+
+    public Priority Level
+    {
+        get
+        {
+            int wide = LevelField.Read(bits);
+            if(wide is Priority level)
+            {
+                return level;
+            }
+
+            return 0;
+        }
+        set { bits = LevelField.Write(bits, Small(value)); }
+    }
+
+    public Mode State
+    {
+        get
+        {
+            int wide = StateField.Read(bits);
+            return (Mode)wide ?? Mode.Idle;
+        }
+        set { bits = StateField.Write(bits, Number(value)); }
+    }
+
+    public int Raw
+    {
+        get { return bits; }
+    }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        DeviceBits d = new DeviceBits();
+        d.Enabled = true;
+        d.Level = 5;
+        d.State = Mode.Active;
+        d.Ready = true;
+        d.Level = 7;
+        Console.WriteLine($"{d.Enabled} {d.Ready} {d.Level} {d.State} raw {d.Raw}");
+        d.Level = 0;
+        Console.WriteLine($"neighbours kept: {d.Enabled} {d.Ready} {d.Level} {d.State} raw {d.Raw}");
+        d.Enabled = false;
+        d.State = Mode.Paused;
+        Console.WriteLine($"neighbours kept: {d.Enabled} {d.Ready} {d.Level} {d.State} raw {d.Raw}");
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        DeviceBits[] many = new DeviceBits[1000000];
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Console.WriteLine($"{after - before} bytes for {many.Length}");
+    }
+}

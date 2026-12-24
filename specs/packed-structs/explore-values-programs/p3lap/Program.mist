@@ -1,0 +1,88 @@
+using Standard;
+using System;
+
+namespace P3Lap;
+
+type Version = int >= 0 and < 16;
+type Length = int >= 0 and < 256;
+type Place = int >= 1;
+
+public enum Kind : int
+{
+    default Data = 0,
+    Ack = 1,
+    Ping = 2,
+    Pong = 3,
+    Close = 4
+}
+
+public struct Header
+{
+    public Version Ver = 0;
+    public Kind Type;
+    public Length Size = 0;
+
+    private static readonly Place LengthAt = 1;
+    private static readonly Place LengthWide = 256;
+    private static readonly Place KindAt = 128;
+    private static readonly Place KindWide = 8;
+    private static readonly Place ReservedAt = 2048;
+    private static readonly Place ReservedWide = 2;
+    private static readonly Place VersionAt = 4096;
+    private static readonly Place VersionWide = 16;
+
+    private static int Part(int word, Place at, Place wide)
+    {
+        return word / at % wide;
+    }
+
+    public static Header? Read(int word)
+    {
+        if(word < 0 || word > 65535)
+        {
+            return void;
+        }
+
+        if(Part(word, ReservedAt, ReservedWide) == 1)
+        {
+            return void;
+        }
+
+        if(Part(word, VersionAt, VersionWide) is Version version && Part(word, LengthAt, LengthWide) is Length length && (Kind)Part(word, KindAt, KindWide) is Kind kind)
+        {
+            return new Header { Ver = version, Type = kind, Size = length };
+        }
+
+        return void;
+    }
+
+    public int Write()
+    {
+        int kind = Type;
+        return Ver * VersionAt + kind * KindAt + Size * LengthAt;
+    }
+}
+
+public class Program
+{
+    private static void Show(string label, int word)
+    {
+        if(Header.Read(word) is Header header)
+        {
+            Console.WriteLine($"{label}: version {header.Ver}, kind {header.Type}, length {header.Size}");
+            header.Size = 200;
+            Console.WriteLine($"{label}: with length 200 it is {header.Write()}");
+        }
+        else
+        {
+            Console.WriteLine($"{label}: {word} is not a header");
+        }
+    }
+
+    public static void Main(string[] args)
+    {
+        Show("valid", 8965);
+        Show("kind 6", 9733);
+        Show("reserved bit on", 11013);
+    }
+}

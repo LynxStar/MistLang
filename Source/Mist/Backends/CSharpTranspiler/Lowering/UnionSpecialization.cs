@@ -674,6 +674,7 @@ internal sealed partial class UnionSpecialization
             while(requiredTypes.Count + requiredMethods.Count + blocks.Count != before)
             {
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
+                blocks.Reach(calls, parameter => methodOwners.TryGetValue(parameter, out var owner) && requiredMethods.Contains(owner));
                 blocks.Require(requiredTypes, requiredMethods);
 
                 foreach(var constructed in interner.ConstructedTypes.ToList())

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
@@ -385,6 +386,92 @@ public sealed partial class ConvertedViewCopyTests
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
 
         Assert.Equal(copied, UnionSpecialization.Specializes(extension));
+    }
+
+    [Theory]
+    [InlineData("another extension", "a view", true)]
+    [InlineData("another extension", "a number", true)]
+    [InlineData("itself", "a view", true)]
+    [InlineData("another extension beside one that tests nothing", "a view", true)]
+    [InlineData("another extension on a list", "a view", false)]
+    public void AnExtensionIsCopiedWhereABodyCopiedWithItCallsItOnItsOwnReceiver(string caller, string receiver, bool copied)
+    {
+        var block = Block();
+        var element = block.TypeParametersList[0];
+        var self = HandBuiltRefinements.Local(element, "self");
+        var same = Extension(block, "Same", new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"),
+            new TypeTestPattern(HandBuiltModel.Node(), element, null), slots.Refinements.Bool));
+        var plain = Extension(block, "Plain", HandBuiltModel.Literal(slots.Int, 1L));
+        var differs = Extension(block, "Differs", new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, Call(self, On(same, element)), slots.Refinements.Bool));
+        unit.Extensions.Add(block);
+
+        if(caller == "itself")
+        {
+            same.Body!.Statements = [.. same.Body!.Statements, HandBuiltRefinements.Evaluate(Call(self, On(same, element)))];
+        }
+
+        if(caller.EndsWith("tests nothing", StringComparison.Ordinal))
+        {
+            differs.Body!.Statements = [.. differs.Body!.Statements, HandBuiltRefinements.Evaluate(Call(self, On(plain, element)))];
+        }
+
+        if(caller.EndsWith("a list", StringComparison.Ordinal))
+        {
+            var list = slots.Closed(Generic("Shelf<>"), element);
+            differs.Body!.Statements = [.. differs.Body!.Statements, HandBuiltRefinements.Evaluate(Call(HandBuiltRefinements.Local(list, "l"), On(same, list)))];
+        }
+
+        var held = receiver == "a number" ? slots.Int : view;
+        Runs(Registered("Program"), Call(HandBuiltRefinements.Local(view, "k"), On(same, view)));
+        Runs(Registered("Other"), Call(HandBuiltRefinements.Local(held, "k"), On(differs, held)));
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(same));
+    }
+
+    [Theory]
+    [InlineData(true, "Same__Probe_Box_unknown_((object)(k), (object)(k))")]
+    [InlineData(false, "Same__Standard_Int32(k, k)")]
+    public void ACallOfACopiedExtensionHandsItAViewAtACompileTimeType(bool isView, string expected)
+    {
+        var block = Block();
+        var element = block.TypeParametersList[0];
+        var same = Extension(block, "Same", new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"),
+            new TypeTestPattern(HandBuiltModel.Node(), element, null), slots.Refinements.Bool));
+        same.ParametersList.Add(new Parameter("o", UnknownType.Instance));
+        unit.Extensions.Add(block);
+        var held = HandBuiltRefinements.Local(isView ? view : slots.Int, "k");
+        var call = Call(held, On(same, held.Type), held);
+        Runs(Registered("Program"), call);
+        Runs(Registered("Other"), Call(HandBuiltRefinements.Local(view, "v"), On(same, view), HandBuiltRefinements.Local(view, "v")));
+        var writer = new CSharpWriter();
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        BodyEmitter.EmitExpression(call, writer, new DiagnosticBag());
+
+        Assert.EndsWith(expected, writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private Method Extension(ExtensionBlock block, string name, Expression result)
+    {
+        var method = new Method(name, slots.Int, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(LifetimeFragments.Return(result)) };
+        block.MethodsList.Add(method);
+        return method;
+    }
+
+    private Method On(Method extension, IMistType receiver)
+    {
+        var block = extension.DeclaringBlock!;
+        var called = new Method(extension.Name, extension.ReturnType, extension.ParametersList, default)
+        {
+            DeclaringBlock = block,
+            ClosedBlock = block,
+            SourceDeclaration = extension,
+            BlockClosing = TypeSubstitution.Empty.With(block.TypeParametersList[0], receiver),
+        };
+        slots.Refinements.Built.Model.GenericCalls.Record(called, []);
+        return called;
     }
 
     private static ClassType Native()

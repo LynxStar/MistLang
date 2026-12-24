@@ -137,6 +137,8 @@ internal sealed partial class UnionSpecialization
             return this;
         }
 
+        public bool AsksExtensions => askedMethods.Count > 0;
+
         public ConvertedViews Asking(Method extension)
         {
             _ = askedMethods.Add(extension);

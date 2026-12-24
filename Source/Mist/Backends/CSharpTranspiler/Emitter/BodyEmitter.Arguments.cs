@@ -52,7 +52,10 @@ internal static partial class BodyEmitter
         var expands = collected is not null && !packs && !received && relay is null && !UnknownEntries.IsArray(CollectionType(parameters!, parameterTypes));
         var casts = initializes || (!bindsLate && (expands || BindsAtCompileTime(parameters, callee))) || OverloadPinning.IsOverloadedInBlock(callee, arguments.Count)
             || (callee is not null && UnionSpecialization.BlockCopyParameters(callee) is not null);
-        var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType) && RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver));
+        var isTyped = !initializes && relay is null && (receiver is TypeReferenceExpression || !received);
+        var isBoundLate = isTyped && !casts && arguments.Any(DynamicOperands.Is);
+        var dispatched = !initializes && arguments.Any(OverloadPinning.LacksType)
+            && (isBoundLate || RuntimeBinding.MayReach(receiver is null ? arguments : arguments.Prepend(receiver)));
         var next = 0;
         var written = 0;
         for(var i = 0; i < count; i++)
@@ -98,7 +101,10 @@ internal static partial class BodyEmitter
             var bound = taking is null ? null
                 : casts || callee?.ClrReceiver is not null ? DynamicOperands.StaticType(argument, taking, closedTarget, callee)
                 : DynamicOperands.TypeInGeneric(argument, taking, closedTarget, callee);
-            using var nominal = initializes && taking is not null ? HandingNominally(argument, taking, callee) : null;
+            using var nominal = taking is not null
+                && (initializes ? DynamicOperands.TakesNominalClosing(taking, callee) : isTyped && DynamicOperands.TakesInheritedClosing(taking, callee, receiver))
+                    ? HandingNominally(argument, collected is var (at, _) && index >= at ? ParamsCollection.ElementOf(taking.Type) : taking.Type, initializes, isBoundLate) : null;
+            bound = bound is not null && DynamicOperands.NamesArgument(argument, receiver) ? TypeNameEmitter.EmitNamed(argument.Type) : bound;
             writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {
@@ -118,7 +124,8 @@ internal static partial class BodyEmitter
                     : late is not null && relay?.Lends(parameter!) == true ? RenderReadonlyLocation(argument, closedTarget ?? parameter!.Type, diagnostics) : null;
                 var cast = target is not null && relay?.Exact.Contains(i) == true && !(index >= collected?.Slot) ? TypeNameEmitter.Emit(target) : null;
                 writer.Append(cast is null ? "" : $"(({cast})(");
-                EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference, dispatched && cast is null);
+                EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference,
+                    dispatched && cast is null && (parameter is null || isBoundLate || !UnknownEntries.IsClosed(parameter.Type, closedTarget ?? parameter.Type)));
                 writer.Append(cast is null ? "" : "))");
                 writer.Append(late is null ? "" : ")");
                 if(trackedReference && !stateInCall)
@@ -395,7 +402,7 @@ internal static partial class BodyEmitter
 
         if((closedTarget ?? parameter?.Type) is { } slot
             && ((parameter is null ? null : OverloadPinning.CastForArgument(argument, parameter, slot, callee))
-                ?? (dispatched && (parameter is null || !UnknownEntries.IsClosed(parameter.Type, slot)) ? OverloadPinning.CastForBinder(argument, slot) : null)) is { } pinned)
+                ?? (dispatched ? OverloadPinning.CastForBinder(argument, slot) : null)) is { } pinned)
         {
             EmitPinnedArgument(argument, slot, PinnedNominally(argument, slot, pinned), writer, diagnostics);
             return;

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -10,7 +11,12 @@ namespace Mist.ProgramAnalysis.Handling;
 
 internal readonly record struct HandedArgument(Expression Value, object? Parameter, string Name, bool IsByWritableReference);
 
-internal readonly record struct HandedContext(object Source, IMistType Key, Expression? Value, object? Own);
+internal readonly record struct HandedContext(object Source, IMistType Key, Expression? Value, object? Own)
+{
+    public bool IsOfRun { get; init; }
+
+    public ImmutableHashSet<Held>? Sure { get; init; }
+}
 
 /// <summary>
 /// One member a node calls, under the key its signature is recorded by: a method's declaration, or a property's or an

@@ -198,6 +198,11 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.Placement(instance);
     }
 
+    internal static IReadOnlyList<IMistType> OpenedIn(IMistType? type)
+    {
+        return type is ConstructedType instance && active?.dependencies?.IsOpened(instance) == true ? ConfinedParts.Of(instance) : [];
+    }
+
     internal static bool MovesFurther(ConstructedType instance)
     {
         return active?.dependencies?.MovesFurther(instance) ?? true;

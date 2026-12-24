@@ -44,6 +44,9 @@ internal static class LocalNames
     [ThreadStatic]
     private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing, string? Stable)>? patternLocations;
 
+    [ThreadStatic]
+    private static HashSet<LocalVariable>? initializerTyped;
+
     public static bool HasPatternLocations => patternLocations is { Count: > 0 };
 
     public static IDisposable? EnterPatterns()
@@ -187,6 +190,20 @@ internal static class LocalNames
             : IdentifierSpelling.Of(local.Name);
     }
 
+    public static void TakeInitializerType(LocalVariable local)
+    {
+        if(active is not null)
+        {
+            initializerTyped ??= new(ReferenceEqualityComparer.Instance);
+            _ = initializerTyped.Add(local);
+        }
+    }
+
+    public static bool TakesInitializerType(LocalVariable local)
+    {
+        return initializerTyped?.Contains(local) == true;
+    }
+
     public static string? ParameterCell(Parameter parameter)
     {
         return parameterCells?.GetValueOrDefault(parameter);
@@ -201,6 +218,21 @@ internal static class LocalNames
             var type = AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(parameter.Type));
             parameterCells![parameter] = cell;
             writer.WriteLine($"var {cell} = new {type}({parameterName});");
+        }
+    }
+
+    public static bool OwnsBoundCell(LocalVariable variable)
+    {
+        return locations?.OwnsBoundCell(variable) == true;
+    }
+
+    public static void EmitBoundCell(LocalVariable variable, CSharpWriter writer)
+    {
+        if(OwnsBoundCell(variable))
+        {
+            var cell = BodyEmitter.TemporaryName();
+            writer.WriteLine($"var {cell} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(variable.Type))}({Identifier(variable)});");
+            active![variable] = cell;
         }
     }
 
@@ -285,6 +317,7 @@ internal static class LocalNames
             parameterCells = null;
             replayedLocations = null;
             refReplays = null;
+            initializerTyped = null;
         }
     }
 

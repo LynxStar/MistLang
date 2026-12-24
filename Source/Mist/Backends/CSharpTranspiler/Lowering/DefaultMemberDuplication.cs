@@ -339,7 +339,19 @@ internal static class DefaultMemberDuplication
             called.AddRange(reachable.Where(entry => tied.Contains(entry) && !called.Contains(entry)));
         }
 
+        var ancestral = new List<RestatedDefault>();
+        foreach(var entry in type is StructType { BaseType: not null } ? tied : [])
+        {
+            if(AncestorsCalling((StructType)type, entry.Closing, entry.Method) is { Count: > 0 } callers)
+            {
+                ancestral.Add(entry with { CalledFrom = callers, NeedsAsyncStorage = false });
+                called.AddRange(CalledOnThis(type, entry, tied).Where(each => each != entry && !each.NeedsAsyncStorage && !called.Contains(each)));
+            }
+        }
+
         restated.AddRange(called.Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }));
+        restated.AddRange(ancestral.Where(entry => !called.Exists(each => ReferenceEquals(each.Method, entry.Method) && ContextKeys.Same(each.Closing, entry.Closing)))
+            .Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }).ToList());
         if(type is StructType receiving && (tied.Count > 0 || mapped.Count > 0))
         {
             List<RestatedDefault> kept = [.. tied, .. mapped];

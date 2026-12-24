@@ -1571,7 +1571,7 @@ internal static partial class BodyEmitter
                 writer.Append(selected);
                 break;
 
-            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics):
+            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics) || EmitConfinedStore(assignment, writer, diagnostics):
                 break;
 
             case AssignmentExpression assignment:
@@ -2037,6 +2037,10 @@ internal static partial class BodyEmitter
             && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
         {
             EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
+        }
+        else if(DynamicOperands.NamesReceiver(invocation) && invocation.Receiver is MemberAccessExpression named)
+        {
+            EmitMemberAccess(named, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, named.TypeArguments), writer, diagnostics, receiverAs: named.Receiver.Type, namesReceiver: true);
         }
         else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
@@ -3231,7 +3235,7 @@ internal static partial class BodyEmitter
     {
         var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
-        if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
+        if((ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) ?? BoxedSlotName(method, receiverType, receiverExpression)) is { } relay)
         {
             return relay;
         }
@@ -3280,7 +3284,8 @@ internal static partial class BodyEmitter
         IMistType? receiverAs = null,
         bool staticReceiver = false,
         bool lendSelectedReceiver = false,
-        bool awaitFollows = false)
+        bool awaitFollows = false,
+        bool namesReceiver = false)
     {
         using var tupleReceiver = LocatingTupleReceiver(memberAccess);
 
@@ -3363,7 +3368,7 @@ internal static partial class BodyEmitter
             else
             {
                 writer.Append("((");
-                writer.Append(TypeNameEmitter.Emit(boundBase));
+                writer.Append(namesReceiver ? TypeNameEmitter.EmitNamed(boundBase) : TypeNameEmitter.Emit(boundBase));
                 writer.Append(")");
                 EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
                 writer.Append(")");
@@ -3491,15 +3496,17 @@ internal static partial class BodyEmitter
     internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
+        IReadOnlyList<IMistType> opened = [];
         if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out var specializedCount) is not null)
         {
+            opened = UnionSpecialization.OpenedIn(UnionSpecialization.MethodDeclaring(parameters)!, [.. typeArguments.TakeLast(specializedCount).Select(TypeNameEmitter.Closed)]);
             typeArguments = [.. typeArguments.SkipLast(specializedCount)];
             parameters = [.. parameters!.SkipLast(specializedCount)];
         }
 
         if(typeArguments.Count == 0)
         {
-            return "";
+            return ConfinedParts.Arguments(opened);
         }
 
         // A pack argument is not written: the specialization already fixed the width, and its
@@ -3530,7 +3537,7 @@ internal static partial class BodyEmitter
         var fillers = parameters is null
             ? []
             : SlotLift.Fillers(typeArguments, parameters).Select(TypeNameEmitter.Emit);
-        var written = spelled.Concat(fillers).ToList();
+        var written = spelled.Concat(fillers).Concat(opened.Select(TypeNameEmitter.Emit)).ToList();
 
         return written.Count == 0 ? "" : $"<{string.Join(", ", written)}>";
     }

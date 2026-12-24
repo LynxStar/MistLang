@@ -285,7 +285,7 @@ internal sealed partial class UnionSpecialization
 
         private Handing Stored(MistType? declaring, IMistType? held, IMistType written, Expression value)
         {
-            return new Handing(declaring, held, (reached, closing) => TypeParameterReach.Carried(written).Count > 0 && HandsView(value, reached.Apply(written, interner: null), closing, views: this), IsAssigned: true);
+            return new Handing(declaring, held, (reached, closing) => TypeParameterReach.Carried(written).Count > 0 && HandsView(value, written, reached.Apply(written, interner: null), closing, views: this), IsAssigned: true);
         }
 
         private static MemberType? BaseHandedView(Handing handing, MistType? owner, TypeSubstitution closing)

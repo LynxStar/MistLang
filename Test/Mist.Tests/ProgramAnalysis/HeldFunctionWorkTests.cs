@@ -104,6 +104,52 @@ public sealed class HeldFunctionWorkTests
         }
     }
 
+    [Theory]
+    [InlineData("leave one in a local", 48)]
+    [InlineData("run a local, then leave one in it", 48)]
+    [InlineData("each leave one in a local of its own", 16)]
+    [InlineData("each leave one in a local of its own", 48)]
+    [InlineData("run a field, then leave one in it", 48)]
+    public void WorkDoesNotGrowWithTheSetsOfFunctionsThatFunctionsLeaveOneAnother(string shape, int count)
+    {
+        var runs = new FunctionType([], f.Void);
+        var kept = OwnedSlotFragments.Hold(f.Host, "Kept", runs);
+        var own = Enumerable.Range(0, count).Select(index => Named($"go{index}", runs)).ToList();
+        var functions = own.ConvertAll(local => new Method($"F{local.Name}", f.Void, [], default) { Body = Block() });
+        var asked = 0;
+
+        for(var i = 0; i < count; i++)
+        {
+            var leaves = Set(placeOf(i), new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs));
+            functions[i].Body!.Statements =
+            [
+                new IfStatement(f.Number(1), Block(Do(Calling(functions[(i + 1) % count])), Do(Calling(functions[(i + 7) % count]))), null),
+                .. shape.StartsWith("run", StringComparison.Ordinal) ? [Do(new InvocationExpression(Node(), placeOf(i), [], f.Void, null, [])), leaves] : new[] { leaves },
+            ];
+        }
+
+        var member = new Method("Read", f.Void, [], default)
+        {
+            DeclaringType = f.Host,
+            Body = Block([.. own.Select(local => Let(local, new LambdaExpression(Node(), [], null, Block(), isStatic: false, runs))), .. functions.Select(function => new LocalFunctionStatement(function, [])), Do(Calling(functions[0]))]),
+        };
+
+        _ = new HeldValues([member.Body], member, f.Host, new Changeability(new OwnedSlotFragments().Clones()), signatureOf, _ => null);
+
+        Assert.InRange(asked, count, 400 * count);
+
+        Expression placeOf(int index)
+        {
+            return shape.Contains("field", StringComparison.Ordinal) ? Static(kept) : Use(own[shape.StartsWith("each", StringComparison.Ordinal) ? index : 0]);
+        }
+
+        HandlingSignature? signatureOf(CalledMember called)
+        {
+            asked += called.LocalFunction is null ? 0 : 1;
+            return HandlingSignature.Nothing;
+        }
+    }
+
     private (int Calls, int Asked) Asked(string shape, int count)
     {
         var functions = Enumerable.Range(0, count).Select(index => new Method($"F{index}", f.Void, [], default) { Body = Block() }).ToList();

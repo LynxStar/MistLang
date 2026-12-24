@@ -88,6 +88,7 @@ internal sealed partial class UnionSpecialization
         }
 
         plan.opened.UnionWith(opened.Where(each => !plan.types.ContainsKey(each)));
+        forViews.UnionWith(plan.opened);
         plan.copiedForViews = forViews;
         plan.boundViews = new BoundViews(plan.IsCopiedForView, forViews.Count == 0 ? [] : SourceBodies.Of(model).Select(root => root.Root));
         return (plan, reported);

@@ -32,7 +32,7 @@ internal static partial class SlotBaseEmitter
         foreach(var aggregate in specializing ? [] : SlotBases.Aggregates(type))
         {
             var slots = SlotBases.Getters(aggregate.Abstract).ToList();
-            var counted = string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
+            var counted = slots.Count == 0 ? "1" : string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
             writer.WriteLine($"int {SlotBases.Spelled(aggregate.Closings[0])}.{SlotBases.Fits}({Parameters(slots)}) => {counted};");
 
             foreach(var slot in slots)
@@ -242,7 +242,7 @@ internal static partial class SlotBaseEmitter
             case Field field when name.EndsWith($".ǀField_{field.Name}", StringComparison.Ordinal):
                 var stored = $"{reached}.{IdentifierSpelling.Of(field.Name)}";
                 var written = BaseMembers.IsWritable(field) ? $" set => {stored} = {Cast(type, forward, field.Type)}value;" : "";
-                return $"{Read(type, forward, field.Type)} {name} {{ get => {stored};{written} }}";
+                return $"{Read(type, forward, field.Type)} {name} {{ get => {Opened(type, forward, field.Type)}{stored};{written} }}";
 
             case Field field:
                 var location = type is StructType && reached == "this"
@@ -252,7 +252,7 @@ internal static partial class SlotBaseEmitter
 
             case Property property:
                 var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";
-                var getter = property.Getter is null ? "" : $" get => {held};";
+                var getter = property.Getter is null ? "" : $" get => {Opened(type, forward, property.Type)}{held};";
                 var setter = forward.WritesProperty ? $" set => {held} = {Cast(type, forward, property.Type)}value;" : "";
                 return $"{Read(type, forward, property.Type)} {name} {{{getter}{setter} }}";
 
@@ -265,7 +265,7 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var call = MethodCall(type, forward, method, reached);
-                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
+                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{Opened(type, forward, method.ReturnType)}{call};";
 
             case Indexer indexer:
                 string parameters;
@@ -276,7 +276,7 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var index = IndexArguments(type, forward, indexer);
-                var get = indexer.Getter is null ? "" : $" get => {reached}[{index}];";
+                var get = indexer.Getter is null ? "" : $" get => {Opened(type, forward, indexer.Type)}{reached}[{index}];";
                 var set = indexer.Setter is null ? "" : $" set => {reached}[{index}] = {Cast(type, forward, indexer.Type)}value;";
                 return $"{Read(type, forward, indexer.Type)} {implemented}.this[{Prefix(marker)}{parameters}] {{{get}{set} }}";
 
@@ -342,8 +342,27 @@ internal static partial class SlotBaseEmitter
         using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
         {
             var carried = TypeNameEmitter.Emit(declared);
-            return carried == read ? "" : $"({carried})";
+            return carried == read ? "" : IsReshaped(type, declared) ? $"({carried})(object)" : $"({carried})";
         }
+    }
+
+    private static string Opened(MemberType type, Forwarded forward, IMistType declared)
+    {
+        using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
+        {
+            return IsReshaped(type, TypeNameEmitter.Closed(declared)) ? $"({TypeNameEmitter.Dynamic})" : "";
+        }
+    }
+
+    // C# converts no function, array or union over a type parameter to the one the base reads, so the binder does at run time, as it does for a view no base answers.
+    private static bool IsReshaped(MemberType type, IMistType declared)
+    {
+        return SlotBases.Erases(type) && TypeNameEmitter.Closed(declared) switch
+        {
+            ITupleType tuple => tuple.ElementTypes.Any(element => IsReshaped(type, element)),
+            FunctionType or UnionType => TypeParameterOccurrences.In(declared).Any(),
+            var closed => Indexability.ArrayElement(closed) is not null && TypeParameterOccurrences.In(closed).Any(),
+        };
     }
 
     private static Reads Reading(MemberType type, IReadOnlyList<ConstructedType>? path)

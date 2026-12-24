@@ -543,7 +543,7 @@ internal sealed partial class SlotBases : IDisposable
     private static IEnumerable<IMistType> OrdinaryArguments(ConstructedType closing)
     {
         var definition = (MemberType)closing.Definition;
-        return closing.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count && !definition.TypeParametersList[ordinal].IsDependent);
+        return Erases(definition) ? [] : closing.TypeArguments.Where((_, ordinal) => ordinal < definition.TypeParametersList.Count && !definition.TypeParametersList[ordinal].IsDependent);
     }
 
     private static bool Answerable(ConstructedType closing)

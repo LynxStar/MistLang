@@ -27,7 +27,7 @@ internal sealed partial class HeldValues
 
     public ImmutableHashSet<Held> LetGo { get; private set; } = Held.Nothing;
 
-    public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).SelectMany(entry => entry.Value
+    public ImmutableHashSet<Placed> LeftAtExit => [.. (Left ?? ImmutableDictionary<string, ImmutableHashSet<Held>>.Empty).Where(entry => !IsSurePlace(entry.Key)).SelectMany(entry => entry.Value
         .Where(held => held.Source is not InstancePart && (IsInstanceFollowed || !HandlingPromises.IsPromised(held.Source))).Select(held => new Placed(entry.Key, held)))];
 
     private static bool IsOwnPlace(object? node)
@@ -57,7 +57,7 @@ internal sealed partial class HeldValues
     {
         if(bodyOf is not null)
         {
-            Read(place, HeldBy(state, SlotOf(PlaceOf(place))));
+            Read(place, isSure ? ValuesOf(state, HeldBy(state, SlotOf(SureIn(PlaceOf(place)))), place.Type) : HeldBy(state, SlotOf(PlaceOf(place))));
         }
     }
 
@@ -86,13 +86,14 @@ internal sealed partial class HeldValues
 
     private Holdings Moved(Holdings state, Moves moves, CalledMember called)
     {
-        return moves.Aggregate(state, (current, move) => current.SetItem(SlotOf(move.Key), [.. move.Value.SelectMany(held => Moved(state, called, held))]));
+        return moves.Aggregate(state, (current, move) => current.SetItem(SlotOf(move.Key), [.. move.Value.SelectMany(held => Moved(state, called, move.Key, held))]));
     }
 
-    private IEnumerable<Held> Moved(Holdings state, CalledMember called, Held held)
+    private IEnumerable<Held> Moved(Holdings state, CalledMember called, string place, Held held)
     {
         return held.Source switch
         {
+            not InstancePart when IsSurePlace(place) => place is Unsure || called.Member is null ? [held] : Handed(called, state, held.Source),
             InstancePart { Place: WholeInstance } => [],
             InstancePart part => changeability.Closed(held.OnlyIf, called.Closing)
                 .SelectMany(parameter => HeldBy(state, SlotOf(part.Place)).Select(value => value with { OnlyIf = value.OnlyIf ?? parameter })),

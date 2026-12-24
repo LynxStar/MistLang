@@ -2037,6 +2037,10 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(extended, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, extended.TypeArguments), writer, diagnostics, receiverAs: taken);
         }
+        else if(DynamicOperands.NamesReceiver(invocation) && invocation.Receiver is MemberAccessExpression named)
+        {
+            EmitMemberAccess(named, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, named.TypeArguments), writer, diagnostics, receiverAs: named.Receiver.Type, namesReceiver: true);
+        }
         else if(invocation.Receiver is MemberAccessExpression based && Based(invocation) is { } reach)
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
@@ -3268,7 +3272,8 @@ internal static partial class BodyEmitter
         IMistType? receiverAs = null,
         bool staticReceiver = false,
         bool lendSelectedReceiver = false,
-        bool awaitFollows = false)
+        bool awaitFollows = false,
+        bool namesReceiver = false)
     {
         using var tupleReceiver = LocatingTupleReceiver(memberAccess);
 
@@ -3351,7 +3356,7 @@ internal static partial class BodyEmitter
             else
             {
                 writer.Append("((");
-                writer.Append(TypeNameEmitter.Emit(boundBase));
+                writer.Append(namesReceiver ? TypeNameEmitter.EmitNamed(boundBase) : TypeNameEmitter.Emit(boundBase));
                 writer.Append(")");
                 EmitSubExpression(memberAccess.Receiver, PrefixPrecedence, writer, diagnostics);
                 writer.Append(")");

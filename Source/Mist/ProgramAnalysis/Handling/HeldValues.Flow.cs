@@ -38,6 +38,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         handedValue = (member as PropertyAccessor)?.ValueParameter;
         outermost = graph;
         FindWritten(graph);
+        FindLoose(root, graph);
         SolveInRounds(graph);
     }
 
@@ -133,7 +134,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 ObserveWithin(assignment.Target, state);
-                return Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing));
+                return Copy(state, Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing)), Deconstructions.Pairs(assignment), assignment.IsCoalescing);
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
                 foreach(var written in Exchanges.Written(step.Node))
@@ -141,12 +142,12 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     ObserveWithin(written, state);
                 }
 
-                return Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
-                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false));
+                return Copy(state, Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
+                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false)), Exchanges.Stores(step.Node));
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 ObserveWithin(compound.Target, state);
-                return Assign(CallsAt(compound.Target).Aggregate(state, StoreThrough), compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null);
+                return Copy(state, Assign(CallsAt(compound.Target).Aggregate(state, StoreThrough), compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null), [(compound.Target, compound)]);
 
             case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
                 Alias(local, rebind.Source);
@@ -160,7 +161,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     Alias(local, initializer);
                 }
 
-                return Name(Set(state, local, Of(initializer), mayKeep: false), local, initializer);
+                return Copy(state, Name(Set(state, local, Of(initializer), mayKeep: false), local, initializer), [(new LocalReferenceExpression(initializer.Node, local), initializer)]);
 
             case { Kind: FlowStepKind.Declare, Variable: SlotCapture capture }:
                 Declared(capture);
@@ -196,7 +197,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     Enter(evaluated, state);
                 }
 
-                return RunFunctions(CallsAt(evaluated).Aggregate(RunHanded(state, evaluated), StoreThrough), evaluated);
+                return RunSurely(state, RunFunctions(CallsAt(evaluated).Aggregate(RunHanded(state, evaluated), StoreThrough), evaluated), evaluated);
 
             default:
                 return state;
@@ -226,7 +227,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             Link(WholeInstance, held);
         }
 
-        if((!IsOrdered || (isUnfollowed && !isRunningOthers)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
+        if((!IsOrdered || (isUnfollowed && !isRunningOthers && !isSure)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
         {
             var known = crossing.GetValueOrDefault(local, Held.Nothing);
             var joined = known.Union(held);
@@ -234,12 +235,21 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             crossing[local] = joined;
         }
 
-        return state.SetItem(local, mayKeep ? held.Union(HeldBy(state, local)) : held);
+        state = state.SetItem(local, mayKeep ? held.Union(HeldBy(state, local)) : held);
+
+        return IsOrdered ? state.SetItem(SureOf(Named(local)), Held.Nothing).Remove(LeftIn(Named(local))) : state;
     }
 
     private void Observe(LocalReferenceExpression reference, Holdings state)
     {
         var local = reference.Local;
+
+        if(isSure)
+        {
+            Read(reference, ValuesOf(state, SureBy(state, local), local.Type));
+            return;
+        }
+
         var held = HeldBy(state, local).Union(crossing.GetValueOrDefault(local, Held.Nothing));
 
         foreach(var referent in local.IsRef ? aliased.GetValueOrDefault(local, Nowhere) : Nowhere)
@@ -247,7 +257,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             held = held.Union(referent is LocalVariable named ? HeldBy(state, named) : Instance);
         }
 
-        Read(reference, held);
+        Read(reference, held.Union(HeldBy(state, LeftIn(Named(local)))));
     }
 
     private void ObserveWithin(object target, Holdings state)
@@ -274,6 +284,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
             : clauses.TryGetValue(local, out var clause) ? [new Held(clause)]
             : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
+            : local is SureSlot { Named: var copied } ? copied is Parameter && !rewritten.Contains(copied) ? [new Held(copied)] : Held.Nothing
             : local is FunctionSlot { Named: var named } ? [new Held(named is Parameter ? named : Held.Anything)]
             : Held.Nothing;
 

@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
@@ -310,7 +311,7 @@ public sealed class QualifiedValueRouteEmissionTests
         }
     }
 
-    private Method Packed(MemberType owner, Mist.ProgramModel.Model.Statements.Block? body)
+    private Method Packed(MemberType owner, Block? body)
     {
         var method = new Method("Take", slots.Int, [], Public) { DeclaringType = owner, Scope = owner.Scope, Body = body };
         var pack = new TypeParameter("U", 0, owner.Scope, null) { PackKind = TypePackKind.Unbracketed };

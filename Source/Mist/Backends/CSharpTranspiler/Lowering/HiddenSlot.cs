@@ -44,7 +44,7 @@ internal static class HiddenSlot
     public static IMistType? AmongClosings(IndexExpression index)
     {
         if(index is not { Indexer: { Modifiers.IsStatic: false, DeclaringType: AbstractType owner } } || SlotReads.Receiving(index.Receiver.Type) is not TypeParameter parameter
-            || Received(index.Receiver) is var closed && Definition(closed) is not AbstractType
+            || (Received(index.Receiver) is var closed && Definition(closed) is not AbstractType)
             || QualifiedCall.Named(parameter, owner, index.ReceiverPath) is not { } named)
         {
             return null;

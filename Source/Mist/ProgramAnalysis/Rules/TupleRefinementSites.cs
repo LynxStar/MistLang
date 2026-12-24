@@ -28,14 +28,7 @@ internal sealed record TupleRefinementSites(
             .Concat(context.Types.SelectMany(type => ValueTargets.Declared(type, interner)))
             .Concat(context.Extensions.SelectMany(ValueTargets.Getters));
 
-        var conversions = context.Nodes.SelectMany(node => (IEnumerable<(Expression? Value, IMistType To)>)(node switch
-        {
-            CastExpression cast when CastAnalyzer.Converts(context, cast) => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
-            AsExpression { Kind: AsConversionKind.Widening } converted => [(converted.Operand, converted.TargetType)],
-            ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
-            ResultConstructionExpression { Payload: { } payload } result when ResultTypes.Of(result.Type) is { } cases => [(payload, cases.PayloadType(result.Case))],
-            _ => [],
-        }));
+        var conversions = context.Nodes.SelectMany(node => Converted(context, node));
 
         var deconstructed = context.Nodes.OfType<TupleDeconstructionStatement>()
             .Where(deconstruction => deconstruction.Initializer is TupleLiteralExpression literal && literal.Elements.Count == deconstruction.Targets.Count)
@@ -57,6 +50,26 @@ internal sealed record TupleRefinementSites(
                 .Concat(context.Nodes.SelectMany(node => Read(node, interner)))
                 .SelectMany(site => Elements(site.Value, site.To, interner).Select(part => (site.At, Part: part)))
                 .ToLookup(site => site.At, site => site.Part, (IEqualityComparer<Expression>)ReferenceEqualityComparer.Instance));
+    }
+
+    public static IEnumerable<(Expression? Value, IMistType To)> Converted(AnalysisContext context, object node)
+    {
+        return node switch
+        {
+            CastExpression cast when CastAnalyzer.Converts(context, cast) => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
+            AsExpression { Kind: AsConversionKind.Widening } converted => [(converted.Operand, converted.TargetType)],
+            ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
+            ResultConstructionExpression { Payload: { } payload } result when ResultTypes.Of(result.Type) is { } cases => [(payload, cases.PayloadType(result.Case))],
+            _ => [],
+        };
+    }
+
+    public static IEnumerable<(Expression Value, IMistType Target, IReadOnlyList<IMistType> Tuples)> Ambiguous(
+        Expression value, IMistType target, TypeInterner interner)
+    {
+        var (entering, slot) = Present(value, target, interner);
+        return TupleEntry.Rivals(entering, slot) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
+            : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner));
     }
 
     public bool Judges(Expression element)

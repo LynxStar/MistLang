@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -68,6 +69,11 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             foreach(var target in ValueTargets.Of(node, interner))
             {
                 Check(context, target, abstractArguments);
+            }
+
+            foreach(var (value, to) in TupleRefinementSites.Converted(context, node))
+            {
+                CheckTuples(context, value, to, node is CastExpression ? ProgramAnalysisDiagnostics.AmbiguousCast : ProgramAnalysisDiagnostics.AmbiguousImplicitConversion);
             }
 
             foreach(var site in SlotBorrowArguments.Of(node))
@@ -172,6 +178,26 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
             context.Report(descriptor, at, target.About, Assignability.Reported(descriptor, target.From, target.To, interner));
+        }
+
+        if(descriptor is null && !target.RequiresIdentity)
+        {
+            CheckTuples(context, target.Value ?? (target.At is { } read ? new ElementReadExpression(read, target.From) : null), target.To,
+                ProgramAnalysisDiagnostics.AmbiguousImplicitConversion);
+        }
+    }
+
+    private static void CheckTuples(AnalysisContext context, Expression? value, IMistType target, MistDiagnostic ambiguity)
+    {
+        if(value is null)
+        {
+            return;
+        }
+
+        foreach(var (entering, slot, tuples) in TupleRefinementSites.Ambiguous(value, target, context.Model.TypeInterner))
+        {
+            context.Report(ambiguity, entering.Node, [value], DiagnosticSnapshot.Type(entering.Type), DiagnosticSnapshot.Type(slot),
+                new SequenceValue(SlotKind.Symbol, [.. tuples.Select(tuple => new SymbolValue(DiagnosticSnapshot.Type(tuple).Identity, $"'{TypeDisplay.Mist(tuple)}'"))]));
         }
     }
 

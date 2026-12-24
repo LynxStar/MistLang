@@ -78,6 +78,22 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
             : null;
     }
 
+    /// <summary>
+    /// The tuples of a union that each take a tuple value by its type where none is more specific than the rest, so that
+    /// nothing chooses between them. Where another constituent the value may enter is more specific than all, C# takes that.
+    /// </summary>
+    public static IReadOnlyList<IMistType> Rivals(Expression value, IMistType target)
+    {
+        if(Normalized(value.Type) is not ITupleType || value is TupleLiteralExpression { UnionEntry: not null } || Normalized(target) is not UnionType union)
+        {
+            return [];
+        }
+
+        var fits = union.Constituents.Where(constituent => Normalized(constituent) is ITupleType && Fits(value, constituent, Unprovable) != Fit.None).ToList();
+        var free = fits.Where(constituent => ConversionClassifier.IsFree(value.Type, constituent, interner: null) && IsWithin(value.Type, constituent)).ToList();
+        return free.Count < 2 || MostSpecific(free) is not null || Selected(fits) is not null ? [] : free;
+    }
+
     public static bool HoldsRefinedSlot(IMistType? target)
     {
         return target is not null && Normalized(target) is UnionType union && union.Constituents.Any(constituent => Normalized(constituent) is ITupleType tuple && Refines(tuple));

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -8,7 +9,7 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// <summary>
 /// Whether <c>new</c> may name an alias of a tuple or a union, which declare no constructor. Admitted are the forms
 /// C#'s own representation constructs: a union or an optional of a value from nothing, an optional or a one-element tuple
-/// from the value it holds, and whatever a closing of a type parameter or a pack still decides.
+/// from what C# may convert to the value it holds, and whatever a closing of a type parameter or a pack still decides.
 /// </summary>
 internal static class ShapeConstruction
 {
@@ -34,6 +35,25 @@ internal static class ShapeConstruction
     private static bool Holds(IMistType value, IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
         return arguments.Count == 0
-            || (arguments.Count == 1 && ProgramAnalysis.Rules.Assignability.Judge(arguments[0], ConversionRelation.Unrefined(value), interner) is null);
+            || (arguments is [var only] && MayConvert(only, ConversionRelation.Unrefined(value), interner));
+    }
+
+    private static bool MayConvert(Expression argument, IMistType held, TypeInterner interner)
+    {
+        return PriorFailure.Of(argument)
+            || Assignability.Judge(argument, held, interner) is null
+            || (!IsOutOfRange(argument, held) && !MayBeAbsent(argument, interner) && TypeParameterConstruction.MayTake(argument, held, interner));
+    }
+
+    private static bool IsOutOfRange(Expression argument, IMistType held)
+    {
+        return IntegralConstant.IsIntegral(held) && IntegralConstant.Fold(argument) is { } constant && !IntegralConstant.Fits(constant, held);
+    }
+
+    private static bool MayBeAbsent(Expression argument, TypeInterner interner)
+    {
+        return OptionalUnion.InnerType(ConversionRelation.Unrefined(argument.Type)) is { } present
+            && EmittedType.IsValue(present)
+            && !EmittedType.IsDynamic(argument, interner);
     }
 }

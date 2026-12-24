@@ -50,6 +50,7 @@ internal sealed partial class SlotReach : IDisposable
     private readonly Dictionary<SlotCapture, TypeParameter> outside = new(ReferenceEqualityComparer.Instance);
     private bool keys;
     private bool absorbs;
+    private bool calls;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -244,6 +245,11 @@ internal sealed partial class SlotReach : IDisposable
     {
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
+            if(reach.calls)
+            {
+                return false;
+            }
+
             if(reach.left.Contains(nested))
             {
                 return true;
@@ -251,6 +257,11 @@ internal sealed partial class SlotReach : IDisposable
         }
 
         return SlotRoutes.ValueRouted(nested).Any(slot => Finds(slot, out var source) && source is null);
+    }
+
+    public static IDisposable OfCaller()
+    {
+        return new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: false, "a call") { calls = true };
     }
 
     /// <summary>

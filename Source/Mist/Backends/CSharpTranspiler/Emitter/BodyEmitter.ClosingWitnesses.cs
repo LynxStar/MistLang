@@ -73,7 +73,11 @@ internal static partial class BodyEmitter
         }
 
         var layout = new WitnessLayout();
-        layout.Walk(argument);
+        using(SlotReach.OfCaller())
+        {
+            layout.Walk(argument);
+        }
+
         var index = layout.Parts.FindIndex(part => part.Argument is TypeParameter read && ReferenceEquals(TypeParameterReach.Written(read), slot));
         return index < 0 ? null : $"(({SlotRoutes.Keyword(layout.Parts[index].Slot!)}){ClosingWitnesses.Name(parameter)}.Values[{index}])";
     }

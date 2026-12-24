@@ -160,6 +160,20 @@ public sealed class CopiedNestedTypeTests
         Assert.Contains(handed, StructStamp.Of(passed, new DiagnosticBag()), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ACopyHandedAWitnessReadsItInsideACopiedTypeThatIsHandedNoValueForTheSlot()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t, passed]);
+        using var within = BodyEmitter.Within(ring);
+        using var host = SlotReach.OfSpecialized(slots.Closed(Generic("Far<>"), cell)).Reach;
+        Assert.True(SlotReach.IsOutOfReach(cell));
+
+        using var copy = TypeEmitter.Specializing(Undeclared("Add", passed), [cell]);
+
+        Assert.Contains("[(int)(((int)__closing_X.Values[0]))", BodyEmitter.Witness(passed, null), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -289,6 +303,46 @@ public sealed class CopiedNestedTypeTests
 
         Assert.Equal(2, divided.Count);
         Assert.Empty(ClosingWitnesses.Handed([(passed, [cell]), (answering, [cell])], [], divided));
+    }
+
+    [Theory]
+    [InlineData("a copied type", true)]
+    [InlineData("a type nested in a copied type", true)]
+    [InlineData("an abstract a copied type answers", true)]
+    [InlineData("an abstract closed with a copied type's parameter", true)]
+    [InlineData("a struct closed with a copied type's parameter", true)]
+    [InlineData("a class closed with a copied type's parameter", false)]
+    [InlineData("a struct closed with the nested type", false)]
+    [InlineData("a type copied for another type", false)]
+    public void ATypeWhoseArgumentsBringTheSlotDividesItForTheMethodsItsCopyEmits(string host, bool divides)
+    {
+        var far = Generic("Far<>");
+        var brought = far.TypeParametersList[0];
+        MemberType declaring = host switch
+        {
+            "a type nested in a copied type" => new ClassType("In", "Probe", new Scope(far.Scope), far, new BodyTypeTypeDeclarationNode()),
+            "an abstract a copied type answers" => new AbstractType("Abs", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()),
+            "an abstract closed with a copied type's parameter" => new AbstractType("Abs<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()),
+            "a struct closed with a copied type's parameter" or "a struct closed with the nested type" => new StructType("Low<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode()),
+            "a class closed with a copied type's parameter" => Generic("Low<>"),
+            _ => far,
+        };
+        var closes = declaring.Name.EndsWith("<>", StringComparison.Ordinal) && !ReferenceEquals(declaring, far);
+        if(closes && declaring.TypeParametersList.Count == 0)
+        {
+            declaring.TypeParametersList.Add(new TypeParameter("B", 0, declaring.Scope, declaring));
+        }
+
+        var method = new Method("Only", slots.Int, [], new MemberModifiers()) { Scope = new Scope(null), DeclaringType = declaring };
+        var answer = new Method("Only", slots.Int, [], new MemberModifiers()) { Scope = new Scope(null), DeclaringType = far };
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        var divided = DividedSlots.Of(
+            [(method, [cell]), .. closes ? [(declaring, [host.EndsWith("the nested type", StringComparison.Ordinal) ? cell : brought])] : Array.Empty<(IHasTypeParameters, IReadOnlyList<IMistType>)>()],
+            [(brought, host == "a type copied for another type" ? slots.Int : cell)],
+            host == "an abstract a copied type answers" ? [(method, answer)] : []);
+
+        Assert.Equal(divides, divided.Contains(method));
     }
 
     [Fact]

@@ -132,7 +132,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var copied = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter))
             .Select(fill => (fill.Parameter, Nested: (IReadOnlyList<IMistType>)[.. SlotSensitivity.NestedInRouted(fill.Argument)])).Where(fill => fill.Nested.Count > 0).ToList();
-        var handed = Handed(copied, answers);
+        var handed = copied.Count == 0 ? [] : Handed(copied, answers, DividedSlots.Of(closings, UnionSpecialization.Fills(), answers));
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType).ToList();
         var lent = EnclosingWitnesses.Lent(sensitivity, closings, answers, stackAllocated);

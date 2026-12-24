@@ -214,7 +214,7 @@ public sealed class CopiedNestedTypeTests
             _ => null,
         });
 
-        Assert.Equal(handed, ClosingWitnesses.Handed([(passed, [cell])], []).Contains(passed));
+        Assert.Equal(handed, ClosingWitnesses.Handed([(passed, [cell])], [], new HashSet<Method>()).Contains(passed));
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public sealed class CopiedNestedTypeTests
         using var routes = SlotRoutes.Enter([capacity]);
         passed.DeclaringMethod = new Method("Add", slots.Int, [], new MemberModifiers { IsStatic = true }) { Body = Naming(new TupleType([passed, cell])) };
 
-        Assert.Contains(passed, ClosingWitnesses.Handed([(passed, [cell])], []));
+        Assert.Contains(passed, ClosingWitnesses.Handed([(passed, [cell])], [], new HashSet<Method>()));
     }
 
     [Theory]
@@ -238,9 +238,57 @@ public sealed class CopiedNestedTypeTests
         passed.DeclaringMethod = slot;
         answering.DeclaringMethod = answer;
 
-        var handed = ClosingWitnesses.Handed([(passed, [cell]), (answering, [cell])], [(slot, answer)]);
+        var handed = ClosingWitnesses.Handed([(passed, [cell]), (answering, [cell])], [(slot, answer)], new HashSet<Method>());
 
         Assert.Equal(confused ? 0 : 2, handed.Count);
+    }
+
+    [Theory]
+    [InlineData("two types of its own", false)]
+    [InlineData("its own and a passed one", true)]
+    [InlineData("one type over both", true)]
+    [InlineData("two passed together", false)]
+    [InlineData("two passed together by a divided call", true)]
+    public void ACallDividesASlotThatTwoOfItsArgumentsReadFromDifferentPlaces(string call, bool divides)
+    {
+        var second = new TypeParameter("Y", 1, new Scope(null), null);
+        var caller = Undeclared("Outer", passed);
+        caller.TypeParametersList.Add(second);
+        passed.DeclaringMethod = caller;
+        second.DeclaringMethod = caller;
+        var called = Undeclared("Pair", new TypeParameter("A", 0, new Scope(null), null));
+        IReadOnlyList<IMistType> written = call switch
+        {
+            "two types of its own" => [cell, sibling],
+            "its own and a passed one" => [cell, passed],
+            "one type over both" => [new TupleType([cell, passed])],
+            _ => [passed, second],
+        };
+        var other = new TypeParameter("Z", 0, new Scope(null), null);
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        var divided = DividedSlots.Of(
+            [(called, written), (caller, [cell, call.EndsWith("divided call", StringComparison.Ordinal) ? other : cell])],
+            [(passed, cell), (second, cell), (other, cell)], []);
+
+        Assert.Equal(divides, divided.Contains(called));
+    }
+
+    [Fact]
+    public void ADividedSlotDividesTheMethodThatAnswersItAndNeitherIsHandedAWitness()
+    {
+        var answering = new TypeParameter("Y", 0, new Scope(null), null);
+        using var routes = SlotRoutes.Enter([capacity]);
+        var slot = Undeclared("Add", passed);
+        var answer = Undeclared("Add", answering);
+        passed.DeclaringMethod = slot;
+        answering.DeclaringMethod = answer;
+        var brought = new TypeParameter("Z", 0, new Scope(null), null);
+
+        var divided = DividedSlots.Of([(slot, [new TupleType([cell, brought])])], [(brought, cell)], [(slot, answer)]);
+
+        Assert.Equal(2, divided.Count);
+        Assert.Empty(ClosingWitnesses.Handed([(passed, [cell]), (answering, [cell])], [], divided));
     }
 
     [Fact]
@@ -248,7 +296,7 @@ public sealed class CopiedNestedTypeTests
     {
         using var routes = SlotRoutes.Enter([capacity]);
 
-        Assert.Empty(ClosingWitnesses.Handed([(t, [cell])], []));
+        Assert.Empty(ClosingWitnesses.Handed([(t, [cell])], [], new HashSet<Method>()));
     }
 
     [Fact]

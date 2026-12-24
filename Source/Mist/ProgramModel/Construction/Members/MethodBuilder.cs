@@ -118,6 +118,7 @@ internal sealed class MethodBuilder
                 methodScope.DeclareType(group.Key, assumption);
                 constraintResolver.Resolve([.. group], [assumption], methodScope);
                 conditions.Add(assumption);
+                methodScope.Conditions.Add(assumption);
                 constraints = constraints.RemoveRange(group);
             }
         }

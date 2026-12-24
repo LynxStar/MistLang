@@ -106,6 +106,7 @@ internal static class StatedMethodArguments
                 : [],
             BoundReceiverType = group.BoundReceiverType,
             EnclosingType = group.EnclosingType,
+            CallerConditions = group.CallerConditions,
             StatedTypeArguments = arguments ?? shape,
             StatedShared = shared,
             StatedSharedCaptures = arguments is null ? [] : values.Captures,

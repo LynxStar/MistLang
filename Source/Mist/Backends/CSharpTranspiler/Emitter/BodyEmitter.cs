@@ -131,7 +131,7 @@ internal static partial class BodyEmitter
                 && !ReferenceEquals(absorber, ancestor) && UnsafeReach.DerivesFrom(absorber, ancestor);
             var slotOwner = method.Modifiers.IsStatic || (method is Constructor && !absorbed) ? null : method.DeclaringType;
             using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
-            var structReceiver = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor ? EnclosingType as StructType : null;
+            var structReceiver = !capturesContext && !method.Modifiers.IsStatic && (method is not Constructor || absorbed) ? EnclosingType as StructType : null;
             using var factories = EnterFactoryCaptures(StructFactoryCaptures(body, structReceiver), writer);
             using var defaultCaptures = CaptureDefaults(StructDefaultCaptures(body, structReceiver), writer);
             EmitContextBindings(method, writer);
@@ -725,8 +725,10 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
-            DefaultWitnesses.DefaultClosing(method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type, invocation.DefaultClosing));
+        var (witnessed, closed) = QualifiedCall.Witnessed(method, Operands.ReceiverOf(invocation), invocation.DefaultClosing, receiverType);
+        var witnesses = DefaultWitnesses.MethodArguments(witnessed, typeArguments, closed, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(witnessed, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type,
+                ReferenceEquals(witnessed, method) ? invocation.DefaultClosing : null));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -1296,6 +1298,12 @@ internal static partial class BodyEmitter
                 writer.Append($" ?? {demanded})");
                 break;
 
+            case MemberAccessExpression read when AwaitedVariant(read) is { } awaited:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {RenderAt(read.Receiver, PostfixPrecedence, diagnostics)}.{awaited})");
+                break;
+
             case MemberAccessExpression when EmitRelayedAccess(expression, writer, diagnostics):
                 break;
 
@@ -1778,7 +1786,7 @@ internal static partial class BodyEmitter
                     }
                 }
                 else if(functionRef.Receiver is { } closingTarget
-                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? EnclosingType : closingTarget.Type, functionRef.Method, closingTarget, functionRef.ReceiverPath) is { } closingOwner)
+                    && QualifiedCall.Through(functionRef.Receiver is ThisExpression ? ImplicitReceiver : closingTarget.Type, functionRef.Method, closingTarget, functionRef.ReceiverPath) is { } closingOwner)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwner)})");
@@ -1795,15 +1803,15 @@ internal static partial class BodyEmitter
                     EmitExpression(plainTarget, writer, diagnostics);
                     writer.Append(".");
                 }
-                else if((EnclosingType ?? OvertakenDefaults.AccessorOwner(functionRef.Method, functionRef.DefaultClosing)) is { } functionOwner
+                else if(ImplicitReceiver is { } functionOwner
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, BodyWriter)
+                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, ImplicitWriter)
                         ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method, spellsQualified: true)) is { } functionBase)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(functionBase)}){ReceiverSpelling.This}).");
                 }
-                else if(QualifiedCall.Through(EnclosingType, functionRef.Method) is { } closingOwnerForGroup)
+                else if(QualifiedCall.Through(ImplicitReceiver, functionRef.Method) is { } closingOwnerForGroup)
                 {
                     qualifiedGroup = true;
                     writer.Append($"(({TypeNameEmitter.Emit(closingOwnerForGroup)}){ReceiverSpelling.This}).");
@@ -2161,7 +2169,7 @@ internal static partial class BodyEmitter
         if(owned.Count > 0)
         {
             writer.Append("(");
-            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional);
+            EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, copyOptional: copyOptional, retainOptional: retainOptional, tested: [pattern]);
             var bound = TemporaryName();
             writer.Append($" is var {bound}");
             using var prelude = EmitPrelude(owned, " && ", writer, diagnostics);
@@ -2184,7 +2192,7 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
-        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+        EmitScrutinee(isPattern.Scrutinee, RelationalPrecedence, writer, diagnostics, readReceiver, copyOptional, retainOptional, [pattern]);
         writer.Append($" is {OptionalReceiverText(original, patternText)}");
 
         if(hoisted.Count > 0)
@@ -2606,7 +2614,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
+        if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics) || EmitOpenedTupleTest(typeTest, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
             || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {

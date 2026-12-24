@@ -259,6 +259,19 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AMemberMayBeLeftUnsetWhetherItsValueCertainlyReadsWhatItWaitsForOrOnlyMay()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Call(Choice(Five(), Read(x, r))));
+        p.Value = Call(Read(y, q));
+        var picks = Member(x, "T", Call(Choice(Five(), Read(y, q))));
+
+        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, p));
+        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, picks));
+        Assert.False(EnumMemberWaits.MayBeLeftUnset(x, r));
+    }
+
+    [Fact]
     public void AMemberReadOnAnotherThreadIsOnlyOneTheValueMayWaitFor()
     {
         var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));

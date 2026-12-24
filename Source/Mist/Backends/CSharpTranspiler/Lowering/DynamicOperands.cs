@@ -91,7 +91,7 @@ internal static class DynamicOperands
         var isNamed = Spells(target)
             ? TypeParameterReach.Carried(parameter.Type).Count == 0 || (callee?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring))
             : !Respells(target);
-        return holdsNull && isNamed ? StaticType(argument, parameter, closed, callee) : null;
+        return holdsNull && isNamed && !TakesLocation(parameter, callee, closed) ? StaticType(target) : null;
     }
 
     private static Expression Unconverted(Expression value)

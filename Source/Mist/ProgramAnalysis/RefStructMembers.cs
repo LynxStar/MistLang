@@ -33,11 +33,11 @@ internal static class RefStructMembers
             _ => ((Expression)Node).Node,
         };
 
-        public bool IsOnSelf(IMistType self)
+        public bool IsOnSelf => Receiver is null ? On is null : IsSelf(Receiver);
+
+        private static bool IsSelf(Expression value)
         {
-            var on = On is null ? null : PurityJudge.DefinitionOf(On);
-            return on is null ? Receiver is null or ThisExpression
-                : Node is PropertySubpattern or ListPattern && ConformanceAnalyzer.ReceiverChain(self).Any(link => ReferenceEquals(link.Type, on));
+            return value is ThisExpression || (value is SwitchExpression choice && choice.Arms.All(arm => IsSelf(arm.Result)));
         }
     }
 
@@ -66,7 +66,7 @@ internal static class RefStructMembers
         return nodes.Select(node => Taken(node, interner)).FirstOrDefault(taken => taken is not null) is { } boxed
             ? boxed with { Target = closing.Apply(boxed.Target, interner: null) }
             : (member is Constructor constructor ? Chained(receiver, constructor, visited) : null)
-            ?? Uses(nodes).Where(use => use.IsOnSelf(receiver)).Select(use => Boxed(receiver, use.Member, use.Accessor, visited) ?? Defaulted(receiver, use, visited))
+            ?? Uses(nodes).Where(use => use.IsOnSelf).Select(use => Boxed(receiver, use.Member, use.Accessor, visited) ?? Defaulted(receiver, use, visited))
                 .FirstOrDefault(found => found is not null)
             ?? Answering(receiver, nodes, visited);
     }
@@ -94,7 +94,7 @@ internal static class RefStructMembers
 
     public static RefStructDefaults.Use? Answering(IMistType receiver, IReadOnlyList<object> nodes, HashSet<object> visited)
     {
-        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf(receiver)).SelectMany(use => Answers(receiver, use))
+        return !HasBase(receiver) ? null : Uses(nodes).Where(use => use.IsOnSelf).SelectMany(use => Answers(receiver, use))
             .Select(answer => Boxed(receiver, answer.Member, answer.Accessor, visited)).FirstOrDefault(found => found is not null);
     }
 
@@ -117,10 +117,16 @@ internal static class RefStructMembers
         var stored = nodes.OfType<AssignmentExpression>().Where(assignment => !assignment.IsCoalescing)
             .SelectMany(Deconstructions.Pairs).Select(pair => pair.Target).ToHashSet(ReferenceEqualityComparer.Instance);
 
-        return nodes.SelectMany(node => At(node, stored, receivers));
+        var matched = new Dictionary<object, Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var (tested, value) in nodes.SelectMany(Matches))
+        {
+            matched[tested] = value;
+        }
+
+        return nodes.SelectMany(node => At(node, stored, receivers, matched.GetValueOrDefault(node)));
     }
 
-    private static IEnumerable<Use> At(object node, HashSet<object?> stored, UseReceivers receivers)
+    private static IEnumerable<Use> At(object node, HashSet<object?> stored, UseReceivers receivers, Expression? matched)
     {
         return node switch
         {
@@ -132,9 +138,33 @@ internal static class RefStructMembers
             IndexExpression index => [.. stored.Contains(node) ? [] : Accessed(index, isWritten: false), .. Counted(index, index.Slice, index.FromEnd?.Count, null, index.Receiver, null)],
             ObjectInitializerAssignment { Add: { } add } entry => [new Use(add, null, entry, null, receivers.Of(entry))],
             ObjectInitializerAssignment { Member: PropertyResult { Property: { Setter: { } setter } property } } entry => [new Use(property, setter, entry, null, receivers.Of(entry))],
-            PropertySubpattern { Member: PropertyResult { Property: { Getter: { } getter } property } } tested => [new Use(property, getter, tested, null, receivers.Of(tested))],
-            ListPattern list => Counted(list, list.Slice, list.Reads?.Count ?? list.Count, list.Reads?.Indexer ?? list.Indexer, null, list.NarrowedType),
+            PropertySubpattern { Member: PropertyResult { Property: { Getter: { } getter } property } } tested => [new Use(property, getter, tested, matched, receivers.Of(tested))],
+            ListPattern list => Counted(list, list.Slice, list.Reads?.Count ?? list.Count, list.Reads?.Indexer ?? list.Indexer, matched, list.NarrowedType),
             ForEachStatement loop => Looped(loop),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<(object Node, Expression Value)> Matches(object node)
+    {
+        return node switch
+        {
+            IsPatternExpression test => Matched(test.Pattern, test.Scrutinee),
+            SwitchExpression choice => choice.Arms.SelectMany(arm => Matched(arm.Pattern, choice.Scrutinee)),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<(object Node, Expression Value)> Matched(Pattern pattern, Expression value)
+    {
+        return pattern switch
+        {
+            PropertyPattern members => members.Subpatterns.Select(tested => ((object)tested, value)),
+            ListPattern list => [(list, value)],
+            NegatedPattern negated => Matched(negated.Operand, value),
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(operand => Matched(operand, value)),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Matched(operand, value)),
+            TuplePattern tuple when value is TupleLiteralExpression { Elements: var elements } => tuple.Elements.Zip(elements).SelectMany(pair => Matched(pair.First, pair.Second)),
             _ => [],
         };
     }

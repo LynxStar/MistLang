@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -156,6 +157,52 @@ public sealed class RefStructMembersTests
     }
 
     [Theory]
+    [InlineData("property", "this", true)]
+    [InlineData("property", "this in a tuple", true)]
+    [InlineData("property", "this from every arm", true)]
+    [InlineData("property", "another", false)]
+    [InlineData("property", "another in a tuple", false)]
+    [InlineData("property", "this or another", false)]
+    [InlineData("property", "a member of this", false)]
+    [InlineData("list", "this", true)]
+    [InlineData("list", "this in a tuple", true)]
+    [InlineData("list", "this from every arm", true)]
+    [InlineData("list", "another", false)]
+    [InlineData("list", "another in a tuple", false)]
+    [InlineData("list", "this or another", false)]
+    [InlineData("list", "a member of this", false)]
+    public void AnInheritedBodyMatchingAPatternThatBoxes_IsRefusedWhereItMatchesThis(string kind, string matched, bool refused)
+    {
+        var pattern = Reading(kind, Boxing(root, "P"), root);
+
+        foreach(var isSwitch in new[] { false, true })
+        {
+            foreach(var tested in new Pattern[] { pattern, new NegatedPattern(HandBuiltModel.Node(), root, pattern) })
+            {
+                var inherited = Inherit($"M{root.MethodsList.Count}", Matching(matched, tested, isSwitch));
+
+                AssertRefused(Call(inherited), refused);
+                Assert.Equal(refused, RefStructMembers.Boxed(leaf, inherited) is not null);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("property")]
+    [InlineData("list")]
+    public void ADefaultMatchingThisOnASlotSuchAMemberFills_IsRefused(string kind)
+    {
+        var slot = new Property("P", Integer, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() };
+        contract.PropertiesList.Add(slot);
+        _ = Boxing(root, "P");
+        var node = HandBuiltModel.Node();
+        var called = Member(contract, "D", HandBuiltModel.Block(LifetimeFragments.Run(
+            new IsPatternExpression(node, new ThisExpression(node, contract), Reading(kind, slot, contract), fragment.Built.Type("Boolean")))));
+
+        AssertRefused(Call(called), refused: true);
+    }
+
+    [Theory]
     [InlineData("Drop", true)]
     [InlineData("Clone", true)]
     [InlineData("Other", false)]
@@ -214,6 +261,50 @@ public sealed class RefStructMembersTests
                 [new SwitchArm(node, new TypeTestPattern(node, contract, null), null, HandBuiltModel.Literal(Integer, 1))], Integer))),
             _ => HandBuiltModel.Block(LifetimeFragments.Run(new IsPatternExpression(node, This, compound, fragment.Built.Type("Boolean")))),
         };
+    }
+
+    private Property Boxing(MemberType owner, string name)
+    {
+        var property = new Property(name, Integer, DeclarationFragments.Public) { DeclaringType = owner, Getter = new PropertyAccessor { Body = Using("stored") } };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private Pattern Reading(string kind, Property property, MemberType type)
+    {
+        var node = HandBuiltModel.Node();
+        var member = new PropertyResult(property, type, []);
+        return kind == "list" ? new ListPattern(node, [], type) { CountMember = member }
+            : new PropertyPattern(node, type, [new PropertySubpattern(node, property.Name, new CatchAllPattern(node, Integer, null), Integer, member)]);
+    }
+
+    private Block Matching(string matched, Pattern pattern, bool isSwitch)
+    {
+        var node = HandBuiltModel.Node();
+        var another = HandBuiltModel.Literal(root);
+        Expression one = matched.StartsWith("this", StringComparison.Ordinal) ? This : another;
+        var pair = new TupleType([root, Integer]);
+        var inner = new Property("Inner", root, DeclarationFragments.Public) { DeclaringType = root, Getter = new PropertyAccessor { Body = HandBuiltModel.Block() } };
+        var (value, tested) = matched switch
+        {
+            "this in a tuple" or "another in a tuple" => (new TupleLiteralExpression(node, [one, HandBuiltModel.Literal(Integer, 1)], [null, null], pair),
+                new TuplePattern(node, [pattern, new CatchAllPattern(node, Integer, null)], pair, null, null)),
+            "this from every arm" => (Chosen(This, This), pattern),
+            "this or another" => (Chosen(This, another), pattern),
+            "a member of this" => (This, new PropertyPattern(node, root, [new PropertySubpattern(node, "Inner", pattern, root, new PropertyResult(inner, root, []))])),
+            _ => (one, pattern),
+        };
+
+        return HandBuiltModel.Block(LifetimeFragments.Run(isSwitch
+            ? new SwitchExpression(node, value, [new SwitchArm(node, tested, null, HandBuiltModel.Literal(Integer, 1))], Integer)
+            : new IsPatternExpression(node, value, tested, fragment.Built.Type("Boolean"))));
+    }
+
+    private SwitchExpression Chosen(params Expression[] results)
+    {
+        var node = HandBuiltModel.Node();
+        return new SwitchExpression(node, HandBuiltModel.Literal(Integer, 1),
+            [.. results.Select(result => new SwitchArm(node, new CatchAllPattern(node, Integer, null), null, result))], root);
     }
 
     private Block Stored(IMistType type)

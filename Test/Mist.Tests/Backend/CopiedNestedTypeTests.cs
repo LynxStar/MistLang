@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
@@ -135,6 +136,119 @@ public sealed class CopiedNestedTypeTests
 
         Assert.Equal(Values(inCopy), Values(inBody));
         Assert.Contains(".Keyed(", inBody, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("bare", true)]
+    [InlineData("bare", false)]
+    [InlineData("tuple", true)]
+    [InlineData("tuple", false)]
+    [InlineData("tuple beside a sibling", false)]
+    public void ACopyHandedAWitnessReadsTheSlotOfThePassedTypeFromIt(string written, bool declaredInTheGeneric)
+    {
+        const string handed = "((int)__closing_X.Values[0])";
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t, passed]);
+        using var within = BodyEmitter.Within(ring);
+        var method = declaredInTheGeneric ? Declared("Add", passed) : Undeclared("Add", passed);
+        using var copy = TypeEmitter.Specializing(method, [cell]);
+
+        var witness = BodyEmitter.Witness(Written(written), null);
+
+        Assert.Contains($"[(int)({handed})", witness, StringComparison.Ordinal);
+        Assert.DoesNotContain(".Keyed(", witness, StringComparison.Ordinal);
+        Assert.Contains(handed, StructStamp.Of(passed, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyDeclaresTheWitnessOfTheTypePassedToItWhereItNamesAGenericThatStoresByIt(bool stores)
+    {
+        var model = slots.Refinements.Built.Model;
+        var far = HandBuiltModel.Class("Far");
+        var tally = new ClassType("Tally<>", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        tally.TypeParametersList.Add(new TypeParameter("T", 0, tally.Scope, tally));
+        var union = slots.Refinements.Built.Interner.GetOrCreateUnionType([passed, slots.Refinements.String]);
+        var add = new Method("Add", slots.Int, [new Parameter("value", union)], new MemberModifiers { IsStatic = true })
+        {
+            Scope = new Scope(null),
+            DeclaringType = far,
+            Body = Naming(slots.Closed(tally, passed)),
+        };
+        add.TypeParametersList.Add(passed);
+        passed.DeclaringMethod = add;
+        far.MethodsList.Add(add);
+        _ = model.RegisterType(far);
+        _ = model.RegisterType(tally);
+        model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit { SourcePath = "Probe.mist", Types = { ring, tally, far } });
+        model.GenericCalls.Record(add, [cell]);
+        if(stores)
+        {
+            tally.FieldsList.Add(new Field("Hits", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = tally });
+        }
+
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var specialization = UnionSpecialization.Enter(model, new DiagnosticBag());
+        using var witnesses = ClosingWitnesses.Enter(model, new DiagnosticBag());
+        using var copy = TypeEmitter.Specializing(add, [cell]);
+
+        Assert.True(UnionSpecialization.Specializes(add));
+        Assert.Equal(stores ? ["MistClosing<Cell> __closing_X"] : [], MethodEmitter.HiddenParameters(add));
+        Assert.False(ClosingWitnesses.IsPassedToCopy(cell));
+    }
+
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("the passed type", true)]
+    [InlineData("its own nested type", true)]
+    [InlineData("one type over both", false)]
+    public void AMethodIsHandedAWitnessUnlessItsBodyWritesOneTypeOverBothSlots(string body, bool handed)
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        passed.DeclaringMethod = Declared("Add", passed, body switch
+        {
+            "the passed type" => new TupleType([passed, slots.Int]),
+            "its own nested type" => cell,
+            "one type over both" => new TupleType([passed, cell]),
+            _ => null,
+        });
+
+        Assert.Equal(handed, ClosingWitnesses.Handed([(passed, [cell])], []).Contains(passed));
+    }
+
+    [Fact]
+    public void AMethodDeclaredElsewhereMayWriteOneTypeOverBothSlots()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        passed.DeclaringMethod = new Method("Add", slots.Int, [], new MemberModifiers { IsStatic = true }) { Body = Naming(new TupleType([passed, cell])) };
+
+        Assert.Contains(passed, ClosingWitnesses.Handed([(passed, [cell])], []));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASlotAndItsAnswerAreHandedAWitnessTogetherOrNotAtAll(bool confused)
+    {
+        var answering = new TypeParameter("Y", 0, new Scope(null), null);
+        using var routes = SlotRoutes.Enter([capacity]);
+        var slot = Undeclared("Add", passed);
+        var answer = Declared("Add", answering, confused ? new TupleType([answering, cell]) : null);
+        passed.DeclaringMethod = slot;
+        answering.DeclaringMethod = answer;
+
+        var handed = ClosingWitnesses.Handed([(passed, [cell]), (answering, [cell])], [(slot, answer)]);
+
+        Assert.Equal(confused ? 0 : 2, handed.Count);
+    }
+
+    [Fact]
+    public void ACopiedTypeIsHandedNoWitnessForItsOwnParameter()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+
+        Assert.Empty(ClosingWitnesses.Handed([(t, [cell])], []));
     }
 
     [Fact]
@@ -304,6 +418,11 @@ public sealed class CopiedNestedTypeTests
         Assert.Equal("__Width", SlotReach.Read(own));
     }
 
+    private static Block Naming(IMistType type)
+    {
+        return HandBuiltModel.Block(new ExpressionStatement(new TypeReferenceExpression(HandBuiltModel.Node(), type)));
+    }
+
     private static ClassType Bag()
     {
         var bag = Generic("Bag<>");
@@ -354,9 +473,9 @@ public sealed class CopiedNestedTypeTests
         return nested;
     }
 
-    private Method Declared(string name, TypeParameter parameter)
+    private Method Declared(string name, TypeParameter parameter, IMistType? written = null)
     {
-        var method = new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null), DeclaringType = ring };
+        var method = new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null), DeclaringType = ring, Body = written is null ? null : Naming(written) };
         method.TypeParametersList.Add(parameter);
         return method;
     }

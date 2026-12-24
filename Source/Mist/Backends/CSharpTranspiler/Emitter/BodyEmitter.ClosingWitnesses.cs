@@ -64,6 +64,19 @@ internal static partial class BodyEmitter
         return held is null ? created + lengths : $"({held}{created} }}){lengths}";
     }
 
+    internal static string? HandedSlot(TypeParameter parameter, IMistType argument, TypeParameter slot)
+    {
+        if(!ClosingWitnesses.IsWitnessed(parameter))
+        {
+            return null;
+        }
+
+        var layout = new WitnessLayout();
+        layout.Walk(argument);
+        var index = layout.Parts.FindIndex(part => part.Argument is TypeParameter read && ReferenceEquals(TypeParameterReach.Written(read), slot));
+        return index < 0 ? null : $"(({SlotRoutes.Keyword(layout.Parts[index].Slot!)}){ClosingWitnesses.Name(parameter)}.Values[{index}])";
+    }
+
     private static IEnumerable<string> WitnessValues(WitnessLayout layout, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
     {
         return layout.Parts.Select(part => part.Slot is { } slot

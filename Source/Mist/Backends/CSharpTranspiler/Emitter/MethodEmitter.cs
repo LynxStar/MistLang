@@ -424,7 +424,7 @@ internal static class MethodEmitter
                 : [];
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
             .Concat(ownerSlots)
-            .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
+            .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(Declared(method))))
             .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
         parts.AddRange(DefaultConstraintWitness.Parameters(declared));
         parts.AddRange(method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }

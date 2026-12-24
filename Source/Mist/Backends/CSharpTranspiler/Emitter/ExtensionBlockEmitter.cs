@@ -121,7 +121,7 @@ internal static class ExtensionBlockEmitter
             name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
         }
 
-        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(blockCopy ?? typeParameters)).ToList();
+        var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(blockCopy ?? (specialized is null ? typeParameters : CarrierTypeParameters(method, block)))).ToList();
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));

@@ -69,6 +69,21 @@ public sealed class AsyncConstructorEmissionDecisionTests
         }
     }
 
+    [Fact]
+    public void TheAllocationHandsAGenericBaseTheZeroOfItsArgument()
+    {
+        var need = HandBuiltModel.Class("Need");
+        need.ConstructorsList.Add(new Constructor(need.Name, need, [new Parameter("n", f.Int32)], default) { DeclaringType = need });
+        var parent = HandBuiltModel.Class("Base<>");
+        parent.FieldsList.Add(new Field("Held", DeclarationFragments.Parameter(parent, parent.Scope, "T"), default, default) { DeclaringType = parent });
+        var owner = HandBuiltModel.Class("Meter");
+        owner.BaseType = new ConstructedType(parent, [need]);
+
+        var code = Admitted(Constructor(owner), owner);
+
+        Assert.Contains("protected Meter(__Allocation_Meter_17 _)  : base(() => default(Need)!){ }\n", code);
+    }
+
     [Theory]
     [InlineData(ConstructorChainKind.None, true)]
     [InlineData(ConstructorChainKind.Base, true)]

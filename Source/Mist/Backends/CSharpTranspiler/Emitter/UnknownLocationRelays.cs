@@ -50,14 +50,19 @@ internal static partial class UnknownLocationRelays
     [ThreadStatic]
     private static IReadOnlyDictionary<object, ClassType>? adopters;
 
+    [ThreadStatic]
+    private static IReadOnlyList<ClassType>? declared;
+
     public static IEnumerable<IMistType> Lent => current?.SelectMany(relay => relay.Lent).Select(lent => lent.Parameter.Type)
         .SelectMany(type => TypeParameterOccurrences.In(type).Prepend(type)) ?? [];
 
-    public static IDisposable Enter(IEnumerable<object> nodes, IReadOnlyDictionary<object, ClassType>? unqualified = null)
+    /// <param name="classes">The program's classes, one of which may declare an overload beside the member a call through its base selects.</param>
+    public static IDisposable Enter(IEnumerable<object> nodes, IReadOnlyDictionary<object, ClassType>? unqualified = null, IReadOnlyList<ClassType>? classes = null)
     {
-        var scope = new Scope(current, adopters);
+        var scope = new Scope(current, adopters, declared);
         adopters = unqualified;
         var relays = new List<UnknownLocationRelay>();
+        declared = classes;
 
         foreach(var node in nodes)
         {
@@ -106,17 +111,25 @@ internal static partial class UnknownLocationRelays
     private static UnknownLocationRelay? Relaying(InvocationExpression call)
     {
         var lending = Lending(call);
-        return Inferring(call, lending) ?? lending;
+        return Inferring(call, lending) ?? lending ?? (IsRivalled(call) ? Lending(call, isRivalled: true) : null);
     }
 
-    private static UnknownLocationRelay? Lending(InvocationExpression call)
+    private static bool IsRivalled(InvocationExpression call)
+    {
+        return declared is not null && call is { Receiver: MemberAccessExpression access, Method: { } method }
+            && DefaultSlots.ConcreteReceiver(access.Receiver.Type) is ConstructedType { Definition: ClassType viewed } view && UnknownViews.IsClosedWithUnknown(view)
+            && declared.Any(type => !ReferenceEquals(type, viewed) && type.MethodsList.Exists(rival => rival.Name == method.Name && ValuePack.AcceptsCount(rival.ParametersList, call.Arguments.Count))
+                && Ancestry.SubstitutionTo(type, viewed, interner: null) is not null);
+    }
+
+    private static UnknownLocationRelay? Lending(InvocationExpression call, bool isRivalled = false)
     {
         if(call is not { Receiver: MemberAccessExpression access, Method: { DeclaringType: { } declaring } method }
             || method is { Modifiers: { IsStatic: true } or { IsIntrinsic: true } or { IsClrProjected: true } }
             || DefaultSlots.ConcreteReceiver(access.Receiver.Type) is not ConstructedType { Definition: ClassType viewed } view
             || !UnknownViews.IsClosedWithUnknown(view)
             || (declaring as ClassType ?? (declaring is AbstractType ? viewed : null)) is not { } owner
-            || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef)
+            || (Reached(call, method) is var reached && reached.Count == 0 && !method.Modifiers.IsRef && !isRivalled)
             || (ConstructionLowering.TracksCall(method)
                 && (method.Modifiers.IsRef || GenericReadonlyLoan.ReturnsLoan(method) || method.ParametersList.Exists(BorrowedCarrier.IsReadonly))))
         {
@@ -133,7 +146,7 @@ internal static partial class UnknownLocationRelays
                 .Where(each => IsReadonlyLoan(each.Parameter, method)
                     || IsEntered(Arguments(call, each.Parameter), each, viewing!.Apply(each.Parameter.Type, interner: null), written)).ToList();
         var returned = UnknownReturns.Of(method.Modifiers, call.Type, access.IsConditional, method.ParametersList);
-        return (lent.Count == 0 && returned == UnknownReturn.Declared) || (written is null && call.DefaultClosing is not null) ? null
+        return (lent.Count == 0 && returned == UnknownReturn.Declared && !isRivalled) || (written is null && call.DefaultClosing is not null) ? null
             : new UnknownLocationRelay(owner, method, written, lent, returned, "");
     }
 
@@ -248,10 +261,11 @@ internal static partial class UnknownLocationRelays
                 && pair.First.IsCollected == pair.Second.IsCollected && ContextKeys.Same(pair.First.Viewed, pair.Second.Viewed)));
     }
 
-    private sealed class Scope(List<UnknownLocationRelay>? enclosing, IReadOnlyDictionary<object, ClassType>? unqualified) : IDisposable
+    private sealed class Scope(List<UnknownLocationRelay>? enclosing, IReadOnlyDictionary<object, ClassType>? unqualified, IReadOnlyList<ClassType>? classes) : IDisposable
     {
         public void Dispose()
         {
+            declared = classes;
             adopters = unqualified;
             current = enclosing;
         }

@@ -133,6 +133,11 @@ internal sealed class SlotOptionals : IDisposable
 
     public static bool Closes(Method method)
     {
+        if(UnionSpecialization.NamesCopyAtSlot(method))
+        {
+            return true;
+        }
+
         if(current is not { lifted.Count: > 0 } scope || method is not { Body: { } body, DeclaringType: AbstractType })
         {
             return false;

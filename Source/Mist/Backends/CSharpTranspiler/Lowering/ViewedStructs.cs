@@ -51,6 +51,6 @@ internal static class ViewedStructs
 
     public static string Copy(string read)
     {
-        return $"(({TypeNameEmitter.Dynamic}){TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue((object){read}))";
+        return $"(({TypeNameEmitter.Dynamic}){(ViewConversions.EnterStructs() ? UnknownClosings.Copier() : $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue")}((object){read}))";
     }
 }

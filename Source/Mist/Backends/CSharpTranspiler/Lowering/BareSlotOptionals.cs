@@ -40,7 +40,7 @@ internal sealed class BareSlotOptionals(ProgramModelClass model, HashSet<TypeSlo
 
     private static bool HasStatedSlot(AbstractType contract, Func<TypeSlot, bool> asked)
     {
-        return contract.MethodsList.Exists(method => method.Body is null && Names(method, asked))
+        return contract.MethodsList.Exists(method => (method.Body is null || UnionSpecialization.NamesCopyAtSlot(method)) && Names(method, asked))
             || contract.PropertiesList.Exists(property => SlotOptionals.Mentions(property.Type, asked))
             || contract.IndexersList.Exists(indexer => SlotOptionals.Mentions(indexer.Type, asked) || indexer.ParametersList.Exists(parameter => SlotOptionals.Mentions(parameter.Type, asked)));
     }

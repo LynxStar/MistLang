@@ -361,8 +361,10 @@ public sealed class ReadonlyFunctionRunTests
 
     [Theory]
     [InlineData("context", false)]
+    [InlineData("the field or context", false)]
     [InlineData("context or the field", false)]
     [InlineData("context", true)]
+    [InlineData("the field or context", true)]
     [InlineData("context or the field", true)]
     public void ContextValueALambdaOffersIsJudgedInTheRunThatTakesIt(string offered, bool isChangedByTheKept)
     {

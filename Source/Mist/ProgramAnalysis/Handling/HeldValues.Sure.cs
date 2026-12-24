@@ -113,9 +113,10 @@ internal sealed partial class HeldValues
 
     private ImmutableHashSet<Held> Apart(Expression value)
     {
+        var outer = isApart;
         isApart = true;
         var held = Of(value);
-        isApart = false;
+        isApart = outer;
         return held;
     }
 

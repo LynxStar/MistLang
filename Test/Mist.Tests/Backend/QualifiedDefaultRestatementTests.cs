@@ -484,7 +484,7 @@ public sealed class QualifiedDefaultRestatementTests
         var constrainedType = new TypeParameter("TValue", 0, shape.Concrete.Scope, shape.Concrete);
         constrainedType.ConstraintsList.Add(new TypeConstraint(shape.Concrete));
 
-        Assert.Null(HiddenBaseCall.ReceiverType(middle, filler));
+        Assert.Equal(TypeNameEmitter.Emit(closedParent), TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(middle, filler)!));
         Assert.Equal(TypeNameEmitter.Emit(closedParent),
             TypeNameEmitter.Emit(HiddenBaseCall.ReceiverType(constrained ? constrainedType : shape.Concrete, filler)!));
     }

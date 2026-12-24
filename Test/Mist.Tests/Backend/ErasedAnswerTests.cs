@@ -140,6 +140,25 @@ public sealed class ErasedAnswerTests
     }
 
     [Theory]
+    [InlineData(3, true)]
+    [InlineData(null, false)]
+    public void AGenericStructsDefaultBesideAnOverloadCSharpTakesAtSomeClosing_IsCalledByANameOfItsOwn(int? length, bool named)
+    {
+        var generic = fragment.Abstract("IGeneric");
+        var element = DeclarationFragments.Parameter(generic, generic.Scope, "T");
+        var written = QualifiedFixture.Default(generic, "Go", Integer);
+        written.ParametersList.Add(new Parameter("v", element));
+        var type = (StructType)Concrete("Own", structure: true);
+        type.BaseAbstractTypes.Add(new ConstructedType(generic, [DeclarationFragments.Parameter(type, type.Scope, "T")]));
+        _ = DeclarationFragments.Method(type, "Go", Integer, length is { } own ? Sized(own) : Integer);
+
+        var copy = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList));
+
+        Assert.Equal((named, named), (copy.GeneratedName is not null, copy.AnswersClosing));
+        Assert.Equal(copy.GeneratedName, QualifiedCall.Name(new ConstructedType(type, [Sized(2)]), written));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AMemberWhoseCSharpSignatureDiffers_LeavesTheDefaultToTheInterface(bool structure)

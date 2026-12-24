@@ -284,6 +284,7 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
+                var rechosen = type is StructType overloading && ErasedAnswers.Rechosen(overloading, method, restated.Where(IsPublicCopy).Select(entry => entry.Method));
                 if(inheritsClosing)
                 {
                     restated.Add(new RestatedDefault(method, path, closing,
@@ -295,9 +296,9 @@ internal static class DefaultMemberDuplication
                 {
                     restated.Add(new RestatedDefault(method, path, closing, Explicit: true));
                 }
-                else if(takenOver || ClaimsRestatement(type, method, substitution, declared, restated))
+                else if(takenOver || rechosen || ClaimsRestatement(type, method, substitution, declared, restated))
                 {
-                    if((isRefStruct || takenOver) && !AnswersInterface(type, closing, method, substitution, restated))
+                    if((isRefStruct || takenOver || rechosen) && !AnswersInterface(type, closing, method, substitution, restated))
                     {
                         restated.Add(isRefStruct && method.Modifiers.IsAsync && IsUnreached(type, method, substitution, declared)
                             ? new RestatedDefault(method, path, closing, Explicit: true, Unreached: true)

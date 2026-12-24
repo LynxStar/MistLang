@@ -159,6 +159,11 @@ internal static partial class SlotBaseEmitter
                 using(Reading(type, forward.Path))
                 {
                     writer.WriteLine(Declared(type, forward, diagnostics));
+                    if(Tracked(type, forward) is { } tracked)
+                    {
+                        writer.WriteLine($"internal {string.Join(" ", [TrackedSignature(tracked, SlotBases.Forwarder(type, tracked), diagnostics), .. MethodEmitter.ConstraintLines(tracked)])};");
+                    }
+
                     if(forward is { ReadInPattern: true, Member: Property property }
                         && SlotBases.ConstraintMarker(type, property) is { } propertyMarker)
                     {
@@ -229,6 +234,23 @@ internal static partial class SlotBaseEmitter
                 ? $"(({TypeNameEmitter.Emit(BaseMembers.Carried(type, forward.Member, forward.Path))})this)"
                 : "this");
             writer.WriteLine(Answered(type, forward, implemented, reached, diagnostics));
+            if(Tracked(type, forward) is { } tracked)
+            {
+                string signature;
+
+                using(Reading(type, forward.Path))
+                {
+                    signature = TrackedSignature(tracked, $"{implemented}.{SlotBases.Forwarder(type, tracked)}", diagnostics);
+                }
+
+                var arguments = AbstractDispatch.DefaultArguments(tracked, spell: parameter =>
+                {
+                    var spelled = parameter.Modifier.IsRef || LendingConvention.ByLocation(parameter) ? null : $"{Cast(type, forward, parameter.Type)}{IdentifierSpelling.Of(parameter.Name)}";
+                    return ConstructionLowering.RefParameter(parameter) is { } state
+                        ? $"{spelled ?? MethodEmitter.ForwardArgument(tracked, parameter, null, tracked.ParametersList.IndexOf(parameter))}, ref {state}" : spelled;
+                });
+                writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(tracked)}{reached}.{OverloadNames.Spelled(tracked)}{MethodEmitter.ForwardingTypeArguments(tracked)}({ConstructionLowering.CallParameter}{Tail(arguments)});");
+            }
         }
     }
 
@@ -242,7 +264,7 @@ internal static partial class SlotBaseEmitter
             case Field field when name.EndsWith($".ǀField_{field.Name}", StringComparison.Ordinal):
                 var stored = $"{reached}.{IdentifierSpelling.Of(field.Name)}";
                 var written = BaseMembers.IsWritable(field) ? $" set => {stored} = {Cast(type, forward, field.Type)}value;" : "";
-                return $"{Read(type, forward, field.Type)} {name} {{ get => {Opened(type, forward, field.Type)}{stored};{written} }}";
+                return $"{Read(type, forward, field.Type)} {name} {{ get => {stored};{written} }}";
 
             case Field field:
                 var location = type is StructType && reached == "this"
@@ -252,7 +274,7 @@ internal static partial class SlotBaseEmitter
 
             case Property property:
                 var held = $"{reached}.{IdentifierSpelling.Of(property.Name)}";
-                var getter = property.Getter is null ? "" : $" get => {Opened(type, forward, property.Type)}{held};";
+                var getter = property.Getter is null ? "" : $" get => {held};";
                 var setter = forward.WritesProperty ? $" set => {held} = {Cast(type, forward, property.Type)}value;" : "";
                 return $"{Read(type, forward, property.Type)} {name} {{{getter}{setter} }}";
 
@@ -265,7 +287,7 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var call = MethodCall(type, forward, method, reached);
-                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{Opened(type, forward, method.ReturnType)}{call};";
+                return $"{signature} => {GenericReadonlyLoan.RefPrefix(method)}{call};";
 
             case Indexer indexer:
                 string parameters;
@@ -276,7 +298,7 @@ internal static partial class SlotBaseEmitter
                 }
 
                 var index = IndexArguments(type, forward, indexer);
-                var get = indexer.Getter is null ? "" : $" get => {Opened(type, forward, indexer.Type)}{reached}[{index}];";
+                var get = indexer.Getter is null ? "" : $" get => {reached}[{index}];";
                 var set = indexer.Setter is null ? "" : $" set => {reached}[{index}] = {Cast(type, forward, indexer.Type)}value;";
                 return $"{Read(type, forward, indexer.Type)} {implemented}.this[{Prefix(marker)}{parameters}] {{{get}{set} }}";
 
@@ -342,32 +364,24 @@ internal static partial class SlotBaseEmitter
         using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
         {
             var carried = TypeNameEmitter.Emit(declared);
-            return carried == read ? "" : IsReshaped(type, declared) ? $"({carried})(object)" : $"({carried})";
+            return carried == read ? "" : read == TypeNameEmitter.Dynamic ? $"({carried})(object)" : $"({carried})";
         }
     }
 
-    private static string Opened(MemberType type, Forwarded forward, IMistType declared)
+    private static Method? Tracked(MemberType type, Forwarded forward)
     {
-        using(TypeNameEmitter.Substituting(BaseMembers.Inner(type, forward.Path)))
-        {
-            return IsReshaped(type, TypeNameEmitter.Closed(declared)) ? $"({TypeNameEmitter.Dynamic})" : "";
-        }
+        return forward.Member is Method method && SlotBases.ConstraintMarker(type, method) is null
+            && (ConstructionLowering.TracksCall(method) || ConstructionLowering.TracksAbstractDispatch(method)) ? method : null;
     }
 
-    // C# converts no function, array or union over a type parameter to the one the base reads, so the binder does at run time, as it does for a view no base answers.
-    private static bool IsReshaped(MemberType type, IMistType declared)
+    private static string TrackedSignature(Method method, string name, DiagnosticBag diagnostics)
     {
-        return SlotBases.Erases(type) && TypeNameEmitter.Closed(declared) switch
-        {
-            ITupleType tuple => tuple.ElementTypes.Any(element => IsReshaped(type, element)),
-            FunctionType or UnionType => TypeParameterOccurrences.In(declared).Any(),
-            var closed => Indexability.ArrayElement(closed) is not null && TypeParameterOccurrences.In(closed).Any(),
-        };
+        return MethodEmitter.EmitSignature(method, diagnostics, name, leadingParameter: $"{ConstructionLowering.Runtime()}.Call {ConstructionLowering.CallParameter}", trackConstruction: true);
     }
 
     private static Reads Reading(MemberType type, IReadOnlyList<ConstructedType>? path)
     {
-        return new Reads(TypeNameEmitter.ReadingBase(), TypeNameEmitter.Substituting(BaseMembers.Unknown(type)), TypeNameEmitter.Substituting(BaseMembers.Inner(type, path)));
+        return new Reads(TypeNameEmitter.ReadingBase(SlotBases.Erases(type)), TypeNameEmitter.Substituting(BaseMembers.Unknown(type)), TypeNameEmitter.Substituting(BaseMembers.Inner(type, path)));
     }
 
     private sealed class Reads(IDisposable reading, IDisposable unknown, IDisposable inner) : IDisposable

@@ -16,7 +16,7 @@ internal static class DynamicOperands
 {
     public static bool Is(Expression expression)
     {
-        return Spells(expression.Type) || expression switch
+        return Spells(expression.Type) || Reshapes(expression) || expression switch
         {
             MemberAccessExpression access => Is(access.Receiver),
             ExtensionPropertyAccessExpression access => Is(access.Receiver),
@@ -33,6 +33,11 @@ internal static class DynamicOperands
             CloneExpression clone => Is(clone.Source),
             _ => false,
         };
+    }
+
+    private static bool Reshapes(Expression expression)
+    {
+        return BaseMembers.Of(expression) is { } reach && SlotBases.Erases(reach.Closing) && BaseMembers.Owner(reach) is null && TypeNameEmitter.IsReshaped(expression.Type);
     }
 
     public static bool Dispatches(InvocationExpression call)

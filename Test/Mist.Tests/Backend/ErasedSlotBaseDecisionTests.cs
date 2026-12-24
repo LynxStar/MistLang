@@ -2,6 +2,8 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -108,6 +110,25 @@ public sealed class ErasedSlotBaseDecisionTests
             Assert.Null(BodyEmitter.BaseEntering(view, new TypeParameter("U", 0, new Scope(null), null!)));
             Assert.Equal("Probe.Box<int>", BodyEmitter.BaseEntering(view, slots.Closed(box, slots.Int)));
         }
+    }
+
+    [Fact]
+    public void AFunctionReadThroughAViewIsAValueCSharpBindsAtRunTimeAndANumberIsNot()
+    {
+        var view = slots.Closed(box, UnknownType.Instance);
+
+        using(SlotBases.Enter([box], []))
+        {
+            Assert.True(DynamicOperands.Is(Call(view, "Fn", new FunctionType([], box.TypeParametersList[0]), new FunctionType([], UnknownType.Instance))));
+            Assert.False(DynamicOperands.Is(Call(view, "Size", slots.Int, slots.Int)));
+        }
+    }
+
+    private InvocationExpression Call(ConstructedType view, string name, IMistType declared, IMistType read)
+    {
+        var method = new Method(name, declared, [], default) { DeclaringType = box };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(view, "b"), name, read);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, [], read, method, parameterTypes: null);
     }
 
     private static TDeclared Generic<TDeclared>(TDeclared declared, params string[] parameters)

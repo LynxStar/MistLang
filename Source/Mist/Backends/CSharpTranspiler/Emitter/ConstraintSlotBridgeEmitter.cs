@@ -140,17 +140,40 @@ internal static class ConstraintSlotBridgeEmitter
 
         bool differs(IMistType declared, IMistType supplied)
         {
-            if(TypeParameterOccurrences.BearsUnknown(declared) || !TypeParameterOccurrences.BearsUnknown(supplied))
-            {
-                return false;
-            }
-
-            using var closing = TypeNameEmitter.Substituting(inherited);
-            var promised = substitution.Apply(declared, interner: null);
-            var copied = slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract);
-            return TypeNameEmitter.Emit(supplied) == "dynamic"
-                && (copied ? TypeNameEmitter.Emit(promised) : TypeNameEmitter.EmitNominal(promised)) != "dynamic";
+            return IsProjectedNominally(slot.DeclaringType, declared, supplied, inherited) || IsRespelled(slot, declared, supplied, substitution, inherited);
         }
+    }
+
+    /// <summary>An abstract no copy can be made of, being declared outside the program, spells its slot with the nominal closing.</summary>
+    internal static bool IsProjectedNominally(MemberType? contract, IMistType declared, IMistType supplied, TypeSubstitution inherited)
+    {
+        return contract is not null && (contract.Assembly.Kind == MistAssemblyKind.Ambient || ClrProjection.Projects(contract)) && IsNominalOnly(declared, supplied, inherited);
+    }
+
+    private static bool IsNominalOnly(IMistType declared, IMistType supplied, TypeSubstitution inherited)
+    {
+        if(declared is AssociatedType or TypeSlot || TypeParameterOccurrences.BearsUnknown(declared))
+        {
+            return false;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var closed = TypeNameEmitter.Closed(supplied);
+        return TypeParameterOccurrences.BearsUnknown(closed) && DynamicOperands.Respells(closed);
+    }
+
+    private static bool IsRespelled(Method slot, IMistType declared, IMistType supplied, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        if(TypeParameterOccurrences.BearsUnknown(declared) || !TypeParameterOccurrences.BearsUnknown(supplied))
+        {
+            return false;
+        }
+
+        using var closing = TypeNameEmitter.Substituting(inherited);
+        var promised = substitution.Apply(declared, interner: null);
+        var copied = slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract);
+        return TypeNameEmitter.Emit(supplied) == "dynamic"
+            && (copied ? TypeNameEmitter.Emit(promised) : TypeNameEmitter.EmitNominal(promised)) != "dynamic";
     }
 
     private static bool SamePassing(Method slot, Method answer)

@@ -363,7 +363,7 @@ public sealed class RefStructMembersTests
 
     private static MemberAccessExpression Read(Property property, Expression receiver)
     {
-        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, (MemberType)property.DeclaringType!, []));
+        return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, property.Type, member: new PropertyResult(property, property.DeclaringType!, []));
     }
 
     private static Pattern Binding(string kind, LocalVariable bound)

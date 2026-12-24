@@ -99,6 +99,13 @@ internal static partial class BodyEmitter
         return $"{viewed}.{SlotAnchors.Reencode}<{string.Join(", ", SlotAnchors.Carriers(closing))}>()";
     }
 
+    private static string Unboxed(IMistType type, string value, bool erasing)
+    {
+        var closing = (ConstructedType)Unaliased(TypeNameEmitter.Closed(type));
+        var viewed = $"(({TypeNameEmitter.EmitView(closing)}){value})";
+        return erasing && Reencoded(viewed, closing, erasing) is { } erased ? erased : Reencoding(viewed, closing);
+    }
+
     private static void EmitViewed(TypeTestPattern typeTest, ConstructedType closing, string bound, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var viewed = TemporaryName();

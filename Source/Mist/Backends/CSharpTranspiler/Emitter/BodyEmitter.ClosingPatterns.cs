@@ -108,6 +108,7 @@ internal static partial class BodyEmitter
 
     private static List<string> ClosingComparisons(IMistType tested, string bound, DiagnosticBag diagnostics, bool checksTupleSlots)
     {
+        using var leaving = SlotReach.OfTested(tested);
         var comparisons = new List<string>();
         var based = SlotBases.Answered(tested);
 

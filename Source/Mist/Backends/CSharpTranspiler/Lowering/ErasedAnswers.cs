@@ -29,10 +29,17 @@ internal static class ErasedAnswers
     public static bool Takes(Method slot, TypeSubstitution slotSubstitution, Method member, TypeSubstitution substitution)
     {
         return member is { ImplementedClosing: null, Modifiers.IsStatic: false }
-            && InterfaceHiding.SameMethodSignature(slot, slotSubstitution, member, substitution)
+            && slot.Name == member.Name
             && OverloadSignature.Of(slot, slotSubstitution, interner: null, exactPassing: true) is { } wanted
             && OverloadSignature.Of(member, substitution, interner: null, exactPassing: true) is { } written && wanted != written
-            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(member);
+            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(member)
+            && (ReadsAlike(slot, slotSubstitution, member, substitution) || InterfaceHiding.SameOverload(slot, slotSubstitution, member, substitution));
+    }
+
+    private static bool ReadsAlike(Method slot, TypeSubstitution slotSubstitution, Method member, TypeSubstitution substitution)
+    {
+        using var signing = TypeNameEmitter.Signing();
+        return InterfaceHiding.SameMethodSignature(slot, slotSubstitution, member, substitution);
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,18 +17,21 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// relay is generic in the method's own parameters and the call writes none, so the runtime binder reads from the object each
 /// one a class closes; the rest are stated by an argument typed by them. An interface or an optional view states nothing the
 /// binder can count on, because <c>object</c> already serves a covariant closing and an absent value has no type to read.
-/// The relay keeps the method's own accessibility, so whatever could call the method can call it and name its types.
+/// The relay keeps the method's own accessibility, so whatever could call the method can call it and name its types;
+/// a default's is written on the type that inherits it. There it calls the member a call on that type reaches, except where C# would
+/// have asked the object: through a view or a type parameter it goes through the closing, which the object answers.
 /// </summary>
 internal static partial class UnknownLocationRelays
 {
-    private static UnknownLocationRelay? Inferring(InvocationExpression call)
+    private static UnknownLocationRelay? Inferring(InvocationExpression call, UnknownLocationRelay? lending)
     {
-        if(call is not { DefaultClosing: null, Method: { } called } || AsyncPromotion.Declaration(called) is not { } method
+        if(call is not { Method: { } called } || AsyncPromotion.Declaration(called) is not { } method
             || Closing(call, called) is not { Declared: { Count: > 0 } declared, Arguments: var arguments }
             || arguments.Count != declared.Count || !arguments.Any(TypeParameterOccurrences.BearsUnknown)
-            || (method.DeclaringBlock is { } block ? ExtensionCalls.Carrier(method) is null || declared.Any(parameter => parameter.IsDependent)
-                : method.DeclaringType is not ConcreteType owner || (owner is not ClassType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method)))
             || method.Modifiers is { IsIntrinsic: true } or { IsClrProjected: true } or { IsRef: true }
+            || Declaring(call, method) is not var (owner, closing) || (owner is StructType && !method.Modifiers.IsStatic && AsyncPromotion.EmitsAsync(method))
+            || (method.DeclaringBlock is not null && declared.Any(parameter => parameter.IsDependent))
+            || (method.DeclaringType is AbstractType && MethodEmitter.HidesParameters(method))
             || UnionSpecialization.Specializes(method) || Monomorph.PacksIn(declared).Count > 0
             || SlotLift.Synthesized(declared).Count > 0 || ConstructionLowering.TracksCall(method) || GenericReadonlyLoan.ReturnsLoan(method))
         {
@@ -49,21 +53,57 @@ internal static partial class UnknownLocationRelays
         var viewedBy = TypeSubstitution.ForParameters(opened, opened.ConvertAll(parameter => arguments[declared.IndexOf(parameter)]));
         var lent = Reached(call, method).Select(parameter => (parameter, Collected: IsCollected(call, parameter) ? ValuePack.ElementOf(parameter) : null))
             .Where(each => each.Collected is not null || TypeParameterOccurrences.In(each.parameter.Type).Any(opened.Contains))
-            .Select(each => new LentParameter(each.parameter, viewedBy.Apply(each.Collected ?? each.parameter.Type, interner: null), each.Collected is not null))
-            .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing: null)).ToList();
+            .Select(each => new LentParameter(each.parameter, viewedBy.Apply(Written(closing, each.Collected ?? each.parameter.Type), interner: null), each.Collected is not null))
+            .Where(each => IsEntered(Arguments(call, each.Parameter), each, viewing.Apply(each.Parameter.Type, interner: null), closing)).ToList();
+        if(lending is not null)
+        {
+            var received = Viewed((ClassType)lending.Owner!, (ConstructedType)DefaultSlots.ConcreteReceiver(((MemberAccessExpression)call.Receiver).Receiver.Type))!;
+            lent = [.. lending.Lent.Select(each => each with { Viewed = viewedBy.Apply(each.Viewed, interner: null) }),
+                .. lent.Where(each => !lending.Lends(each.Parameter)).Select(each => each with { Viewed = received.Apply(each.Viewed, interner: null) })];
+        }
+
         var isNamed = behind is not null && IsNamedByCarrier(behind.Definition);
         var holder = isNamed ? null : SourceClass(behind);
-        return new UnknownLocationRelay(holder ?? method.DeclaringType as ConcreteType, method, Closing: null, lent, UnknownReturn.Declared, "")
+        return new UnknownLocationRelay(holder ?? owner, method, closing, lent, UnknownReturn.Declared, "")
         {
             Stated = [.. declared.Where(parameter => !opened.Contains(parameter))],
             Opened = opened,
             Behind = isNamed || holder is not null ? behind : null,
+            IsSelected = call.DefaultClosing is not null,
+            AsksObject = closing is not null && call.Receiver is MemberAccessExpression { Receiver: var asked } && (DynamicOperands.Is(asked) || SlotReads.Receiving(asked.Type) is TypeParameter),
         };
+    }
+
+    private static (ConcreteType? Owner, IMistType? Closing)? Declaring(InvocationExpression call, Method method)
+    {
+        if(method.DeclaringBlock is not null)
+        {
+            return call.DefaultClosing is null && ExtensionCalls.Carrier(method) is not null ? (null, null) : null;
+        }
+
+        if(method.DeclaringType is ConcreteType declaring)
+        {
+            return call.DefaultClosing is null ? (declaring, null) : null;
+        }
+
+        var receiver = call.Receiver is MemberAccessExpression access ? DefaultSlots.ConcreteReceiver(access.Receiver.Type) : adopters?.GetValueOrDefault(call);
+        if(method is not { Body: not null, Modifiers.IsStatic: false } || ((receiver as ConstructedType)?.Definition ?? receiver) is not ConcreteType adopter
+            || (adopter is StructType && call.Receiver is MemberAccessExpression { Receiver: ThisExpression })
+            || ConfinedDefaultRelays.Name(adopter, method, selectedClosing: null) is not null)
+        {
+            return null;
+        }
+
+        var received = TypeSubstitution.ForReceiver(receiver as ConstructedType);
+        var closing = QualifiedAnswers.Reached(adopter).FirstOrDefault(each => ReferenceEquals(each.Abstract, method.DeclaringType)
+            && (call.DefaultClosing is null || ContextKeys.Same(received.Apply(each.Closing, interner: null), call.DefaultClosing))).Closing;
+        return closing is null ? null : (adopter, closing);
     }
 
     public static IEnumerable<(TypeParameter Taken, TypeParameter Stored)> Forwarded(IEnumerable<object> nodes)
     {
-        return nodes.Select(Called).OfType<InvocationExpression>().Select(Inferring).OfType<UnknownLocationRelay>()
+        return nodes.Select(Called).OfType<InvocationExpression>()
+            .Select(Relaying).OfType<UnknownLocationRelay>().Where(relay => relay.Method.DeclaringType is not AbstractType)
             .SelectMany(relay => relay.Opened.SelectMany(parameter => Holders(relay, parameter).Select(holder => (parameter, holder.Stored))));
     }
 

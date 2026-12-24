@@ -154,7 +154,7 @@ public sealed class UnknownExtensionRelayTests
         Assert.NotNull(name);
         Assert.Equal($"view.{name}(default({stated}<{TypeNameEmitter.Emit(shape.Text)}>)!)", Render(call));
         Assert.Empty(Emit());
-        Assert.Equal($"internal {Integer} {name}<__viewedλV>({stated}<__viewedλV> __statedλV) => Probe.BoxExtensions.With<{(copied ? Integer : "V")}, __viewedλV>(this);",
+        Assert.Equal($"internal {Integer} {name}<Vλown>({stated}<Vλown> __statedλV) => Probe.BoxExtensions.With<{(copied ? Integer : "V")}, Vλown>(this);",
             EmitIn(box, copied ? shape.Interner.GetOrCreateConstructedType(box, [shape.Integer]) : null));
     }
 

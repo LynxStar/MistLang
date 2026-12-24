@@ -124,7 +124,7 @@ internal static class ConformanceEmitter
 
         using var closed = SlotLift.BoundClosing(slot.Type, mapping.Declarer) is { } bound ? TypeNameEmitter.Substituting(bound) : null;
         writer.WriteLine(
-            $"{TypeNameEmitter.Emit(slot.Type)} {interfaceName}.{IdentifierSpelling.Of(slot.Name)}"
+            $"{TupleNameBridgeEmitter.QualifiedType(slot, mapping.Declarer) ?? TypeNameEmitter.Emit(slot.Type)} {interfaceName}.{IdentifierSpelling.Of(slot.Name)}"
             + $" {{ {string.Join(" ", accessors)} }}");
     }
 }

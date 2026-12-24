@@ -23,7 +23,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
 /// the C# it would without this, except where one copy's closing makes a test C# refuses. An <c>unknown</c>
 /// so holds the object and never the carrier, so a test that binds it as the parameter, or heads a property pattern
-/// with it, asks the closing's witness to enter the union again.
+/// with it, asks the closing's witness to enter the union again. So does a test that binds a parameter filled with a
+/// struct whose every refinement is its own C# type, since a value held elsewhere may be boxed at another one.
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
@@ -41,12 +42,15 @@ internal sealed class HeldUnions : IDisposable
     [ThreadStatic]
     private static HashSet<TypeParameter>? voidable;
 
-    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable, bool Splits, bool Viewed) previous;
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? viewed;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent, bool splitting = false, bool views = false)
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable, HashSet<TypeParameter>? Viewed, bool Splits, bool IsViewed) previous;
+
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent, HashSet<TypeParameter> seen, bool splitting = false, bool views = false)
     {
-        previous = (opened, bound, filled, voidable, SplitsClosings, IsViewed);
-        (opened, bound, filled, voidable, SplitsClosings, IsViewed) = (parameters, rebound, closed, absent, splitting, views);
+        previous = (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed);
+        (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed) = (parameters, rebound, closed, absent, seen, splitting, views);
     }
 
     [field: ThreadStatic]
@@ -69,10 +73,11 @@ internal sealed class HeldUnions : IDisposable
         var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
         var filled = Reached(fills, HoldsCarrier);
         var absent = Reached(fills, AdmitsVoid);
+        var seen = Reached(fills, HoldsView);
 
-        if(filled.Count == 0)
+        if(filled.Count == 0 && seen.Count == 0)
         {
-            return new HeldUnions([], [], [], absent);
+            return new HeldUnions([], [], [], absent, []);
         }
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
@@ -84,16 +89,16 @@ internal sealed class HeldUnions : IDisposable
             .Concat(targets.Concat(nodes.SelectMany(Conversions)).SelectMany(pair => Boxed(pair.From, pair.To)))
             .OfType<TypeParameter>().Where(filled.Contains);
         var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
-            .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
+            .Where(parameter => (filled.Contains(parameter) || seen.Contains(parameter)) && ClosingWitnesses.IsWitnessed(parameter));
 
-        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent, nodes.OfType<TypeTestPattern>().Any(test => Splits(test, filled)),
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent, seen, nodes.OfType<TypeTestPattern>().Any(test => Splits(test, filled)),
             model.TypeInterner.ConstructedTypes.Any(closing => Views(closing, filled)));
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, bool splitting = false, bool views = false)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, bool splitting = false, bool views = false, IEnumerable<TypeParameter>? seen = null)
     {
         var closed = Set(parameters);
-        return new HeldUnions(closed, Set(rebound ?? []), closed, closed, splitting, views);
+        return new HeldUnions(closed, Set(rebound ?? []), closed, closed, Set(seen ?? []), splitting, views);
     }
 
     public static bool AdmitsVoid(TypeParameter parameter)
@@ -171,9 +176,16 @@ internal sealed class HeldUnions : IDisposable
 
     public static TypeParameter? Entered(Pattern test, IMistType? subject)
     {
-        return subject is not null && UnknownUnions.HoldsUnknown(subject) && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
+        return subject is not null && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
+            && (UnknownUnions.HoldsUnknown(subject) || (viewed?.Contains(parameter) == true && HoldsAnother(subject, parameter)))
             ? parameter
             : null;
+    }
+
+    private static bool HoldsAnother(IMistType subject, TypeParameter parameter)
+    {
+        var held = BodyEmitter.Unaliased(TypeNameEmitter.Closed(subject));
+        return (OptionalUnion.InnerType(held) ?? held) is not UnionType && !ReferenceEquals(Stored(held), parameter);
     }
 
     public static bool Tests(Pattern pattern, IMistType? subject)
@@ -237,7 +249,7 @@ internal sealed class HeldUnions : IDisposable
 
     public void Dispose()
     {
-        (opened, bound, filled, voidable, SplitsClosings, IsViewed) = previous;
+        (opened, bound, filled, voidable, viewed, SplitsClosings, IsViewed) = previous;
     }
 
     internal static bool Splits(TypeTestPattern test, HashSet<TypeParameter> filled)
@@ -272,6 +284,12 @@ internal sealed class HeldUnions : IDisposable
             SpreadType spread => HoldsCarrier(spread.Operand, filled),
             _ => Parameter(argument) is { } parameter && filled.Contains(parameter),
         };
+    }
+
+    private static bool HoldsView(IMistType argument, HashSet<TypeParameter> viewed)
+    {
+        var present = OptionalUnion.InnerType(argument) ?? argument;
+        return TypeNameEmitter.HasView(present) || (Parameter(BodyEmitter.Unaliased(present)) is { } parameter && viewed.Contains(parameter));
     }
 
     private static IEnumerable<IMistType?> Subjects(object node)

@@ -34,7 +34,7 @@ public sealed class NestedStructClosingTestTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void TheInterfaceIsDeclaredBesideANestedStructWithoutTheTypeATopLevelStructPrintsAs(bool isNested)
+    public void OnlyTheInterfaceIsDeclaredBesideAStruct(bool isNested)
     {
         var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
         using var routes = SlotRoutes.Enter(ring.TypeParametersList);
@@ -44,7 +44,7 @@ public sealed class NestedStructClosingTestTests
         ValueRouteEmitter.EmitView(ring, "public ", writer);
 
         Assert.Contains("public interface Ringǀ", writer.ToString(), StringComparison.Ordinal);
-        Assert.Equal(!isNested, writer.ToString().Contains("internal readonly struct Ring", StringComparison.Ordinal));
+        Assert.DoesNotContain("struct", writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -64,6 +64,23 @@ public sealed class NestedStructClosingTestTests
         Assert.Contains("is Probe.Outer.Ring<Const_3> { __N: 3 } r", Asked(ring, slots.Literal(3), "r", union), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false, "_value is Probe.Ring<Anchor_Integral_Min_Max> { __N: 3 } matched")]
+    [InlineData(true, "_value is System.ValueTuple<Probe.Ring<Anchor_Integral_Min_Max>, int> { Item1: { __N: 3 } } matched")]
+    public void AUnionHoldsATopLevelStructAtItsWholeDomainAndIsTestedByIt(bool inTuple, string tested)
+    {
+        var ring = Ring(new Scope(null), null);
+        IMistType three = slots.Closed(ring, slots.Literal(3));
+        var union = new UnionType([inTuple ? new TupleType([three, slots.Int]) : three, slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var carrier = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, new Dictionary<string, UnionType>(), carrier);
+
+        Assert.Contains(tested, carrier.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {
@@ -81,11 +98,13 @@ public sealed class NestedStructClosingTestTests
     }
 
     [Theory]
-    [InlineData(1, "Ringǀ")]
-    [InlineData(2, "Ringǀ2")]
-    public void TheInterfaceIsNamedForTheNumberOfSlotsSoStructsOfOneNameDeclareTheirOwn(int count, string expected)
+    [InlineData(1, true, "Ringǀ")]
+    [InlineData(2, true, "Ringǀ2")]
+    [InlineData(1, false, "Ringǀ")]
+    [InlineData(2, false, "Ringǀ2")]
+    public void TheInterfaceIsNamedForTheNumberOfSlotsSoStructsOfOneNameDeclareTheirOwn(int count, bool isNested, string expected)
     {
-        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
         if(count == 2)
         {
             ring.TypeParametersList.Add(new TypeParameter("M", 1, ring.Scope, ring) { IsDependent = true, Domain = (MistType)slots.Int });
@@ -96,7 +115,7 @@ public sealed class NestedStructClosingTestTests
         var closing = slots.Closed(ring, [.. ring.TypeParametersList.Select(_ => slots.Literal(3))]);
 
         Assert.Equal(expected, SlotAnchors.ViewDeclared(ring));
-        Assert.Equal($"Probe.Outer.{expected}", TypeNameEmitter.EmitView(closing));
+        Assert.Equal($"Probe.{(isNested ? "Outer." : "")}{expected}", TypeNameEmitter.EmitView(closing));
     }
 
     private StructType Ring(Scope scope, MistType? outer)

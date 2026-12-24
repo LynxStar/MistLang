@@ -35,6 +35,11 @@ internal static partial class TypeNameEmitter
             return Emit(erased);
         }
 
+        if(filing && EmitCopyKey(constructed) is { } key)
+        {
+            return key;
+        }
+
         if(constructed.Enclosing is { } enclosing)
         {
             return EmitNested(constructed, enclosing, named);
@@ -62,7 +67,7 @@ internal static partial class TypeNameEmitter
 
         if(!IsPlain(constructed) && ((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed)))
         {
-            return Unspelled;
+            return filing ? "object" : Unspelled;
         }
 
         if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
@@ -111,6 +116,29 @@ internal static partial class TypeNameEmitter
     {
         return type is MemberType || (type is ConstructedType constructed
             && (bool)Plain.GetValue(constructed, closing => closing.TypeArguments.All(IsPlain)));
+    }
+
+    /// <summary>
+    /// The context key of a view of a generic emitted once per closing, which has no class of its own: any copy of the
+    /// generic stands for the generic, beside the arguments the view is closed with.
+    /// </summary>
+    private static string? EmitCopyKey(ConstructedType view)
+    {
+        if(!ContainsUnknown(view) || view.Definition is not MemberType definition || !UnionSpecialization.Specializes(definition))
+        {
+            return view.Enclosing is { } enclosing && EmitCopyKey(enclosing) is not null ? "object" : null;
+        }
+
+        var copies = UnionSpecialization.InstancesOf(definition);
+
+        if(copies.Any(copy => UnionSpecialization.InstanceKey(copy) == UnionSpecialization.InstanceKey(view)))
+        {
+            return null;
+        }
+
+        return view.Enclosing is null && copies.FirstOrDefault(copy => !UnknownClosingRelays.Restricted(copy)) is { } standing
+            ? $"{TypeNames.Of("MistContext")}.Pure<({string.Join(", ", Spelled(view).Prepend(Emit(standing)))})>"
+            : "object";
     }
 
     /// <summary>
@@ -257,12 +285,15 @@ internal static partial class TypeNameEmitter
 
     public static string EmitView(ConstructedType closing)
     {
+        var enclosing = closing.Enclosing is { } outer ? EmitNamed(outer) : null;
+
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
-            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.ViewSuffix(closing.Definition));
+            return SpellSpecialization(closing, specializedName, [], enclosing, SlotAnchors.ViewSuffix(closing.Definition));
         }
 
-        if(MonomorphReference.EmitView(closing, Emit) is { } specialized)
+        if(MonomorphReference.EmitView(closing, Emit,
+            enclosing ?? (closing.Definition is MemberType { DeclaringType: MemberType owner } ? Qualified(owner) : null)) is { } specialized)
         {
             return specialized;
         }
@@ -279,7 +310,8 @@ internal static partial class TypeNameEmitter
 
         args.AddRange(Fillers(closing));
         var name = SlotAnchors.ViewName((MemberType)closing.Definition);
-        return Qualify(closing.Definition, name, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+        var arguments = args.Count == 0 ? "" : $"<{string.Join(", ", args)}>";
+        return enclosing is null ? Qualify(closing.Definition, name, arguments) : $"{enclosing}.{IdentifierSpelling.Of(name)}{arguments}";
     }
 
     private static bool IsValueRouted(IMistType definition, int ordinal)

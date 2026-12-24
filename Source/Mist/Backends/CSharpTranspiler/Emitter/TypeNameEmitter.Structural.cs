@@ -87,6 +87,12 @@ internal static partial class TypeNameEmitter
         return valueKind || (!oblivious && IsReferenceKind(type)) ? $"{name}?" : name;
     }
 
+    internal static string EmitOptionalSlot(IMistType declared)
+    {
+        using var nominal = new NominalArgumentsScope(substituting?.AbstractSignature == true && !ContainsUnknown(declared));
+        return EmitOptional(Closed(declared));
+    }
+
     /// <summary>
     /// The spelling where C# refuses a nullable reference type outright -- <c>typeof</c>, <c>as</c> and a
     /// pattern's type -- which differs from <see cref="Emit"/> only for an optional reference, spelled bare.

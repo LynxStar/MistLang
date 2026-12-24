@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -96,6 +97,28 @@ internal static class UnknownEntries
         var parts = TypeNameEmitter.TupleSlots(Present(viewed))!.Select((slot, i) => Read($"{held}.{ValueTupleNesting.Path(i)}", slot, depth + 1)).ToList();
         var built = parts.Count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create({parts[0]})" : $"({string.Join(", ", parts)})";
         return $"{TypeNames.Of(Runtime)}.Enter<{TypeNameEmitter.Dynamic}, {TypeNameEmitter.Emit(viewed)}>((object){value}, {held} => {built})";
+    }
+
+    /// <summary>
+    /// The receiver a .NET extension takes, read from a view as the type the call closes it with: a sequence of values is no
+    /// sequence of objects in C#, so its elements are boxed as they are read. Null where only the object itself names the closing.
+    /// </summary>
+    public static string? EnterExtended(string receiver, IMistType taken)
+    {
+        if(!TypeParameterOccurrences.BearsUnknown(taken))
+        {
+            return $"({TypeNameEmitter.Emit(taken)}){receiver}";
+        }
+
+        if(Present(taken) is not ConstructedType { TypeArguments: [var element] } sequence
+            || sequence.Definition.FullyQualifiedName != WellKnownTypes.IEnumerable.FullyQualifiedName || !(IsObject(element) || IsTuple(element)))
+        {
+            return null;
+        }
+
+        var (sequences, held) = (TypeNames.Of("System.Linq.Enumerable"), IsTuple(element) ? TypeNameEmitter.Dynamic : TypeNameEmitter.Emit(element));
+        var boxed = $"{sequences}.Cast<{held}>(({TypeNames.Of("System.Collections.IEnumerable")}){receiver})";
+        return IsTuple(element) ? $"{sequences}.Select({boxed}, __part0 => {Read("__part0", element, depth: 1)})" : boxed;
     }
 
     private static string? Parts(string value, IMistType viewed, IMistType written, int depth)

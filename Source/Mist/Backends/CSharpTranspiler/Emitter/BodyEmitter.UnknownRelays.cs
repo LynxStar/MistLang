@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -31,6 +32,21 @@ internal static partial class BodyEmitter
         EmitMemberAccess(callee, relay.Stated is null ? ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments) : ([], null), writer, diagnostics, relay.Name,
             lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         return relay;
+    }
+
+    private static string? EmitViewedExtension(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call is not { Method: { ClrReceiver.IsRef: false, ReceiverBlock: { } block } method, Receiver: MemberAccessExpression { IsConditional: false } callee }
+            || !DynamicOperands.Spells(callee.Receiver.Type) || ConvertedReceivers.Taken(method) is not { } taken)
+        {
+            return null;
+        }
+
+        var receiver = RenderAt(callee.Receiver, PrefixPrecedence, diagnostics);
+        var entered = UnknownEntries.EnterExtended(receiver, taken);
+        var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, callee.TypeArguments);
+        writer.Append($"{TypeNames.Of(block.NamespaceName, block.CarrierName)}.{IdentifierSpelling.Of(method.Name)}{(entered is null ? "" : EmitTypeArguments(arguments, parameters))}");
+        return entered ?? receiver;
     }
 
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)

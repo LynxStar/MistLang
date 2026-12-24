@@ -2000,6 +2000,10 @@ internal static partial class BodyEmitter
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, copiedReceiver, copied.Receiver), copiedReceiver, staticReceiver: true);
         }
+        else if(EmitViewedExtension(invocation, writer, diagnostics) is { } viewed)
+        {
+            marker = viewed;
+        }
         else if(invocation.Receiver is MemberAccessExpression extended
             && (ConvertedReceivers.Of(invocation.Method, extended.Receiver.Type) ?? DynamicOperands.ExtendedAs(invocation.Method, extended.Receiver)) is { } taken)
         {

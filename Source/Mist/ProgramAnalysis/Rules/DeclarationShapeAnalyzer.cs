@@ -75,6 +75,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
                 case AbstractType abstractType:
                     CheckSignatures(context, abstractType);
+                    CheckSlotParameters(context, abstractType);
                     break;
 
                 case Newtype { SourceType: { } source } newtype when Declarations.IsSealed(source):
@@ -558,6 +559,18 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             {
                 ReportRepeat(context, ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter, repeat, new NameValue(repeat.Name), new NameValue(method.Name));
             }
+        }
+    }
+
+    /// <summary>A body declares its parameters in its own scope, which refuses a repeat, so only a slot without one is left to judge.</summary>
+    private static void CheckSlotParameters(AnalysisContext context, AbstractType type)
+    {
+        var slots = type.MethodsList.Where(method => method.Body is null).Select(method => method.ParametersList)
+            .Concat(type.IndexersList.Where(indexer => indexer is { Getter: null or { IsAuto: true }, Setter: null or { IsAuto: true } }).Select(indexer => indexer.ParametersList));
+
+        foreach(var repeat in slots.SelectMany(DuplicateNames.InParameters))
+        {
+            ReportRepeat(context, ProgramModelDiagnostics.DuplicateLocalVariable, repeat, new NameValue(repeat.Name));
         }
     }
 

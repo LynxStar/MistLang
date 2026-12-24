@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
@@ -9,6 +10,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
+    private static readonly ConditionalWeakTable<ConstructedType, object> Plain = [];
+
     private static string Unspelled => signing ? Emit(UnknownType.Instance) : Dynamic;
 
     /// <summary>
@@ -55,7 +58,7 @@ internal static partial class TypeNameEmitter
             return SlotBases.Spelled(based);
         }
 
-        if((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed))
+        if(!IsPlain(constructed) && ((!named && ContainsUnknown(constructed, includeUnknownType: !nominalArguments)) || ReachesUnknownValue(constructed)))
         {
             return Unspelled;
         }
@@ -81,6 +84,12 @@ internal static partial class TypeNameEmitter
         var args = Spelled(constructed);
 
         return Qualify(constructed.Definition, baseName, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+    }
+
+    private static bool IsPlain(IMistType type)
+    {
+        return type is MemberType || (type is ConstructedType constructed
+            && (bool)Plain.GetValue(constructed, closing => closing.TypeArguments.All(IsPlain)));
     }
 
     /// <summary>

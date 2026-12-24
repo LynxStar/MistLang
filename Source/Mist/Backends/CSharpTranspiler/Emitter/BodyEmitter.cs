@@ -726,7 +726,9 @@ internal static partial class BodyEmitter
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
         var (witnessed, closed) = QualifiedCall.Witnessed(method, Operands.ReceiverOf(invocation), invocation.DefaultClosing, receiverType);
-        var witnesses = DefaultWitnesses.MethodArguments(witnessed, typeArguments, closed, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
+        var witnesses = DefaultWitnesses.MethodArguments(witnessed, typeArguments, closed, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(witnessed, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type,
+                ReferenceEquals(witnessed, method) ? invocation.DefaultClosing : null));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -2314,7 +2316,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, writer, diagnostics);
             }
         });
 
@@ -3599,7 +3601,7 @@ internal static partial class BodyEmitter
             CoalesceExpression => CoalescePrecedence,
             FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
-            AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
+            LambdaExpression or AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,
         };

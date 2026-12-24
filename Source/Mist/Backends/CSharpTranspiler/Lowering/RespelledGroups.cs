@@ -212,7 +212,9 @@ internal static class RespelledGroups
         var packed = PackArguments(reference, arguments);
         var (witnessed, closed) = QualifiedCall.Witnessed(method, reference.Receiver, reference.DefaultClosing, receiverType ?? BodyEmitter.BareOwner(method));
         return BodyEmitter.GroupSlotArguments(reference, packed, receiver, absorbingArguments)
-            .Concat(DefaultWitnesses.MethodArguments(witnessed, reference.TypeArguments, closed, reference.ContextTypes)
+            .Concat(DefaultWitnesses.MethodArguments(witnessed, reference.TypeArguments, closed, reference.ContextTypes,
+                    defaultClosing: DefaultWitnesses.DefaultClosing(witnessed, reference.Receiver?.Type,
+                        ReferenceEquals(witnessed, method) ? reference.DefaultClosing : null))
                 .Select(argument => argument ?? EmissionDiagnostics.Fallback("default constraint witness", method.Name, "/* unsupported: default constraint */")))
             .Concat(packed.Select((argument, index) => Forward(reference, argument, index)));
     }

@@ -345,6 +345,35 @@ public sealed class WithBlockResolutionTests
     }
 
     [Theory]
+    [InlineData("Int32", "String")]
+    [InlineData("Int32")]
+    [InlineData]
+    public void AMappingOntoAPackSlotTakesOneParameterForEachElementOfThePack(params string[] elements)
+    {
+        var text = fragment.Built.Type("String");
+        var contract = new AbstractType("IRun<>", "Probe", fragment.Types, null, null);
+        var pack = DeclarationFragments.Parameter(contract, contract.Scope, "TArgs");
+        pack.PackKind = TypePackKind.Unbracketed;
+        var slot = BindingFragments.Member(contract, "Run", text);
+        slot.ParametersList.Add(new Parameter("args", new TupleType([new SpreadType(pack)])) { IsFlattened = true });
+        fragment.Register(contract);
+        var conformer = HandBuiltModel.Class("Runner");
+        var types = elements.Select(name => (IMistType)fragment.Built.Type(name)).ToArray();
+        var other = BindingFragments.Member(conformer, "Other", text, types);
+        fragment.Register(conformer);
+        var declaration = Block("Runner", "IRun", "Other", "Run");
+        declaration.AbstractTypeArgs = elements.Length == 0 ? null : BindingFragments.TypeArguments(elements);
+
+        Build(declaration);
+
+        Assert.Empty(fragment.Diagnostics.ToImmutableArray());
+        var mapping = Assert.IsType<MethodMapping>(Assert.Single(Assert.Single(conformer.ConformancesList).Mappings));
+        Assert.Same(other, mapping.Source);
+        Assert.Same(slot, mapping.DeclaredSlot);
+        Assert.Equal(types, mapping.Target.ParametersList.Select(parameter => parameter.Type));
+    }
+
+    [Theory]
     [InlineData("String", null)]
     [InlineData("Int32", "MIST0402")]
     [InlineData(null, "MIST0402")]

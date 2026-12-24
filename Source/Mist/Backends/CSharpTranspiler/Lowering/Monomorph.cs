@@ -154,6 +154,19 @@ internal sealed class Monomorph
         return new Scoped(restored);
     }
 
+    public static IDisposable EnterApart(IEnumerable<(MemberType Type, IReadOnlyList<int> Widths)> levels)
+    {
+        var restored = inScope;
+        inScope = null;
+
+        foreach(var (type, widths) in levels)
+        {
+            _ = MonomorphSet.TypeSpecialization(type, widths)?.Enter();
+        }
+
+        return new Scoped(restored);
+    }
+
     /// <summary>
     /// The type parameters the specialized declaration carries: the family's own, with each pack
     /// slot replaced in place by the elements it expands to. In place, because a pack may sit

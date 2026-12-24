@@ -32,10 +32,14 @@ internal static class UnknownClosings
     [ThreadStatic]
     private static bool records;
 
+    [ThreadStatic]
+    private static bool holdsTuples;
+
     public static void Reset()
     {
         Used = false;
         records = false;
+        holdsTuples = false;
         standIns = null;
     }
 
@@ -84,6 +88,24 @@ internal static class UnknownClosings
             : [closing];
         var types = asked.Select(Unanchored).Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
         return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
+    }
+
+    public static string HoldsTuple(ITupleType tuple, string value)
+    {
+        Used = true;
+        holdsTuples = true;
+        using var erased = TypeNameEmitter.Erasing();
+        return $"{TypeNames.Of(Runtime)}.Holds({value}, typeof({TypeNameEmitter.EmitAsked(Unanchored(tuple))}))";
+    }
+
+    private static TupleType Unanchored(ITupleType tuple)
+    {
+        return new TupleType([.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)) switch
+        {
+            ITupleType nested => Unanchored(nested),
+            ConstructedType closing when TypeNameEmitter.HasView(closing) => Unanchored(closing),
+            _ => element,
+        })]);
     }
 
     public static (string Open, string Close)? Recorded(ConstructedType closing)
@@ -168,6 +190,20 @@ internal static class UnknownClosings
 
         writer.WriteBlankLine();
         writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+
+        if(holdsTuples)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static bool Holds(object? value, {type} tuple) => value is not null && Opens(value.GetType(), tuple);");
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static bool Opens({type} held, {type} asked)");
+            using var opens = writer.Block();
+            writer.WriteLine($"if (held == asked || asked.DeclaringType == typeof({Runtime})) return true;");
+            writer.WriteLine("if (!held.IsGenericType || !asked.IsGenericType || held.GetGenericTypeDefinition() != asked.GetGenericTypeDefinition()) return false;");
+            writer.WriteLine("var (arguments, open) = (held.GetGenericArguments(), asked.GetGenericArguments());");
+            writer.WriteLine("for (var i = 0; i < open.Length; i++) { if (!Opens(arguments[i], open[i])) return false; }");
+            writer.WriteLine("return true;");
+        }
 
         foreach(var kind in standIns ?? [])
         {

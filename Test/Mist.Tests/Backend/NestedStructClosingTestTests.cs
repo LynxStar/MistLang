@@ -180,6 +180,36 @@ public sealed class NestedStructClosingTestTests
         Assert.False(SlotAnchors.DeclaresView(ring));
     }
 
+    [Fact]
+    public void ATupleInABoxIsAskedForItsOwnTypeAndMatchedAtTheTestedOne()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var pair = new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        var emitted = Emit(new TypeTestPattern(HandBuiltModel.Node(), pair, new LocalVariable("t", pair)), UnknownType.Instance);
+
+        Assert.Contains("is { } ", emitted, StringComparison.Ordinal);
+        Assert.Matches(@"Holds\(__e\d+, typeof\(\(Probe\.Outer\.Ring<\w+\.AnyIntegral>, int\)\)\)", emitted);
+        Assert.Contains("is { Item1: { __N: 3 } } ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("x is System.ValueTuple", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void OnlyABoxAskedForALiteralSlotOpensItsTuple(bool isLiteral, bool isBoxed, bool opens)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var pair = new TupleType([slots.Closed(ring, isLiteral ? slots.Literal(3) : slots.Int), slots.Int]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal(opens, BodyEmitter.OpensTuple(new TypeTestPattern(HandBuiltModel.Node(), pair, null), isBoxed ? UnknownType.Instance : pair));
+    }
+
     private StructType Ring(Scope scope, MistType? outer)
     {
         return (StructType)HandBuiltSlots.Generic(new StructType("Ring<>", "Probe", scope, outer, null), "N", slots.Int);

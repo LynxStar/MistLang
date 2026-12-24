@@ -30,6 +30,7 @@ internal static class BooleanPatternConditions
             _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
+            TuplePattern or TypeTestPattern when BodyEmitter.OpensTuple(pattern, comparisonSubject ?? subject) => true,
             ConjunctionPattern or PropertyPattern when BodyEmitter.ReadsThroughView(pattern, comparisonSubject) => true,
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,

@@ -2480,7 +2480,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics))
+        if(EmitAncestorTest(pattern, hoisted, writer, diagnostics) || EmitOpenedTuple(pattern, hoisted, writer, diagnostics))
         {
             return;
         }

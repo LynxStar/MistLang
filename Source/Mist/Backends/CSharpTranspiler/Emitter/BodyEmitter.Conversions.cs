@@ -108,6 +108,13 @@ internal static partial class BodyEmitter
 
         var accessor = Accessor(asExpression);
 
+        if(accessor is null && owned.Count == 0 && asExpression.Refinement is null && HoldsAnyObject(asExpression.Operand.Type) && Opened(asExpression.TargetType, nested: false) is not null)
+        {
+            using var opened = Subject(asExpression.Operand.Type);
+            writer.Append(RenderOpenedAs(asExpression, diagnostics));
+            return;
+        }
+
         if(checkedAtRuntime)
         {
             writer.Append("(");

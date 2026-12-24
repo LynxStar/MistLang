@@ -667,6 +667,8 @@ internal sealed partial class UnionSpecialization
 
         var fillers = new CyclicSlotFillers(interner, calls.Select(call => (call.Method, call.Arguments)));
         var absent = new AbsentArguments(model, uses, NeedsSpecialization);
+        var slotCopies = new SlotCopies(model);
+        calls = [.. calls, .. slotCopies.Close(calls)];
         do
         {
             var before = -1;
@@ -674,6 +676,7 @@ internal sealed partial class UnionSpecialization
             while(requiredTypes.Count + requiredMethods.Count + blocks.Count != before)
             {
                 before = requiredTypes.Count + requiredMethods.Count + blocks.Count;
+                slotCopies.Intern(requiredTypes);
                 blocks.Require(requiredTypes, requiredMethods);
 
                 foreach(var constructed in interner.ConstructedTypes.ToList())

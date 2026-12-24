@@ -136,7 +136,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        private sealed class Candidate
+        public sealed class Candidate
         {
             public Candidate(Method method, object? body, ExtensionBlock block)
             {
@@ -168,7 +168,7 @@ internal sealed partial class UnionSpecialization
                     : Written.Contains(part);
             }
 
-            private static IEnumerable<IMistType> Parts(IMistType type)
+            public static IEnumerable<IMistType> Parts(IMistType type)
             {
                 var parts = CarrierVisibility.Parts(type);
                 if(type is ConstructedType { Enclosing: { } enclosing })
@@ -179,7 +179,7 @@ internal sealed partial class UnionSpecialization
                 return parts.SelectMany(Parts).Prepend(BodyEmitter.Unaliased(type));
             }
 
-            private static MethodUse? Use(object node)
+            public static MethodUse? Use(object node)
             {
                 return node switch
                 {

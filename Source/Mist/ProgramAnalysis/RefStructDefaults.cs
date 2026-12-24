@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -78,18 +79,33 @@ internal static class RefStructDefaults
             && !ReferenceEquals(answer.SourceDeclaration ?? answer, slot);
     }
 
+    public static bool RunsObjectMember(InvocationExpression call, IMistType receiver)
+    {
+        return RefStructs.Is(receiver) && call.Method is { Modifiers.IsStatic: false } called
+            && PurityJudge.DefinitionOf(Requirement.Unrefined(receiver)) is StructType { IsIntrinsic: false } own
+            && (called.DeclaringType is ClassType
+                ? !own.MethodsList.Exists(method => !method.Modifiers.IsStatic && method.Name == called.Name && method.ParametersList.Count == called.ParametersList.Count)
+                : called.DeclaringBlock is not null && IsObjectMember(called) && !Answers(own, receiver, call, called, []));
+    }
+
+    public static bool IsObjectMember(Method extension)
+    {
+        return !extension.Modifiers.IsStatic && (extension.Name, extension.ParametersList.Count) is ("ToString", 0) or ("GetHashCode", 0) or ("Equals", 1);
+    }
+
     /// <summary>
     /// Whether a call bound to an extension runs a member the ref struct has. An extension with the shape of the object's
     /// <c>GetHashCode</c> or <c>Equals</c> is called on the instance, where a member of any accessibility comes first.
     /// </summary>
     private static bool RunsOwn(IMistType receiver, IMistType closing, object node, HashSet<Method> visited)
     {
-        if(node is not InvocationExpression { Method: { Modifiers.IsStatic: false } extension } call
-            || (extension.Name, extension.ParametersList.Count) is not (("GetHashCode", 0) or ("Equals", 1)))
-        {
-            return false;
-        }
+        return node is InvocationExpression { Method: { Modifiers.IsStatic: false } extension } call
+            && (extension.Name, extension.ParametersList.Count) is ("GetHashCode", 0) or ("Equals", 1)
+            && Answers(receiver, closing, call, extension, visited);
+    }
 
+    private static bool Answers(IMistType receiver, IMistType closing, InvocationExpression call, Method extension, HashSet<Method> visited)
+    {
         var chain = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
         return chain.Exists(link => link.Type.MethodsList.Exists(method => method.ImplementedClosing is null && takes(method, link.Substitution)))
             || ConformanceAnalyzer.ReachedTypes(chain[0].Type.BaseAbstractTypes.Select(listed => chain[0].Substitution.Apply(listed, interner: null)), interner: null, chain[0].Type, chain[0].Substitution)

@@ -135,7 +135,12 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeExtension(AnalysisContext context, InvocationExpression call, Expression? receiver)
     {
-        if(call.Method is { } method)
+        if(receiver is not null && RefStructDefaults.RunsObjectMember(call, receiver.Type))
+        {
+            context.Report(ProgramAnalysisDiagnostics.RefStructBoxed, call.Node, [receiver],
+                DiagnosticSnapshot.Type(receiver.Type), DiagnosticSnapshot.Type(UnknownType.Instance));
+        }
+        else if(call.Method is { } method && !RefStructDefaults.IsObjectMember(method))
         {
             JudgeReceiver(context, call, receiver, method.DeclaringBlock, method.BlockClosing);
         }

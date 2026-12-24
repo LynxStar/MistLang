@@ -22,6 +22,8 @@ internal static partial class BodyEmitter
             AsExpression { TargetType: { } target } converted => ThroughAncestor(converted.Operand, target),
             IsPatternExpression tested => ThroughTested(tested.Scrutinee, [tested.Pattern], isBare: tested.Pattern is TypeTestPattern { Binding: null, Refinement: null }),
             SwitchExpression choice => ThroughTested(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern), isBare: false),
+            InvocationExpression { Receiver: MemberAccessExpression { Receiver: ThisExpression self } } call when Absorbed(self) is (_, { IsRef: true } absorbing)
+                && RefStructDefaults.RunsObjectMember(call, absorbing) => new AncestralScope(self),
             _ => null,
         };
     }
@@ -40,7 +42,7 @@ internal static partial class BodyEmitter
     /// struct withholds as the base value, which lists it; one the struct lists is entered as the struct itself. A pattern
     /// is asked of the base value only for an abstract C# could not name from the absorbing struct, or for the base itself.
     /// C# converts the absorbing struct to its base only where that is the whole conversion, so the base value is also
-    /// what enters a union, and what a tuple holds in a ref struct.
+    /// what enters a union, and in a ref struct what a tuple holds and what an object member C# would box it for is called on.
     /// </summary>
     private static AncestralScope? ThroughAncestor(Expression value, IMistType? slot)
     {

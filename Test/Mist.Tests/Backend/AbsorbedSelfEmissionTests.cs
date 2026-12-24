@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -87,6 +88,26 @@ public sealed class AbsorbedSelfEmissionTests
         root.PropertiesList.Add(new Property("Seen", Integer, DeclarationFragments.Public) { DeclaringType = root, Getter = accessor });
 
         Assert.Contains("((Root)this) switch", Leaf(isRef: true), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false, "return MistInvariant.Text(((Root)this));")]
+    [InlineData(false, false, "return MistInvariant.Text(this);")]
+    [InlineData(true, true, "return MistInvariant.Text(this);")]
+    public void AnObjectMemberIsCalledOnTheBaseWhereTheRefStructHasNone(bool isRef, bool hasOwn, string expected)
+    {
+        var node = HandBuiltModel.Node();
+        var universal = new Method("ToString", model.Type("String"), [], DeclarationFragments.Public)
+        {
+            DeclaringBlock = new ExtensionBlock("self", "Standard", new Scope(null), null) { ResolvedReceiverType = UnknownType.Instance },
+        };
+        var call = new InvocationExpression(node, new MemberAccessExpression(node, This, "ToString", model.Type("String")), [], model.Type("String"), universal, []);
+        if(hasOwn)
+        {
+            _ = DeclarationFragments.Method(root, "ToString", model.Type("String"));
+        }
+
+        Assert.Contains(expected, Absorbed(call, model.Type("String"), isRef), StringComparison.Ordinal);
     }
 
     private static TypeTestPattern Test(IMistType tested, string name)

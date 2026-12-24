@@ -99,6 +99,13 @@ internal static class DynamicOperands
             && TypeParameterReach.Carried(parameter.Type).Count > 0;
     }
 
+    public static bool TakesInheritedClosing(Parameter parameter, Method? callee, Expression? receiver)
+    {
+        return callee is { DeclaringType: { } declaring, ReceiverBlock: null } and not Constructor && !UnionSpecialization.Specializes(declaring)
+            && TypeParameterReach.Carried(parameter.Type).Select(TypeParameterReach.Declared).Except(callee.TypeParametersList).Any()
+            && (receiver is null || !Is(receiver));
+    }
+
     public static string Forwarded(Parameter parameter, Constructor constructor)
     {
         var name = ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name);

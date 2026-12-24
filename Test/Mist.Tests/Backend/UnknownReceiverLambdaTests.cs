@@ -109,6 +109,33 @@ public sealed class UnknownReceiverLambdaTests
     }
 
     [Theory]
+    [InlineData("alone", "held.Take((")]
+    [InlineData("beside a view", "held.Take(((System.Func<Refusal.Crate<object>, int>)((")]
+    public void ALambdaPassedToAnInheritedMethodIsHandedTheNominalClosing(string handed, string opening)
+    {
+        var view = Crate();
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", HandBuiltModel.Class("Holder", new ConstructedType(box, [view]))));
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("n", view)], HandBuiltModel.Literal(shape.Integer), null, false, new FunctionType([view], shape.Integer));
+        var taken = new FunctionType([element], shape.Integer);
+
+        var written = Render(handed == "alone" ? Over(view, held, Take(taken), lambda) : Over(view, held, Take(taken, element), lambda, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("y", view))));
+
+        Assert.StartsWith(opening, written, StringComparison.Ordinal);
+        Assert.Contains(" => ((System.Func<dynamic, int>)(", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALambdaBesideAViewIsCastToTheDelegateOfAMethodThatIsNotInherited()
+    {
+        var view = Crate();
+        var known = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("known", HandBuiltModel.Class("Known")));
+
+        var written = Render(Call(known, Take(Numbers(), view), Lambda(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("y", view))));
+
+        Assert.StartsWith($"known.Take((({TypeNameEmitter.Emit(Numbers())})(", written, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void AMethodGroupTakenThroughAViewIsBoundAtRunTime(bool isStatic)
@@ -116,6 +143,20 @@ public sealed class UnknownReceiverLambdaTests
         var method = new Method("Make", shape.Integer, [], new MemberModifiers { IsStatic = isStatic }) { DeclaringType = box };
 
         Assert.Equal(!isStatic, DynamicOperands.Is(new FunctionReferenceExpression(HandBuiltModel.Node(), View(), method, new FunctionType([], shape.Integer))));
+    }
+
+    private ConstructedType Crate()
+    {
+        var crate = shape.Fragment.Class("Crate");
+        _ = DeclarationFragments.Parameter(crate, crate.Scope, "C");
+        return new ConstructedType(crate, [UnknownType.Instance]);
+    }
+
+    private InvocationExpression Over(IMistType closed, Expression receiver, Method method, params Expression[] arguments)
+    {
+        var closing = TypeSubstitution.Empty.With(element, closed);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, shape.Integer);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
     }
 
     private FunctionType Numbers()
@@ -143,9 +184,7 @@ public sealed class UnknownReceiverLambdaTests
 
     private InvocationExpression Call(Expression receiver, Method method, params Expression[] arguments)
     {
-        var closing = TypeSubstitution.Empty.With(element, UnknownType.Instance);
-        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, shape.Integer);
-        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, shape.Integer, method, method.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, shape.Interner)));
+        return Over(UnknownType.Instance, receiver, method, arguments);
     }
 
     private static string Render(Expression expression)

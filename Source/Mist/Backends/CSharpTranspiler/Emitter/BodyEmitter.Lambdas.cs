@@ -25,9 +25,9 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Expression? nominalArgument;
 
-    private static NominalScope? HandingNominally(Expression argument, Parameter parameter, Method? callee)
+    private static NominalScope? HandingNominally(Expression argument, bool takesNominalClosing)
     {
-        if(!DynamicOperands.TakesNominalClosing(parameter, callee))
+        if(!takesNominalClosing)
         {
             return null;
         }

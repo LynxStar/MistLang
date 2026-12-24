@@ -236,12 +236,15 @@ internal static partial class TypeNameEmitter
 
     public static string EmitView(ConstructedType closing)
     {
+        var enclosing = closing.Enclosing is { } outer ? EmitNamed(outer) : null;
+
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
-            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.ViewSuffix(closing.Definition));
+            return SpellSpecialization(closing, specializedName, [], enclosing, SlotAnchors.ViewSuffix(closing.Definition));
         }
 
-        if(MonomorphReference.EmitView(closing, Emit) is { } specialized)
+        if(MonomorphReference.EmitView(closing, Emit,
+            enclosing ?? (closing.Definition is MemberType { DeclaringType: MemberType owner } ? Qualified(owner) : null)) is { } specialized)
         {
             return specialized;
         }
@@ -258,7 +261,8 @@ internal static partial class TypeNameEmitter
 
         args.AddRange(Fillers(closing));
         var name = SlotAnchors.ViewName((MemberType)closing.Definition);
-        return Qualify(closing.Definition, name, args.Count == 0 ? "" : $"<{string.Join(", ", args)}>");
+        var arguments = args.Count == 0 ? "" : $"<{string.Join(", ", args)}>";
+        return enclosing is null ? Qualify(closing.Definition, name, arguments) : $"{enclosing}.{IdentifierSpelling.Of(name)}{arguments}";
     }
 
     private static bool IsValueRouted(IMistType definition, int ordinal)

@@ -65,11 +65,11 @@ internal sealed record TupleRefinementSites(
     }
 
     public static IEnumerable<(Expression Value, IMistType Target, IReadOnlyList<IMistType> Tuples)> Ambiguous(
-        Expression value, IMistType target, TypeInterner interner)
+        Expression value, IMistType target, TypeInterner interner, bool byBase = false)
     {
         var (entering, slot) = Present(value, target, interner);
-        return TupleEntry.Rivals(entering, slot) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
-            : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner));
+        return TupleEntry.Rivals(entering, slot, byBase) is { Count: > 0 } rivals ? [(entering, slot, rivals)]
+            : TupleEntry.Elements(entering, slot).SelectMany(pair => Ambiguous(pair.Element, pair.Slot, interner, byBase));
     }
 
     /// <summary>

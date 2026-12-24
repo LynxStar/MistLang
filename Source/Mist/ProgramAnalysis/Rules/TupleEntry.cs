@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -80,18 +81,34 @@ internal sealed record TupleEntry(IMistType? Constituent, IMistType Refused)
 
     /// <summary>
     /// The tuples of a union that each take a tuple value by its type where none is more specific than the rest, so that
-    /// nothing chooses between them. Where another constituent the value may enter is more specific than all, C# takes that.
+    /// nothing chooses between them. A constant counts by its value. Where C# itself finds one more specific than all, it takes
+    /// that: an optional reference is the reference to it, so a tuple holding one may win there. C# also counts a refined slot
+    /// by its base, as <paramref name="byBase"/> asks.
     /// </summary>
-    public static IReadOnlyList<IMistType> Rivals(Expression value, IMistType target)
+    public static IReadOnlyList<IMistType> Rivals(Expression value, IMistType target, bool byBase = false)
     {
         if(Normalized(value.Type) is not ITupleType || value is TupleLiteralExpression { UnionEntry: not null } || Normalized(target) is not UnionType union)
         {
             return [];
         }
 
-        var fits = union.Constituents.Where(constituent => Normalized(constituent) is ITupleType && Fits(value, constituent, Unprovable) != Fit.None).ToList();
-        var free = fits.Where(constituent => ConversionClassifier.IsFree(value.Type, constituent, interner: null) && IsWithin(value.Type, constituent)).ToList();
-        return free.Count < 2 || MostSpecific(free) is not null || Selected(fits) is not null ? [] : free;
+        var taking = union.Constituents.Where(constituent => Normalized(constituent) is ITupleType && Takes(value, constituent)).ToList();
+        var fits = union.Constituents.Where(constituent => taking.Contains(constituent)
+            || (Normalized(constituent) is ITupleType && Fits(value, constituent, Unprovable) != Fit.None)).ToList();
+        var rivals = byBase ? fits : taking;
+        var told = fits.Where(constituent => !fits.Exists(other => !ReferenceEquals(constituent, other) && EmittedType.IsSame(constituent, other, interner: null))).ToList();
+        return rivals.Count < 2 || MostSpecific(rivals) is not null || Selected(fits) is not null
+            || told.Exists(constituent => EmittedType.IsSame(value.Type, constituent, interner: null)
+                || told.TrueForAll(other => StandardConversion.Exists(constituent, other, interner: null)))
+            ? []
+            : rivals;
+    }
+
+    private static bool Takes(Expression value, IMistType target)
+    {
+        return Paired(value, target) is { } pairs ? pairs.All(pair => Takes(pair.Element, pair.Slot))
+            : FitsSlot(value, target, Unprovable) == Fit.Held ? PlainConstituent.Reaches(value.Type, target) || ConstantConversion.Fits(value, target)
+            : Normalized(target) is UnionType union && union.Constituents.Any(constituent => Takes(value, constituent));
     }
 
     public static bool HoldsRefinedSlot(IMistType? target)

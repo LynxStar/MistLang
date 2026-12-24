@@ -113,6 +113,17 @@ public sealed class TupleRefinementConversionTests
     }
 
     [Fact]
+    public void AnArmsCommonTypeCarriesATupleThatWouldNotEnterAlone()
+    {
+        var single = h.Built.Type("Single");
+        var slot = Tuple(Union(single, h.Built.Type("Decimal")), h.String);
+        var stored = HandBuiltRefinements.Local(Tuple(small, h.String));
+
+        Assert.True(CommonArmType.Carries(stored, Tuple(single, h.String), slot, h.Built.Interner));
+        Assert.False(CommonArmType.Carries(stored, Tuple(small, h.String), slot, h.Built.Interner));
+    }
+
+    [Fact]
     public void TheConversionToABaseIsNoReasonToChooseAnOverloadOrAnOperator()
     {
         Assert.False(Converts(Tuple(small, h.String), Tuple(h.Int, h.String)));

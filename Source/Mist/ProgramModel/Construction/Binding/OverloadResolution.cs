@@ -221,7 +221,7 @@ internal static partial class OverloadResolution
         IReadOnlyList<TypeParameter>? callerConditions = null)
     {
         return !AdmitsConstraintOverload(method, substitution, interner, callerConditions)
-            || (candidates.Any(rival => InheritedConditions.SetApart(method, rival.Method)
+            || (candidates.Any(rival => (InheritedConditions.SetApart(method, rival.Method) || InheritedConditions.ApartFromDefault(method, rival.Method))
                     && OverloadSignature.Of(method, substitution, interner) == OverloadSignature.Of(rival.Method, rival.Substitution, interner))
                 && !AdmitsConstraints(method, substitution, interner, callerConditions));
     }

@@ -64,6 +64,33 @@ public sealed class ApartCloneEmissionTests
     }
 
     [Fact]
+    public void ACloneOverAnotherClosing_CallsTheCopyOfThatClosingsPrivateGenericMethodEachCallMeans()
+    {
+        var (integer, text) = (copies.Built.Type("Int32"), copies.Built.Type("String"));
+        var run = copies.Run(copies.Holder, Accessibility.Private, integer);
+        copies.Built.Model.GenericCalls.Record(run, [text]);
+        var closing = copies.Built.Interner.GetOrCreateConstructedType(copies.Holder, [integer]);
+        Declare(copies.Holder, closing, call(integer), call(text));
+
+        var emitted = Emit(copies.Built.Type("Boolean"));
+
+        foreach(var argument in new[] { integer, text })
+        {
+            Assert.Contains($"Name = \"Run__Standard_{argument.Name}\")]", emitted, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("_Run(null, ", emitted, StringComparison.Ordinal);
+        Assert.Contains("_Run_2(null, ", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("_Run<", emitted, StringComparison.Ordinal);
+
+        ExpressionStatement call(IMistType argument)
+        {
+            var callee = new MemberAccessExpression(Node(), new TypeReferenceExpression(Node(), closing), "Run", integer, [argument]);
+            return new ExpressionStatement(new InvocationExpression(Node(), callee, [Literal(argument, argument == integer ? 1L : "a")], integer, run, null));
+        }
+    }
+
+    [Fact]
     public void ACloneOverTheClosingItIsEmittedIn_CallsThatClosingsPrivateMethodDirectly()
     {
         DeclareClone(copies.Built.Type("Int32"));

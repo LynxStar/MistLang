@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -71,5 +72,16 @@ public sealed class PackSlotCallBindingTests : ProgramModelProbe
     public void ACallThroughTheAbstract_TakesExactlyTheWidthThePackWasBoundTo(string statement)
     {
         _ = Assert.Single(Errors(BuildRun(statement), "MIST0385"));
+    }
+    [Theory]
+    [InlineData("int, int, int", "int a, int b")]
+    [InlineData("int", "")]
+    public void AQualifiedMemberNamesTheClosingItsBaseListBindsThePackIn(string arguments, string parameters)
+    {
+        var types = $"public class Named : IApplier<{arguments}> {{ int IApplier<{arguments}>.Apply({parameters}) {{ return 1; }} }}";
+
+        var type = Assert.IsType<ClassType>(InitializerOf<NewExpression>("var n = new Named();", types).Type);
+
+        Assert.Same(Assert.Single(type.BaseAbstractTypes), Assert.Single(type.MethodsList).ImplementedClosing);
     }
 }

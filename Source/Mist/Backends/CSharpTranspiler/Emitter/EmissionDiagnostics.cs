@@ -47,6 +47,15 @@ internal static class EmissionDiagnostics
         return comment;
     }
 
+    public static void RefuseOnce(MistDiagnostic refusal, params SlotValue[] arguments)
+    {
+        if(current is not { Node: { } node } scope
+            || !scope.Diagnostics.Admitted.Any(reported => reported.Number == refusal.Number && reported.Location == DiagnosticHelper.ResolveLocation(node, node.Span).Location))
+        {
+            Refuse(refusal, arguments);
+        }
+    }
+
     public static void Refuse(MistDiagnostic refusal, params SlotValue[] arguments)
     {
         if(current is { Node: { } node } scope)

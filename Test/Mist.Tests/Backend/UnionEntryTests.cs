@@ -1,9 +1,11 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -340,6 +342,42 @@ public sealed class UnionEntryTests
         Assert.Empty(UnionEntry.Refinements(CloneFragments.Ref(new LocalVariable("s", small)), new UnionType([small, big])));
         Assert.Empty(UnionEntry.Refinements(three, small));
         Assert.Empty(UnionEntry.Refinements(three, null));
+    }
+
+    [Theory]
+    [InlineData("root", "root", null)]
+    [InlineData("middle", "root", "((Union_Root_String)((Root)v))")]
+    [InlineData("leaf", "root", "((Union_Root_String)((Root)v))")]
+    [InlineData("leaf", "root middle", "((Union_Middle_Root_String)((Middle)v))")]
+    [InlineData("leaf", "middle root", "((Union_Middle_Root_String)((Middle)v))")]
+    [InlineData("leaf", "leaf root", null)]
+    public void ADerivedStruct_EntersACarrierAsTheNearestBaseItHolds(string from, string held, string? expected)
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var middle = HandBuiltModel.Struct("Middle");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        middle.BaseType = root;
+        leaf.BaseType = middle;
+        var types = new Dictionary<string, IMistType> { ["root"] = root, ["middle"] = middle, ["leaf"] = leaf };
+        var union = new UnionType([.. held.Split(' ').Select(name => types[name]), StringType]);
+
+        var entering = BodyEmitter.EnteringBase(types[from], union);
+
+        Assert.Equal(expected, entering is var (opening, closing) ? $"({opening}v{closing})" : null);
+        Assert.Equal(expected ?? $"(({UnionCarrierNames.CarrierName(union)})(v))", $"({UnionEntry.Entering(types[from], union, "v")})");
+    }
+
+    [Fact]
+    public void ARefStruct_EntersACarrierAsItsBaseBesideAnAbstractThatWouldBoxIt()
+    {
+        var contract = new AbstractType("IThing", "Probe", null, null, null);
+        var root = HandBuiltModel.Struct("Root");
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.Modifiers = new MemberModifiers { IsRef = true };
+        leaf.BaseType = root;
+        leaf.BaseAbstractTypes.Add(contract);
+
+        Assert.Same(root, UnionEntry.Entered(leaf, new UnionType([root, contract])));
     }
 
     [Fact]

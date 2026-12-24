@@ -11,7 +11,8 @@ internal static partial class TypeEmitter
 {
     internal static string EmitTypeName(MemberType type)
     {
-        var parameters = Parameters(type);
+        var parameters = Parameters(type).Select(DependentCarrierNames.Parameter)
+            .Concat(IsSpecializing(type) ? UnionSpecialization.OpenedIn(UnionSpecialization.Current()).Select(TypeNameEmitter.Emit) : []).ToList();
 
         if(parameters.Count == 0)
         {
@@ -19,8 +20,7 @@ internal static partial class TypeEmitter
         }
 
         var baseName = CleanName(type);
-        var typeParams = string.Join(", ", parameters.Select(DependentCarrierNames.Parameter));
-        return $"{baseName}<{typeParams}>";
+        return $"{baseName}<{string.Join(", ", parameters)}>";
     }
 
     /// <summary>

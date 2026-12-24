@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -410,6 +411,68 @@ public sealed class RefStructPositionSiteTests
         var root = new LocalDeclarationStatement(new LocalVariable("c", cursor), HandBuiltModel.Literal(cursor, offset: 37));
 
         Assert.Empty(model.Analyze(new AssignabilityAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(false, "optional abstract", "MIST0250")]
+    [InlineData(true, "optional abstract", "MIST0250")]
+    [InlineData(false, "union", "MIST0250")]
+    [InlineData(true, "union", "MIST0250")]
+    [InlineData(false, "type parameter", "MIST0244")]
+    [InlineData(true, "type parameter", "MIST0244")]
+    [InlineData(false, "base", null)]
+    [InlineData(true, "base", null)]
+    [InlineData(false, "itself", null)]
+    public void AnExtensionCalledOnARefStructIsRefusedWhereItsReceiverCannotHoldOne(bool isProperty, string extended, string? expected)
+    {
+        var thing = new AbstractType("IThing", "Probe", new Scope(null), null, null);
+        var root = HandBuiltModel.Struct("Root");
+        cursor.BaseAbstractTypes.Add(thing);
+        cursor.BaseType = root;
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null)
+        {
+            ResolvedReceiverType = extended switch
+            {
+                "optional abstract" => model.Interner.GetOrCreateUnionType([thing, model.Type("Void")]),
+                "union" => model.Interner.GetOrCreateUnionType([thing, model.Type("Int32")]),
+                "type parameter" => parameter,
+                "base" => root,
+                _ => cursor,
+            },
+        };
+        if(extended == "type parameter")
+        {
+            block.TypeParametersList.Add(parameter);
+        }
+
+        var diagnostics = model.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(Extension(block, isProperty)));
+
+        if(expected is null)
+        {
+            Assert.Empty(diagnostics);
+            return;
+        }
+
+        AssertSite(diagnostics, expected);
+    }
+
+    private Expression Extension(ExtensionBlock block, bool isProperty)
+    {
+        var (node, integer, receiver) = (HandBuiltModel.Node(37), model.Type("Int32"), HandBuiltModel.Literal(cursor));
+        var closing = TypeSubstitution.ForParameters(block.TypeParametersList, [.. block.TypeParametersList.Select(_ => cursor)]);
+
+        if(isProperty)
+        {
+            return new ExtensionPropertyAccessExpression(node, receiver, new Property("One", integer, DeclarationFragments.Public), "Carrier", integer)
+            {
+                Block = block,
+                BlockClosing = closing,
+            };
+        }
+
+        var method = new Method("One", integer, [], DeclarationFragments.Public) { DeclaringBlock = block, BlockClosing = closing };
+        return new InvocationExpression(node, new MemberAccessExpression(node, receiver, "One", integer), [], integer, method, []);
     }
 
     private Expression Literal(string shape, bool isTargetTyped, int offset = 37)

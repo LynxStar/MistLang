@@ -44,14 +44,10 @@ internal sealed class ConformanceBuilder
         var abstractName = decl.AbstractName.Lexeme;
         IMistType abstractType;
 
-        if(decl.AbstractTypeArgs is { } typeArgList)
+        var (definition, typeArgs) = scopeResolver.ResolveAbstract(abstractName, decl.AbstractTypeArgs, pending.Scope, decl);
+
+        if(typeArgs is not null)
         {
-            var arity = 1 + typeArgList.TypeArguments.Length;
-            var arityName = ScopeResolver.BuildArityName(abstractName, arity);
-
-            var definition = scopeResolver.ResolveNamedType(arityName, pending.Scope, decl);
-            var typeArgs = scopeResolver.ResolveTypeArguments(typeArgList, pending.Scope, definition);
-
             if(definition is ErrorType)
             {
                 return;
@@ -67,7 +63,7 @@ internal sealed class ConformanceBuilder
         }
         else
         {
-            abstractType = scopeResolver.ResolveNamedType(abstractName, pending.Scope, decl);
+            abstractType = definition;
         }
 
         if(conformingType is ErrorType || abstractType is ErrorType)
@@ -217,7 +213,7 @@ internal sealed class ConformanceBuilder
 
             foreach(var method in definition.MethodsList.Where(method => method.Name == name))
             {
-                slots.Add(new Slot(declarer, Close(method, close), null, fill, method));
+                slots.Add(new Slot(declarer, Close(method, close, substitution, interner), null, fill, method));
             }
 
             foreach(var property in definition.PropertiesList.Where(property => property.Name == name))
@@ -239,12 +235,13 @@ internal sealed class ConformanceBuilder
         return slots;
     }
 
-    private static Method Close(Method method, Func<IMistType, IMistType> close)
+    private static Method Close(Method method, Func<IMistType, IMistType> close, TypeSubstitution? closing = null, TypeInterner? interner = null)
     {
         var returnType = close(method.ReturnType);
-        var parameters = method.ParametersList.ConvertAll(parameter => Close(parameter, close));
+        var parameters = method.ParametersList.SelectMany(parameter => closing is null || ValuePack.PackParameterOf(parameter) is null
+            ? [Close(parameter, close)] : ValuePack.Expand([parameter], closing, interner)).ToList();
 
-        if(ReferenceEquals(returnType, method.ReturnType)
+        if(ReferenceEquals(returnType, method.ReturnType) && parameters.Count == method.ParametersList.Count
             && parameters.Zip(method.ParametersList).All(pair => ReferenceEquals(pair.First, pair.Second)))
         {
             return method;

@@ -33,12 +33,28 @@ internal static class HiddenSlot
             ? selected.Modifiers.Accessibility == Accessibility.Protected ? null : OnClass(receiver, owner, takes)
             : (owner is AbstractType contract
                 ? OnArgument(index.Receiver, contract, selected, index.ReceiverPath, (nearer, substitution, answer) => Takes(nearer, answer, index, substitution)) : null)
-                ?? OnAbstract(receiver, owner, index.ReceiverPath, takes);
+                ?? OnAbstract(receiver, owner, index.ReceiverPath, takes) ?? AmongClosings(index);
 
         bool takes(MemberType nearer, TypeSubstitution substitution)
         {
             return Takes(nearer, selected, index, substitution);
         }
+    }
+
+    public static IMistType? AmongClosings(IndexExpression index)
+    {
+        if(index is not { Indexer: { Modifiers.IsStatic: false, DeclaringType: AbstractType owner } } || SlotReads.Receiving(index.Receiver.Type) is not TypeParameter parameter
+            || (Received(index.Receiver) is var closed && Definition(closed) is not AbstractType)
+            || QualifiedCall.Named(parameter, owner, index.ReceiverPath) is not { } named)
+        {
+            return null;
+        }
+
+        var position = index.FromEnd is { } counted ? new Argument(counted.Count.Type, MayNarrow: false) : Argument.Of(index.Index);
+        var reached = AbstractInheritance.Reached([closed], interner: null).ToList();
+        return reached.Exists(each => !ContextKeys.Same(each.Type, named) && (!ReferenceEquals(each.Definition, owner) || AbstractClosingEmitter.Slots(owner).Count == 0)
+                && each.Definition.IndexersList.Exists(rival => Takes(rival.ParametersList, [position], TypeSubstitution.ForReceiver(each.Type as ConstructedType))))
+            ? reached.Find(each => ContextKeys.Same(each.Type, named)).Type : null;
     }
 
     private static bool Takes(MemberType nearer, object? selected, IndexExpression index, TypeSubstitution substitution)

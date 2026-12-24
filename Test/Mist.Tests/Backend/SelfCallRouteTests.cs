@@ -356,6 +356,28 @@ public sealed class SelfCallRouteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGetterReachesADefaultPastItsClasssOwnOverloadOfTheName(bool group)
+    {
+        var named = new AbstractType("INamed", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        var take = Declare(named, "Take", HandBuiltModel.Literal(slots.Int, 7L));
+        take.ParametersList.Add(new Parameter("a", slots.Int));
+        var own = HandBuiltModel.Class("Own");
+        own.Modifiers = Public;
+        own.BaseAbstractTypes.Add(named);
+        Declare(own, "Take", HandBuiltModel.Literal(slots.Int, 3L)).ParametersList.Add(new Parameter("a", slots.Refinements.Built.Type("String")));
+        Expression read = group
+            ? new FunctionReferenceExpression(HandBuiltModel.Node(), null, take, new FunctionType([slots.Int], slots.Int)) { DefaultClosing = named }
+            : new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), take) { DefaultClosing = named },
+                [HandBuiltModel.Literal(slots.Int, 1L)], slots.Int, take, [slots.Int])
+            { DefaultClosing = named };
+        own.PropertiesList.Add(new Property("Read", read.Type, Public) { DeclaringType = own, Getter = new PropertyAccessor { Body = Returning(read) } });
+
+        Assert.Contains($"return ((INamed)this).Take{(group ? "" : "(1)")};", Body(own));
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]

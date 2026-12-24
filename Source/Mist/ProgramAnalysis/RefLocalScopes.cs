@@ -29,6 +29,7 @@ internal sealed class RefLocalScopes
     private readonly int getterRead;
     private readonly bool forStores;
     private RefLocalScopes? byRefIndexes;
+    private HashSet<Expression> lentReads = [];
 
     private RefLocalScopes(bool forStores = false)
     {
@@ -68,6 +69,8 @@ internal sealed class RefLocalScopes
         scopes.Settle(rebinds);
         var settled = new RefLocalScopes(scopes);
         settled.Settle(rebinds);
+        settled.lentReads = BodyWalker.DescendantsAndSelf(root).OfType<IndexExpression>().Where(LendsGetterRead)
+            .Select(index => Operands.Unwrapped(index.Index)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         return settled;
     }
 
@@ -80,6 +83,11 @@ internal sealed class RefLocalScopes
         var scopes = new RefLocalScopes(forStores: true);
         scopes.Read(body);
         return scopes;
+    }
+
+    public bool LendsRead(Expression read)
+    {
+        return lentReads.Contains(read);
     }
 
     public bool OutlivesValue(Expression target, Expression value)
@@ -311,7 +319,7 @@ internal sealed class RefLocalScopes
 
     /// <summary>
     /// C# lets what a getter returns outlive the block and ends every other value with it. The emitter writes some getter
-    /// reads as such a value, such as a dependent parameter read through an abstract, and nothing here tells them apart.
+    /// reads as such a value, such as an enum variant it inlines, and nothing here tells them apart.
     /// So every getter read lasts no longer than what the getter was given, nor than <see cref="getterRead"/>: the depth
     /// <see cref="receiverBound"/> gives the whole source, where a struct's ref-returning member lends for as long as its
     /// receiver lives and a class's indexer lends forever.

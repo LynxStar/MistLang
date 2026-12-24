@@ -75,7 +75,7 @@ internal sealed class SlotAnchors : IDisposable
 
     public static string ViewSuffix(IMistType type)
     {
-        return type is MemberType { DeclaringType: not null } nested && Own(nested) is { Count: > 1 } own ? $"{Stored}{own.Count}" : Stored;
+        return type is MemberType member && Own(member) is { Count: > 1 } own ? $"{Stored}{own.Count}" : Stored;
     }
 
     public static IReadOnlyList<TypeParameter> Ordinary(MemberType type)

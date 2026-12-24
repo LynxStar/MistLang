@@ -725,7 +725,8 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
+        var (witnessed, closed) = QualifiedCall.Witnessed(method, Operands.ReceiverOf(invocation), invocation.DefaultClosing, receiverType);
+        var witnesses = DefaultWitnesses.MethodArguments(witnessed, typeArguments, closed, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)

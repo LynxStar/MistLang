@@ -203,6 +203,30 @@ internal static class QualifiedCall
                 && Name(type, selected, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name)));
     }
 
+    /// <summary>
+    /// The method whose hidden witnesses a call supplies, with the receiver that closes it. A restated default's call on
+    /// <c>this</c> by name runs the type's own answer, which may require less than its slot promises.
+    /// </summary>
+    public static (Method Method, IMistType? Receiver) Witnessed(Method selected, Expression? target, IMistType? selectedClosing, IMistType? receiver)
+    {
+        return selected.TypeParametersList.Count > 0 && RestatesOn(target) && RestatedAnswer(selected) is Method own
+            && !Witnesses(selected).SequenceEqual(Witnesses(own))
+            && NamesAnswer(selected, target, selectedClosing) ? (own, restating!.Value.Type) : (selected, receiver);
+    }
+
+    private static IEnumerable<(bool Default, int Factories)> Witnesses(Method method)
+    {
+        return method.TypeParametersList.Select(parameter => (DefaultConstraintWitness.Constrains(parameter), ConstructorWitnesses.Of([parameter]).Count));
+    }
+
+    private static bool NamesAnswer(Method selected, Expression? target, IMistType? selectedClosing)
+    {
+        var type = restating!.Value.Type;
+        return AbstractDispatch.RouteName(selected, target) is null && Through(type, selected, target) is null
+            && ThroughSelectedDefault(type, selected, selectedClosing, target: target) is null
+            && Name(type, selected, selectedClosing, target: target) is var name && (name is null || !InheritedDefaultBridges.IsRelay(name));
+    }
+
     public static Method? StorageAnswer(Method? selected, IMistType? selectedClosing)
     {
         return RestatedAnswer(selected) is Method own ? (own.ImplementedClosing is not null && AsyncPromotion.IsPromoted(own) ? null : own)

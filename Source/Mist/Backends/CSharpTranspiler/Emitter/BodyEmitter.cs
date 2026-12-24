@@ -131,7 +131,7 @@ internal static partial class BodyEmitter
                 && !ReferenceEquals(absorber, ancestor) && UnsafeReach.DerivesFrom(absorber, ancestor);
             var slotOwner = method.Modifiers.IsStatic || (method is Constructor && !absorbed) ? null : method.DeclaringType;
             using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
-            var structReceiver = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor ? EnclosingType as StructType : null;
+            var structReceiver = !capturesContext && !method.Modifiers.IsStatic && (method is not Constructor || absorbed) ? EnclosingType as StructType : null;
             using var factories = EnterFactoryCaptures(StructFactoryCaptures(body, structReceiver), writer);
             using var defaultCaptures = CaptureDefaults(StructDefaultCaptures(body, structReceiver), writer);
             EmitContextBindings(method, writer);

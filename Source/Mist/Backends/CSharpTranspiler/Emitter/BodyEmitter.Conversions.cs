@@ -129,8 +129,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        using var subjectType = Subject(asExpression.Operand.Type);
-        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+        var held = AsksObject(asExpression) ? UnknownType.Instance : asExpression.Operand.Type;
+        using var subjectType = Subject(held);
+        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(held) is UnionType union
             ? EntrySubject(TypeNameEmitter.Closed(constituent), union) : null;
         string tested;
         using(reencodes ? TypeNameEmitter.Erasing() : null)
@@ -147,8 +148,8 @@ internal static partial class BodyEmitter
         }
 
         using var prelude = subject is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
-        var compared = SlotSensitivity.AdmitsOnly(asExpression.Operand.Type, asExpression.TargetType)
-            && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
+        var compared = SlotSensitivity.AdmitsOnly(held, asExpression.TargetType)
+            && !SharesUnionEntry(held, asExpression.TargetType)
             ? new List<string>()
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
         if(asExpression.Refinement is { } refinement)
@@ -171,7 +172,7 @@ internal static partial class BodyEmitter
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
         if(UnknownClosings.Of(asExpression.TargetType) is not null)
         {
-            var shared = ViewedStructs.Is(asExpression.TargetType) && Viewing(asExpression.TargetType, asExpression.Operand.Type) is null;
+            var shared = ViewedStructs.Is(asExpression.TargetType) && Viewing(asExpression.TargetType, held) is null;
             answer = shared ? ViewedStructs.Copy(bound) : $"({TypeNameEmitter.Dynamic}){bound}";
         }
 
@@ -180,7 +181,7 @@ internal static partial class BodyEmitter
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
         }
 
-        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, held, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
     private static string RenderRebuilt(AsExpression asExpression, UnionType union, DiagnosticBag diagnostics)
@@ -201,9 +202,15 @@ internal static partial class BodyEmitter
     private static string? Accessor(AsExpression asExpression)
     {
         return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{TestedEntry(constituent, carrier)}"
+            ? $".{TestedEntry(AsksObject(asExpression) ? asExpression.TargetType : constituent, carrier)}"
             : null
             ;
+    }
+
+    private static bool AsksObject(AsExpression asExpression)
+    {
+        return asExpression.Constituent is not null && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+            && UnionStorage.AsksObject(union, asExpression.TargetType);
     }
 
     private static bool HasErasedUnionEntry(Expression value, IMistType target)
@@ -246,7 +253,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        return Accessor(asExpression) is null || asExpression.Refinement is not null
+        return Accessor(asExpression) is null || asExpression.Refinement is not null || AsksObject(asExpression)
             || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
                 && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
             || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)

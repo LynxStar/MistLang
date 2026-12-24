@@ -65,6 +65,36 @@ public sealed class NestedStructClosingTestTests
     }
 
     [Fact]
+    public void AnUnknownSlotTestedOnAUnionHoldingOneClosingNamesTheInterfaceOfItsEntry()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var union = new UnionType([slots.Closed(ring, slots.Literal(3)), slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Equal("x.AsRing_1_Int32OrNull is Probe.Outer.Ringǀ", Asked(ring, UnknownType.Instance, null, union));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnknownSlotTestedOnAUnionHoldingTwoClosingsAsksTheObjectTheUnionHolds(bool isNested)
+    {
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
+        var (three, open) = (slots.Closed(ring, slots.Literal(3)), slots.Closed(ring, UnknownType.Instance));
+        var union = new UnionType([three, slots.Closed(ring, slots.Literal(4)), slots.Refinements.String]);
+        using var anchors = SlotAnchors.Enter([]);
+        using var routes = isNested ? SlotRoutes.Enter(ring.TypeParametersList) : null;
+
+        Assert.True(UnionStorage.AsksObject(union, open));
+        Assert.False(UnionStorage.AsksObject(union, three));
+        Assert.False(UnionStorage.AsksObject(new UnionType([three, slots.Refinements.String]), open));
+        Assert.StartsWith("x.Payload is ", Asked(ring, UnknownType.Instance, null, union), StringComparison.Ordinal);
+        Assert.StartsWith("(x.Payload is ", PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(union, "x"), open, AsConversionKind.UnionExtraction, three, open)), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
     {
         var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
@@ -121,6 +151,6 @@ public sealed class NestedStructClosingTestTests
     {
         var asked = slots.Closed(ring, argument);
         var binding = bound is null ? null : new LocalVariable(bound, asked);
-        return Emit(new TypeTestPattern(HandBuiltModel.Node(), asked, binding, subject is null ? null : asked), subject ?? UnknownType.Instance);
+        return Emit(new TypeTestPattern(HandBuiltModel.Node(), asked, binding, subject is null ? null : asked) { UnionInput = subject as UnionType }, subject ?? UnknownType.Instance);
     }
 }

@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -27,6 +28,26 @@ internal sealed partial class UnionSpecialization
     internal static object SourceMember(Method method)
     {
         return (method as ExtensionGetter)?.Property ?? (object)method;
+    }
+
+    internal static (Method Method, IReadOnlyList<IMistType> Arguments)? ExtensionCopy(object node)
+    {
+        return BlockMethods.UseIn(node) is { Method.DeclaringType: null } use && Specializes(use.Method) ? (use.Method, active!.blocks.Arguments(use)) : null;
+    }
+
+    internal static ClassType? HolderOf(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        return active?.dependencies?.HolderOf(method, Name(method, arguments));
+    }
+
+    internal static IReadOnlySet<ExtensionBlock> BlocksHeldBy(MemberType owner)
+    {
+        return active?.dependencies?.BlocksHeld(holder => ReferenceEquals(holder, owner)) ?? new HashSet<ExtensionBlock>();
+    }
+
+    internal static IReadOnlySet<ExtensionBlock> BlocksHeldIn(CompilationUnit unit)
+    {
+        return active?.dependencies?.BlocksHeld(holder => unit.Types.Contains(NestedUnionDependencies.Outermost(holder))) ?? new HashSet<ExtensionBlock>();
     }
 
     public static TypeSubstitution Closing(Method method, IReadOnlyList<IMistType> arguments)
@@ -134,6 +155,11 @@ internal sealed partial class UnionSpecialization
                     return carried.Of(type).Any(parameter => parameter is not PackElementType && candidate.Block.TypeParametersList.Contains(TypeParameterReach.Source(parameter)));
                 }
             }
+        }
+
+        public static MethodUse? UseIn(object node)
+        {
+            return Candidate.Use(node);
         }
 
         public sealed class Candidate

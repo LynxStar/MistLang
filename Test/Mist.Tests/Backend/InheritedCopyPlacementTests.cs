@@ -1,14 +1,18 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationFragments;
+using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 
 namespace Mist.Tests.Backend;
 
@@ -64,7 +68,7 @@ public sealed class InheritedCopyPlacementTests
     }
 
     [Theory]
-    [InlineData("two classes that enter the hierarchy")]
+    [InlineData("two classes that enter the hierarchy at different .NET classes")]
     [InlineData("a generic class that enters the hierarchy")]
     public void ACopyNoSingleClassCanHoldIsLeftInPlace(string holding)
     {
@@ -72,7 +76,9 @@ public sealed class InheritedCopyPlacementTests
         Hold(entry, "Held", copy);
         if(holding.StartsWith("two", StringComparison.Ordinal))
         {
-            Hold(Deriving("Second", native), "Held", copy);
+            var further = Declare("Further", native.Assembly);
+            further.BaseType = native;
+            Hold(Deriving("Second", further), "Held", copy);
         }
         else
         {
@@ -83,6 +89,81 @@ public sealed class InheritedCopyPlacementTests
 
         Assert.Null(UnionSpecialization.DependencyPlacement(copy));
         Assert.Empty(UnionSpecialization.InheritedInto(unit));
+    }
+
+    [Fact]
+    public void ACopyTwoClassesOfOneDotNetBaseUseIsDeclaredOnceInABaseGeneratedForBoth()
+    {
+        var (first, second) = (Deriving("First", native), Deriving("Second", native));
+        Hold(first, "Held", copy);
+        Hold(second, "Other", copy);
+        var chained = new Constructor(native.Name, native, [new Parameter("size", built.Type("Int32")) { HasNativeDefault = true }], Public)
+        {
+            DeclaringType = native,
+            NativeParameterDefaults = [4],
+        };
+        first.ConstructorsList.Add(new Constructor(first.Name, first, [], Public) { DeclaringType = first, ChainKind = ConstructorChainKind.Base, ChainedConstructor = chained });
+        var diagnostics = new DiagnosticBag();
+
+        using(UnionSpecialization.Enter(built.Model, diagnostics))
+        {
+            var shared = Assert.IsType<ClassType>(first.BaseType);
+            Assert.Same(shared, second.BaseType);
+            var name = UnionSpecialization.DependencyPlacement(copy)!.Name;
+            var (inShared, inFirst, inSecond) = (Emit(shared, diagnostics), Emit(first, diagnostics), Emit(second, diagnostics));
+
+            Assert.StartsWith($"public abstract class {shared.Name} : Probe.Native\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"    protected {shared.Name}(int size = (int)(4)) : base(size)\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"    protected {shared.Name}() : base()\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"\n    protected class {name}\n", inShared, StringComparison.Ordinal);
+            Assert.Contains($"{shared.Name}.{name} Held;", inFirst, StringComparison.Ordinal);
+            Assert.Contains($"{shared.Name}.{name} Other;", inSecond, StringComparison.Ordinal);
+            Assert.DoesNotContain($"class {name}", inFirst + inSecond, StringComparison.Ordinal);
+        }
+
+        Assert.All([first, second], type => Assert.Same(native, type.BaseType));
+        Assert.Equal([holder, first, second], unit.Types);
+    }
+
+    [Fact]
+    public void AnExtensionMethodCopiedForAProtectedDotNetTypeIsDeclaredBesideTheCopyItExtends()
+    {
+        var integer = built.Type("Int32");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), At<ExtensionBlockDeclarationNode>()) { CarrierName = "HolderExtensions" };
+        var closed = built.Interner.GetOrCreateConstructedType(holder, [Parameter(block, block.Scope, "U")]);
+        block.ResolvedReceiverType = closed;
+        block.Receiver = new LocalVariable("self", closed) { IsReceiver = true };
+        var thrice = new Method("Thrice", integer, [], Public) { DeclaringBlock = block, Body = Returning(HandBuiltModel.Literal(integer, 3L)) };
+        block.MethodsList.Add(thrice);
+        unit.Extensions.Add(block);
+        var entry = Deriving("Entry", native);
+        var plain = Declare("Plain", self);
+        call(entry, copy, part);
+        call(plain, built.Interner.GetOrCreateConstructedType(holder, [integer]), integer);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var (inEntry, inPlain) = (Emit(entry, diagnostics), Emit(plain, diagnostics));
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted);
+        var carrier = writer.ToString();
+
+        var (held, open) = (UnionSpecialization.Name(thrice, [part]), UnionSpecialization.Name(thrice, [integer]));
+        Assert.Matches($@"private protected static class HolderExtensions\s+{{\s+internal static int {held}\([\w.]*{UnionSpecialization.DependencyPlacement(copy)!.Name} self\)", inEntry);
+        Assert.Matches($@"return [\w.]*Entry\.HolderExtensions\.{held}\(", inEntry);
+        Assert.Matches($@"return [\w.]*(?<!Entry\.)HolderExtensions\.{open}\(", inPlain);
+        Assert.Contains($" {open}(this ", carrier, StringComparison.Ordinal);
+        Assert.DoesNotContain(held, carrier, StringComparison.Ordinal);
+
+        void call(ClassType user, IMistType receiver, IMistType argument)
+        {
+            var called = ExtensionSpecialization.Close(thrice, block, [argument], built.Interner);
+            built.Model.GenericCalls.Record(called, []);
+            var held = new LocalVariable("held", receiver);
+            var body = HandBuiltModel.Block(new LocalDeclarationStatement(held, null), new ReturnStatement(CloneFragments.Call(called, CloneFragments.Ref(held), 0), integer));
+            _ = CloneFragments.Method(user, "Far", integer, body);
+        }
     }
 
     private ClassType Deriving(string name, ClassType parent)

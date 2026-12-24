@@ -99,6 +99,38 @@ public sealed class GenericSelfReceiverTests : ProgramModelProbe
 
     protected override string Preamble { get; } = "";
 
+    [Theory]
+    [InlineData("new R<V, K>().Many([v], [k])", "V[1], K[1]")]
+    [InlineData("new R<K[], V>().Many([[k, k]], [v])", "K[][1], V[1]")]
+    [InlineData("R<V, K>.Apply(x => k, v)", "func<V, K>, V")]
+    [InlineData("R<K[], V>.Apply(Last, [k])", "func<K[], V>, K[1]")]
+    [InlineData("R<K[], V>.Pick([k], \"a\")", "K[1], string")]
+    public void AnArgumentOfACallOnAClosingOverTheBodysOwnParametersIsBoundToEachParameterClosedOnce(string call, string expected)
+    {
+        var model = Build($$"""
+            namespace Probe;
+
+            public class R<K, V>
+            {
+                public static int Apply(func<K, V> each, K k) { return 1; }
+
+                public static int Pick(K k, int i) { return 2; }
+
+                public static int Pick(K k, string s) { return 3; }
+
+                public static V Last(K[] k) { return default; }
+
+                public int Many(K[] k, V[] v) { return 4; }
+
+                public static int Reach(K k, V v) { return {{call}}; }
+            }
+            """, out var diagnostics);
+        var reach = Assert.IsType<ClassType>(model.TypesByFQN["Probe.R<,>"]).MethodsList.Single(method => method.Name == "Reach");
+
+        Assert.Empty(diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error));
+        Assert.Equal(expected, string.Join(", ", Assert.IsType<InvocationExpression>(Returned(reach)).Arguments.Select(argument => TypeDisplay.Mist(argument.Type))));
+    }
+
     [Fact]
     public void ACallPassingThisSelectsWhatATypedParameterSelects()
     {

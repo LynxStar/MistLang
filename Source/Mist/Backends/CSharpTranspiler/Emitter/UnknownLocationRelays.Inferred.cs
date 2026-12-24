@@ -72,7 +72,7 @@ internal static partial class UnknownLocationRelays
     {
         var enclosing = SlotRoutes.HiddenNames(SlotRoutes.Carried(relay.Block?.TypeParametersList ?? []));
         var read = relay.Opened.Where(ClosingWitnesses.IsWitnessed).ToDictionary(SlotRoutes.Hidden, parameter =>
-            StoredWitness(relay, parameter) ?? $"{ClosingWitnesses.Type(parameter)}.Zeroed", StringComparer.Ordinal);
+            StoredWitness(relay, parameter) ?? $"{ClosingWitnesses.Type(parameter)}.Hidden", StringComparer.Ordinal);
         return enclosing.Concat(MethodEmitter.HiddenParameters(relay.Method).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]))
             .Select(name => read.GetValueOrDefault(name, name));
     }

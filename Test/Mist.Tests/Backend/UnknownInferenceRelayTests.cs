@@ -57,7 +57,7 @@ public sealed class UnknownInferenceRelayTests
 
     [Theory]
     [InlineData(true, "view.__closing_V")]
-    [InlineData(false, "MistClosing<T>.Zeroed")]
+    [InlineData(false, "MistClosing<T>.Hidden")]
     public void AWitnessOfAClosingAViewHidesIsReadBehindTheView(bool stored, string witness)
     {
         via.ParametersList.Add(new Parameter("view", new ConstructedType(box, [element])));
@@ -80,7 +80,7 @@ public sealed class UnknownInferenceRelayTests
         using var witnesses = ClosingWitnesses.Enter([element, box.TypeParametersList[0]]);
         using var relays = UnknownLocationRelays.Enter([call]);
 
-        Assert.EndsWith("=> Via<T>(MistClosing<T>.Zeroed, view);", Emit(), StringComparison.Ordinal);
+        Assert.EndsWith("=> Via<T>(MistClosing<T>.Hidden, view);", Emit(), StringComparison.Ordinal);
     }
 
     [Fact]

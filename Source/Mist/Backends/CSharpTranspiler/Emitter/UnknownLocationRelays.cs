@@ -66,7 +66,7 @@ internal static partial class UnknownLocationRelays
 
         if(relays.Exists(relay => relay.Opened.Any(parameter => ClosingWitnesses.IsWitnessed(parameter) && StoredWitness(relay, parameter) is null)))
         {
-            ClosingWitnesses.DescribeZeroed();
+            ClosingWitnesses.DescribeHidden();
         }
 
         current = relays;

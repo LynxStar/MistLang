@@ -46,6 +46,7 @@ internal sealed class SlotReach : IDisposable
     private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
     private bool keys;
+    private bool absorbs;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
@@ -75,8 +76,14 @@ internal sealed class SlotReach : IDisposable
     private static string Unsourced(TypeParameter slot)
     {
         var hidden = SlotRoutes.Hidden(slot);
-        return ReceiverSpelling.CarriedType is StructType or ConstructedType { Definition: StructType } && SlotRoutes.Carried(ReceiverSpelling.CarriedType).Contains(TypeParameterReach.Written(slot))
-            ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
+        return ReadsThroughReceiver(TypeParameterReach.Written(slot)) ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
+    }
+
+    private static bool ReadsThroughReceiver(TypeParameter slot)
+    {
+        var carried = ReceiverSpelling.CarriedType is ConstructedType closing ? closing.Definition : ReceiverSpelling.CarriedType;
+        return carried is StructType owner
+            && (SlotRoutes.Carried(owner).Contains(slot) || DefaultSynthesis.FlattenedAncestors(owner).Exists(link => SlotRoutes.Carried(link.Ancestor).Contains(slot)));
     }
 
     public static string Read(TypeParameter slot, string fallback)
@@ -92,7 +99,7 @@ internal sealed class SlotReach : IDisposable
 
             if(source is not null)
             {
-                return source;
+                return reach.absorbs && ReadsThroughReceiver(slot) ? $"{ReceiverSpelling.This}.{source}" : source;
             }
 
             EmissionDiagnostics.Refuse(
@@ -412,7 +419,7 @@ internal sealed class SlotReach : IDisposable
             sources[slot.Slot] = slot.Name;
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it");
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it") { absorbs = true };
     }
 
     public static IDisposable? OfInheritedStatics(IReadOnlyList<InheritedSlot> inherited)

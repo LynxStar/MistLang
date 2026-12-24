@@ -141,6 +141,27 @@ public sealed class InheritedSlotDecisionTests
     }
 
     [Fact]
+    [Theory]
+    [InlineData(false, "__M", "@this.Value.__M")]
+    [InlineData(true, "__Mǀ0", "@this.Value.__Mǀ0")]
+    public void AnAbsorbedMemberHoldingItsStructInACellReadsTheBaseSlotThroughTheCell(bool renamed, string bare, string carried)
+    {
+        var baseType = Struct("Base<>", "M");
+        var outer = Struct("Outer<>", renamed ? "M" : "N");
+        outer.BaseType = slots.Closed(baseType, renamed ? slots.Literal(5) : outer.TypeParametersList[0]);
+        var baseM = baseType.TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([baseM, outer.TypeParametersList[0]]);
+        using var inherited = SlotReach.OfInherited(InheritedSlots.Of(outer, new DiagnosticBag()));
+
+        Assert.Equal(bare, SlotReach.Read(baseM));
+
+        using(ReceiverSpelling.Enter(RespelledGroups.OpenOwner(outer), qualifiesEveryMember: true, hasCell: true))
+        {
+            Assert.Equal(carried, SlotReach.Read(baseM));
+            Assert.Equal($"@this.Value.__{outer.TypeParametersList[0].Name}", SlotReach.Read(outer.TypeParametersList[0]));
+        }
+    }
+
     public void AStructAnswersAnAncestorsWitnessWithTheClosingItAbsorbsItAt()
     {
         var baseType = Struct("Base<>");

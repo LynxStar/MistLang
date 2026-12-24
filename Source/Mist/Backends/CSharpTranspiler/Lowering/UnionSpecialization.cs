@@ -111,21 +111,10 @@ internal sealed partial class UnionSpecialization
         var enclosing = active;
         try
         {
-            var respelled = new HashSet<MemberType>();
-            Withheld reported;
-            UnionSpecialization plan;
-            do
-            {
-                active = enclosing;
-                (plan, reported) = Plan(model, diagnostics, respelled);
-                active = plan;
-                plan.FindApart(model);
-                plan.dependencies = plan.Place(model);
-            }
-            while(!plan.unbounded && plan.AddRespelled(model, respelled));
-
+            var (plan, reported) = Converted(model, diagnostics, enclosing);
+            active = plan;
             reported.Commit();
-            plan.dependencies.ReportConfinedStructs(diagnostics);
+            plan.dependencies!.ReportConfinedStructs(diagnostics);
         }
         catch
         {

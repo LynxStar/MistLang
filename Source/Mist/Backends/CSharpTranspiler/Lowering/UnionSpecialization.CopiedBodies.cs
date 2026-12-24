@@ -24,7 +24,7 @@ internal sealed partial class UnionSpecialization
     /// base generic. The parameter is <c>object</c> as a C# type argument, so what the copy creates or names over it, or runs
     /// closed with it, has another type at run time than the generic gives it.
     /// </summary>
-    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic)
+    private sealed partial class CopiedBodies(ProgramModelClass model, UnionSpecialization plan, UnionSpecialization generic, bool readsAbstracts = false)
     {
         private readonly Dictionary<MemberType, List<ConstructedType>> copied = plan.types.Where(entry => !generic.types.ContainsKey(entry.Key)).ToDictionary();
 
@@ -116,7 +116,7 @@ internal sealed partial class UnionSpecialization
 
         private bool Rebinds(object node, Func<Expression, bool> isDynamic)
         {
-            return BodyWalker.ChildrenOf(node).OfType<Expression>().Any(value => isBound(value) && !IsMoved(node, value, isBound)) || node switch
+            return BodyWalker.ChildrenOf(node).OfType<Expression>().Any(value => isBound(value) && !IsMoved(node, value, isBound) && !(readsAbstracts && CallsOnlyOne(node, value))) || node switch
             {
                 InvocationExpression call => call.Arguments.Any(isBound) && IsRebound(call.Method, call.Arguments, call.ParameterTypes, isBound),
                 NewExpression creation => creation.Arguments.Any(isBound) && IsRebound(creation.Constructor, creation.Arguments, creation.ParameterTypes, isBound),
@@ -128,6 +128,19 @@ internal sealed partial class UnionSpecialization
             {
                 return value is not (ThisExpression or TypeReferenceExpression or MethodReferenceExpression) && isDynamic(value);
             }
+        }
+
+        private bool CallsOnlyOne(object node, Expression value)
+        {
+            return node switch
+            {
+                MemberAccessExpression callee => callee is { IsConditional: false, Member: null or MethodGroupResult },
+                InvocationExpression { Receiver: MemberAccessExpression callee, Method: { } method } => ReferenceEquals(value, callee)
+                    && method is { DeclaringType: ClassType, DeclaringBlock: null, ClrReceiver: null, ReceiverBlock: null, TypeParametersList.Count: 0, Modifiers: { IsStatic: false, IsRef: false } }
+                    && !method.ParametersList.Exists(parameter => parameter.Modifier.IsRef || parameter.IsFlattened)
+                    && Rivals(method).DistinctBy(rival => rival.SourceDeclaration ?? rival).Count() == 1,
+                _ => false,
+            };
         }
 
         private static bool IsMoved(object node, Expression value, Func<Expression, bool> isBound)
@@ -229,8 +242,26 @@ internal sealed partial class UnionSpecialization
 
         private bool Exposes(object node)
         {
-            return node is Expression read && Member(read) is var (owner, result) && IsCopied(owner)
-                && (HoldsContainer(result) || IsStructural(result) || (Called(read) is var (callee, arguments) && TakesOther(callee, arguments)));
+            if(node is not Expression read || Member(read) is not var (owner, result) || !IsCopied(owner))
+            {
+                return false;
+            }
+
+            var isTried = readsAbstracts && owner is AbstractType;
+            return !(isTried && IsReadThroughKnown(read))
+                && ((!isTried && HoldsContainer(result)) || IsStructural(result) || (Called(read) is var (callee, arguments) && TakesOther(callee, arguments)));
+        }
+
+        private static bool IsReadThroughKnown(Expression read)
+        {
+            var receiver = read switch
+            {
+                InvocationExpression call => Operands.ReceiverOf(call),
+                MemberAccessExpression access => access.Receiver,
+                IndexExpression index => index.Receiver,
+                _ => null,
+            };
+            return receiver is not null && !TypeParameterOccurrences.BearsUnknown(TypeNameEmitter.Closed(receiver.Type));
         }
 
         private bool TakesOther(Method callee, IReadOnlyList<Expression> arguments)
@@ -343,7 +374,7 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static bool NamesAbstractView(object node)
+        private bool NamesAbstractView(object node)
         {
             return node switch
             {
@@ -353,13 +384,13 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static bool IsAbstractView(IMistType type)
+        private bool IsAbstractView(IMistType type)
         {
             return Present(TypeNameEmitter.Closed(type)) switch
             {
                 ITupleType tuple => tuple.ElementTypes.Any(IsAbstractView),
                 IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(IsAbstractView),
-                ConstructedType { Definition: AbstractType } constructed => TypeParameterOccurrences.BearsUnknown(constructed),
+                ConstructedType { Definition: AbstractType definition } constructed => TypeParameterOccurrences.BearsUnknown(constructed) && !(readsAbstracts && IsCopied(definition)),
                 _ => false,
             };
         }

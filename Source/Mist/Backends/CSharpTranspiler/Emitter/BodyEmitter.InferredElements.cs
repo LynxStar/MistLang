@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -19,6 +20,19 @@ internal static partial class BodyEmitter
     {
         var scope = new SpelledScope(inferredElements, untargeted);
         inferredElements = [.. Operands.Selected(element)];
+        return scope;
+    }
+
+    private static SpelledScope? SpellingResults(LambdaExpression lambda)
+    {
+        if(!IsInferredElement(lambda) || !AnonymousReach.Mentions(lambda.Type))
+        {
+            return null;
+        }
+
+        var results = lambda.Body is { } body ? LambdaBinder.Returns(body).Select(returned => returned.Value).OfType<Expression>() : [lambda.Result!];
+        var scope = new SpelledScope(inferredElements, untargeted);
+        inferredElements = [.. results.SelectMany(Operands.Selected)];
         return scope;
     }
 

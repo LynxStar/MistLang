@@ -5,6 +5,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -144,6 +145,36 @@ public sealed class AnonymousArrayEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal(expected, emitted);
+    }
+
+    [Theory]
+    [InlineData("expression", "new[] { (item, new[] { (int x) => (item, ((long)(count))) }[0]) }")]
+    [InlineData("block", "new[] { (item, new[] { (int x) => { return (item, ((long)(count))); } }[0]) }")]
+    [InlineData("nested", "new[] { (item, new[] { (int x) => (int x) => (item, ((long)(count))) }[0]) }")]
+    [InlineData("switch", "new[] { (item, choice switch { var _ => new[] { (int x) => (item, ((long)(count))) }[0], var _ => new[] { (int x) => (item, ((long)(count))) }[0] }) }")]
+    [InlineData("contextual", "(item, (int x) => (item, count))")]
+    public void ALambdaWritesItsResultAtItsSlotsWhereCSharpInfersItsType(string shape, string expected)
+    {
+        var (integer, wide) = (built.Type("Int32"), built.Type("Int64"));
+        var (item, count) = (Local("item", new AnonymousType(["Value"], [integer])), Local("count", integer));
+        var result = new TupleType([item.Type, wide]);
+        var x = new LocalVariable("x", integer);
+        var pair = new TupleLiteralExpression(HandBuiltModel.Node(), [item, count], [null, null], result) { ContextualSlots = [item.Type, wide] };
+        var lambda = Lambda(x, pair);
+        Expression part = shape switch
+        {
+            "block" => new LambdaExpression(HandBuiltModel.Node(), [x], null, HandBuiltModel.Block(new ReturnStatement(pair, result)), false, lambda.Type),
+            "nested" => Lambda(x, lambda),
+            "switch" => Switch(lambda, lambda),
+            _ => lambda,
+        };
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [item, part], [null, null], new TupleType([item.Type, part.Type])) { ContextualSlots = [item.Type, part.Type] };
+
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(shape == "contextual" ? tuple : Array(tuple), diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, Regex.Replace(emitted, @"\s+", " "));
     }
 
     private SwitchExpression Switch(params Expression[] results)

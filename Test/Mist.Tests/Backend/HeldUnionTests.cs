@@ -504,6 +504,28 @@ public sealed class HeldUnionTests
         Assert.Equal(views ? "MistUnion.Held((object)(view.V))" : "view.V", writer.ToString());
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false, "view.V ?? 5")]
+    [InlineData(true, false, "(MistUnion.Held((object)(view.V)) is var __e1 && __e1 is Standard.Void ? null : __e1) ?? 5")]
+    [InlineData(false, true, "if (view.V is { } __e2)")]
+    [InlineData(true, true, "if ((MistUnion.Held((object)(view.V)) is var __e3 && __e3 is Standard.Void ? null : __e3) is { } __e2)")]
+    public void AnOptionalReadThroughAView_IsAbsentWhereItsUnionHoldsVoid(bool views, bool lowered, string expected)
+    {
+        var read = ReadThroughView(new UnionType([UnknownType.Instance, model.Type("Void")]));
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), read, HandBuiltModel.Literal(model.Type("Int32"), 5), UnknownType.Instance);
+        using var held = HeldUnions.Enter([open], views: views);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        if(lowered)
+        {
+            _ = ConditionalLowering.Emit(coalesce, valued: true, writer, new DiagnosticBag(), location: false, readOnly: false, out _, out _);
+        }
+
+        Assert.Contains(expected, lowered ? writer.ToString() : Emit(coalesce), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AValueReadThroughAView_IsTestedAsTheObjectItsUnionHolds()

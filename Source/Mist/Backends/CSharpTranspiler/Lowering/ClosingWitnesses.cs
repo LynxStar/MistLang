@@ -112,7 +112,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
-        var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
+        var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType).ToList();
         var lent = EnclosingWitnesses.Lent(sensitivity, closings, answers, stackAllocated);
         var valued = Decide(sensitivity, closings, answers, lent: lent);
@@ -121,8 +121,9 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var built = Factored(closings, answers, valued, confined);
 
         var constructedByClr = ClrConstruction.ByTypeValue(nodes).ToList();
-        var sized = Sized(sensitivity, closings, answers, stackAllocated, constructedByClr);
-        var placed = Sized(sensitivity, closings, answers, stackAllocated, constructedByClr, fills => AbsentClosings.Split(model, fills));
+        var zeroed = stackAllocated.Concat(LengthClosings.Enumerated(nodes)).ToList();
+        var sized = Sized(sensitivity, closings, answers, zeroed, constructedByClr);
+        var placed = Sized(sensitivity, closings, answers, zeroed, constructedByClr, fills => AbsentClosings.Split(model, fills));
         var passed = UnionSpecialization.Fills().Where(fill => sensitivity.IsSensitive(fill.Parameter)).SelectMany(fill => SlotSensitivity.NestedInRouted(fill.Argument)).ToList();
 
         if(sized.Count == 0 && placed.Count == 0)
@@ -246,7 +247,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         SlotSensitivity sensitivity,
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
-        IEnumerable<IMistType> stackAllocated,
+        IReadOnlyCollection<IMistType> zeroed,
         IEnumerable<ClrConstructed> constructedByClr,
         Func<LengthClosings, HashSet<TypeParameter>>? absent = null)
     {
@@ -272,7 +273,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
         if(found.Count > 0)
         {
-            found.ExceptWith(lengths.Unheld(stackAllocated, constructedByClr));
+            found.ExceptWith(lengths.Unheld(zeroed, constructedByClr));
         }
 
         var changed = found.Count > 0;

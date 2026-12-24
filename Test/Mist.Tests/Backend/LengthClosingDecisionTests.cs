@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -123,6 +124,38 @@ public sealed class LengthClosingDecisionTests
         Assert.Empty(Sized(fills));
     }
 
+    [Theory]
+    [InlineData("List<>", "Standard", true)]
+    [InlineData("Queue<>", "System.Collections.Generic", false)]
+    public void AStructInAListKeepsItsSplitAndOneInAnotherClrGenericDoesNot(string name, string space, bool splits)
+    {
+        var (fills, tally, _) = Listed(name, space);
+
+        Assert.Equal(splits ? [tally] : [], Sized(fills));
+    }
+
+    [Fact]
+    public void AStructInAListLosesItsSplitWhereTheProgramNamesTheListsEnumerator()
+    {
+        var (fills, _, list) = Listed("List<>", "Standard");
+        var enumerator = new StructType("Enumerator", "Standard", new Scope(null), list, null);
+        var closing = new ConstructedType(enumerator, [], enclosing: new ConstructedType(list, fills[^1].Arguments));
+        var named = LengthClosings.Enumerated([new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("e", closing))]).ToList();
+
+        Assert.Equal(fills[^1].Arguments, named);
+        Assert.Empty(Sized(fills, stackAllocated: named));
+    }
+
+    [Fact]
+    public void AStructADelegateIsClosedOnKeepsItsSplit()
+    {
+        var (fills, tally, predicate) = Listed("Predicate<>", "System");
+        predicate.BaseType = new ClassType("MulticastDelegate", "System", new Scope(null), null, null);
+        predicate.MethodsList.Add(new Method("Invoke", slots.Int, [], new MemberModifiers()) { DeclaringType = predicate });
+
+        Assert.Equal([tally], Sized(fills));
+    }
+
     [Fact]
     public void AClosingClrCodeConstructsSplitsNoStaticWhenItMentionsALength()
     {
@@ -190,6 +223,15 @@ public sealed class LengthClosingDecisionTests
         var types = fills.Select(fill => fill.Definition).OfType<MemberType>().Append(box).Distinct();
         return ClosingWitnesses.Sized(SlotSensitivity.Discover([], types, fills, answers), fills, answers ?? [], stackAllocated ?? [],
             (constructedByClr ?? []).Select(type => new ClrConstructed(type, maySkip)));
+    }
+
+    private (List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> Fills, TypeParameter Counted, ClassType Generic) Listed(string name, string space)
+    {
+        var tally = HandBuiltModel.Struct("Tally<>");
+        var y = Counted(tally, "Y");
+        var generic = new ClassType(name, space, new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        _ = Parameter(generic, "E");
+        return ([(tally, [Of(3)]), (tally, [Of(5)]), (generic, [slots.Closed(tally, Of(5))])], y, generic);
     }
 
     private ConstructedType Of(long length)

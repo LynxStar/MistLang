@@ -5,7 +5,9 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
@@ -83,6 +85,70 @@ public sealed class QueriedValuesTests
             + $"source.Select((int x) => new Probe.Split<int[]>(__e1ǀqueried({name}))) }})", emitted);
     }
 
+    [Fact]
+    public void AQueryWhoseLambdaParameterIsNamedLikeTheNamespace_StillNamesTheFactory()
+    {
+        Assert.Equal("((System.Func<Probe.Split<C>>)([MistPlaced] () => new Probe.Split<C>(__closing_C)) switch { var __e1ǀqueried => "
+            + "source.Select((int Probe) => new Probe.Maker<Probe.Split<C>>(__e1ǀqueried)) })", Emit(Query("System.Linq.IQueryable", Create(Close(caller)), "Probe")));
+    }
+
+    [Fact]
+    public void AQueryAfterAStatementLambda_NamesItsOwnFactoryAndLeavesTheStatementsTheirs()
+    {
+        var statements = HandBuiltModel.Block(new ReturnStatement(Create(Close(caller)), Close(caller)));
+        var enumerated = Select(Source("System.Collections.Generic.IEnumerable"), Lambda("y", null, statements, Close(caller)), Sequence("System.Linq.IQueryable"));
+
+        var emitted = Emit(Select(enumerated, Lambda("x", Create(Close(caller)), null, Close(caller))));
+
+        Assert.StartsWith("((System.Func<Probe.Split<C>>)([MistPlaced] () => new Probe.Split<C>(__closing_C)) switch { var __e1ǀqueried => source.Select((int y) =>", emitted, StringComparison.Ordinal);
+        Assert.Contains("return new Probe.Maker<Probe.Split<C>>([MistPlaced] () => new Probe.Split<C>(__closing_C));", emitted, StringComparison.Ordinal);
+        Assert.EndsWith(".Select((int x) => new Probe.Maker<Probe.Split<C>>(__e1ǀqueried)) })", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueryNothingReads_IsAssignedToTheDiscard()
+    {
+        var query = Query("System.Linq.IQueryable", Create(Close(caller)));
+
+        var emitted = Emit(writer => BodyEmitter.EmitStatement(new ExpressionStatement(query), writer, new DiagnosticBag()));
+
+        Assert.StartsWith("_ = ((System.Func<Probe.Split<C>>)", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AQueryAVoidLambdaRuns_IsAssignedToTheDiscard()
+    {
+        var action = new FunctionType([], new StructType("Void", "Standard", new Scope(null), null, null));
+        var run = new LambdaExpression(HandBuiltModel.Node(), [], Query("System.Linq.IQueryable", Create(Close(caller))), null, isStatic: false, action);
+
+        Assert.Contains("_ = ((System.Func<Probe.Split<C>>)", Emit(run), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATypeTestThatComparesWitnessesInAQuery_IsMadeByADelegateTheLambdaPassesTheValueTo()
+    {
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), Construct(split, caller), binding: null);
+
+        Assert.Equal("((System.Func<object, bool>)((object __c0ǀqueried) => (__c0ǀqueried is Probe.Split<C> __e1 && __e1.__closing_S.Same(__closing_C.Values))) "
+            + "switch { var __e2ǀqueried => source.Select((int x) => __e2ǀqueried(held)) })", Emit(Query("System.Linq.IQueryable", Test(pattern))));
+    }
+
+    [Fact]
+    public void AFactoryPassedByTheValueATypeTestReads_IsNamedOutsideTheQueryToo()
+    {
+        var emitted = Emit(Query("System.Linq.IQueryable", Test(new TypeTestPattern(HandBuiltModel.Node(), Construct(split, caller), binding: null), Create(Close(caller)))));
+
+        Assert.StartsWith("((System.Func<Probe.Split<C>>)([MistPlaced] () => new Probe.Split<C>(__closing_C)) switch { var __e1ǀqueried => ", emitted, StringComparison.Ordinal);
+        Assert.EndsWith("source.Select((int x) => __e3ǀqueried(new Probe.Maker<Probe.Split<C>>(__e1ǀqueried))) }) })", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATypeTestCSharpAnswersAloneInAQuery_StaysWhereItIsWritten()
+    {
+        Assert.Equal("source.Select((int x) => held is string)",
+            Emit(Query("System.Linq.IQueryable", Test(new TypeTestPattern(HandBuiltModel.Node(), shapes.String, binding: null)))));
+    }
+
     private ConstructedType Close(IMistType argument)
     {
         return model.TypeInterner.GetOrCreateConstructedType(built.DeclaringType!, [Construct(split, argument)]);
@@ -93,18 +159,40 @@ public sealed class QueriedValuesTests
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], []);
     }
 
-    private InvocationExpression Query(string source, Expression result)
+    private static IsPatternExpression Test(TypeTestPattern pattern, Expression? tested = null)
     {
-        var dot = source.LastIndexOf('.');
-        var sequence = new AbstractType(source[(dot + 1)..], source[..dot], new Scope(null), null, null);
-        var function = new FunctionType([shapes.Integer], result.Type);
-        var select = new Method("Select", sequence, [new Parameter("selector", function)], default)
+        var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", UnknownType.Instance));
+        return new IsPatternExpression(HandBuiltModel.Node(), tested ?? held, pattern, new StructType("Boolean", "Standard", new Scope(null), null, null));
+    }
+
+    private InvocationExpression Query(string source, Expression result, string parameter = "x")
+    {
+        return Select(Source(source), Lambda(parameter, result, null, result.Type));
+    }
+
+    private LambdaExpression Lambda(string parameter, Expression? result, Block? body, IMistType returned)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable(parameter, shapes.Integer)], result, body, isStatic: false, new FunctionType([shapes.Integer], returned));
+    }
+
+    private static LocalReferenceExpression Source(string type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", Sequence(type)));
+    }
+
+    private static AbstractType Sequence(string type)
+    {
+        var dot = type.LastIndexOf('.');
+        return new AbstractType(type[(dot + 1)..], type[..dot], new Scope(null), null, null);
+    }
+
+    private static InvocationExpression Select(Expression receiver, LambdaExpression lambda, IMistType? result = null)
+    {
+        var select = new Method("Select", result ?? receiver.Type, [new Parameter("selector", lambda.Type)], default)
         {
-            DeclaringBlock = new ExtensionBlock("source", "System.Linq", new Scope(null), null) { ResolvedReceiverType = sequence },
+            DeclaringBlock = new ExtensionBlock("source", "System.Linq", new Scope(null), null) { ResolvedReceiverType = receiver.Type },
         };
-        var lambda = new LambdaExpression(HandBuiltModel.Node(), [new LocalVariable("x", shapes.Integer)], result, null, isStatic: false, function);
-        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("source", sequence));
-        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Select", sequence), [lambda], sequence, select, [function]);
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Select", select.ReturnType), [lambda], select.ReturnType, select, [lambda.Type]);
     }
 
     private static UnionType Optional(IMistType type)
@@ -114,6 +202,11 @@ public sealed class QueriedValuesTests
 
     private string Emit(Expression expression)
     {
+        return Emit(writer => BodyEmitter.EmitExpression(expression, writer, new DiagnosticBag()));
+    }
+
+    private string Emit(Action<CSharpWriter> emit)
+    {
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
         unit.Types.AddRange(shapes.Types.OfType<DeclaredType>());
         model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
@@ -122,7 +215,7 @@ public sealed class QueriedValuesTests
         using var zeroed = ZeroedFactories.Enter(model);
         var writer = new CSharpWriter();
         BodyEmitter.ResetTemporaries();
-        BodyEmitter.EmitExpression(expression, writer, new DiagnosticBag());
+        emit(writer);
         return writer.ToString();
     }
 }

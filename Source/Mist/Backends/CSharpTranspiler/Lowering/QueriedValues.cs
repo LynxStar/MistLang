@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
@@ -6,7 +5,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -16,10 +14,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>Queryable</c> and turns each lambda into an expression tree, which admits no attribute, statement body, collection
 /// expression, pattern or switch, and witnesses and factories are written with all of them. Each is therefore named by a
 /// switch around the whole query, where it is ordinary code, and the lambda reads the name. A captured value may be the
-/// lambda's own, so what reads one is named as a delegate and the lambda calls it with the value. What still mentions a
-/// parameter of the query's lambdas stays where it is written.
+/// lambda's own, so what reads one is named as a delegate and the lambda calls it with the value, and so is a type test
+/// that compares more than the C# type. A lambda C# writes with statements is never a tree, and what it passes may read
+/// its locals, so its values stay where they are written.
 /// </summary>
-internal sealed partial class QueriedValues : IDisposable
+internal sealed class QueriedValues : IDisposable
 {
     private const string Queryable = "System.Linq.IQueryable";
 
@@ -28,22 +27,49 @@ internal sealed partial class QueriedValues : IDisposable
 
     private readonly List<(string Value, string Name)> named = [];
 
-    private readonly HashSet<string> own;
+    private readonly QueriedValues? enclosing = current;
 
-    private List<(SlotCapture Capture, string Type, string Value)>? captured;
+    private List<(object Source, string Type, string Value)>? captured;
 
-    private QueriedValues(Expression query)
+    private QueriedValues()
     {
-        own = [.. BodyWalker.DescendantsAndSelf(query).OfType<LambdaExpression>().SelectMany(lambda => lambda.Parameters).Select(LocalNames.Identifier)];
-        current = this;
+    }
+
+    public static bool Names => current is { captured: null };
+
+    public static bool Wraps(Expression expression)
+    {
+        return current is null && ClosingWitnesses.HoldsLengths && IsQuery(expression);
     }
 
     public static QueriedValues? Enter(Expression expression)
     {
-        return current is null && ClosingWitnesses.HoldsLengths && IsQuery(expression) ? new QueriedValues(expression) : null;
+        return Wraps(expression) ? current = new QueriedValues() : null;
+    }
+
+    public static IDisposable? EnterStatements()
+    {
+        if(current is not { captured: null })
+        {
+            return null;
+        }
+
+        var statements = new QueriedValues();
+        current = null;
+        return statements;
     }
 
     public static string? Named(Func<string> type, Func<string?> write)
+    {
+        return Named(type, write, value => value.AsSpan().ContainsAny('[', '{'));
+    }
+
+    public static string Tested(Func<string> type, Func<string> write)
+    {
+        return Named(type, write, test => test.Contains(" && ", StringComparison.Ordinal))!;
+    }
+
+    private static string? Named(Func<string> type, Func<string?> write, Func<string, bool> refused)
     {
         if(current is not { captured: null } query)
         {
@@ -53,7 +79,7 @@ internal sealed partial class QueriedValues : IDisposable
         query.captured = [];
         try
         {
-            return write() is { } value ? query.Read(value, type) : null;
+            return write() is { } value ? query.Read(value, type, refused(value)) : null;
         }
         finally
         {
@@ -61,18 +87,18 @@ internal sealed partial class QueriedValues : IDisposable
         }
     }
 
-    public static string Captured(SlotCapture capture, string type, string value)
+    public static string Captured(object source, string type, string value)
     {
         if(current?.captured is not { } captured)
         {
             return value;
         }
 
-        var index = captured.FindIndex(each => ReferenceEquals(each.Capture, capture) && each.Value == value);
+        var index = captured.FindIndex(each => ReferenceEquals(each.Source, source) && each.Value == value);
         if(index < 0)
         {
             index = captured.Count;
-            captured.Add((capture, type, value));
+            captured.Add((source, type, value));
         }
 
         return Parameter(index);
@@ -86,12 +112,12 @@ internal sealed partial class QueriedValues : IDisposable
 
     public void Dispose()
     {
-        current = null;
+        current = enclosing;
     }
 
-    private string Read(string value, Func<string> type)
+    private string Read(string value, Func<string> type, bool names)
     {
-        if(!value.AsSpan().ContainsAny('[', '{') || Identifiers().Matches(value).Any(word => own.Contains(word.Value)))
+        if(!names)
         {
             return captured!.Index().Aggregate(value, (text, each) => text.Replace(Parameter(each.Index), each.Item.Value, StringComparison.Ordinal));
         }
@@ -111,9 +137,6 @@ internal sealed partial class QueriedValues : IDisposable
         return $"__c{index}ǀqueried";
     }
 
-    [GeneratedRegex(@"@?\w+")]
-    private static partial Regex Identifiers();
-
     private string Name(string value)
     {
         var index = named.FindIndex(each => each.Value == value);
@@ -130,8 +153,7 @@ internal sealed partial class QueriedValues : IDisposable
     {
         return expression is InvocationExpression { Receiver: MemberAccessExpression { Receiver: var source }, Method.DeclaringBlock.DeclarationNode: null } call
             && !OptionalUnion.IsVoid(call.Type) && call.Arguments.Any(argument => argument is LambdaExpression)
-            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => IsQueryable(node.Type))
-            && !BodyWalker.DescendantsAndSelf(call).Any(node => node is LambdaExpression { Body: not null });
+            && BodyWalker.DescendantsAndSelf(source).OfType<Expression>().Any(node => IsQueryable(node.Type));
     }
 
     private static bool IsQueryable(IMistType type)

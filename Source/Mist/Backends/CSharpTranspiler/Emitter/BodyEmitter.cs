@@ -1035,7 +1035,9 @@ internal static partial class BodyEmitter
         {
             using(query)
             {
-                writer.Append(query.Around(Render(expression, diagnostics)));
+                var written = new CSharpWriter();
+                EmitUnmarked(expression, written, diagnostics);
+                writer.Append(query.Around(written.ToString()));
             }
 
             return;
@@ -1420,6 +1422,10 @@ internal static partial class BodyEmitter
             case UnaryExpression unary:
                 writer.Append(Prefixed(
                     unary.OperatorKind, RenderOperand([unary.Operand], 0, unary.Operator, unary.ParameterTypes, PrefixPrecedence, diagnostics)));
+                break;
+
+            case IsPatternExpression or AsExpression when QueriedTest(expression, diagnostics) is { } queried:
+                writer.Append(queried);
                 break;
 
             case IsPatternExpression isPattern:

@@ -1031,6 +1031,16 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(QueriedValues.Enter(expression) is { } query)
+        {
+            using(query)
+            {
+                writer.Append(query.Around(Render(expression, diagnostics)));
+            }
+
+            return;
+        }
+
         if(EmitAfterEmptySpreads(expression, writer, diagnostics))
         {
             return;

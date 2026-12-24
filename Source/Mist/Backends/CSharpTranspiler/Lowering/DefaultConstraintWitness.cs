@@ -87,9 +87,10 @@ internal static class DefaultConstraintWitness
 
     private static string? Supplied(IMistType argument, bool typed)
     {
-        var factory = SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value
-            ? HeldFactories.Apart(argument, DelegateType(TypeNameEmitter.Closed(argument)), $"() => {value}") : null);
-        return typed && factory is not null ? $"({DelegateType(TypeNameEmitter.Closed(argument))})({factory})" : factory;
+        var product = DelegateType(TypeNameEmitter.Closed(argument));
+        var factory = QueriedValues.Named(argument, product, () => SlotReach.Held(argument, FieldReceiver.Emitting, () => DefaultSynthesis.Expression(argument) is { } value
+            ? HeldFactories.Apart(argument, product, $"() => {value}") : null));
+        return typed && factory is not null ? $"({product})({factory})" : factory;
     }
 
     private static IEnumerable<TypeParameter> Constrained(IReadOnlyList<TypeParameter> typeParameters)

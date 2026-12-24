@@ -417,7 +417,8 @@ internal static partial class ConstructorWitnesses
         {
             var (product, signature, forwarded) = Bind(witness, substitution);
             var spelled = Spelled(witness, signature, type => substitution.Apply(type, interner: null));
-            var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature) ?? HeldFactory(product, signature, visiting, depth, witnessReceiver), depth)
+            var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature)
+                    ?? QueriedValues.Named(product, DelegateType(product, signature), () => HeldFactory(product, signature, visiting, depth, witnessReceiver))!, depth)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {
@@ -544,7 +545,7 @@ internal static partial class ConstructorWitnesses
         if(product is TypeParameter built && ClosingWitnesses.ClrBuilds(built))
         {
             var spelled = TypeNameEmitter.Emit(product);
-            return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), [{string.Join(", ", ArgumentNames(signature, depth))}])!";
+            return $"({LambdaParameters(signature, depth)}) => ({spelled}){TypeNames.Of("System.Activator")}.CreateInstance(typeof({spelled}), new object[] {{ {string.Join(", ", ArgumentNames(signature, depth))} }})!";
         }
 
         if(product is TypeParameter factored && ClosingWitnesses.IsFactored(factored))

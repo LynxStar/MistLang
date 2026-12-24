@@ -87,7 +87,7 @@ internal static partial class HeldFactories
     public static string Of(FactorySupply supply)
     {
         Used = true;
-        return SlotReach.Held(supply.Named, FieldReceiver.Emitting, () => Marked(supply))!;
+        return QueriedValues.Named(supply.Named, delegateType: null, () => SlotReach.Held(supply.Named, FieldReceiver.Emitting, () => Marked(supply)))!;
     }
 
     private static string Marked(FactorySupply supply)

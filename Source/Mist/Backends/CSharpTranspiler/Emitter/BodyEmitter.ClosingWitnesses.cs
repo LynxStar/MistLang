@@ -31,6 +31,11 @@ internal static partial class BodyEmitter
     internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null,
         TypeParameter? slot = null, IMistType? nominal = null)
     {
+        return QueriedValues.Named(argument, delegateType: null, () => WrittenWitness(argument, diagnostics, read, slot, nominal))!;
+    }
+
+    private static string WrittenWitness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read, TypeParameter? slot, IMistType? nominal)
+    {
         using var leaving = SlotReach.OfPassed(argument);
         var closed = Unaliased(TypeNameEmitter.Closed(argument));
 

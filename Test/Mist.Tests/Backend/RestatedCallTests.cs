@@ -72,6 +72,81 @@ public sealed class RestatedCallTests
         Assert.Contains("return ((Parent)this).Add(((long)(1)));", Emit(type));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallInARestatedDefaultNamesTheMemberThatAnswersARenamedSlot(bool structure)
+    {
+        var contract = Contract("IA");
+        _ = Label(contract, contract.MethodsList[0], onThis: true, HandBuiltModel.Literal(integer, 1L));
+        ConcreteType type = structure ? fragment.Struct("S") : fragment.Class("S");
+        type.BaseAbstractTypes.Add(contract);
+        _ = Add(type, wide);
+
+        using var names = OverloadNames.Enter([], rechosen: [contract.MethodsList[0]]);
+        var lines = Emit(type);
+
+        Assert.Contains("return Add(1);", lines);
+        Assert.Contains("return this.Add(1);", lines);
+        Assert.Contains($"int IA.{OverloadNames.Of(contract.MethodsList[0])}(long value) => this.Add(value);", lines);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallInARestatedDefaultNamesTheBaseClasssMemberThatAnswersARenamedSlot(bool onThis)
+    {
+        var parent = fragment.Class("Parent");
+        _ = Add(parent, wide);
+        var contract = fragment.Abstract("IA");
+        var slot = Add(contract, wide, answered: false);
+        _ = Label(contract, slot, onThis, HandBuiltModel.Literal(integer, 1L));
+        var type = fragment.Class("S");
+        type.BaseType = parent;
+        type.BaseAbstractTypes.Add(contract);
+        _ = Add(type, integer);
+
+        using var names = OverloadNames.Enter([], rechosen: [slot]);
+
+        Assert.Contains("return ((Parent)this).Add(((long)(1)));", Emit(type));
+    }
+
+    [Fact]
+    public void ABareCallOfADefaultInARestatedOneNamesTheRenamedSlotOfTheAbstractItGoesThrough()
+    {
+        var contract = fragment.Abstract("IA");
+        var slot = Add(contract, wide);
+        _ = Label(contract, slot, HandBuiltModel.Literal(integer, 1L));
+        var type = fragment.Class("S");
+        type.BaseAbstractTypes.Add(contract);
+        _ = Add(type, wide);
+
+        using var names = OverloadNames.Enter([], rechosen: [slot]);
+
+        Assert.Contains($"return ((IA)this).{OverloadNames.Of(slot)}(1);", Emit(type));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInterfaceListedAgainForCSharpHasItsRenamedSlotAnsweredByTheClasssOwnMemberOnly(bool declares)
+    {
+        var contract = fragment.Abstract("IA");
+        var slot = Add(contract, wide);
+        var parent = fragment.Class("Parent");
+        parent.BaseAbstractTypes.Add(contract);
+        var type = fragment.Class("S");
+        type.BaseType = parent;
+        _ = Add(declares ? type : parent, wide);
+
+        using var names = OverloadNames.Enter([], rechosen: [slot]);
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+        DistinctAnswerEmitter.Emit(type, writer, new DiagnosticBag(), ref anyEmitted, [contract]);
+
+        Assert.Equal(declares ? $"int IA.{OverloadNames.Of(slot)}(long value) => this.Add(value);" : "", writer.ToString().Trim());
+    }
+
     [Fact]
     public void ACallThatPacksItsArgumentsHandsTheCollectionBesideAnOverloadThatTakesThemOneByOne()
     {
@@ -156,10 +231,16 @@ public sealed class RestatedCallTests
 
     private Method Label(AbstractType contract, Method slot, params Expression[] arguments)
     {
-        var label = new Method("Label", integer, [], DeclarationFragments.Public)
+        return Label(contract, slot, onThis: false, arguments);
+    }
+
+    private Method Label(AbstractType contract, Method slot, bool onThis, params Expression[] arguments)
+    {
+        var receiver = onThis ? new ThisExpression(HandBuiltModel.Node(), contract) : null;
+        var label = new Method(onThis ? "LabelThis" : "Label", integer, [], DeclarationFragments.Public)
         {
             DeclaringType = contract,
-            Body = DeclarationFragments.Returning(CloneFragments.Call(slot, receiver: null, 30, arguments)),
+            Body = DeclarationFragments.Returning(CloneFragments.Call(slot, receiver, 30, arguments)),
         };
         contract.MethodsList.Add(label);
         return label;

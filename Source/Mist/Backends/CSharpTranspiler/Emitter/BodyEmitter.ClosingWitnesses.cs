@@ -66,9 +66,12 @@ internal static partial class BodyEmitter
 
     private static IEnumerable<string> WitnessValues(WitnessLayout layout, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
     {
-        return layout.Parts.Select(part => part.Slot is { } slot
-            ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
-            : $"..{SlotReach.Read(part.Spread!)}.Values");
+        return layout.Parts.Select(part => part switch
+        {
+            { Argument: RefinementArgument } => Admitted(part),
+            { Slot: { } slot } => $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})",
+            _ => $"..{SlotReach.Read(part.Spread!)}.Values",
+        });
     }
 
     private static (string Text, bool Declares) WitnessAnswers(IMistType closed, WitnessLayout layout, DiagnosticBag? diagnostics)
@@ -99,10 +102,15 @@ internal static partial class BodyEmitter
         {
             { Spread: { } spread } => $"..{SlotReach.Read(spread)}.Lengths",
             { Argument: CapturedValue or LiftedType or TypeParameter } => $"({SlotRoutes.Keyword(part.Slot!)})({ReadValue(part.Argument, diagnostics, read)})",
-            _ => SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
-                ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
-                : TypeDisplay.Mist(part.Argument!), quote: true),
+            _ => Admitted(part),
         };
+    }
+
+    private static string Admitted(WitnessPart part)
+    {
+        return SymbolDisplay.FormatLiteral(SlotPredicates.Values(part.Slot!, part.Argument!) is { } admitted
+            ? string.Join(" ", admitted.Intervals.Select(interval => $"{interval.Low}..{interval.High}"))
+            : TypeDisplay.Mist(part.Argument!), quote: true);
     }
 
     internal static bool WitnessAsked(IMistType tested)
@@ -493,7 +501,8 @@ internal static partial class BodyEmitter
     {
         var omits = false;
         var zeroed = StructStamp.KeepsWitnessInStatics(type);
-        var written = !zeroed && StructStamp.HeldByValue(type) is null ? null : ReadingStored(layout, () =>
+        var unstamped = (!zeroed && StructStamp.HeldByValue(type) is null) || layout.Parts.Any(part => part.Argument is RefinementArgument);
+        var written = unstamped ? null : ReadingStored(layout, () =>
         {
             var stamp = zeroed ? StructStamp.OfStatics(type, diagnostics ?? new DiagnosticBag()) : StructStamp.OfWitness(type, diagnostics ?? new DiagnosticBag(), out omits);
             return $"{LambdaModifier(layout, stamp ?? "")}__s => {stamp}";

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
@@ -36,6 +37,36 @@ public sealed class CloneCopyEmissionDecisionTests
         var emitted = EmitCopy(Struct("Gauge"), Struct("Dial"));
 
         AssertOnlyInstanceStorage(emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void ACopyNestedInAVariadicType_ReachesTheWidthItsSourceIsClosedAtUnderANameOfItsOwnWidth(int width)
+    {
+        var outer = Class("Outer<>");
+        var pack = new TypeParameter("Ts", 0, outer.Scope, outer) { PackKind = TypePackKind.Unbracketed };
+        outer.TypeParametersList.Add(pack);
+        var source = new StructType("Kin", "Probe", outer.Scope, outer, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Assembly = Source, Modifiers = Public };
+        source.FieldsList.Add(Field(source, "reading", built.Type("Int32"), isStatic: false));
+        var clone = new StructType("Far", "Probe", outer.Scope, outer, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Assembly = Source, Modifiers = Public };
+        var closing = built.Interner.LiftPack(built.Type("Type"), new TypePackValue([built.Type("String"), built.Type("Int32")]));
+        clone.CloneSource = source;
+        clone.CloneSourceType = new ConstructedType(source, [], new ConstructedType(outer, [closing]));
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        using(MonomorphSet.TypeSpecialization(outer, [width])!.Enter())
+        {
+            CloneCopyEmitter.EmitAccessors(clone, writer, diagnostics);
+            AccessorHolder.WritePending(home: null, writer);
+        }
+
+        Assert.Contains($"static class __Probe_Outer_Far_0_1_{width}__Probe_Outer_Kin_Access_2<T1, T2>", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("(ref Probe.Outer_2<T1, T2>.Kin target);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
     }
 
     private static void AssertOnlyInstanceStorage(Emitted emitted)

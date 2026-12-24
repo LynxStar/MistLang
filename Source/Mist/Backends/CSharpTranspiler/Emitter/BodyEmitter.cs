@@ -3361,7 +3361,7 @@ internal static partial class BodyEmitter
         {
             if(memberAccess is { Receiver: ThisExpression, IsConditional: false } && slot.DeclaringType is StructType)
             {
-                writer.Append(SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
+                writer.Append((SlotReach.IsContested(slot) ? SlotReach.Typed(slot, ProjectedValue(closing, slot, diagnostics)) : null) ?? SlotReach.Read(slot, $"{ReceiverSpelling.This}.{SlotRoutes.Hidden(slot)}"));
                 return;
             }
 

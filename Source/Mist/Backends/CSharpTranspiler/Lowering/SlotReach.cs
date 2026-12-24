@@ -46,6 +46,7 @@ internal sealed class SlotReach : IDisposable
     private readonly Dictionary<TypeParameter, List<IMistType>> passed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, List<TypeParameter>> foreign = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<IMistType> left = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TypeParameter> contested = new(ReferenceEqualityComparer.Instance);
     private bool keys;
     private bool absorbs;
 
@@ -87,13 +88,41 @@ internal sealed class SlotReach : IDisposable
             && (SlotRoutes.Carried(owner).Contains(slot) || DefaultSynthesis.FlattenedAncestors(owner).Exists(link => SlotRoutes.Carried(link.Ancestor).Contains(slot)));
     }
 
+    /// <summary>
+    /// Whether the struct being written and a struct it absorbs, or two it absorbs, carry this one parameter with
+    /// different values. Each body then means its own by it, which only the closing the body is written under tells.
+    /// </summary>
+    public static bool IsContested(TypeParameter slot)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.contested.Contains(TypeParameterReach.Written(slot)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string? Typed(TypeParameter slot, string? value)
+    {
+        return value is null ? null : $"(({SlotRoutes.Keyword(slot)})({value}))";
+    }
+
     public static string Read(TypeParameter slot, string fallback)
     {
+        var asked = slot;
         slot = TypeParameterReach.Written(slot);
 
         for(var reach = current; reach is not null; reach = reach.enclosing)
         {
-            if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
+            if(reach.contested.Contains(slot) && asked is not SettledParameter && !ReferenceEquals(TypeNameEmitter.Closed(asked), asked))
+            {
+                return Typed(slot, BodyEmitter.SlotValue(asked, diagnostics: null)) ?? fallback;
+            }
+
+            if(!reach.sources.TryGetValue(asked, out var source) && !reach.sources.TryGetValue(slot, out source) && !reach.every)
             {
                 continue;
             }
@@ -136,7 +165,7 @@ internal sealed class SlotReach : IDisposable
         var referenced = nested.Select(node => node switch
             {
                 TypeReferenceExpression reference => reference.ReferencedType,
-                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (_, slot) => slot,
+                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (closing, slot) => IsContested(slot) ? closing : slot,
                 TypeTestPattern test => test.NarrowedType,
                 PropertyPattern pattern => pattern.NarrowedType,
                 Expression expression => expression.Type,
@@ -149,6 +178,7 @@ internal sealed class SlotReach : IDisposable
             .Concat(nested.OfType<InvocationExpression>().SelectMany(call => BodyEmitter.CallTypeArguments(call)?.Arguments ?? []))
             .SelectMany(type => copied ? [type, TypeNameEmitter.Closed(type)] : new[] { type })
             .SelectMany(SlotSensitivity.Reached)
+            .Select(TypeParameterReach.Written)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         var captures = routed.Where(referenced.Contains);
         if(carried.Count > 0 && grouped.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null || PassesOwnSlots(node) || FindsHeldStorage(node, owner)))
@@ -166,7 +196,7 @@ internal sealed class SlotReach : IDisposable
             captures = captures.Union<TypeParameter>(stored, ReferenceEqualityComparer.Instance);
         }
 
-        return [.. captures];
+        return [.. captures.SelectMany(slot => copied && IsContested(slot) ? [slot, slot.Settled] : new[] { slot })];
     }
 
     private static bool PassesOwnSlots(object node)
@@ -430,24 +460,36 @@ internal sealed class SlotReach : IDisposable
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
-        foreach(var slot in inherited.Where(slot => slot.Name != SlotRoutes.Hidden(slot.Slot)))
+        foreach(var slot in inherited.Where(slot => !slot.Contested && slot.Name != SlotRoutes.Hidden(slot.Slot)))
         {
             sources[slot.Slot] = slot.Name;
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it") { absorbs = true };
+        return OfInherited(sources, inherited, "the struct absorbing it", absorbs: true);
     }
 
     public static IDisposable? OfInheritedStatics(IReadOnlyList<InheritedSlot> inherited)
     {
         var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
 
-        foreach(var slot in inherited)
+        foreach(var slot in inherited.Where(slot => !slot.Contested))
         {
             _ = sources.TryAdd(slot.Slot, slot.Value);
         }
 
-        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the static storage of the struct absorbing it");
+        return OfInherited(sources, inherited, "the static storage of the struct absorbing it", absorbs: false);
+    }
+
+    private static SlotReach? OfInherited(Dictionary<TypeParameter, string?> sources, IReadOnlyList<InheritedSlot> inherited, string site, bool absorbs)
+    {
+        if(sources.Count == 0 && !inherited.Any(slot => slot.Contested))
+        {
+            return null;
+        }
+
+        var reach = new SlotReach(sources, every: false, site) { absorbs = absorbs };
+        reach.contested.UnionWith(inherited.Where(slot => slot.Contested).Select(slot => slot.Slot));
+        return reach;
     }
 
     public static IDisposable? OfAbsorbedStatic(Method method, MemberType absorbing)
@@ -483,7 +525,7 @@ internal sealed class SlotReach : IDisposable
 
         foreach(var own in carried.Count == 0 ? [] : SlotRoutes.Carried(absorbing))
         {
-            _ = sources.TryAdd(own, null);
+            _ = sources.TryAdd(IsContested(own) ? own.Settled : own, null);
         }
 
         return new SlotReach(

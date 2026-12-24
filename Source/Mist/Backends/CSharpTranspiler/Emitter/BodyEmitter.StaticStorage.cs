@@ -156,7 +156,7 @@ internal static partial class BodyEmitter
         }
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        var values = closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
+        var values = closing is null || HoldsContestedSlots(owner, receiver) ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default");
         var factories = StaticHolders.Factories(owner);
         values = factories.Count == 0 ? values
             : values.Concat(closing is null ? factories.Select(ReadFactory) : ConstructorWitnesses.Arguments(factories, closing));

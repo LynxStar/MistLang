@@ -108,6 +108,7 @@ internal static partial class BodyEmitter
 
     private static List<string> ClosingComparisons(IMistType tested, string bound, DiagnosticBag diagnostics, bool checksTupleSlots)
     {
+        using var leaving = SlotReach.OfTested(tested);
         var comparisons = new List<string>();
         var based = SlotBases.Answered(tested);
 
@@ -134,7 +135,7 @@ internal static partial class BodyEmitter
         var unknown = UnknownClosings.Of(tested);
         if(unknown is not null)
         {
-            comparisons.Add(UnknownClosings.Test(unknown, bound));
+            comparisons.Add(UnknownClosings.Test(unknown, checksTupleSlots ? $"(object){bound}" : bound));
             bound = $"(({TypeNameEmitter.Dynamic}){bound})";
             comparisons.AddRange(ErasedShape.LiteralSlots(unknown).Select(slot => $"{bound}.{slot.Member} == {slot.Literal}"));
         }

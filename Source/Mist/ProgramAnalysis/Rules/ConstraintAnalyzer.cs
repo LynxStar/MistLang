@@ -60,7 +60,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                         continue;
                     }
 
-                    Judge(context, At(closing, argument), constraint);
+                    Judge(context, At(closing, argument), closing.Filling is { } filling
+                        ? AppliedSlotConstraints.Closed(constraint, argument, filling.Closing, closing.Closing, filling.Conformer, context.Model.TypeInterner, fillsSlot: false) : constraint);
                 }
             }
         }
@@ -352,7 +353,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
         }
 
-        if(Satisfies(closing.Argument, constraint, interner, clones))
+        if(Satisfies(closing.Argument, constraint, interner, clones) && !BuildsUnknown(closing, constraint))
         {
             return null;
         }
@@ -360,6 +361,11 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint is ConstructorConstraint
             ? ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
+    }
+
+    private static bool BuildsUnknown(TypeArgumentClosing closing, TypeParameterConstraint constraint)
+    {
+        return constraint is ConstructorConstraint && closing.Parameter.DeclaringMethod is not null && ReferenceShape(closing.Argument) is UnknownType;
     }
 
     internal static bool Admits(IMistType filler, TypeParameterConstraint declared, TypeSubstitution closing, TypeInterner interner, CloneDerivation clones)

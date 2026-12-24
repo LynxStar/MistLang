@@ -47,7 +47,7 @@ internal static partial class TypeEmitter
         {
             AbstractType => "interface",
             StructType => "struct",
-            ClassType => "class",
+            ClassType => UnionSpecialization.IsSharedBase(type) ? "abstract class" : "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
@@ -113,6 +113,7 @@ internal static partial class TypeEmitter
         using var initializing = ChainGuards.Initializing(type as ConcreteType);
         using(writer.Block())
         {
+            var bodyStart = writer.Length;
             var concrete = type as ConcreteType;
             var anyEmitted = false;
             var inStruct = type is StructType;
@@ -327,6 +328,7 @@ internal static partial class TypeEmitter
                 SeparateMember(writer, ref anyEmitted);
                 CastOperatorEmitter.Emit(castOperator, writer, diagnostics);
                 CoincidingConversions.Emit(castOperator, writer);
+                ViewConversions.Emit(castOperator, writer);
             }
 
             foreach(var op in concrete?.OperatorsList ?? [])
@@ -411,7 +413,7 @@ internal static partial class TypeEmitter
 
             foreach(var inherited in restated)
             {
-                if(inherited.GeneratedName is not null && inherited.Method.EnclosingConditions.Count > 0
+                if(inherited.Method.EnclosingConditions.Count > 0
                     && !OverloadResolution.AdmitsConstraintOverload(inherited.Method, TypeSubstitution.ForReceiver(TypeNameEmitter.Closed(inherited.Closing) as ConstructedType), new()))
                 {
                     continue;
@@ -510,8 +512,13 @@ internal static partial class TypeEmitter
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, reimplemented);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is ClassType answering)
+                {
+                    ChosenAnswerEmitter.Emit(answering, bodyStart, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
+                }
+
                 IteratorBoilerplateEmitter.Emit(
                     concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
                     writer, ref anyEmitted);
@@ -519,7 +526,8 @@ internal static partial class TypeEmitter
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
             {
-                if(closedConstraints.Take(i).Any(earlier => ConstraintClosureMap.SameFactory(earlier, witness)))
+                if(closedConstraints.Take(i).Any(earlier => ConstraintClosureMap.SameFactory(earlier, witness)
+                    && ConstructorConstraintInterfaces.Member(earlier.Signature) == ConstructorConstraintInterfaces.Member(witness.Signature)))
                 {
                     continue;
                 }
@@ -600,7 +608,7 @@ internal static partial class TypeEmitter
         var parameters = ConstructorConstraintInterfaces.Parameters(witness.Factory);
         var arguments = ConstructorConstraintInterfaces.Arguments(witness);
 
-        writer.WriteLine($"public static {self} {ConstructorConstraintInterfaces.MemberName}({parameters})");
+        writer.WriteLine($"public static {self} {ConstructorConstraintInterfaces.Member(witness.Signature)}({parameters})");
         using(writer.Block())
         {
             writer.WriteLine($"return new {self}({arguments});");
@@ -695,6 +703,12 @@ internal static partial class TypeEmitter
         if(type is AbstractType abstractType)
         {
             EmitInterfaceMethod(method, writer, diagnostics, InterfaceHiding.Hides(method, abstractType));
+            if(ViewSlots.Has(method))
+            {
+                writer.WriteBlankLine();
+                ViewSlots.EmitContract(method, writer);
+            }
+
             if(AsyncSlotReceiver.Slot(method) is { } slot)
             {
                 writer.WriteBlankLine();

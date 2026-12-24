@@ -56,8 +56,9 @@ internal static class OperatorMethods
         return signature is not null
             && (distinct
                 || IsCopied(declaring)
+                || CoincidesInACopy(op, declaring)
                 || IsConfined(op)
-                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring)))
+                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring) || LacksHidden(cast, declaring) || ViewConversions.IsMethod(cast)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || LacksSlot(op, declaring));
     }
@@ -65,12 +66,42 @@ internal static class OperatorMethods
     private static bool LacksSlot(Method op, MemberType declaring)
     {
         using var declared = TypeNameEmitter.Unsubstituted();
-        return SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null);
+        return SlotRoutes.ValueRouted(declaring).Concat(ClosingWitnesses.HoldsAbsences ? ClosingWitnesses.Stored(declaring).Where(ClosingWitnesses.IsPlain) : [])
+            .Any(slot => BodyEmitter.OperandRead(op, slot) is null);
     }
 
     private static bool IsCopied(MemberType declaring)
     {
         return UnionSpecialization.Specializes(declaring) && declaring.TypeParametersList.Exists(parameter => !SlotRoutes.IsValueRouted(parameter));
+    }
+
+    private static bool CoincidesInACopy(Method op, MemberType declaring)
+    {
+        var declared = op is CastOperator cast ? Declared(cast) : op;
+
+        return declaring is ConcreteType owner && UnionSpecialization.CoincidesInACopy(declared, copy => Coincides(declared,
+            Family(owner).FindAll(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0), copy, OperatorSignature));
+    }
+
+    private static bool Coincides(Method declared, List<Method> rivals, TypeSubstitution copy, Func<Method, string> signature)
+    {
+        // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
+        using var unannotated = TypeNameEmitter.Oblivious();
+        using var closed = TypeNameEmitter.Substituting(copy);
+        var own = signature(declared);
+
+        return rivals.Exists(other => signature(other) == own);
+    }
+
+    private static List<Method> Family(ConcreteType declaring)
+    {
+        return [.. declaring.OperatorsList, .. declaring.CastOperatorsList];
+    }
+
+    private static string OperatorSignature(Method op)
+    {
+        var (name, target) = op is CastOperator cast ? ("conversion", TypeNameEmitter.Emit(cast.TargetType)) : (op.Name, "");
+        return $"{name}({string.Join(",", op.ParametersList.Select(OverloadNames.ParameterKey))}){target}";
     }
 
     /// <summary>
@@ -206,8 +237,14 @@ internal static class OperatorMethods
         return BodyEmitter.Unaliased(cast.SourceParameter.Type) is UnknownType;
     }
 
+    public static bool IsDynamic(IMistType end)
+    {
+        using var declared = TypeNameEmitter.Unsubstituted();
+        return DynamicOperands.Spells(end);
+    }
+
     /// <summary>
-    /// C# has no conversion operator to or from an interface or <c>object</c>, or between a class and one it derives
+    /// C# has no conversion operator to or from an interface, <c>object</c> or <c>dynamic</c>, or between a class and one it derives
     /// from; between a struct and its base it refuses only a second one beside the widening
     /// <see cref="StructConversionEmitter"/> writes.
     /// </summary>
@@ -217,7 +254,7 @@ internal static class OperatorMethods
         var source = Converted(cast.SourceParameter.Type);
         var self = declaring.TypeParametersList.Count == 0 ? (IMistType)declaring : new ConstructedType(declaring, declaring.TypeParametersList);
 
-        return IsInterfaceOrObject(target) || IsInterfaceOrObject(source)
+        return IsInterfaceOrObject(target) || IsInterfaceOrObject(source) || IsDynamic(target) || IsDynamic(source) || IsSlotBase(target) || IsSlotBase(source)
             || (declaring is ClassType
                 ? new[] { target, source }.Any(end => ConversionRelation.Inherits(self, end) || ConversionRelation.Inherits(end, self))
                 : ConversionRelation.Inherits(self, target));
@@ -227,6 +264,12 @@ internal static class OperatorMethods
     {
         var written = BodyEmitter.Unaliased(type);
         return OptionalUnion.InnerType(written) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? BodyEmitter.Unaliased(inner) : written;
+    }
+
+    private static bool IsSlotBase(IMistType end)
+    {
+        using var declared = TypeNameEmitter.Unsubstituted();
+        return SlotBases.Answered(end) is not null;
     }
 
     private static bool IsInterfaceOrObject(IMistType type)
@@ -240,19 +283,16 @@ internal static class OperatorMethods
         var name = Name(op);
 
         if(owner is not ConstructedType closing || op.DeclaringType is not ConcreteType declaring
-            || !ReferenceEquals(closing.Definition, declaring) || !IsCopied(declaring))
+            || (UnionSpecialization.Specializes(declaring) && !(ReferenceEquals(closing.Definition, declaring) && IsCopied(declaring)))
+            || UnionSpecialization.ClosingOfCopy(declaring, closing) is not { } copy)
         {
             return name;
         }
 
-        // C# overloads on no nullable annotation, so a closing can also join a T and a T?.
-        using var unannotated = TypeNameEmitter.Oblivious();
-        using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(closing));
         var declared = op is CastOperator cast ? Declared(cast) : op;
-        var family = declaring.OperatorsList.Concat<Method>(declaring.CastOperatorsList).ToList();
-        var signature = Signature(declared);
+        var family = Family(declaring);
 
-        return family.Exists(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0 && Signature(other) == signature)
+        return Coincides(declared, family.FindAll(other => !ReferenceEquals(other, declared) && other.TypeParametersList.Count == 0), copy, Signature)
             ? $"{name}__o{family.IndexOf(declared).ToString(CultureInfo.InvariantCulture)}"
             : name;
     }
@@ -266,6 +306,7 @@ internal static class OperatorMethods
     {
         var name = op switch
         {
+            CastOperator conversion when ViewConversions.IsMethod(conversion) => ViewConversions.Name(conversion),
             CastOperator conversion => (conversion.IsImplicit ? "__Implicit" : "__Explicit") + TargetSuffix(Declared(conversion)),
             _ => $"__{IdentifierSpelling.Of(op.Name)}",
         };
@@ -308,6 +349,11 @@ internal static class OperatorMethods
 
     public static string Call(Method op, IMistType owner, IEnumerable<string> arguments, DiagnosticBag? diagnostics)
     {
+        if(op is CastOperator cast && ViewConversions.IsMethod(cast))
+        {
+            return ViewConversions.Enter(cast, owner, string.Concat(arguments));
+        }
+
         var values = BodyEmitter.SlotValues(owner, diagnostics);
 
         return $"{TypeNameEmitter.EmitNamed(owner)}.{Name(op, owner)}({string.Join(", ", values.Concat(HiddenArguments(op, owner)).Concat(arguments))})";
@@ -327,7 +373,7 @@ internal static class OperatorMethods
         return TypeNameEmitter.Closed(closing.Apply(new ConstructedType(declaring, declaring.TypeParametersList), interner: null));
     }
 
-    private static bool IsDeclaring(IMistType type, MemberType declaring)
+    internal static bool IsDeclaring(IMistType type, MemberType declaring)
     {
         return BodyEmitter.Unaliased(OptionalUnion.InnerType(type) ?? type) switch
         {

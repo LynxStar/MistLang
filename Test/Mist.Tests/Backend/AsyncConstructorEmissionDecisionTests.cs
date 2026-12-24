@@ -69,6 +69,37 @@ public sealed class AsyncConstructorEmissionDecisionTests
         }
     }
 
+    [Fact]
+    public void TheAllocationHandsAGenericBaseTheZeroOfItsArgument()
+    {
+        var need = HandBuiltModel.Class("Need");
+        need.ConstructorsList.Add(new Constructor(need.Name, need, [new Parameter("n", f.Int32)], default) { DeclaringType = need });
+        var parent = HandBuiltModel.Class("Base<>");
+        parent.FieldsList.Add(new Field("Held", DeclarationFragments.Parameter(parent, parent.Scope, "T"), default, default) { DeclaringType = parent });
+        var owner = HandBuiltModel.Class("Meter");
+        owner.BaseType = new ConstructedType(parent, [need]);
+
+        var code = Admitted(Constructor(owner), owner);
+
+        Assert.Contains("protected Meter(__Allocation_Meter_17 _)  : base(() => default(Need)!){ }\n", code);
+    }
+
+    [Theory]
+    [InlineData(true, " : base(() => Inner.__CreateDefault())")]
+    [InlineData(false, "")]
+    public void TheAllocationHandsAnImplicitlyChainedBaseTheDefaultsItsStorageStartsFrom(bool stored, string chain)
+    {
+        var shapes = new GenericDefaultShapes();
+        var parent = shapes.Type("Base");
+        var parameter = GenericDefaultShapes.Parameter(parent);
+        _ = GenericDefaultShapes.Slot(parent, "V", stored ? parameter : shapes.Integer);
+        var owner = HandBuiltModel.Class("Meter", GenericDefaultShapes.Construct(parent, shapes.Inner()));
+
+        var code = Admitted(Constructor(owner), owner);
+
+        Assert.Contains($"protected Meter(__Allocation_Meter_17 _) {chain}{{ }}\n", code, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(ConstructorChainKind.None, true)]
     [InlineData(ConstructorChainKind.Base, true)]

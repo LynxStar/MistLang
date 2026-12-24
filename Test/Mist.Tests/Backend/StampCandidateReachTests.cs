@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -63,6 +64,26 @@ public sealed class StampCandidateReachTests
         using(EmissionDiagnostics.Enter(diagnostics))
         {
             Assert.Equal<IMistType>([namedEnumerator, named], StampInstantiations.Candidates(model));
+        }
+
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ADefaultDeclaredByAnEnumeratorIsNotClosedOverAnAnonymousElementBecauseNoRegistrationCanNameIt()
+    {
+        var model = new ProgramModelClass();
+        var integer = HandBuiltModel.Class("Number");
+        var (_, open) = SizeOpenArray(model, integer);
+        var enumerator = (StructType)((ConstructedType)open).Definition;
+        enumerator.FieldsList.Add(new Field("index", integer, default, default) { DeclaringType = enumerator, Initializer = HandBuiltModel.Literal(integer, -1) });
+        _ = model.TypeInterner.GetOrCreateConstructedType(
+            (ClassType)enumerator.DeclaringType!, [model.TypeInterner.GetOrCreateAnonymousType(["X"], [integer]), integer]);
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        using(EmissionDiagnostics.Enter(diagnostics))
+        {
+            Assert.DoesNotContain(StampInstantiations.Candidates(model), AnonymousTypeArguments.HasNoName);
         }
 
         Assert.Empty(diagnostics.Admitted);

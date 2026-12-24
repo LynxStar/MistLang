@@ -481,7 +481,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var constraint in slot.ConstraintsList)
             {
-                var satisfied = AppliedSlotConstraints.Closed(constraint, judged, closing, substitution, concrete, context.Model.TypeInterner) switch
+                var satisfied = AppliedSlotConstraints.Closed(constraint, judged, closing, substitution, concrete, context.Model.TypeInterner, fillsSlot: true) switch
                 {
                     TypeConstraint typed => ConversionClassifier.Classify(judged, substitution.Apply(typed.ConstraintType, context.Model.TypeInterner), context.Model.TypeInterner)
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,

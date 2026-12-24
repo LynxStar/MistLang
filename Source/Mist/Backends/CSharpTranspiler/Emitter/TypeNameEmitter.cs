@@ -19,6 +19,9 @@ internal static partial class TypeNameEmitter
     private static bool keying;
 
     [ThreadStatic]
+    private static bool filing;
+
+    [ThreadStatic]
     private static bool oblivious;
 
     [ThreadStatic]
@@ -50,7 +53,7 @@ internal static partial class TypeNameEmitter
     public static IDisposable Substituting(TypeSubstitution substitution, bool abstractSignature = false)
     {
         var enclosing = substituting;
-        substituting = new Frame(substitution.Settled(), enclosing, abstractSignature);
+        substituting = new Frame(UnionSpecialization.Shared(substitution).Settled(), enclosing, abstractSignature);
         return new SubstitutionScope(enclosing);
     }
 
@@ -165,7 +168,7 @@ internal static partial class TypeNameEmitter
             return EmitOptional(bound);
         }
 
-        using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type));
+        using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type) && !UnionSpecialization.IsOverCopied(type));
         var closed = Closed(type);
         if(abstractSignature && !nominalArguments && !ReferenceEquals(type, closed) && EmitOpenStructure(type, closed) is { } spelling)
         {
@@ -261,6 +264,22 @@ internal static partial class TypeNameEmitter
     /// is identical to its required form.
     /// </summary>
     public static string EmitContextKey(IMistType type)
+    {
+        var outer = filing;
+        filing = true;
+
+        try
+        {
+            using var nominal = new NominalArgumentsScope(required: true);
+            return EmitKeyed(type);
+        }
+        finally
+        {
+            filing = outer;
+        }
+    }
+
+    internal static string EmitKeyed(IMistType type)
     {
         var outer = keying;
         keying = true;

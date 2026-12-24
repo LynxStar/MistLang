@@ -104,32 +104,47 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return $"{TypeNames.Of("System.Threading.Tasks.Task")}<{TypeNameEmitter.Emit(result)}>";
     }
 
-    public string Method(Method method, IMistType owner, bool celled = false, bool witnessed = false)
+    public string Method(Method method, IMistType owner, bool celled = false, bool witnessed = false, IReadOnlyList<IMistType>? typeArguments = null)
     {
         var isStatic = method.Modifiers.IsStatic || celled;
         var kind = isStatic ? "StaticMethod" : "Method";
-        var typeParameters = method.TypeParametersList.Count == 0
+        var copy = TypeNameEmitter.SpecializedCallName(typeArguments ?? [], method.TypeParametersList, out _);
+        IReadOnlyList<IMistType> closed = [.. (typeArguments ?? []).Select(TypeNameEmitter.Closed)];
+        var widths = copy is null ? MonomorphReference.MethodWidths(closed, method.TypeParametersList) : null;
+        var typeParameters = method.TypeParametersList.Count == 0 || copy is not null
             ? ""
             : $"<{string.Join(", ", method.TypeParametersList.Select(TypeNameEmitter.Emit))}>";
 
-        return Declare(celled ? (method, "celled") : method, method.DeclaringType!, owner, method.Name, (declaring, accessibility, name) =>
+        object member = celled ? (method, "celled") : method;
+        member = widths is null ? member : (member, string.Join("_", widths));
+        var accessor = Declare(copy is null ? member : (member, copy), method.DeclaringType!, owner, method.Name, (declaring, accessibility, name) =>
         {
+            using var copying = copy is null ? null : TypeEmitter.Specializing(method, closed);
+            var specialized = widths is null ? null : Monomorph.For(method.TypeParametersList, widths, AccessorTarget.Parameters(declaring, target: null));
+            using var widened = specialized?.Enter();
+            var declared = specialized?.Parameters(method.TypeParametersList);
+            var spelled = declared is null ? typeParameters
+                : MonomorphReference.SpecializedArguments(declared, declared, TypeNameEmitter.Emit);
             var constraints = new CSharpWriter();
-            ConstraintEmitter.Emit(method.TypeParametersList, constraints, liftSlots: true);
+            ConstraintEmitter.Emit(copy is null ? declared ?? method.TypeParametersList : [], constraints, liftSlots: true);
             var cell = celled ? $", {BodyEmitter.AsyncReceiverLoanType(RespelledGroups.OpenOwner(declaring), AsyncPromotion.Declaration(method))} {ReceiverSpelling.Carrier}" : "";
             var witnesses = witnessed ? string.Concat(MethodEmitter.HiddenParameters(method).Select(parameter => $", {parameter}")) : "";
             var parameters = cell + witnesses + (method.ParametersList.Count == 0 ? "" : ", " + ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method));
 
             string[] lines =
             [
-                $"{Attribute}.{kind}, Name = \"{UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
-                $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, isStatic)}{parameters})",
+                $"{Attribute}.{kind}, Name = \"{copy ?? (widths is null ? null : MonomorphSet.SpecializedName(OverloadNames.Copied(method), widths)) ?? UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
+                $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{spelled}({Target(declaring, isStatic)}{parameters})",
                 .. constraints.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd()),
             ];
 
             lines[^1] += ";";
             return lines;
         });
+
+        return copy is not null || typeArguments is not { Count: > 0 } ? accessor
+            : widths is not null ? $"{accessor}{MonomorphReference.SpecializedArguments(closed, method.TypeParametersList, TypeNameEmitter.Emit)}"
+            : $"{accessor}<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>";
     }
 
     public string Constructor(

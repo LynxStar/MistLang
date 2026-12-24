@@ -187,7 +187,7 @@ internal static partial class ConversionClassifier
     /// A tuple whose element is a refinement converts to one whose slot is a union holding that refinement. A union with
     /// another tuple that could take the value is declined, since C# would choose between them by the refinement's base.
     /// </summary>
-    private static bool CarriesRefinement(IMistType from, IMistType to)
+    private static bool CarriesRefinement(IMistType from, IMistType to, bool widens = false)
     {
         from = Normalize(from);
         to = Normalize(to);
@@ -195,9 +195,11 @@ internal static partial class ConversionClassifier
         return (from, to) switch
         {
             (ITupleType, UnionType union) => union.Constituents.Where(constituent => Takes(from, constituent)).ToList() is [var only]
-                && CarriesRefinement(from, only),
+                && CarriesRefinement(from, only, widens),
             (ITupleType source, ITupleType target) => source.ElementTypes.Count == target.ElementTypes.Count
-                && source.ElementTypes.Zip(target.ElementTypes).All(pair => EntersSlot(pair.First, pair.Second)),
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => EntersSlot(pair.First, pair.Second, widens)),
+            (UnionType source, UnionType target) when widens => OptionalUnion.InnerType(source) is { } present && OptionalUnion.ContainsVoid(target)
+                && CarriesRefinement(present, target, widens),
             _ => false,
         };
     }
@@ -208,6 +210,16 @@ internal static partial class ConversionClassifier
         to = Normalized(to, interner);
 
         return !Within(from, to, []) && CarriesRefinement(from, to);
+    }
+
+    /// <summary>
+    /// A tuple value whose refined elements each convert to the slot at their position, to a base as much as to a union
+    /// holding the refinement. Asked where a value enters a slot already chosen and left out of
+    /// <see cref="Classify"/>, since overloads, declared conversions and common types are chosen by that.
+    /// </summary>
+    public static bool WidensRefinement(IMistType from, IMistType to, TypeInterner? interner)
+    {
+        return CarriesRefinement(Normalized(from, interner), Normalized(to, interner), widens: true);
     }
 
     private static bool Takes(IMistType from, IMistType to)
@@ -221,11 +233,11 @@ internal static partial class ConversionClassifier
         });
     }
 
-    private static bool EntersSlot(IMistType element, IMistType slot)
+    private static bool EntersSlot(IMistType element, IMistType slot, bool widens)
     {
-        return Same(element, slot) || ConversionRelation.IsWithin(element, slot) || CarriesRefinement(element, slot)
-            || (Normalize(element) is RefinedType refined && Normalize(slot) is UnionType union
-                && union.Constituents.Any(constituent => ReferenceEquals(Normalize(constituent), refined)));
+        return Same(element, slot) || ConversionRelation.IsWithin(element, slot) || CarriesRefinement(element, slot, widens)
+            || (Normalize(element) is RefinedType refined && (widens ? Reaches(refined, slot, []) : Normalize(slot) is UnionType union
+                && union.Constituents.Any(constituent => ReferenceEquals(Normalize(constituent), refined))));
     }
 
     private static IEnumerable<IMistType> Bounds(TypeParameter parameter)

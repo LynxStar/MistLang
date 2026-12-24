@@ -1,14 +1,40 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    /// <summary>
+    /// Whether the closing in force leaves no <c>void</c> in a type whose type parameter could have brought one. Mist admits
+    /// <c>??</c> on such a type for the closings that bring it, and the operand is its own answer under the others, where C#
+    /// has no <c>??</c> to write.
+    /// </summary>
+    internal static bool IsClosedPresent(IMistType written)
+    {
+        var closed = Requirement.Unrefined(TypeNameEmitter.Closed(written));
+
+        return Requirement.Unrefined(written) is TypeParameter or UnionType
+            && EmittedType.NullableValue(closed) is null
+            && (closed is UnionType ? !OptionalUnion.ContainsVoid(closed) : closed is not TypeParameter && !OptionalUnion.IsVoid(closed) && TypeNameEmitter.IsValueKind(closed));
+    }
+
     private static void EmitCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(IsClosedPresent(coalesce.Left.Type))
+        {
+            writer.Append("(");
+            EmitEntering(coalesce.Left, coalesce.Type, writer, diagnostics);
+            writer.Append(")");
+            return;
+        }
+
         if(TaggedOptional.VoidArm(coalesce.Left.Type) is not null)
         {
             var present = TemporaryName();

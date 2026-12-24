@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -19,6 +20,11 @@ internal static class MemberAccessibility
     {
         var access = StructAccessibility.Of(declared, owner, member);
         return IsConfined(access, owner, member) || IsReached(access, member) ? Accessibility.Internal : access;
+    }
+
+    public static string Spell(Accessibility access, MemberType? owner, object member)
+    {
+        return (access == Accessibility.Protected && owner is not null ? UnionCarriers.Narrowed(member, owner) : null) ?? MemberModifierEmitter.Spell(access);
     }
 
     /// <summary>

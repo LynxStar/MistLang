@@ -179,6 +179,30 @@ public sealed class ConstraintSlotBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData("new(Int32)", "", "")]
+    [InlineData("new(Int32)", "new(Int32)", "(__arg0_0) => new Point(__arg0_0), ")]
+    [InlineData("default", "", "")]
+    [InlineData("default", "default", "() => Point.__CreateDefault(), ")]
+    [InlineData("struct", "new()", "() => new Point(), ")]
+    public void ACallInACopyOfADefault_PassesTheWitnessesOfTheMemberThatAnswersIt(string promised, string required, string witness)
+    {
+        var (slot, picker) = Declare(promised, required);
+        var structure = HandBuiltModel.Struct("Chooser");
+        structure.BaseAbstractTypes.Add((AbstractType)slot.DeclaringType!);
+        _ = Generic(structure, "U", required);
+        var point = HandBuiltModel.Struct("Point");
+        var self = new ThisExpression(HandBuiltModel.Node(), slot.DeclaringType!);
+
+        foreach(var type in new ConcreteType[] { picker, structure })
+        {
+            Assert.Contains($"return Pick<Point>({witness}value);",
+                Copy(type, slot, new MethodReferenceExpression(HandBuiltModel.Node(), slot, [point]), point), StringComparison.Ordinal);
+            Assert.Contains($"return this.Pick<Point>({witness}value);",
+                Copy(type, slot, new MemberAccessExpression(HandBuiltModel.Node(), self, slot.Name, slot.ReturnType, [point]), point), StringComparison.Ordinal);
+        }
+    }
+
+    [Theory]
     [InlineData(false, false, false, "")]
     [InlineData(false, true, false, "")]
     [InlineData(true, false, false, "")]
@@ -249,11 +273,11 @@ public sealed class ConstraintSlotBridgeEmissionTests
         return method;
     }
 
-    private string Copy(ClassType derived, Method slot, Expression callee)
+    private string Copy(ConcreteType derived, Method slot, Expression callee, IMistType? argument = null)
     {
-        var value = new Parameter("value", shown);
+        var value = new Parameter("value", argument ?? shown);
         var call = new InvocationExpression(HandBuiltModel.Node(), callee,
-            [new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(value.Name, shown))], slot.ReturnType, slot, [shown]);
+            [new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(value.Name, value.Type))], slot.ReturnType, slot, [value.Type]);
         var caller = new Method("Call", slot.ReturnType, [value], Public)
         {
             DeclaringType = slot.DeclaringType,

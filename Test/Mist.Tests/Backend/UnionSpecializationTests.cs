@@ -52,19 +52,19 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("Lifted<int>", "Take__o0(int? key)")]
-    [InlineData("Lifted<int>", "Take__o1(int? number)")]
-    [InlineData("Lifted<string>", "Take(string? key)")]
-    [InlineData("Lifted<string>", "Take(int? number)")]
-    public void OverloadsAnInstanceMakesIdenticalAreNamedApart_AndOnlyThere(string instance, string expected)
+    [InlineData("Lifted<int>", "Take\u01C0K_s_b_svoid(int? key)")]
+    [InlineData("Lifted<int>", "Take\u01C0int_s_b_svoid(int? number)")]
+    [InlineData("Lifted<string>", "Take\u01C0K_s_b_svoid(string? key)")]
+    [InlineData("Lifted<string>", "Take\u01C0int_s_b_svoid(int? number)")]
+    public void OverloadsAnInstanceMakesIdenticalAreNamedApart_AtEveryInstance(string instance, string expected)
     {
         Assert.Contains(expected, Declarations.EmitInstance(instance), StringComparison.Ordinal);
     }
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("Derived<int>", "this.Take__o0(key)")]
-    [InlineData("Via<int>", "derived.Take__o1(3)")]
+    [InlineData("Derived<int>", "this.Take\u01C0K_s_b_svoid(key)")]
+    [InlineData("Via<int>", "derived.Take\u01C0int_s_b_svoid(3)")]
     public void ACallThroughADerivedReceiverIsNamedAtTheBaseConstructionItReaches(string instance, string expected)
     {
         Assert.Contains(expected, Declarations.EmitInstance(instance), StringComparison.Ordinal);
@@ -72,9 +72,9 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("Constrained", "Lifted__Standard_Int32", "Take__o1")]
-    [InlineData("DerivedConstraint", "Derived__Standard_Int32", "Take__o1")]
-    [InlineData("NonCollidingConstraint", "Lifted__Standard_String", "Take")]
+    [InlineData("Constrained", "Lifted__Standard_Int32", "Take\u01C0int_s_b_svoid")]
+    [InlineData("DerivedConstraint", "Derived__Standard_Int32", "Take\u01C0int_s_b_svoid")]
+    [InlineData("NonCollidingConstraint", "Lifted__Standard_String", "Take\u01C0int_s_b_svoid")]
     public void ACallThroughAClassConstraintNamesTheSelectedOverload(string owner, string constraint, string overload)
     {
         var emitted = Declarations.EmitType(owner);
@@ -85,8 +85,8 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData("TransitiveConstraint", "item.Take__o1(3)")]
-    [InlineData("OptionalReceiver", "item?.Take__o1(3)")]
+    [InlineData("TransitiveConstraint", "item.Take\u01C0int_s_b_svoid(3)")]
+    [InlineData("OptionalReceiver", "item?.Take\u01C0int_s_b_svoid(3)")]
     public void ACallKeepsTheOverloadNameThroughAnIndirectReceiver(string owner, string call)
     {
         Assert.Contains(call, Declarations.EmitType(owner), StringComparison.Ordinal);
@@ -96,14 +96,14 @@ public sealed class UnionSpecializationTests
     [Trait("Tier", "2")]
     public void AMethodGroupOfACoincidingPairIsNamedForTheOverloadMistChose_WhereverItWasChosen()
     {
-        Assert.Contains("lifted.Take__o1;", Declarations.EmitType("Chooser"), StringComparison.Ordinal);
-        Assert.Contains("lifted.Take__o0;", Declarations.EmitInstance("Valued<int>"), StringComparison.Ordinal);
+        Assert.Contains("lifted.Take\u01C0int_s_b_svoid;", Declarations.EmitType("Chooser"), StringComparison.Ordinal);
+        Assert.Contains("lifted.Take\u01C0K_s_b_svoid;", Declarations.EmitInstance("Valued<int>"), StringComparison.Ordinal);
     }
 
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("Filler<int>", "public int Take(int? key)")]
-    [InlineData("Filler<int>", "public int Take__o1(int? number)")]
+    [InlineData("Filler<int>", "public int Take\u01C0int_s_b_svoid(int? number)")]
     public void TheOverloadAnsweringAnAbstractSlotKeepsItsName_AndOnlyItsSiblingIsRenamed(string instance, string expected)
     {
         Assert.Contains(expected, Declarations.EmitInstance(instance), StringComparison.Ordinal);

@@ -160,7 +160,7 @@ public sealed class SpecializedTypeEmissionTests
         Assert.Contains($"private static extern void __Out_Probe_{stem}_set_Tag({type} __target, int value);", emitted, StringComparison.Ordinal);
         if(generic)
         {
-            Assert.Contains("UnsafeAccessorKind.Method, Name = \"Take__o0\")]", emitted, StringComparison.Ordinal);
+            Assert.Contains("UnsafeAccessorKind.Method, Name = \"Take\u01C0K_s_b_svoid\")]", emitted, StringComparison.Ordinal);
         }
 
         Assert.DoesNotContain("static class", emitted, StringComparison.Ordinal);
@@ -253,8 +253,8 @@ public sealed class SpecializedTypeEmissionTests
 
         var emitted = Emit(show, instance: null);
 
-        Assert.Contains("string Probe.IPut__Standard_String.Put__o1(string p0) => this.Any(p0);", emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("IPut__Standard_String.Put__o0", emitted, StringComparison.Ordinal);
+        Assert.Contains("string Probe.IPut__Standard_String.Put\u01C0U\u01C01(string p0) => this.Any(p0);", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("IPut__Standard_String.Put\u01C0U\u01C00", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("IPut__Standard_String.Put(", emitted, StringComparison.Ordinal);
     }
 
@@ -314,6 +314,8 @@ public sealed class SpecializedTypeEmissionTests
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
         using var specialization = UnionSpecialization.Enter(model, diagnostics);
+        List<MemberType> declared = [.. model.TypesByFQN.Values.OfType<MemberType>().Where(each => ReferenceEquals(each.Assembly, Source))];
+        using var names = OverloadNames.Enter(OverloadNames.Families(declared, []), declared);
         using var specializing = instance is null ? null : TypeEmitter.Specializing(instance);
         TypeEmitter.EmitTypeBody(type, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
         Assert.Empty(diagnostics.ToImmutableArray());

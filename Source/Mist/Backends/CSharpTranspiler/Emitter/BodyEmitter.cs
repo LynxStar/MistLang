@@ -3241,12 +3241,7 @@ internal static partial class BodyEmitter
             return copied;
         }
 
-        var closed = receiverType is null ? null : TypeNameEmitter.Closed(receiverType);
-        var receiver = closed is null || ReferenceEquals(closed, UnionSpecialization.Current()?.Definition)
-            ? UnionSpecialization.Current()
-            : closed;
-
-        return (method is not null && receiver is not null ? UnionSpecialization.CollidingName(method, receiver) : null) ?? AbstractDispatch.DistinctName(method);
+        return AbstractDispatch.DistinctName(method);
     }
 
     private static void EmitMemberAccess(

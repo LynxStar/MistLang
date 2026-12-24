@@ -65,8 +65,9 @@ internal sealed class OverloadNames : IDisposable
     }
 
     public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null, IEnumerable<Method>? rechosen = null,
-        IEnumerable<Method>? widened = null)
+        IEnumerable<Method>? widened = null, Func<MemberType, IEnumerable<ConstructedType>>? copies = null)
     {
+        copies ??= UnionSpecialization.InstancesOf;
         // C# overloads on no nullable annotation, so string and string? coincide.
         using var unannotated = TypeNameEmitter.Oblivious();
         var names = new Dictionary<Method, string>(ReferenceEqualityComparer.Instance);
@@ -80,6 +81,11 @@ internal sealed class OverloadNames : IDisposable
             }
         }
 
+        foreach(var method in (types ?? []).SelectMany(type => ClosedAlike(type, Closings(type, copies))))
+        {
+            _ = names.TryAdd(method, Named(method));
+        }
+
         foreach(var slot in (rechosen ?? []).Union((types ?? []).OfType<StructType>().SelectMany(SetApart), ReferenceEqualityComparer.Instance).Cast<Method>())
         {
             names[slot] = $"{names.GetValueOrDefault(slot) ?? Named(slot)}{Mark}{Encoded(slot.DeclaringType!.FullyQualifiedName)}";
@@ -87,7 +93,7 @@ internal sealed class OverloadNames : IDisposable
 
         foreach(var type in types ?? [])
         {
-            foreach(var (member, marker) in Discriminated(type))
+            foreach(var (member, marker) in Discriminated(type, [.. Closings(type, copies)]))
             {
                 markers[member] = marker;
             }
@@ -150,16 +156,16 @@ internal sealed class OverloadNames : IDisposable
         files.Add(path, writer.ToString());
     }
 
-    private static IEnumerable<(object Member, string Marker)> Discriminated(MemberType type)
+    private static IEnumerable<(object Member, string Marker)> Discriminated(MemberType type, List<TypeSubstitution> closings)
     {
         var constructors = type is ConcreteType concrete
             ? concrete.ConstructorsList.Where(constructor => constructor is { Modifiers.IsStatic: false, DeclarationNode: not null }).ToList()
             : [];
 
         var indexers = type.IndexersList.Where(indexer => indexer is { Modifiers.IsStatic: false, DeclarationNode: not null }).ToList();
-        var marked = Marked(constructors, ValueRouteEmitter.Spelled, constructor => constructor.ParametersList)
+        var marked = Marked(constructors, ValueRouteEmitter.Spelled, constructor => constructor.ParametersList, closings)
             .Select(constructor => ((object)constructor, MarkerName("New", type, constructor.ParametersList), constructors.IndexOf(constructor)))
-            .Concat(Marked(indexers, indexer => string.Join(",", indexer.ParametersList.Select(ParameterKey)), indexer => indexer.ParametersList)
+            .Concat(Marked(indexers, indexer => string.Join(",", indexer.ParametersList.Select(ParameterKey)), indexer => indexer.ParametersList, closings)
                 .Select(indexer => ((object)indexer, MarkerName("Index", type, indexer.ParametersList), indexers.IndexOf(indexer))))
             .ToList();
 
@@ -171,7 +177,7 @@ internal sealed class OverloadNames : IDisposable
         }
     }
 
-    private static List<T> Marked<T>(List<T> members, Func<T, string> spelled, Func<T, List<Parameter>> parameters)
+    private static List<T> Marked<T>(List<T> members, Func<T, string> spelled, Func<T, List<Parameter>> parameters, List<TypeSubstitution> closings)
         where T : class
     {
         if(members.Count < 2)
@@ -179,7 +185,13 @@ internal sealed class OverloadNames : IDisposable
             return [];
         }
 
-        var coinciding = members.GroupBy(spelled, StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set);
+        var coinciding = members.GroupBy(spelled, StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set).ToList();
+
+        foreach(var closing in closings)
+        {
+            using var closed = TypeNameEmitter.Substituting(closing);
+            coinciding.AddRange(members.GroupBy(spelled, StringComparer.Ordinal).Where(set => set.Count() > 1).SelectMany(set => set).ToList());
+        }
 
         return [.. members.Where(member => parameters(member).Exists(parameter => ErasedSlots.Erases(parameter.Type))).Union<T>(coinciding, ReferenceEqualityComparer.Instance)];
     }
@@ -231,6 +243,44 @@ internal sealed class OverloadNames : IDisposable
                 && owner.MethodsList.Find(member => ReferenceEquals(member.DeclarationNode, node)) is { } declaration
                 ? names.GetValueOrDefault(declaration)
                 : null);
+    }
+
+    /// <summary>
+    /// The methods of a type written once for each closing (<see cref="UnionSpecialization"/>) whose parameter lists coincide
+    /// at one of them, as <c>Add(int)</c> and <c>Add(T)</c> do at <c>int</c>. The one member of such a set that fills a slot
+    /// keeps its name, since that is the name C#, and a .NET interface, asks the type for. Where several fill slots none
+    /// can, and each slot is answered explicitly. A name is one for the whole program, so a member named apart at one
+    /// closing is named so at all of them.
+    /// </summary>
+    private static IEnumerable<Method> ClosedAlike(MemberType type, IEnumerable<TypeSubstitution> closings)
+    {
+        foreach(var closing in closings)
+        {
+            var sets = type.MethodsList.Where(method => method.ImplementedClosing is null)
+                .GroupBy(method => $"{Unslotted(method)}`{method.TypeParametersList.Count}\n{ClosedKey(method, closing)}", StringComparer.Ordinal)
+                .Where(alike => alike.Skip(1).Any());
+
+            foreach(var alike in sets)
+            {
+                var filling = alike.Where(method => UnionSpecialization.FillsSlot(method, type)).ToList();
+
+                foreach(var method in filling.Count == 1 ? alike.Except(filling) : alike)
+                {
+                    yield return method;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<TypeSubstitution> Closings(MistType type, Func<MemberType, IEnumerable<ConstructedType>> copies)
+    {
+        for(var written = type; written is not null; written = written.DeclaringType)
+        {
+            foreach(var instance in written is MemberType member ? copies(member) : [])
+            {
+                yield return TypeSubstitution.ForReceiver(instance);
+            }
+        }
     }
 
     private static IEnumerable<IEnumerable<Method>> Families(MemberType type)
@@ -313,13 +363,13 @@ internal sealed class OverloadNames : IDisposable
         return flattened.Methods.Where(method => method.ImplementedClosing is null)
             .Select(method => (Method: method, TypeSubstitution.ForPath(receiver: null, flattened.MethodPaths.GetValueOrDefault(method), interner: null)))
             .GroupBy(entry => Unslotted(entry.Method), StringComparer.Ordinal)
-            .Where(SpansTypes);
+            .Where(overloads => overloads.Skip(1).Any());
     }
 
     private static IEnumerable<Method> Rechosen(IEnumerable<(Method Method, TypeSubstitution Closing)> overloads)
     {
-        return overloads.Where(entry => ErasedSlots.Rechosen(entry.Method))
-            .Concat(overloads.GroupBy(entry => ClosedKey(entry.Method, entry.Closing), StringComparer.Ordinal).Where(SpansTypes).SelectMany(alike => alike))
+        return overloads.Where(entry => SpansTypes(overloads) && ErasedSlots.Rechosen(entry.Method))
+            .Concat(overloads.GroupBy(entry => ClosedKey(entry.Method, entry.Closing), StringComparer.Ordinal).Where(alike => alike.Skip(1).Any()).SelectMany(alike => alike))
             .Select(entry => entry.Method);
     }
 

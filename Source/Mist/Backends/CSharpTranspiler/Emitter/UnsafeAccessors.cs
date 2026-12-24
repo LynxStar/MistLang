@@ -126,7 +126,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
 
             string[] lines =
             [
-                $"{Attribute}.{kind}, Name = \"{copy ?? UnionSpecialization.CollidingName(method, TypeNameEmitter.Closed(owner)) ?? OverloadNames.Of(method) ?? method.Name}\")]",
+                $"{Attribute}.{kind}, Name = \"{copy ?? OverloadNames.Of(method) ?? method.Name}\")]",
                 $"{accessibility} static extern {MethodEmitter.EmitReturnType(method)} {name}{typeParameters}({Target(declaring, isStatic)}{parameters})",
                 .. constraints.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd()),
             ];

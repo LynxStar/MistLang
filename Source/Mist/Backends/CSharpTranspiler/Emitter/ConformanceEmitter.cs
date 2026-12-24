@@ -88,12 +88,7 @@ internal static class ConformanceEmitter
 
     internal static string SlotName(MethodMapping mapping)
     {
-        var slot = mapping.Target;
-        var declared = slot is { DeclarationNode: { } node, DeclaringType: { } owner }
-            ? owner.MethodsList.Find(method => ReferenceEquals(method.DeclarationNode, node)) ?? slot : slot;
-
-        return UnionSpecialization.CopyOf(slot) is null && Specialized(mapping.Declarer) is { } closing
-            && UnionSpecialization.CollidingName(declared, closing) is { } renamed ? renamed : OverloadNames.Spelled(slot);
+        return OverloadNames.Spelled(mapping.Target);
     }
 
     private static ConstructedType? Specialized(IMistType declarer)

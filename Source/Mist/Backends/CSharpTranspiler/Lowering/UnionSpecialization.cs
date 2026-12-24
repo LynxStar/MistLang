@@ -437,33 +437,6 @@ internal sealed partial class UnionSpecialization
             : Identifier(argument.FullyQualifiedName);
     }
 
-    public static string? CollidingName(Method method, IMistType receiver)
-    {
-        if(method.DeclaringType is not MemberType type
-            || !Specializes(type)
-            || DeclaringConstruction(receiver, type) is not { } instance)
-        {
-            return null;
-        }
-
-        var substitution = TypeSubstitution.ForReceiver(instance);
-
-        string signature(Method candidate)
-        {
-            var parameters = candidate.ParametersList.Select(
-                parameter => substitution.Apply(parameter.Type, interner: null).FullyQualifiedName);
-
-            return $"{candidate.Name}`{candidate.TypeParametersList.Count}({string.Join(",", parameters)})";
-        }
-
-        var own = signature(method);
-
-        return type.MethodsList.Count(candidate => signature(candidate) == own) > 1 && !FillsSlot(method, type)
-            ? $"{method.Name}__o{type.MethodsList.IndexOf(method)}"
-            : null
-            ;
-    }
-
     private static ConstructedType? DeclaringConstruction(IMistType receiver, MemberType declaring)
     {
         receiver = BodyEmitter.Unaliased(receiver);
@@ -515,9 +488,9 @@ internal sealed partial class UnionSpecialization
         };
     }
 
-    private static bool FillsSlot(Method method, MemberType type)
+    internal static bool FillsSlot(Method method, MemberType type)
     {
-        var interner = active!.interner;
+        var interner = active?.interner ?? new();
         var pending = new Queue<IMistType>(type.BaseAbstractTypes);
         var visited = new HashSet<string>(StringComparer.Ordinal);
 

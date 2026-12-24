@@ -2162,6 +2162,54 @@ closing fits by refinement above).
 | `new T(H, [1])` under `new(func<int, long>, int[])` and `new(func<int, long>, string)` (MIST-3450) | MIST0008 | the array member |
 | `new T(both, [1])` under `new(IA, int[])` and `new(IB, int[])` | MIST0003, by C# | MIST0386 |
 
+### Identity by value: overloads a closing brings together
+
+> **Status.** Built on the branch `capacity/same-names` (2026-12-24) for MIST-4289, MIST-4290 and MIST-4291. The owner
+> has not looked at it. It records what the branch does, and is no ruling.
+
+**The failure.** The two sections above compare members as they are declared. A generic type can declare two members
+Mist tells apart only by a type parameter, `Add(int)` beside `Add(T)`, and method-overloading Requirement 3.8 says which
+one a call at `V<int>` reaches. C# agrees while the type stays generic. Where the backend writes the type closed, the two
+have one C# signature: in the copy a type gets for each closing when it writes a union no C# generic can spell
+(`UnionSpecialization`), and in a derived struct, which declares its base's members again at the closing its base clause
+names. Copies had names of their own for this, `Add__o1`, decided at each use from the receiver's closing. An implementer
+of a copied abstract, a struct derived from a copy, a constructor and an indexer did not ask for them, and a view closed
+with `unknown` could not, so each ended in C# or, for the view, at run time.
+
+**The rule.** A set also coincides when its members have one C# signature at a closing the backend writes the type
+closed at: each copy of the type or of a type it is nested in, and each base clause of a derived struct. Its members are
+named, or marked, as the first section names a set that coincides as declared, by `OverloadNames`, which is now the only
+place that names them. A name is one for the whole program, so a member named apart at `V<int>` has that name at
+`V<string>` too, where the old name applied at the one closing.
+
+- In a copy, the one member of a set that fills a slot keeps its name, as it did. That is the name C# looks for to
+  implement the interface, and the name a .NET interface knows the member by. Where two or more members of the set fill
+  slots, none can keep it: all are named apart, the abstract's own slots take the same names by the same rule, and each
+  slot is answered explicitly where the names differ.
+- Overloads of one signature that differ only in their constraints are compared under their constraint names, as they
+  are when declared. A copy used to give them the copy's name at the declaration and the constraint name at the slot.
+- Operators and conversions of a copy keep the names `OperatorMethods` gives them at each closing. Nothing here changes
+  them.
+
+**The shapes checked.** Each was run at 7d69c5915 and after.
+
+| Shape | At 7d69c5915 | After |
+|---|---|---|
+| A copied `IN<T>` and `C<T> : IN<T>`, each with `Add(int)` and `Add(T)` (MIST-4291) | MIST0003 in C# | `Tint`, `Tint` |
+| The same with a struct implementer, `IN<K>` under another parameter name, a bound `U : IN<int>` and a class derived from `C<int>` | MIST0003 in C# | the binder's member |
+| An abstract, a class and a struct nested in a copied struct, with `Add(int)` and `Add(T)` | MIST0003 in C# | the binder's member |
+| A struct derived from a copied `V<int>` (MIST-4290), and from a `V<int>` that is not copied | MIST0003 in C# | the binder's member |
+| Two indexers, and two constructors, of a copy (MIST-4289), with a `base(...)` chain and a setter | MIST0003 in C# | the binder's member |
+| A call on `V<unknown>` to an overload a copy named apart | a run-time binder exception | the binder's member |
+| Constraint overloads `Put<U>(U)` of a copied abstract and its implementer | MIST0003 in C# | `struct`, `class` |
+| `C<T> : IEquatable<int>` with `Equals(int)` and `Equals(T)` | right | right, and `Equals(int)` keeps its name |
+| Async and static overloads of a copy, and a method group of one | right | right |
+
+Left, with its reason: an indexer an abstract declares and a constructor-constraint factory, which the first section
+already leaves, fail in C# for a copy as they do for a length. Defaults of a copied abstract that coincide at a closing
+are restated under the names of this rule; a default beside a member of the conformer that coincides only at a closing
+is not looked for.
+
 ### Identity by value: a union of two closings of one type
 
 A carrier groups constituents when they close the same declaration and

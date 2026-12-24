@@ -80,6 +80,7 @@ internal sealed class UnionSpecializationDeclarations
     public string EmitInstance(string display)
     {
         using var registry = Enter();
+        using var names = OverloadNames.Enter(built.Model);
         var instance = emissionInputs[display];
         using var specializing = TypeEmitter.Specializing(instance);
         return Emit((MemberType)instance.Definition);
@@ -88,6 +89,7 @@ internal sealed class UnionSpecializationDeclarations
     public string EmitType(string name)
     {
         using var registry = Enter();
+        using var names = OverloadNames.Enter(built.Model);
         return Emit(Definition(name));
     }
 

@@ -126,6 +126,22 @@ public sealed class ErasedAnswerTests
         Assert.Same(listed, Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList), entry => entry.Explicit).Method);
     }
 
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(null, false)]
+    public void AClassListingAnInheritedAbstractAgain_KeepsItsDefaultFromACopyCSharpTakesForIt(int? length, bool restated)
+    {
+        var root = Concrete("Root", structure: false);
+        root.BaseAbstractTypes.Add(contract);
+        var type = (ClassType)Concrete("Leaf", structure: false);
+        type.BaseType = root;
+        var other = fragment.Abstract("IOther");
+        QualifiedFixture.Default(other, "Go", Integer).ParametersList.Add(new Parameter("v", length is { } own ? Sized(own) : Integer));
+        type.BaseAbstractTypes.Add(other);
+
+        Assert.Equal(restated ? [slot] : [], DefaultMemberDuplication.Reimplemented(type, [contract]).Select(entry => entry.Method));
+    }
+
     [Fact]
     public void AStructsOverloadBesideAnAbstractsOverloadedDefaults_LeavesEachItsCopy()
     {

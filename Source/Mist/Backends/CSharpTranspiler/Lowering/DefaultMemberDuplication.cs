@@ -69,8 +69,11 @@ internal static class DefaultMemberDuplication
     /// </summary>
     public static IEnumerable<RestatedDefault> Reimplemented(ClassType type, IReadOnlyList<IMistType> closings)
     {
+        var copies = closings.Count == 0 ? [] : For(type, type.MethodsList).FindAll(IsPublicCopy);
         return AbstractInheritance.ReachedWithPath(closings, interner: null).SelectMany(reached => reached.Definition.MethodsList
-            .Where(method => ErasedAnswers.TakeOver(type, method, reached.Substitution)
+            .Where(method => method is { Body: not null, Modifiers.IsStatic: false }
+                && (ErasedAnswers.TakeOver(type, method, reached.Substitution)
+                    || copies.Exists(entry => ErasedAnswers.Takes(method, reached.Substitution, entry.Method, Closing(type, entry))))
                 && QualifiedAnswers.At(type, reached.Type, method) is { Mapping: null, Qualified: false }
                 && ConformanceAnswers.Method(method, reached.Substitution, [.. ConformanceAnalyzer.Fillers(type)], mappings: null, interner: null, type) is null)
             .Select(method => new RestatedDefault(method, reached.Path, reached.Type, Explicit: true)));

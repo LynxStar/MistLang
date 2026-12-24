@@ -180,6 +180,34 @@ public sealed class UnsafeAccessorsDecisionTests
     }
 
     [Fact]
+    public void AMemberOfATypeNestedInAVariadicType_IsHeldOncePerWidthOverTheElements()
+    {
+        var outer = HandBuiltModel.Class("Outer<>");
+        var pack = new TypeParameter("Ts", 0, outer.Scope, outer) { PackKind = TypePackKind.Unbracketed };
+        outer.TypeParametersList.Add(pack);
+        var own = new ClassType("Own", "Probe", new Scope(null), outer, null);
+        var held = Field(own, "held", Integer);
+
+        string reach(params IMistType[] elements)
+        {
+            var around = new ConstructedType(outer, [model.Interner.LiftPack(model.Type("Type"), new TypePackValue(elements))]);
+            return accessors.Field(held, new ConstructedType(own, [], around));
+        }
+
+        Assert.Equal("__Out_Probe_Outer_Own_Access_1<int>.__held", reach(Integer));
+        Assert.Equal("__Out_Probe_Outer_Own_Access_2<string, int>.__held", reach(Text, Integer));
+        Assert.Equal("__Out_Probe_Outer_Own_Access_2<int, int>.__held", reach(Integer, Integer));
+
+        Assert.Equal(
+            [
+                ("__Out_Probe_Outer_Own_Access_1", "T1", "public static extern ref int __held(Probe.Outer_1<T1>.Own __target);"),
+                ("__Out_Probe_Outer_Own_Access_2", "T1, T2", "public static extern ref int __held(Probe.Outer_2<T1, T2>.Own __target);"),
+            ],
+            accessors.Holders.Select(holder => (holder.Name, string.Join(", ", holder.Parameters.Select(parameter => parameter.Name)), holder.Members[1])));
+        Assert.Empty(accessors.Declarations);
+    }
+
+    [Fact]
     public void AccessorsWithNoHomeType_AreVisibleToTheWholeAssembly()
     {
         var shared = new UnsafeAccessors(home: null, "Initialize", diagnostics);

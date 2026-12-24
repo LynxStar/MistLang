@@ -411,8 +411,7 @@ internal static class ConstructorEmitter
             ;
 
 
-        return MemberModifierEmitter.Emit(
-            new MemberModifiers { Accessibility = accessibility }, emitReadonly: false);
+        return MemberAccessibility.Spell(accessibility, declaringType, constructor);
     }
 
     /// <summary>

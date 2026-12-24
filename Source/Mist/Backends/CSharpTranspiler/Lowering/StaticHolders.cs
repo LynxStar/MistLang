@@ -295,6 +295,8 @@ internal static class StaticHolders
         return new Scope(previous);
     }
 
+    public static bool InHolder => building is not null;
+
     public static bool IsBuilding(MemberType type)
     {
         return ReferenceEquals(building, type);

@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Model.Types;
+
 namespace Mist.ProgramModel.Model.Scopes;
 
 /// <summary>
@@ -12,6 +14,8 @@ internal sealed class MethodScope(Scope? parent) : MemberScope(parent)
     /// which exclude members outright.
     /// </summary>
     public bool IsStatic { get; internal set; }
+
+    public List<TypeParameter> Conditions { get; } = [];
 
     /// <summary>
     /// A static member is inside its type but holds no instance of it, so it reaches that type the

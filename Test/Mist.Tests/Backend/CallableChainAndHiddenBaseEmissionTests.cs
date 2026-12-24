@@ -205,6 +205,50 @@ public sealed class CallableChainAndHiddenBaseEmissionTests
         Assert.Equal("Base.N((int n) => true)", BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
+    [Theory]
+    [InlineData(StaticCaller.Getter)]
+    [InlineData(StaticCaller.FieldInitializer)]
+    [InlineData(StaticCaller.PropertyInitializer)]
+    public void ImplicitStaticCallOutsideAMethodNamesTheSelectedType(StaticCaller from)
+    {
+        var integer = model.Type("Int32");
+        var statics = new MemberModifiers { IsStatic = true };
+        var baseType = HandBuiltModel.Class("Base");
+        var selected = new Method("N", integer, [new Parameter("value", integer)], statics) { DeclaringType = baseType };
+        baseType.MethodsList.Add(selected);
+        var derived = HandBuiltModel.Class("Derived", baseType);
+        derived.MethodsList.Add(new Method("N", integer, [new Parameter("value", model.Type("Int64"))], statics) { DeclaringType = derived });
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), selected),
+            [HandBuiltModel.Literal(integer, 4L)], integer, selected, [integer]);
+
+        var writer = new CSharpWriter();
+        using(FieldReceiver.Holding(derived, "Derived", []))
+        {
+            if(from == StaticCaller.FieldInitializer)
+            {
+                FieldEmitter.Emit(new Field("held", integer, OwnershipKind.Borrowed, statics) { DeclaringType = derived, Initializer = call },
+                    inReadonlyType: false, writer, new DiagnosticBag());
+            }
+            else
+            {
+                var isAuto = from == StaticCaller.PropertyInitializer;
+                var getter = isAuto ? new PropertyAccessor { IsAuto = true }
+                    : new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(call, integer)) };
+                PropertyEmitter.Emit(new Property("Held", integer, statics) { DeclaringType = derived, Getter = getter, Initializer = isAuto ? call : null },
+                    emitReadonly: false, readonlyGetter: false, writer, new DiagnosticBag());
+            }
+        }
+
+        Assert.Contains("Base.N(4)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    public enum StaticCaller
+    {
+        Getter,
+        FieldInitializer,
+        PropertyInitializer,
+    }
+
     private FunctionType Function()
     {
         return new([model.Type("Int32")], model.Type("Boolean"));

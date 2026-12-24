@@ -124,6 +124,26 @@ public sealed class ExtensionCarrierEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(true, "Count(dynamic self)")]
+    [InlineData(false, "Count(this Probe.Box<int> self)")]
+    public void ACarrierTakesAViewWithoutTheThisCSharpRefusesOnIt(bool isView, string signature)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var box = HandBuiltModel.Class("Box<>");
+        box.Assembly = Source;
+        var block = Block(box, "Extensions");
+        block.ResolvedReceiverType = new ConstructedType(box, [isView ? UnknownType.Instance : integer]);
+        block.MethodsList.Add(new Method("Count", integer, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringBlock = block, Body = HandBuiltModel.Block() });
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        ExtensionBlockEmitter.Emit(block, writer, new DiagnosticBag(), ref anyEmitted);
+
+        Assert.Contains($"public static int {signature}", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -49,7 +50,7 @@ internal static partial class BodyEmitter
 
     private static IDisposable EntrySubject(IMistType constituent, UnionType union)
     {
-        return new PatternSubject(patternSubject, constituent, copiedOptional: false,
+        return UnionStorage.AsksObject(union, constituent) ? Subject(UnknownType.Instance) : new PatternSubject(patternSubject, constituent, copiedOptional: false,
             UnionCarrierEmitter.AnswersForEveryEntry(union, constituent) ? union : null);
     }
 
@@ -166,8 +167,8 @@ internal static partial class BodyEmitter
         {
             var argument = WitnessArgument(constructed, parameter);
             values.Add(receiver is not null && TypeNameEmitter.Closed(argument) is TypeParameter carried && ClosingWitnesses.IsWitnessed(carried)
-                ? $"{receiver}.{ClosingWitnesses.Name(carried)}"
-                : Witness(argument, diagnostics, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
+                ? ClosingWitnesses.Passed($"{receiver}.{ClosingWitnesses.Name(carried)}", carried, parameter)
+                : Witness(argument, diagnostics, slot: parameter, nominal: nominal is null ? null : WitnessArgument(nominal, parameter)));
         }
 
         return values;
@@ -264,11 +265,13 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        var witnessed = WitnessedCallSlots(typeArguments, parameters).ToList();
+        var opened = witnessed.Exists(slot => TypeParameterOccurrences.BearsUnknown(slot.Argument)) ? UnknownLocationRelays.Of(invocation)?.Opened : null;
+        foreach(var (slot, argument) in witnessed.Where(each => opened?.Contains(each.Parameter) != true))
         {
             hidden.Add(Witness(argument, diagnostics, captured => invocation.Captures.Contains(captured.Capture)
                 ? null
-                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture)));
+                : ReadThroughArgument(invocation, captured) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -329,9 +332,9 @@ internal static partial class BodyEmitter
             });
         }
 
-        foreach(var (_, argument) in WitnessedCallSlots(typeArguments, parameters))
+        foreach(var (slot, argument) in WitnessedCallSlots(typeArguments, parameters))
         {
-            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture)));
+            hidden.Add(Witness(argument, diagnostics: null, captured => evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture), slot));
         }
 
         return hidden;
@@ -392,7 +395,17 @@ internal static partial class BodyEmitter
         };
 
         using var leaving = receiver is TypeReferenceExpression { ReferencedType: { } written } ? SlotReach.OfPassed(written) : null;
-        return closing is null ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: NominalClosing(owner, receiver));
+        return closing is null || HoldsContestedSlots(owner, receiver) ? HiddenReads(owner) : SlotValues(closing, diagnostics, unnamed: "default", nominal: NominalClosing(owner, receiver));
+    }
+
+    private static bool HoldsContestedSlots(MemberType owner, Expression? receiver)
+    {
+        return receiver is null && IsWritten(owner) && SlotRoutes.Carried(owner).Any(SlotReach.IsContested);
+    }
+
+    private static bool IsWritten(MemberType owner)
+    {
+        return ReferenceEquals(owner, EnclosingType ?? FieldReceiver.Emitting);
     }
 
     internal static StructType? AbsorbingStaticHolder(Method method, Expression? receiver)
@@ -425,8 +438,9 @@ internal static partial class BodyEmitter
 
     internal static IEnumerable<string> HiddenReads(MemberType owner)
     {
+        var own = IsWritten(owner);
         return SlotRoutes.Carried(owner).Select(slot => slot.IsDependent
-            ? DependentCarrierNames.ValueRead(slot) ?? EmissionDiagnostics.Fallback("slot value", $"{owner.Name}.{slot.Name}", "default")
+            ? DependentCarrierNames.ValueRead(own && SlotReach.IsContested(slot) ? slot.Settled : slot) ?? EmissionDiagnostics.Fallback("slot value", $"{owner.Name}.{slot.Name}", "default")
             : SlotReach.Read(slot));
     }
 

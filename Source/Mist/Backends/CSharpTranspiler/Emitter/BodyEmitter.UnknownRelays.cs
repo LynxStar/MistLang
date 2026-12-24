@@ -1,9 +1,13 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -41,13 +45,28 @@ internal static partial class BodyEmitter
         return relay;
     }
 
+    private static string? EmitViewedExtension(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call is not { Method: { ClrReceiver.IsRef: false, ReceiverBlock: { } block } method, Receiver: MemberAccessExpression { IsConditional: false } callee }
+            || !DynamicOperands.Spells(callee.Receiver.Type) || ConvertedReceivers.Taken(method) is not { } taken)
+        {
+            return null;
+        }
+
+        var receiver = RenderAt(callee.Receiver, PrefixPrecedence, diagnostics);
+        var entered = UnknownEntries.EnterExtended(receiver, taken);
+        var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(method, callee.TypeArguments);
+        writer.Append($"{TypeNames.Of(block.NamespaceName, block.CarrierName)}.{IdentifierSpelling.Of(method.Name)}{(entered is null ? "" : EmitTypeArguments(arguments, parameters))}");
+        return entered ?? receiver;
+    }
+
     private static void EmitMethodReference(MethodReferenceExpression methodRef, CSharpWriter writer, string? relay = null)
     {
-        var nativeBase = (EnclosingType ?? OvertakenDefaults.AccessorOwner(methodRef.Method, methodRef.DefaultClosing)) is { } enclosing
-            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
+        var nativeBase = ImplicitReceiver is { } enclosing
+            ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter)
                 ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method, spellsQualified: true)
             : null;
-        var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
+        var closingBase = nativeBase is null ? QualifiedCall.Through(ImplicitReceiver, methodRef.Method) : null;
         if((nativeBase ?? closingBase) is { } baseOwner)
         {
             writer.Append(methodRef.Method.Modifiers.IsStatic
@@ -57,6 +76,11 @@ internal static partial class BodyEmitter
         else if(LifetimeLowering.MarksAfter(methodRef).Count > 0)
         {
             writer.Append(HandedReceiver(methodRef, ReceiverSpelling.This) + ".");
+        }
+        else if(EnclosingType is null && methodRef.Method.Modifiers.IsStatic && FieldReceiver.Emitting is { } emitting
+            && HiddenBaseCall.ReceiverType(emitting, methodRef.Method) is { } hiddenOwner)
+        {
+            writer.Append(TypeNameEmitter.Emit(hiddenOwner) + ".");
         }
         else
         {
@@ -92,16 +116,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(UnknownReturns.Opening(relay.Returned, access.Type));
-        if(access is MemberAccessExpression property)
-        {
-            EmitMemberAccess(property, ([], null), writer, diagnostics, relay.Name);
-            writer.Append("(");
-        }
-        else if(access is IndexExpression element)
-        {
-            EmitRelayedIndex(element, relay, writer, diagnostics);
-        }
-
+        EmitRelayedTarget(access, relay, writer, diagnostics);
         writer.Append($"){(relay.Returned == UnknownReturn.Declared ? ".Value" : UnknownReturns.Closing(relay.Returned))}");
         writer.Append(access is IndexExpression copied && CopiesElement(copied) && !IsLocated(copied) ? $".{SlotBases.Copy}" : "");
         return true;
@@ -167,7 +182,20 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    internal static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitRelayedTarget(Expression access, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(access is MemberAccessExpression property)
+        {
+            EmitMemberAccess(property, ([], null), writer, diagnostics, relay.Name);
+            writer.Append("(");
+        }
+        else if(access is IndexExpression element)
+        {
+            EmitRelayedIndex(element, relay, writer, diagnostics);
+        }
+    }
+
+    private static void EmitRelayedIndex(IndexExpression element, UnknownAccessorRelay relay, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         ReportUnreachedSlice(element.Slice, element.Receiver.Type, element.Node, diagnostics);
         if(!EmitLentElementReceiver(element, writer, diagnostics))
@@ -184,6 +212,39 @@ internal static partial class BodyEmitter
     private static bool ReadsTupleAtRunTime(Expression value, IMistType? slot)
     {
         return value is not SwitchExpression && slot is not null && UnknownEntries.IsTuple(slot) && DynamicOperands.Is(value) && !HandedTuples.IsHandedWhole(value);
+    }
+
+    // C# compiles a member, list or union pattern only against a static type. Every other pattern keeps asking the value itself, whose own type may convert to its declared one only in parts.
+    private static bool EmitStatically(Expression value, int precedence, IEnumerable<Pattern> tested, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ReadsAtRunTime(value) || (TypeParameterOccurrences.BearsUnknown(value.Type) && !UnknownEntries.IsTuple(value.Type) && !UnknownEntries.IsArray(value.Type))
+            || !((TypeNameEmitter.Closed(value.Type) is UnionType union && !OptionalUnion.IsOptional(union)) || tested.Any(ReadsMembersUntyped)))
+        {
+            return false;
+        }
+
+        var read = UnknownEntries.Read(RenderAt(value, PrefixPrecedence, diagnostics), value.Type);
+        writer.Append(precedence > PrefixPrecedence ? $"({read})" : read);
+        return true;
+    }
+
+    private static bool ReadsAtRunTime(Expression value)
+    {
+        return value is TupleLiteralExpression tuple ? tuple.Elements.Any(ReadsAtRunTime) : DynamicOperands.Is(value);
+    }
+
+    private static bool ReadsMembersUntyped(Pattern pattern)
+    {
+        return pattern switch
+        {
+            PropertyPattern property => property is { TypeTest: null, Subpatterns.Count: > 0 },
+            ListPattern => true,
+            NegatedPattern negated => ReadsMembersUntyped(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.TakeWhile(operand => operand is not TypeTestPattern).Any(ReadsMembersUntyped),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ReadsMembersUntyped),
+            TuplePattern tuple => tuple.Elements.Any(ReadsMembersUntyped),
+            _ => false,
+        };
     }
 
     private static bool EmitTypedForBinder(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)

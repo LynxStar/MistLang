@@ -61,12 +61,13 @@ internal static class HeldFactories
         Used = true;
         var (text, values) = BodyEmitter.FromKey(supply.Named, (index, count) => count == 1 ? Key : $"{Key}.Item{index + 1}", supply.Render);
         var held = $"{TypeNames.Of(TypeName)}.Of";
+        var closed = TypeParameterReach.Collect(supply.Named).All(SlotRoutes.IsValueRouted) ? "static " : "";
 
         return values.Count switch
         {
             0 => $"{held}<{supply.Delegate}>({text})",
-            1 => $"{held}({values[0]}, static {Key} => ({supply.Delegate})({text}))",
-            _ => $"{held}(({string.Join(", ", values)}), static {Key} => ({supply.Delegate})({text}))",
+            1 => $"{held}({values[0]}, {closed}{Key} => ({supply.Delegate})({text}))",
+            _ => $"{held}(({string.Join(", ", values)}), {closed}{Key} => ({supply.Delegate})({text}))",
         };
     }
 

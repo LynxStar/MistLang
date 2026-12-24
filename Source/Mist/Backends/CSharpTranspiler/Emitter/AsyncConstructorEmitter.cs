@@ -50,7 +50,7 @@ internal static class AsyncConstructorEmitter
         var allocationChain = asyncChain && constructor.ChainKind != ConstructorChainKind.This
             ? $" : base({string.Join(", ", inheritedSlots.Prepend($"default(__Allocation_{AsyncConstruction.Suffix(chained!)})"))})"
             : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}){handed})"
-            : inheritedSlots.Count > 0 ? $" : base({string.Join(", ", inheritedSlots)})" : "";
+            : ImplicitChain(owner, diagnostics);
         if(routed.Count == 0 || constructor.ChainKind == ConstructorChainKind.This)
         {
             writer.WriteLine($"{inherited} {name}({marker} _{hidden}) {allocationChain}{{ }}");
@@ -69,7 +69,7 @@ internal static class AsyncConstructorEmitter
         var accepted = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters));
         var allocation = $"new {type}(default({marker}){handed})";
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
-        var accessibility = MemberModifierEmitter.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
+        var accessibility = MemberAccessibility.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor), owner, constructor);
         var owed = owner.BaseType is not null || ChainGuards.InitializersMayThrow(owner) ? ChainOperands.OwedAtEntry(constructor).ToList() : [];
         if(AsyncStructReceiver.NeedsCell(constructor))
         {
@@ -135,6 +135,17 @@ internal static class AsyncConstructorEmitter
                 writer.WriteLine("return this;");
             }
         }
+    }
+
+    private static string ImplicitChain(ConcreteType owner, DiagnosticBag diagnostics)
+    {
+        var chain = new CSharpWriter();
+        if(owner is ClassType { BaseType: { } baseType })
+        {
+            ConstructorEmitter.EmitImplicitChain(owner, baseType, chain, diagnostics);
+        }
+
+        return chain.ToString();
     }
 
     private static void EmitAllocation(List<ChainOperands.Owed> owed, string type, string value, CSharpWriter writer)

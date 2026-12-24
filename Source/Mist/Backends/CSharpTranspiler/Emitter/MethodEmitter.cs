@@ -500,6 +500,7 @@ internal static class MethodEmitter
                 && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null)
                 && (candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
                     || GenericReadonlyLoan.Applies(parameter, candidate))
+                    || PackSlotBridgeEmitter.Arguments(candidate, substitution) is not null
                     || ConstraintSlotBridgeEmitter.NeedsNominalBridge(candidate, member,
                         SlotSignatures.Closing(candidate, member, substitution), TypeSubstitution.Empty)));
             if(slot is not null)
@@ -523,6 +524,7 @@ internal static class MethodEmitter
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
+        unpacked ??= substitution is null ? null : PackSlotBridgeEmitter.Arguments(slot, substitution, answer);
         return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, spell, unpacked));
     }
 

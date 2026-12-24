@@ -297,7 +297,8 @@ internal static partial class AbstractDispatch
         return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
-    public static bool EmitDispatchers(MemberType type, HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static bool EmitDispatchers(MemberType type, HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics,
+        VariadicUseRegistry? uses = null)
     {
         if(type is not ConcreteType concrete)
         {
@@ -318,12 +319,16 @@ internal static partial class AbstractDispatch
 
             foreach(var each in emitted)
             {
-                if(Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics) is { } signature)
+                foreach(var width in TypeEmitter.RestatedWidths(each.Member, uses, concrete))
                 {
-                    _ = explicitDispatchers.Add((each.Member, signature));
-                }
+                    using var specialized = width?.Enter();
+                    if(Emit(each, spelled, concrete, routes, explicitly: valueRouted || each.Shadowed, writer, diagnostics) is { } signature)
+                    {
+                        _ = explicitDispatchers.Add((each.Member, signature));
+                    }
 
-                written = true;
+                    written = true;
+                }
             }
 
             written |= valueRouted && ClosingProperties.EmitAnswers(concrete, spelled, definition, closings, fillers, writer, diagnostics);
@@ -474,26 +479,27 @@ internal static partial class AbstractDispatch
         var factories = KeptFactories(kept, answers[0].Closing);
         string signature;
         string route;
+        var routeName = TypeEmitter.AtWidths(member, RouteName(member, spelled));
         List<string> keptAt;
         List<string> constraints;
 
         using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), [.. AbstractClosingEmitter.Slots(member.DeclaringType)]), abstractSignature: true))
         {
-            signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{OverloadNames.Spelled(member)}");
+            signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{TypeEmitter.AtWidths(member, OverloadNames.Spelled(member))}");
             keptAt = kept.ConvertAll(TypeNameEmitter.Emit);
         }
 
         using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), kept), abstractSignature: true))
         {
-            route = WithKept(MethodEmitter.EmitSignature(member, diagnostics, RouteName(member, spelled)), RouteName(member, spelled), kept, factories);
+            route = WithKept(MethodEmitter.EmitSignature(member, diagnostics, routeName), routeName, kept, factories);
             constraints = [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)];
         }
 
         var returning = Returning(signature);
         var groups = answers.GroupBy(each => each.Answer, ReferenceEqualityComparer.Instance).ToList();
         var slots = AbstractClosingEmitter.Slots(member.DeclaringType);
-        var copy = hosted ? $"this.{CopyName(member, spelled)}{KeptTypeArguments(kept.ConvertAll(DependentCarrierNames.Parameter), MethodEmitter.ForwardingTypeArguments(member))}"
-            : RestatedName(member) is { } restated && DefaultMemberDuplication.Restates(owner, member) ? $"this.{restated}"
+        var copy = hosted ? $"this.{TypeEmitter.AtWidths(member, CopyName(member, spelled))}{KeptTypeArguments(kept.ConvertAll(DependentCarrierNames.Parameter), MethodEmitter.ForwardingTypeArguments(member))}"
+            : RestatedName(member) is { } restated && DefaultMemberDuplication.Restates(owner, member) ? $"this.{TypeEmitter.AtWidths(member, restated)}"
             : $"(({spelled})this).{DefaultName(member)}";
 
         if(hosted)
@@ -504,7 +510,7 @@ internal static partial class AbstractDispatch
 
                 using(writer.Block())
                 {
-                    writer.WriteLine($"{returning}this.{RouteName(member, spelled)}{KeptTypeArguments(keptAt, MethodEmitter.ForwardingTypeArguments(member))}"
+                    writer.WriteLine($"{returning}this.{routeName}{KeptTypeArguments(keptAt, MethodEmitter.ForwardingTypeArguments(member))}"
                         + $"({Joined([.. keptAt.Select(each => $"default({each})!"), .. ConstructorWitnesses.Arguments(factories, answers[0].Closing)], DefaultArguments(member))});");
                 }
 
@@ -577,7 +583,7 @@ internal static partial class AbstractDispatch
         var substitution = Keeping(types, kept);
         using(TypeNameEmitter.Substituting(substitution, abstractSignature: true))
         {
-            var name = CopyName(member, routes.Spelled);
+            var name = TypeEmitter.AtWidths(member, CopyName(member, routes.Spelled));
             var signature = WithKept(MethodEmitter.EmitSignature(member, diagnostics, name), name, kept, factories);
             TypeEmitter.WriteHeader($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}",
                 [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)], writer);

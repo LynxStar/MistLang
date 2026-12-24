@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -23,6 +24,11 @@ internal sealed class OverloadChoice<T>
     /// declaration, so its signature has to be read through this.
     /// </summary>
     public TypeSubstitution Substitution { get; init; } = TypeSubstitution.Empty;
+
+    /// <summary>
+    /// Set only where the candidates hold one declaration at several closings, which <see cref="Selected"/> does not tell apart.
+    /// </summary>
+    public IReadOnlyList<ConstructedType>? Path { get; init; }
 
     /// <summary>
     /// Applicable candidates none of which beats another.

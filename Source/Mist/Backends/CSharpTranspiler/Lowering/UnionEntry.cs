@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -151,7 +152,9 @@ internal static class UnionEntry
             return $"{Entry(held, union, slot)}(({TypeNameEmitter.EmitUnannotated(held)}){Decomposed(from, held, value) ?? value})";
         }
 
-        return Arm(from, slot) is var (constituent, entry) ? $"{entry}({Decomposed(from, constituent, value) ?? value})" : null;
+        return Arm(from, slot) is var (constituent, entry)
+            ? $"{entry}({Decomposed(from, constituent, value) ?? (CopiesBase(from, constituent) ? $"({TypeNameEmitter.Emit(constituent)}){value}" : value)})"
+            : null;
     }
 
     /// <summary>The constituent holding a value read from storage, by its type, where C# would select a refined one it does not prove.</summary>
@@ -293,7 +296,28 @@ internal static class UnionEntry
             _ = claimants.RemoveAll(constituent => Unaliased(constituent) is UnknownType);
         }
 
-        return Sole(normalized, claimants, constituent => constituent);
+        if(RefStructs.Is(from))
+        {
+            _ = claimants.RemoveAll(constituent => !RefStructs.Is(constituent) && !CopiesBase(from, constituent));
+        }
+
+        return Sole(normalized, claimants, constituent => constituent) ?? NearestBase(normalized, claimants);
+    }
+
+    /// <summary>
+    /// A struct enters as its base by a conversion of its own, which C# does not chain into the carrier's. Of several
+    /// bases it is copied to the nearest, as C# picks the most derived class.
+    /// </summary>
+    public static bool CopiesBase(IMistType from, IMistType constituent)
+    {
+        return PurityJudge.DefinitionOf(TypeNameEmitter.Closed(constituent)) is StructType && ConversionRelation.Inherits(TypeNameEmitter.Closed(from), Unaliased(TypeNameEmitter.Closed(constituent)));
+    }
+
+    private static IMistType? NearestBase(IMistType from, List<IMistType> claimants)
+    {
+        return claimants.TrueForAll(constituent => CopiesBase(from, constituent))
+            ? claimants.Find(constituent => claimants.TrueForAll(other => ReferenceEquals(other, constituent) || CopiesBase(constituent, other)))
+            : null;
     }
 
     public static T? Sole<T>(IMistType from, IReadOnlyList<T> claimants, Func<T, IMistType> member)

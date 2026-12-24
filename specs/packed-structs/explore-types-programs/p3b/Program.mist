@@ -1,0 +1,50 @@
+using Standard;
+
+namespace P3b;
+
+public type Version = int >= 0 and < 16;
+public type Zero = int >= 0 and < 1;
+public type Three = int >= 0 and < 8;
+
+// Form A: the enum's own type states the width. Two members, three bits.
+public enum Kind : Three { default Data = 0, Ack = 1 }
+
+// Form B: the enum has only its members. Two members, one bit, unless the field writes a width.
+public enum Small { default Off, On }
+
+public struct Wide : uint
+{
+    public Version Version;
+    private Zero reserved : 5;
+    public Kind Kind;
+    public Small Flag : 4;
+    private bool kept;
+    public byte Length;
+}
+
+public class Program
+{
+    private static void Read(uint word)
+    {
+        Wide? read = (Wide)word;
+        if(read is Wide w)
+        {
+            Console.WriteLine($"{word}: {w} back={(uint)w}");
+        }
+        else
+        {
+            Console.WriteLine($"{word}: absent");
+        }
+    }
+
+    public static void Main()
+    {
+        var made = new Wide() { Version = 3, Kind = Kind.Ack, Flag = Small.On, Length = 9 };
+        Console.WriteLine($"{(uint)made}");
+        Read(1184259);
+        Read(1184291);
+        Read(1188355);
+        Read(1192451);
+        Read(1249795);
+    }
+}

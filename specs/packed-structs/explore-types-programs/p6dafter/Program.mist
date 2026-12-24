@@ -1,0 +1,23 @@
+using Standard;
+
+namespace P6dafter;
+
+public enum Mode { default Idle, Active, Paused, Failed, Retired }
+
+public struct DeviceBits : ushort
+{
+    public bool Enabled;
+    public Mode State;
+    public bool Ready;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var d = new DeviceBits() { Ready = true };
+        Console.WriteLine($"ready alone is the number {(ushort)d}");
+        DeviceBits? old = (DeviceBits)(ushort)8;
+        Console.WriteLine($"the number 8, stored by the earlier program, reads as: {old}");
+    }
+}

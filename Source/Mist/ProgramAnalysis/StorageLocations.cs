@@ -68,7 +68,7 @@ internal static class StorageLocations
             _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
             MemberAccessExpression access when Packing.PackedConversions.FieldOf(target) is not null
-                => NotAssignable(access.Receiver) is { } holder ? $"a field of {holder}" : null,
+                => NotALocation(access.Receiver) is { } holder ? $"a field of {holder}" : null,
             _ when Packing.PackedConversions.FieldOf(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
             SpreadExpression spread => NotAssignable(spread.Operand),

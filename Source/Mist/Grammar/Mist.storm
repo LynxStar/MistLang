@@ -283,6 +283,7 @@ rule FieldDeclaration : HasModifiers = attributes:AttributeList*
     ownershipSpecifier:OwnershipSpecifier? 
     type:TypeReference 
     name:IDENTIFIER 
+    packedWidth:(COLON packedBits:INTEGER_LITERAL)?
     initializer:(EQUAL Expression)? SEMICOLON
     ;
 

@@ -1,0 +1,34 @@
+using Standard;
+
+namespace Pnest;
+
+public struct Rights : byte
+{
+    public bool Read;
+    public bool Write;
+}
+
+public struct Acl : uint
+{
+    public Rights Owner;
+    public Rights Group;
+    public bool Sticky;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var acl = new Acl();
+        acl.Owner = new Rights() { Read = true, Write = true };
+        acl.Sticky = true;
+        Console.WriteLine($"{acl} number={(uint)acl}");
+        Console.WriteLine($"read through: {acl.Owner.Write} {acl.Group.Write}");
+        var group = acl.Group;
+        group.Read = true;
+        acl.Group = group;
+        Console.WriteLine($"{acl} number={(uint)acl}");
+        Acl? bad = (Acl)(uint)4;
+        Console.WriteLine($"owner with a bit it has no field for: {bad is Acl}");
+    }
+}

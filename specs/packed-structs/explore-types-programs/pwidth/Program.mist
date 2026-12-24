@@ -1,0 +1,18 @@
+using Standard;
+
+namespace Pwidth;
+
+public struct Ordinary
+{
+    public int Count : 4;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var o = new Ordinary();
+        o.Count = 1000;
+        Console.WriteLine($"{o.Count}");
+    }
+}

@@ -1,0 +1,34 @@
+using Standard;
+
+namespace P6b;
+
+public struct Point
+{
+    public int X;
+    public int Y;
+}
+
+public enum Colour : string { default Red = "r", Blue = "b" }
+
+public struct Loose : uint
+{
+    public bool Enabled;
+    public string Name;
+    public Point Where;
+    public int? Maybe;
+    public double Ratio;
+    public Colour Paint;
+}
+
+public struct Odd : double
+{
+    public bool Enabled;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine($"{new Loose().Enabled}");
+    }
+}

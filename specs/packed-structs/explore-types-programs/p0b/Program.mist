@@ -1,0 +1,23 @@
+using Standard;
+
+namespace P0b;
+
+public enum Mode { default Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct Plain
+{
+    public bool Enabled;
+    public Priority Level;
+    public Mode State;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var three = new Plain[3];
+        Console.WriteLine($"{three[0].Enabled}");
+    }
+}

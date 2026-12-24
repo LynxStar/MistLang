@@ -1,0 +1,18 @@
+using Standard;
+
+namespace Psys;
+
+public struct Plain
+{
+    public bool System;
+    public int Count;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var p = new Plain();
+        Console.WriteLine($"{p.System} {p.Count}");
+    }
+}

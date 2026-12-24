@@ -1,0 +1,22 @@
+using Standard;
+
+namespace P6a;
+
+public type Priority = int >= 0 and < 8;
+
+public struct Crowded : byte
+{
+    public bool Enabled;
+    public bool Ready;
+    public Priority Level;
+    public Priority Backup;
+    public bool Late;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine($"{new Crowded()}");
+    }
+}

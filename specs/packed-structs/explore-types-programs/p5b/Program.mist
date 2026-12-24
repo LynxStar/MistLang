@@ -1,0 +1,39 @@
+using Standard;
+
+namespace P5b;
+
+public enum Mode { Idle, default Active, Paused }
+
+public type Slot = int >= 1 and <= 8;
+
+public struct Starts : byte
+{
+    public bool Enabled;
+    public Mode State;
+}
+
+public struct NoZero : byte
+{
+    public bool Enabled;
+    public Slot Where;
+
+    public NoZero(Slot start)
+    {
+        Where = start;
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var one = new Starts();
+        Console.WriteLine($"new Starts(): {one} number={(byte)one}");
+        var many = new Starts[2];
+        Console.WriteLine($"new Starts[2]: {many[0]} number={(byte)many[0]}");
+        var none = new NoZero(3);
+        Console.WriteLine($"new NoZero(3): {none} number={(byte)none}");
+        NoZero? zero = (NoZero)(byte)0;
+        Console.WriteLine($"the number 0 as a NoZero: {zero is NoZero}");
+    }
+}

@@ -61,6 +61,7 @@ internal sealed class PackedLayout
         {
             if(Describe(field, offset, out var reason) is { } slot)
             {
+                slot = Written(field) is { } written && written >= slot.Width && slot.Kind != PackedKind.Nested ? slot with { Width = written } : slot;
                 slots.Add(slot);
                 offset += slot.Width;
             }
@@ -71,6 +72,19 @@ internal sealed class PackedLayout
         }
 
         return new PackedLayout(packed, storage, slots, unsized, offset);
+    }
+
+    public static int? Written(Field field)
+    {
+        return field.DeclarationNode is Mist.Generated.FieldDeclarationNode { PackedBits: { } bits }
+            && int.TryParse(bits.Lexeme, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var width)
+            ? width
+            : null;
+    }
+
+    public static int? Needed(Field field)
+    {
+        return Describe(field, 0, out _)?.Width;
     }
 
     public static int? WidthOf(IMistType type)

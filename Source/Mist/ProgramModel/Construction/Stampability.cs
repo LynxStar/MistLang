@@ -59,7 +59,7 @@ internal static class Stampability
         {
             StructType { IsRef: true } => "it is a ref struct",
             StructType { IsIntrinsic: true } => null,
-            StructType { Packed: not null } => null,
+            StructType { Packed: not null } => Defaultability.HasDefault(type) ? null : "it is a packed struct with no default",
             _ => FieldsWhyNot(type, receiver, visiting),
         };
     }

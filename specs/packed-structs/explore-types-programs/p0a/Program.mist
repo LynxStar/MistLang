@@ -1,0 +1,42 @@
+using Standard;
+
+namespace P0a;
+
+public enum Mode { Idle, Active, Paused }
+
+public struct Plain
+{
+    public bool Enabled;
+    public Mode State;
+}
+
+public struct Other
+{
+    public int Count;
+}
+
+public class Holder
+{
+    public Other Value { get; set; }
+
+    public Holder()
+    {
+    }
+}
+
+public class Program
+{
+    public static void Touch(ref int count)
+    {
+        count = count + 1;
+    }
+
+    public static void Main()
+    {
+        var a = new Other();
+        var b = new Other();
+        Console.WriteLine($"{a == b}");
+        var h = new Holder();
+        Touch(ref h.Value);
+    }
+}

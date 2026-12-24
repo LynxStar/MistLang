@@ -1,0 +1,66 @@
+using Standard;
+
+namespace P6e;
+
+public struct Bits : byte
+{
+    public bool A;
+    public bool B;
+}
+
+public struct Plain
+{
+    public bool A;
+    public bool B;
+}
+
+public class Shared
+{
+    public Bits Bits;
+    public Plain Plain;
+
+    public Shared()
+    {
+    }
+}
+
+public class Program
+{
+    public static int FlipA(Shared s)
+    {
+        for(int i = 0; i < 2000000; i = i + 1)
+        {
+            s.Bits.A = !s.Bits.A;
+            s.Plain.A = !s.Plain.A;
+        }
+
+        return 1;
+    }
+
+    public static int FlipB(Shared s)
+    {
+        for(int i = 0; i < 2000000; i = i + 1)
+        {
+            s.Bits.B = !s.Bits.B;
+            s.Plain.B = !s.Plain.B;
+        }
+
+        return 1;
+    }
+
+    public static async void Run()
+    {
+        var s = new Shared();
+        var first = async FlipA(s);
+        var second = async FlipB(s);
+        int a = await first;
+        int b = await second;
+        Console.WriteLine($"packed, both flipped an even number of times: A={s.Bits.A} B={s.Bits.B}");
+        Console.WriteLine($"unpacked, the same: A={s.Plain.A} B={s.Plain.B}");
+    }
+
+    public static void Main()
+    {
+        Run();
+    }
+}

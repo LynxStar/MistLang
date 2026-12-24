@@ -1,0 +1,26 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace P4;
+
+[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method])]
+public class MarkAttribute : Attribute
+{
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        FileAttributes? given = (FileAttributes)(int)1073741857;
+        FileAttributes found = given ?? [];
+        Console.WriteLine($"given: {found}");
+        Console.WriteLine($"read-only on: {found[FileAttributes.ReadOnly]}");
+        found[FileAttributes.ReadOnly] = false;
+        int back = found;
+        Console.WriteLine($"read-only cleared: {found} number={back}");
+        FileAttributes both = [FileAttributes.Hidden, FileAttributes.System];
+        Console.WriteLine($"{both} {both == [FileAttributes.System, FileAttributes.Hidden]}");
+    }
+}

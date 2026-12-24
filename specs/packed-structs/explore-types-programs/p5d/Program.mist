@@ -1,0 +1,19 @@
+using Standard;
+
+namespace P5d;
+
+public type Slot = int >= 1 and <= 8;
+
+public struct NoZero : byte
+{
+    public bool Enabled;
+    public Slot Where;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine($"{new NoZero()}");
+    }
+}

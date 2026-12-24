@@ -1,0 +1,27 @@
+using Standard;
+
+namespace P6x;
+
+public struct Low : byte
+{
+    public bool A;
+}
+
+public struct Both : ushort : Low
+{
+    public bool B;
+}
+
+public struct Stored : byte
+{
+    public bool A;
+    public int Count { get; set; }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Console.WriteLine($"{new Stored().A}");
+    }
+}

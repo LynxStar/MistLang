@@ -1,0 +1,12 @@
+using Standard;
+
+namespace P5word;
+
+public class Program
+{
+    public static void Main()
+    {
+        var packed = 3;
+        Console.WriteLine($"{packed}");
+    }
+}

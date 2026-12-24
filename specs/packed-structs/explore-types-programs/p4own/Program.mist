@@ -1,0 +1,39 @@
+using Standard;
+using System;
+using System.IO;
+
+namespace P4own;
+
+// FileAttributes written by hand as a packed struct: bit 0 ReadOnly, bit 1 Hidden, bit 2 System,
+// bit 3 with no .NET name, bit 4 Directory, bit 5 Archive, and the rest kept as one number.
+public type Rest = int >= 0 and < 67108864;
+
+public struct Attributes : int
+{
+    public bool ReadOnly;
+    public bool Hidden;
+    public bool SystemFile;
+    private bool unnamed3;
+    public bool Directory;
+    public bool Archive;
+    private Rest rest;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        FileAttributes? given = (FileAttributes)(int)1073741857;
+        FileAttributes found = given ?? [];
+        int number = found;
+        Attributes? read = (Attributes)number;
+        if(read is Attributes mine)
+        {
+            Console.WriteLine($"as a packed struct: {mine}");
+            mine.ReadOnly = false;
+            int back = (int)mine;
+            FileAttributes? returned = (FileAttributes)back;
+            Console.WriteLine($"read-only cleared, back to .NET: {returned} number={back}");
+        }
+    }
+}

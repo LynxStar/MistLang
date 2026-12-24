@@ -1,0 +1,36 @@
+using Standard;
+
+namespace P6c3;
+
+public type Delta = int >= -4 and < 4;
+
+public struct Bits : byte
+{
+    public bool Enabled;
+    public Delta Change;
+    public bool Last;
+}
+
+public struct Device : Bits
+{
+    public int ErrorCount;
+}
+
+public struct Narrow : byte
+{
+    public byte Small : 7;
+}
+
+public class Program
+{
+    public static void Clear(ref bool flag)
+    {
+        flag = false;
+    }
+
+    public static void Main()
+    {
+        var d = new Device();
+        Clear(ref d.Enabled);
+    }
+}

@@ -1,0 +1,83 @@
+using Standard;
+using System;
+using System.Collections.Generic;
+
+namespace P5;
+
+public enum Mode { default Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct DeviceBits : ushort
+{
+    public bool Enabled;
+    public bool Ready;
+    public Priority Level;
+    public Mode State;
+}
+
+public struct Device : DeviceBits
+{
+    public int ErrorCount;
+}
+
+public struct PlainBits
+{
+    public bool Enabled;
+    public bool Ready;
+    public int Level;
+    public byte State;
+}
+
+public class Box<T>
+{
+    public T Held;
+
+    public Box(T held)
+    {
+        Held = held;
+    }
+}
+
+public class Program
+{
+    private static T Second<T>(T first, T second)
+    {
+        return second;
+    }
+
+    public static void Main()
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        var states = new DeviceBits[1000000];
+        long middle = GC.GetAllocatedBytesForCurrentThread();
+        var plain = new PlainBits[1000000];
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Console.WriteLine($"a million packed: {middle - before} bytes");
+        Console.WriteLine($"a million unpacked (bool, bool, int, byte): {after - middle} bytes");
+
+        states[999999].Level = 7;
+        states[999999].State = Mode.Paused;
+        Console.WriteLine($"last: {states[999999]} first: {states[0]} plain: {plain[0].Level}");
+
+        var three = new DeviceBits[3];
+        three[1].Ready = true;
+        Console.WriteLine($"new T[3]: {three[0]} | {three[1]} | {three[2]}");
+
+        var flat = new Device[3];
+        flat[2].Enabled = true;
+        flat[2].ErrorCount = 4;
+        Console.WriteLine($"new Device[3]: {flat[2].Enabled} {flat[2].ErrorCount} {flat[0].Enabled}");
+
+        var chosen = Second<DeviceBits>(three[0], three[1]);
+        Console.WriteLine($"generic method: {chosen}");
+
+        var box = new Box<DeviceBits>(chosen);
+        box.Held.Enabled = true;
+        Console.WriteLine($"generic container: {box.Held}");
+
+        var list = new List<DeviceBits>();
+        list.Add(chosen);
+        Console.WriteLine($"List<DeviceBits>: {list[0]} count={list.Count}");
+    }
+}

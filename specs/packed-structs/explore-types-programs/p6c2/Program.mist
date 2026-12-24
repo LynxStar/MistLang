@@ -1,0 +1,35 @@
+using Standard;
+
+namespace P6c2;
+
+public struct Inner : byte
+{
+    public bool Flag;
+    public bool Other;
+}
+
+public struct Outer : ushort
+{
+    public Inner Low;
+    public Inner High;
+    private bool top;
+}
+
+public struct Returned
+{
+    public static Outer Make()
+    {
+        return new Outer();
+    }
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var o = new Outer();
+        o.Low.Flag = true;
+        Returned.Make().High = new Inner();
+        Console.WriteLine($"{o}");
+    }
+}

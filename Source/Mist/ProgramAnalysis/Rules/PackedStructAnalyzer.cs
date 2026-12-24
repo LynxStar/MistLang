@@ -40,6 +40,17 @@ internal sealed class PackedStructAnalyzer : IProgramAnalyzer
                     new NameValue(storage.Bits.ToString(CultureInfo.InvariantCulture)), new NameValue(over.Field.Name));
             }
 
+            foreach(var field in type.FieldsList.Where(field => !field.Modifiers.IsStatic))
+            {
+                if(PackedLayout.Written(field) is { } written && PackedLayout.Needed(field) is { } needed && written < needed)
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.PackedMemberNotBuilt, field.DeclarationNode ?? declaration, [],
+                        new NameValue(type.Name),
+                        new NameValue($"field '{field.Name}' written as {written} bits when its type '{TypeDisplay.Mist(field.Type)}' needs {needed}; narrowing a type by its width"));
+                }
+            }
+
             foreach(var field in type.FieldsList.Where(field => !field.Modifiers.IsStatic && field.Initializer is not null))
             {
                 context.Report(

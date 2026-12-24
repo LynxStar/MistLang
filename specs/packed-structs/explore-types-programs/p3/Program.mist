@@ -1,0 +1,49 @@
+using Standard;
+
+namespace P3;
+
+public type Version = int >= 0 and < 16;
+public type Zero = int >= 0 and < 1;
+
+public enum Kind { default Data, Ack, Nack, Ping, Pong }
+
+// bit 15 ........ 8 | 7 .. 5 | 4        | 3 ..... 0
+//     length        | kind   | reserved | version
+public struct Header : ushort
+{
+    public Version Version;
+    private Zero reserved;
+    public Kind Kind;
+    public byte Length;
+}
+
+public class Program
+{
+    private static void Read(ushort word)
+    {
+        Header? read = (Header)word;
+        if(read is Header h)
+        {
+            Console.WriteLine($"{word}: version={h.Version} kind={h.Kind} length={h.Length}");
+            h.Length = 200;
+            ushort back = (ushort)h;
+            Console.WriteLine($"{word}: length changed to 200, written back as {back}");
+        }
+        else
+        {
+            Console.WriteLine($"{word}: not a header");
+        }
+    }
+
+    public static void Main()
+    {
+        Read(4162);
+        Read(4322);
+        Read(4178);
+
+        var made = new Header() { Version = 15, Kind = Kind.Pong, Length = 255 };
+        Console.WriteLine($"highest of everything: {(ushort)made} {made}");
+        made.Kind = Kind.Data;
+        Console.WriteLine($"kind lowered, neighbours kept: {(ushort)made} {made}");
+    }
+}

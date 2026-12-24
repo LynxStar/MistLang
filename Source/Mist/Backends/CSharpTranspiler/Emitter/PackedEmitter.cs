@@ -106,14 +106,14 @@ internal static class PackedEmitter
             writer.WriteLine("public override readonly string ToString()");
             using(writer.Block())
             {
-                writer.WriteLine("var parts = new System.Collections.Generic.List<string>();");
+                writer.WriteLine("var parts = new global::System.Collections.Generic.List<string>();");
                 foreach(var slot in layout.Slots)
                 {
                     var member = IdentifierSpelling.Of(slot.Field.Name);
                     writer.WriteLine(slot.Kind switch
                     {
                         PackedKind.Boolean => $"if({member}) {{ parts.Add(\"{slot.Field.Name}\"); }}",
-                        PackedKind.Integer => $"parts.Add(\"{slot.Field.Name}=\" + {member}.ToString(System.Globalization.CultureInfo.InvariantCulture));",
+                        PackedKind.Integer => $"parts.Add(\"{slot.Field.Name}=\" + {member}.ToString(global::System.Globalization.CultureInfo.InvariantCulture));",
                         PackedKind.Nested => $"parts.Add(\"{slot.Field.Name}=(\" + {member}.ToString() + \")\");",
                         _ => $"parts.Add(\"{slot.Field.Name}=\" + {member}.ToString());",
                     });

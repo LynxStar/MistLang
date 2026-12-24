@@ -107,7 +107,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitCapturedRebind(AssignmentExpression assignment, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(assignment.IsCoalescing || !RebindsCapturedStorage(assignment.Target))
+        if(assignment.IsCoalescing || ProgramAnalysis.Packing.PackedConversions.FieldOf(assignment.Target) is not null || !RebindsCapturedStorage(assignment.Target))
         {
             return false;
         }

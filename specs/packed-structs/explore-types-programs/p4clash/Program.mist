@@ -1,0 +1,20 @@
+using Standard;
+
+namespace P4clash;
+
+public struct Attributes : int
+{
+    public bool ReadOnly;
+    public bool Hidden;
+
+    public static readonly Attributes ReadOnly = new Attributes() { ReadOnly = true };
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        Attributes found = Attributes.ReadOnly;
+        Console.WriteLine($"{found.ReadOnly}");
+    }
+}

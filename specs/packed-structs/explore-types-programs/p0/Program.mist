@@ -1,0 +1,46 @@
+using Standard;
+
+namespace P0;
+
+public enum Mode { default Idle, Active, Paused }
+
+public type Priority = int >= 0 and < 8;
+
+public struct Bits
+{
+    public bool Enabled;
+    public bool Ready;
+    public Priority Level;
+    public Mode State;
+
+    public static readonly Bits Both = new Bits() { Enabled = true, Ready = true };
+}
+
+public struct Device
+{
+    public Bits Flags;
+    public int ErrorCount;
+}
+
+public class Program
+{
+    public static void Main()
+    {
+        var d = new Device();
+        d.Flags.Enabled = true;
+        d.Flags.Level = 5;
+        d.ErrorCount = 3;
+        Console.WriteLine($"{d.Flags.Enabled} {d.Flags.Ready} {d.Flags.Level} {d.Flags.State} {d.ErrorCount}");
+        Bits b = Bits.Both;
+        Console.WriteLine($"{b}");
+        Bits c = new Bits() { Enabled = true, Ready = true };
+        string t = c switch
+        {
+            { Enabled: true, Ready: true } => "both",
+            { Enabled: true } => "enabled",
+            _ => "other"
+        };
+        Console.WriteLine(t);
+        Console.WriteLine($"{c is { Level: 0 }}");
+    }
+}

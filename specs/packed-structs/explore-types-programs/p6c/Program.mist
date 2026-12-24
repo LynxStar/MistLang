@@ -1,0 +1,42 @@
+using Standard;
+
+namespace P6c;
+
+public struct Bits : byte
+{
+    public bool Enabled;
+
+    public void Reset()
+    {
+        Program.Clear(ref Enabled);
+    }
+}
+
+public struct Plain
+{
+    public bool Enabled;
+}
+
+public struct Device
+{
+    public Bits Bits;
+    public Plain Plain;
+}
+
+public class Program
+{
+    public static void Clear(ref bool flag)
+    {
+        flag = false;
+    }
+
+    public static void Main()
+    {
+        var d = new Device();
+        Clear(ref d.Plain.Enabled);
+        Clear(ref d.Bits.Enabled);
+        ref bool held = d.Bits.Enabled;
+        ref bool fine = d.Plain.Enabled;
+        Console.WriteLine($"{d.Bits.Enabled}");
+    }
+}

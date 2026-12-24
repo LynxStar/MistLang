@@ -139,17 +139,12 @@ public sealed class CopiedOperatorEmissionTests
         var (owner, parameter, _) = Copied(isStruct: true);
         parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
         parameter.ConstraintsList.Add(new ConstructorConstraint([]));
-        var integer = built.Type("Int32");
-        var ring = new StructType("Ring<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
-        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = integer };
-        ring.TypeParametersList.Add(slot);
-        var capture = new SlotCapture("captured", integer, integer, Local("captured", integer), 0);
+        var (slot, product) = Captured();
         var holder = new ClassType("Holder<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
         var content = new TypeParameter("H", 0, holder.Scope, holder);
         content.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Default));
         holder.TypeParametersList.Add(content);
         holder.FieldsList.Add(new Field("Value", content, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
-        var product = built.Interner.GetOrCreateConstructedType(ring, [capture.Value]);
         var closed = built.Interner.GetOrCreateConstructedType(owner, [held ? built.Interner.GetOrCreateConstructedType(holder, [product]) : product]);
 
         using var routes = SlotRoutes.Enter([slot]);
@@ -159,6 +154,31 @@ public sealed class CopiedOperatorEmissionTests
 
         Assert.Equal(creation, BodyEmitter.Render(new NewExpression(HandBuiltModel.Node(), parameter, [], null, [], []), new DiagnosticBag()));
         Assert.Equal(zero, BodyEmitter.Render(new DefaultExpression(HandBuiltModel.Node(), parameter), new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void TwoParametersFilledWithOneRunTimeClosing_AreEachBuiltThroughTheFactoryTakingTheirInputs()
+    {
+        var (owner, counted, _) = Copied(isStruct: true);
+        var integer = built.Type("Int32");
+        var bare = new TypeParameter("U", 1, owner.Scope, owner);
+        owner.TypeParametersList.Add(bare);
+        counted.ConstraintsList.Add(new ConstructorConstraint([integer]));
+        bare.ConstraintsList.Add(new ConstructorConstraint([]));
+        var (slot, product) = Captured();
+        var closed = built.Interner.GetOrCreateConstructedType(owner, [product, product]);
+
+        using var routes = SlotRoutes.Enter([slot]);
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+        using var copy = TypeEmitter.Specializing(closed);
+
+        Assert.Equal("__construct_U_0()", created(bare));
+        Assert.Equal("__construct_T_0(1)", created(counted, HandBuiltModel.Literal(integer, 1L)));
+
+        static string created(TypeParameter parameter, params Expression[] arguments)
+        {
+            return BodyEmitter.Render(new NewExpression(HandBuiltModel.Node(), parameter, arguments, null, [], [.. arguments.Select(argument => argument.Type)]), new DiagnosticBag());
+        }
     }
 
     [Theory]
@@ -208,6 +228,16 @@ public sealed class CopiedOperatorEmissionTests
         };
         owner.CastOperatorsList.Add(conversion);
         return conversion;
+    }
+
+    private (TypeParameter Slot, ConstructedType Product) Captured()
+    {
+        var integer = built.Type("Int32");
+        var ring = new StructType("Ring<>", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+        var slot = new TypeParameter("N", 0, ring.Scope, ring) { IsDependent = true, Domain = integer };
+        ring.TypeParametersList.Add(slot);
+        var capture = new SlotCapture("captured", integer, integer, Local("captured", integer), 0);
+        return (slot, built.Interner.GetOrCreateConstructedType(ring, [capture.Value]));
     }
 
     private static string Added(Operator addition, ConstructedType closed)

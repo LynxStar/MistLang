@@ -34,7 +34,7 @@ internal sealed partial class HeldValues
     public CalledMember InContext(CalledMember called, object node)
     {
         return InContext(called, key => node is FunctionReferenceExpression
-            ? ranAt.GetValueOrDefault(node, []).SelectMany(run => Offering(run, key))
+            ? RunsAt(node).SelectMany(run => Offering(run, key))
             : Offering(ambientAt.GetValueOrDefault(node), here, key));
     }
 
@@ -47,7 +47,7 @@ internal sealed partial class HeldValues
 
     public ImmutableHashSet<Held> HeldBy(HandedContext given)
     {
-        return given.Value is { } value ? Of(value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], given.Key) : Held.Nothing;
+        return given.Sure ?? (given.Value is { } value ? given.IsOfRun ? Apart(value) : Of(value) : given.Own is { } own ? changeability.Narrowed([new Held(own)], given.Key) : Held.Nothing);
     }
 
     public ImmutableHashSet<Held> InstanceAt(object? call, InstancePart part)
@@ -146,7 +146,7 @@ internal sealed partial class HeldValues
             {
                 if(ambient is { Key: not null })
                 {
-                    yield return new HandedContext(source, key, ambient.Value, ambient.Clause);
+                    yield return new HandedContext(source, key, ambient.Value, ambient.Clause) { IsOfRun = ambient.Run is not null, Sure = ambient.Value is { } value ? ambient.Run?.Sure?.GetValueOrDefault(value) : null };
                 }
                 else if(!ContextKeys.IsOpen(key))
                 {
@@ -158,24 +158,26 @@ internal sealed partial class HeldValues
 
     private IEnumerable<Ambient?> Offering(RunAt run, IMistType key)
     {
-        return run.Under.Any(hidden => ContextKeys.Same(hidden, key)) ? [] : Offering(run.At, run.Within, key);
+        return run.Under.Any(hidden => ContextKeys.Same(hidden, key)) ? []
+            : Offering(run.At, run.Within, key, run.Sure is not null).Select(ambient => ambient is { Value: not null, Run: null } ? ambient with { Run = run } : ambient);
     }
 
-    private IEnumerable<Ambient?> Offering(Ambient? ambient, RunAt? within, IMistType key)
+    private IEnumerable<Ambient?> Offering(Ambient? ambient, RunAt? within, IMistType key, bool isSettled = false)
     {
         while(ambient is not null && !(ambient.Key is { } offered && ContextKeys.Same(offered, key) && (within is null || ambient.Clause is null)))
         {
             if(ambient.IsBoundary)
             {
                 return within is not null ? Offering(within, key)
-                    : ambient.Lambda is { } lambda ? ranAt.GetValueOrDefault(lambda, []).SelectMany(run => Offering(run, key))
+                    : isSettled ? []
+                    : ambient.Lambda is { } lambda ? RunsAt(lambda).SelectMany(run => Offering(run, key))
                     : [ambient];
             }
 
             ambient = ambient.Outer;
         }
 
-        return [ambient];
+        return isSettled && ambient is { Clause: { } clause } && !IsOwn(clause) ? [] : [ambient];
     }
 
     private static Ambient? Clauses(Method method, Ambient? outer)
@@ -276,6 +278,8 @@ internal sealed partial class HeldValues
     {
         public LambdaExpression? Lambda { get; init; }
 
+        public RunAt? Run { get; init; }
+
         public bool IsBoundary => Lambda is not null || Function is not null;
     }
 
@@ -286,6 +290,8 @@ internal sealed partial class HeldValues
     /// </summary>
     private sealed record RunAt(Ambient? At, IReadOnlyList<IMistType> Under, RunAt? Within)
     {
+        public IReadOnlyDictionary<Expression, ImmutableHashSet<Held>>? Sure { get; init; }
+
         public static RunAt In(Ambient? at, IReadOnlyList<IMistType> under, RunAt? within)
         {
             return new RunAt(at, under, within).Without([]);
@@ -293,7 +299,7 @@ internal sealed partial class HeldValues
 
         public bool Equals(RunAt? other)
         {
-            return other is not null && ReferenceEquals(At, other.At) && Equals(Within, other.Within) && Under.Count == other.Under.Count
+            return other is not null && ReferenceEquals(At, other.At) && Equals(Within, other.Within) && Under.Count == other.Under.Count && HasSame(other.Sure)
                 && Under.Zip(other.Under).All(pair => ContextKeys.Same(pair.First, pair.Second));
         }
 
@@ -305,6 +311,11 @@ internal sealed partial class HeldValues
         public IEnumerable<IMistType> Offered()
         {
             return Within is null ? OfferedAt() : OfferedAt().Concat(Within.Offered());
+        }
+
+        private bool HasSame(IReadOnlyDictionary<Expression, ImmutableHashSet<Held>>? other)
+        {
+            return ReferenceEquals(Sure, other) || (Sure is not null && other is not null && Sure.All(entry => other.TryGetValue(entry.Key, out var held) && held.SetEquals(entry.Value)));
         }
 
         private IEnumerable<IMistType> OfferedAt()

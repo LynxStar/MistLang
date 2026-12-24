@@ -24,20 +24,31 @@ internal sealed partial class HeldValues
     private readonly HashSet<Expression> runWhereHanded = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HashSet<Holdings>> starts = new(ReferenceEqualityComparer.Instance);
     private Reads judged = new(null);
+    private Reads judgedSurely = new(null);
     private Reads? frame;
     private Met? met;
     private bool isUnfollowed;
 
     private ImmutableHashSet<Held>? ReadAt(Expression read)
     {
-        return frame?.At(read) ?? (IsOrdered ? judged.At(read) : null) ?? (IsOrdered && frame is null ? null : known.At(read));
+        if(isSure || (IsOrdered && frame is null))
+        {
+            var sure = isApart ? null : judgedSurely.At(read);
+            return frame?.At(read) ?? (isSure ? sure : judged.At(read)?.Union(sure ?? Held.Nothing) ?? sure);
+        }
+
+        return frame?.At(read) ?? (IsOrdered ? judged.At(read) : null) ?? known.At(read);
     }
 
     private void Read(Expression read, ImmutableHashSet<Held> held)
     {
         frame?.Set(read, held);
 
-        if(!isRunningOthers)
+        if(isSure)
+        {
+            _ = !isRunningOthers && judgedSurely.Add(read, held);
+        }
+        else if(!isRunningOthers)
         {
             grew |= known.Add(read, held);
             _ = IsOrdered && judged.Add(read, held);

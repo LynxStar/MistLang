@@ -45,14 +45,15 @@ internal sealed partial class HeldValues
 
     private void SolveInRounds(FlowGraph graph)
     {
-        var settled = judged;
+        var (settled, settledSurely) = (judged, judgedSurely);
         Body? outermostBody;
 
         do
         {
             isSettling = isAwaited && !grew;
             (grew, isAwaited, isLive) = (false, false, true);
-            judged = new Reads(settled);
+            (judged, judgedSurely) = (new Reads(settled), new Reads(settledSurely));
+            ranSurely.Clear();
             starts.Clear();
             enteredThisRound.ForEach(call => entering.Remove(call));
             enteredThisRound.Clear();

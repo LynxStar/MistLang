@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -12,6 +13,7 @@ namespace Mist.ProgramAnalysis.Handling;
 /// Which captured locals a state can answer for. A function that is only ever called where its name is in scope finds and leaves
 /// the same locals the caller sees. One that is a value or async is loose: it may run at any time, so nothing is sure of a local it
 /// writes, and it may keep the locals of an earlier round of a loop or an earlier call, so nothing is sure of those where it runs.
+/// Where such a function calls a local that comes to name another function, what that does to the fields is not known either.
 /// </summary>
 internal sealed partial class HeldValues
 {
@@ -20,6 +22,13 @@ internal sealed partial class HeldValues
     private readonly HashSet<object> rewritten = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> unsettled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> writtenOnce = new(ReferenceEqualityComparer.Instance);
+
+    private bool IsShifting => loose.Any(function => reachOf.TryGetValue(function, out var reach) && reach.Names.Any(name => !reach.Own.Contains(name) && IsShiftingFunction(name)));
+
+    private bool IsShiftingFunction(object name)
+    {
+        return (rewritten.Contains(name) || renewed.Contains(name)) && DelegateShape.Of(name is Parameter parameter ? parameter.Type : ((LocalVariable)name).Type) is not null;
+    }
 
     private void FindLoose(object root, FlowGraph graph)
     {

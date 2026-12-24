@@ -227,7 +227,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             Link(WholeInstance, held);
         }
 
-        if((!IsOrdered || (isUnfollowed && !isRunningOthers)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
+        if((!IsOrdered || (isUnfollowed && !isRunningOthers && !isSure)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
         {
             var known = crossing.GetValueOrDefault(local, Held.Nothing);
             var joined = known.Union(held);

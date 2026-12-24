@@ -21,7 +21,9 @@ internal sealed partial class HeldValues
 
     private readonly Dictionary<object, SureSlot> sures = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> replacing = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HashSet<RunAt>> ranSurely = new(ReferenceEqualityComparer.Instance);
     private bool isSure;
+    private bool isApart;
 
     private static string SureIn(string place)
     {
@@ -62,6 +64,59 @@ internal sealed partial class HeldValues
             _ when IsOwnPlace(selected) => HeldBy(state, SlotOf(SureIn(PlaceOf(selected)))),
             _ => (IEnumerable<Held>)[],
         });
+    }
+
+    private IEnumerable<Held> SureFunctions(Holdings state, Expression value)
+    {
+        var sure = Surely(state, value).Where(held => held.Source is Expression or Parameter).ToList();
+
+        return sure.Count == 0 ? [new Held(Held.Anything)] : sure;
+    }
+
+    private IEnumerable<RunAt> RunsAt(object function)
+    {
+        var ran = isSure ? [] : ranAt.GetValueOrDefault(function, []);
+
+        return frame is null && !isSure ? ran.Concat(ranSurely.GetValueOrDefault(function, [])) : ran;
+    }
+
+    private RunAt Settled(RunAt run)
+    {
+        if(run.Sure is not null)
+        {
+            return run;
+        }
+
+        var offered = new Dictionary<Expression, ImmutableHashSet<Held>>(ReferenceEqualityComparer.Instance);
+
+        for(var ambient = run.At; ambient is { IsBoundary: false }; ambient = ambient.Outer)
+        {
+            if(ambient.Value is { } value)
+            {
+                offered[value] = [.. Of(value).Where(held => IsOwn(held.Source))];
+            }
+        }
+
+        return run with { Sure = offered, Within = run.Within is { } within ? Settled(within) : null };
+    }
+
+    private bool IsOwn(object source)
+    {
+        return source switch
+        {
+            Parameter parameter => member is Method method && method.ParametersList.Contains(parameter),
+            ContextBinding clause => member is Method method && method.ContextBindingsList.Contains(clause),
+            AmbientValue ambient => ambient.Function is null,
+            _ => true,
+        };
+    }
+
+    private ImmutableHashSet<Held> Apart(Expression value)
+    {
+        isApart = true;
+        var held = Of(value);
+        isApart = false;
+        return held;
     }
 
     private ImmutableHashSet<Held> SureBy(Holdings state, LocalVariable local)

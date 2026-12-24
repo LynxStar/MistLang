@@ -72,6 +72,7 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("changed by a function a local function gives the name", "MIST0711")]
     [InlineData("changed by a function a named lambda gives the name", "MIST0711")]
     [InlineData("changed by a function a local function is given and gives the name", "MIST0711")]
+    [InlineData("changed by a function that one kept through a local function runs", "MIST0711")]
     [InlineData("changed by a drop", "MIST0711")]
     [InlineData("changed by an inherited drop", "MIST0711")]
     [InlineData("changed by a drop in a method with no clause", "MIST0711")]
@@ -126,6 +127,10 @@ public sealed class ReadonlyAmbientValueTests
     [InlineData("function given to the name of an earlier round")]
     [InlineData("name of an earlier round a kept function runs")]
     [InlineData("name of an earlier call a kept function runs")]
+    [InlineData("name of an earlier round one kept through a local function runs")]
+    [InlineData("name of an earlier call one kept through a local function runs")]
+    [InlineData("name given another function before the block offers the value")]
+    [InlineData("name given another function before a local function offers what it is given")]
     [InlineData("name a local function gave many functions")]
     [InlineData("function an async function gives the name")]
     [InlineData("function a call that is not awaited gives the name")]
@@ -265,6 +270,13 @@ public sealed class ReadonlyAmbientValueTests
         var earlierRound = new[] { Let(go, Group(show)), new LocalFunctionStatement(naming, []), Do(Calling(naming)), With(box, Run(Use(new LocalVariable("earlier", runs) { Parameter = earlier }))), Set(Use(go), Group(show)) };
         each.Body.Statements = [.. earlierRound, new IfStatement(f.Number(1), Block(Do(Calling(each, Lambda(called)))), null)];
         var namingTaken = new Method("NamingTaken", f.Void, [taken], default) { Body = Block(Set(Use(go), Use(new LocalVariable("taken", runs) { Parameter = taken }))) };
+        var keeps = new Method("Keeps", f.Void, [taken], default) { Body = Block(Set(Use(again), Use(new LocalVariable("taken", runs) { Parameter = taken }))) };
+        var keepsRound = new[] { Let(go, Group(change)), With(box, Run(Use(again))), Set(Use(go), Group(show)), Do(Calling(keeps, Lambda(called))) };
+        var eachKept = new Method("EachKept", f.Void, [], default) { Body = Block() };
+        eachKept.Body.Statements = [.. keepsRound, new IfStatement(f.Number(1), Block(Do(Calling(eachKept))), null)];
+        var offered = new Parameter("offered", f.Box, default);
+        var offers = new Method("Offers", f.Void, [], default) { Body = Block(With(Use(second), called)) };
+        var offersGiven = new Method("OffersGiven", f.Void, [offered], default) { Body = Block(With(Use(new LocalVariable("offered", f.Box) { Parameter = offered }), called)) };
         var dropping = f.Define(guard, "Drop", f.Void, isStatic: false, [], _ => [Do(Calling(shape == "only read by a drop" ? show : change))]);
         var derived = OwnedSlotFragments.Class("Derived", default);
         derived.BaseType = guard;
@@ -304,6 +316,11 @@ public sealed class ReadonlyAmbientValueTests
             "name a local function handed to a method gives another function" => [Let(go, Group(change)), new LocalFunctionStatement(clearing, []), Do(Calling(run, Group(clearing))), With(box, called)],
             "name of an earlier round a kept function runs" => [Let(again, Lambda()), new WhileStatement(f.Number(1), Block(Let(go, Group(show)), new LocalFunctionStatement(naming, []), Do(Calling(naming)), With(box, Run(Use(again))), Set(Use(go), Group(show)), Set(Use(again), Lambda(called))))],
             "name of an earlier call a kept function runs" => [new LocalFunctionStatement(each, []), Do(Calling(each, Lambda()))],
+            "changed by a function that one kept through a local function runs" => [Let(again, Lambda()), new LocalFunctionStatement(keeps, []), Let(go, Group(change)), Do(Calling(keeps, Lambda(called))), With(box, Run(Use(again)))],
+            "name of an earlier round one kept through a local function runs" => [Let(again, Lambda()), new LocalFunctionStatement(keeps, []), new WhileStatement(f.Number(1), Block(keepsRound))],
+            "name of an earlier call one kept through a local function runs" => [Let(again, Lambda()), new LocalFunctionStatement(keeps, []), new LocalFunctionStatement(eachKept, []), Do(Calling(eachKept))],
+            "name given another function before the block offers the value" => [Let(second, New(f.Box)), Let(go, Group(show)), new LocalFunctionStatement(namingTaken, []), new LocalFunctionStatement(offers, []), Do(Calling(namingTaken, Group(change))), Do(Calling(offers)), Set(Use(second), box), Do(Calling(namingTaken, Group(show))), Do(Calling(offers))],
+            "name given another function before a local function offers what it is given" => [Let(go, Group(show)), new LocalFunctionStatement(namingTaken, []), new LocalFunctionStatement(offersGiven, []), Do(Calling(namingTaken, Group(change))), Do(Calling(offersGiven, New(f.Box))), Do(Calling(namingTaken, Group(show))), Do(Calling(offersGiven, box))],
             "name a local function gave many functions" => [Let(go, Group(show)), new LocalFunctionStatement(namingTaken, []), .. Enumerable.Range(0, 70).Select(_ => Do(Calling(namingTaken, Lambda()))), Do(Calling(namingTaken, Group(change))), Do(Calling(namingTaken, Group(show))), With(box, called)],
             "function an async function gives the name" => [Let(go, Group(show)), new LocalFunctionStatement(namingLater, []), Do(Calling(namingLater)), With(box, called)],
             "function a call that is not awaited gives the name" => [Let(go, Group(show)), new LocalFunctionStatement(naming, []), Do(new AsyncExpression(Node(), Calling(naming), f.Void, isLift: true)), With(box, called)],

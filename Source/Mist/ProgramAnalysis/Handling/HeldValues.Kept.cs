@@ -29,9 +29,9 @@ internal sealed partial class HeldValues
 
     private bool IsBuiltInSight { get; }
 
-    private bool AreFieldsSure => member is not Constructor || (IsBuiltInSight && !MayFinishLater);
+    private bool AreFieldsSure => member is Constructor ? IsBuiltInSight && !MayFinishLater : !IsShifting;
 
-    private bool MayFinishLater => mayFinishLater ??= OnInstance().Any(body => body.IsAsync);
+    private bool MayFinishLater => mayFinishLater ??= OnInstance().Any(body => body.IsAsync || body.IsShifting);
 
     private bool IsAsync => member is Method { Modifiers.IsAsync: true } || Nodes.Any(node =>
         node is AsyncBlockExpression or AsyncExpression or LambdaExpression { IsAsync: true } or LocalFunctionStatement { Function.Modifiers.IsAsync: true });

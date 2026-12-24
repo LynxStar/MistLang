@@ -203,14 +203,15 @@ internal sealed partial class HeldValues
             return false;
         }
 
-        var known = ranAt.TryGetValue(function, out var runs) ? runs : ranAt[function] = [];
+        var ran = isSure ? ranSurely : ranAt;
+        var known = ran.TryGetValue(function, out var runs) ? runs : ran[function] = [];
 
         if(known.Count == RunsFollowed)
         {
             return known.Contains(run);
         }
 
-        grew |= known.Add(run);
+        grew |= known.Add(run) && !isSure;
         return true;
     }
 
@@ -385,6 +386,8 @@ internal sealed partial class HeldValues
             return RanElsewhere(state, function, run);
         }
 
+        run = run is not null && isSure ? Settled(run) : run;
+
         if(run is not null && !IsRecorded(function, run))
         {
             run = null;
@@ -420,8 +423,9 @@ internal sealed partial class HeldValues
         return Operands.Selected(value).SelectMany(function => function switch
         {
             FunctionReferenceExpression or LambdaExpression => [new Held(function)],
+            LocalReferenceExpression when isSure && !isRunningOthers => SureFunctions(state, function),
             LocalReferenceExpression { Local: { IsRef: false } local } when !renamed.Contains(local) => HeldBy(state, SlotOf(local)),
-            _ => (IEnumerable<Held>)[new Held(Held.Anything)],
+            _ => [new Held(Held.Anything)],
         });
     }
 

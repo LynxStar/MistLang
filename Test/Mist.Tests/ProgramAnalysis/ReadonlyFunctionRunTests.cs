@@ -221,6 +221,9 @@ public sealed class ReadonlyFunctionRunTests
     [InlineData("links, then a function run for many functions resets the field", false)]
     [InlineData("links, runs what stores the field through a method, then changes another field", false)]
     [InlineData("changes another field, links, then runs what stores the field through a method", false)]
+    [InlineData("links, runs what offers the field to a function, resets the field, then runs it for another function", false)]
+    [InlineData("links, then runs what a function given to its local later resets the field for", false)]
+    [InlineData("links, then runs another whose function given later resets the field", false)]
     [InlineData("runs it, then links", false)]
     [InlineData("links, then a method resets and runs it", false)]
     [InlineData("saves another, links, then runs that", false)]
@@ -247,6 +250,8 @@ public sealed class ReadonlyFunctionRunTests
             .. shape.StartsWith("a method that calls itself", StringComparison.Ordinal) ? [Run(Static(kept))] : Array.Empty<Statement>()];
         var free = OwnedSlotFragments.Hold(f.Holder, "Free", f.Box);
         var keeps = Do(OnThis(save, Lambda(Do(OnThis(f.Define(f.Holder, "Keep", f.Void, isStatic: false, [f.Box], p => [Set(Static(third), p[0])]), Static(other))))));
+        var named = Named("named", runs);
+        var resets = Set(Use(named), Lambda(Do(OnThis(reset))));
         var either = f.Define(f.Host, "Either", f.Box, isStatic: true, [f.Box], p => [new IfStatement(f.Number(1), Block(new ReturnStatement(p[0], f.Box)), null), new ReturnStatement(New(f.Box), f.Box)]);
         var taken = new Parameter("taken", runs, default);
         var runsTaken = new Method("RunsTaken", f.Void, [taken], default) { Body = Block(Run(Use(new LocalVariable("taken", runs) { Parameter = taken }))) };
@@ -281,6 +286,9 @@ public sealed class ReadonlyFunctionRunTests
             "links, then a function run for many functions resets the field" => [Do(OnThis(save, changes)), new LocalFunctionStatement(runsTaken, []), .. Enumerable.Range(0, 70).Select(_ => Do(Calling(runsTaken, Lambda()))), Do(OnThis(link)), Do(Calling(runsTaken, Lambda(Do(OnThis(reset))))), Do(OnThis(go))],
             "links, runs what stores the field through a method, then changes another field" => [keeps, Do(OnThis(link)), Do(OnThis(go)), Clear(free)],
             "changes another field, links, then runs what stores the field through a method" => [Clear(free), keeps, Do(OnThis(link)), Do(OnThis(go))],
+            "links, runs what offers the field to a function, resets the field, then runs it for another function" => [Let(named, Lambda()), Do(OnThis(save, Lambda(With(Static(other), Run(Use(named)))))), Do(OnThis(link)), Do(OnThis(go)), Do(OnThis(reset)), Set(Use(named), Group(change)), Do(OnThis(go))],
+            "links, then runs what a function given to its local later resets the field for" => [Let(named, Lambda()), new WhileStatement(f.Number(1), Block(Do(OnThis(link)), Run(Static(kept)), resets, Set(Static(kept), Lambda(Run(Use(named)), Clear(other)))))],
+            "links, then runs another whose function given later resets the field" => [Let(named, Lambda()), Do(OnThis(saveSecond, Lambda(Run(Use(named))))), Do(OnThis(save, changes)), resets, Do(OnThis(link)), Do(OnThis(goSecond)), Do(OnThis(go))],
             "runs it, then links" => [Do(OnThis(save, changes)), Do(OnThis(go)), Do(OnThis(link))],
             "links in a call that is not awaited, then runs it" => [Do(OnThis(save, changes)), Do(new AsyncExpression(Node(), OnThis(link), f.Void, isLift: true)), Do(OnThis(go))],
             "links, then a method resets and runs it" => [Do(OnThis(save, changes)), Do(OnThis(link)), Do(OnThis(f.Define(f.Holder, "ResetAndRun", f.Void, isStatic: false, [], _ => [Set(Static(other), New(f.Box)), Run(Static(kept))])))],
@@ -298,6 +306,7 @@ public sealed class ReadonlyFunctionRunTests
     [InlineData("a field, from a local declared once", true)]
     [InlineData("a field, in a loop", false)]
     [InlineData("a field, in a function that calls itself", false)]
+    [InlineData("a field, from a function local, in a loop", false)]
     [InlineData("a local a function assigns, in a loop", false)]
     [InlineData("a local a function assigns, through another local", false)]
     [InlineData("a local a function assigns, given to that function", false)]
@@ -326,6 +335,7 @@ public sealed class ReadonlyFunctionRunTests
         {
             "a field, from a local declared once" => [Let(own, New(f.Box)), Set(Static(kept), changes), Set(Use(own), Static(other)), Run(Static(kept))],
             "a field, in a loop" => [loop(throughField)],
+            "a field, from a function local, in a loop" => [loop([Let(go, Group(change)), Run(Static(kept)), Set(Use(go), Lambda()), Set(Static(kept), Lambda(With(Static(other), Run(Use(go)))))])],
             "a field, in a function that calls itself" => [new LocalFunctionStatement(repeat, []), Do(Calling(repeat))],
             _ => [Let(go, Lambda()), Let(through, Lambda()), loop([Let(own, Static(other)), Run(Use(go)), Set(Use(own), New(f.Box)), .. named()])],
         };

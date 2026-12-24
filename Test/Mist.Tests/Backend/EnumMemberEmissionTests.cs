@@ -167,6 +167,55 @@ public sealed class EnumMemberEmissionTests
     }
 
     [Fact]
+    public void AnOrdinaryReadOfAMemberThatMayBeLeftWaitingAsksForItWhereItIsUnset()
+    {
+        var (words, other) = EnumsThatNeedEachOther();
+
+        Assert.Equal("(Probe.Words.P ?? Probe.Words.P\u03bbRead())", BodyEmitter.Render(Read(words, words.MembersList[0]), new DiagnosticBag()));
+        Assert.Equal("Probe.Words.R", BodyEmitter.Render(Read(words, words.MembersList[1]), new DiagnosticBag()));
+        Assert.Equal("Probe.Other.Q", BodyEmitter.Render(Read(other, other.MembersList[0]), new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void AnotherThreadWaitsForTheEnumsAMemberNeedsOnlyOnceTheMemberWasLeftWaiting()
+    {
+        var (words, _) = EnumsThatNeedEachOther();
+
+        var emitted = Emit(words);
+        var read = emitted[Position(emitted, "internal static Words P\u03bbRead()")..];
+
+        Assert.Contains("internal static volatile bool P\u03bbLeft;", emitted, StringComparison.Ordinal);
+        Assert.Contains("Probe.Words.\u03bbDemand.P\u03bbLeft = true;", Maker(emitted, "P"), StringComparison.Ordinal);
+        Assert.DoesNotContain("R\u03bbRead", emitted, StringComparison.Ordinal);
+        Assert.True(Position(read, "if(!Probe.Words.\u03bbDemand.P\u03bbLeft || Probe.Words.\u03bbDemand.P\u03bbWaits) return Probe.Words.P!;")
+            < Position(read, "RunClassConstructor(typeof(Probe.Other).TypeHandle);"));
+        Assert.True(Position(read, "RunClassConstructor(typeof(Probe.Other).TypeHandle);") < Position(read, "return Probe.Words.P\u03bbMade();"));
+    }
+
+    [Fact]
+    public void ADefaultThatMayBeLeftWaitingIsAskedForToo()
+    {
+        var (words, _) = EnumsThatNeedEachOther();
+        words.MembersList[0] = new EnumMember("P", true, words.MembersList[0].Value);
+
+        Assert.Contains("__CreateDefault() => Probe.Words.P ?? P\u03bbRead();", Emit(words), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AMemberLeftToItsOwnInitializerIsMadeOnceThatHasPassedItBy()
+    {
+        var (words, other) = EnumsThatNeedEachOther();
+        words.MembersList[0].Value = Call(Lookup(other));
+        other.MembersList[0].Value = Call(Read(words, words.MembersList[1]));
+        other.MembersList[1].Value = Call(Read(words, words.MembersList[0]));
+
+        var made = Maker(Emit(words), "P");
+
+        Assert.Contains("(reads\u03bb && !Probe.Other.\u03bbDemand.Waited\u03bb && !Probe.Words.\u03bbDemand.P\u03bbLeft)", made, StringComparison.Ordinal);
+        Assert.Contains("if(reads\u03bb && Probe.Words.\u03bbDemand.P\u03bbLeft && !Probe.Words.\u03bbDemand.P\u03bbWaits)", made, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AVariantIsPutInItsFieldWhenItIsMade()
     {
         var (words, _) = EnumsThatNeedEachOther();
@@ -222,6 +271,11 @@ public sealed class EnumMemberEmissionTests
     {
         return new InvocationExpression(
             HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), arguments, integer, method: null, [.. arguments.Select(_ => integer)]);
+    }
+
+    private CastExpression Lookup(EnumType type)
+    {
+        return new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 5), type, [], integer);
     }
 
     private InvocationExpression Keep(MemberAccessExpression read)

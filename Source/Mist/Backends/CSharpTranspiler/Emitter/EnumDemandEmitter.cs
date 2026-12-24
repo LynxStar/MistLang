@@ -27,6 +27,11 @@ internal static class EnumDemandEmitter
             : null;
     }
 
+    public static string? AwaitedRead(EnumType type, EnumMember member)
+    {
+        return EnumMemberWaits.MayBeLeftUnset(type, member) ? $"{AwaitingRead(member)}()" : null;
+    }
+
     public static void EmitState(EnumType type, EnumMemberDemand demand, CSharpWriter writer)
     {
         var members = type.MembersList.FindAll(member => member.Value is not null);
@@ -51,6 +56,11 @@ internal static class EnumDemandEmitter
             foreach(var flag in flags)
             {
                 writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}] internal static bool {flag};");
+            }
+
+            foreach(var member in members.Where(member => demand.Waits?.CanWait(member) == true))
+            {
+                writer.WriteLine($"internal static volatile bool {IdentifierSpelling.Generated(member.Name, "Left")};");
             }
 
             if(demand.Waits is not { } waits)
@@ -115,17 +125,38 @@ internal static class EnumDemandEmitter
         var isAwaited = waiting.Count > 0 || isLookedUp;
         var ahead = isRepeatable ? [] : demand.Ahead(member);
         var kept = IdentifierSpelling.Generated("kept", "");
+        var left = waits?.CanWait(member) == true ? Flag(type, member, "Left") : null;
+
+        if(left is not null)
+        {
+            writer.WriteLine($"internal static {name} {AwaitingRead(member)}()");
+            using(writer.Block())
+            {
+                writer.WriteLine($"if(!{left} || {Flag(type, member, "Waits")}) return {field}!;");
+                emitStarted(waits!.Needed(member));
+                writer.WriteLine($"return {Call(type, member)};");
+            }
+
+            writer.WriteBlankLine();
+        }
 
         writer.WriteLine($"internal static {name} {Maker(member)}({(waits is null ? "" : $"bool {Reads} = false")})");
         using(writer.Block())
         {
             emitUnset();
+
+            if(left is not null && !demand.IsMadeWhereRead(member))
+            {
+                writer.WriteLine($"if({Reads} && {left} && !{Flag(type, member, "Waits")})");
+                using(writer.Block())
+                {
+                    emitStarted(waits!.Needed(member));
+                }
+            }
+
             emitWait();
 
-            foreach(var other in ahead)
-            {
-                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.EmitNamed(other)}).TypeHandle);");
-            }
+            emitStarted(ahead);
 
             if(ahead.Count > 0)
             {
@@ -165,9 +196,17 @@ internal static class EnumDemandEmitter
             emitReleased();
         }
 
+        void emitStarted(IEnumerable<EnumType> enums)
+        {
+            foreach(var other in enums)
+            {
+                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.EmitNamed(other)}).TypeHandle);");
+            }
+        }
+
         void emitUnset()
         {
-            var isLeft = waits is not null && !demand.IsMadeWhereRead(member) ? $"({Reads} && !{Group(demand, Waited)})" : null;
+            var isLeft = waits is not null && !demand.IsMadeWhereRead(member) ? $"({Reads} && !{Group(demand, Waited)}{(left is null ? "" : $" && !{left}")})" : null;
 
             if(waits is null || (isRepeatable && isLeft is null))
             {
@@ -205,6 +244,7 @@ internal static class EnumDemandEmitter
                 using(writer.Block())
                 {
                     writer.WriteLine($"{Group(demand, Waited)} = true;");
+                    writer.WriteLine($"{left} = true;");
                     writer.WriteLine($"return {field}!;");
                 }
 
@@ -330,6 +370,11 @@ internal static class EnumDemandEmitter
     private static string Maker(EnumMember member)
     {
         return IdentifierSpelling.Generated(member.Name, "Made");
+    }
+
+    private static string AwaitingRead(EnumMember member)
+    {
+        return IdentifierSpelling.Generated(member.Name, "Read");
     }
 
     private static readonly string Walk = $"{TypeNames.Of("System.Collections.Generic.HashSet")}<string>";

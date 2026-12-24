@@ -259,6 +259,24 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AMemberLeftWaitingNeedsTheEnumsItsValueCertainlyReadsAndNoOther()
+    {
+        var z = Enum("Z");
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var k = Member(z, "K", Call(Choice(Five(), Read(x, r))));
+        var q = Member(y, "Q", Call(Read(z, k)));
+        p.Value = Call(Read(y, q));
+        var picks = Member(x, "T", Call(Choice(Five(), Read(y, q))));
+        var waits = Demand(x)!.Waits!;
+
+        Assert.Equal(new HashSet<EnumType> { y, z }, waits.Needed(p).ToHashSet());
+        Assert.Empty(waits.Needed(picks));
+        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, p));
+        Assert.True(EnumMemberWaits.MayBeLeftUnset(x, picks));
+        Assert.False(EnumMemberWaits.MayBeLeftUnset(x, r));
+    }
+
+    [Fact]
     public void AMemberReadOnAnotherThreadIsOnlyOneTheValueMayWaitFor()
     {
         var (p, r) = (Member(x, "P"), Member(x, "R", Call(Five())));

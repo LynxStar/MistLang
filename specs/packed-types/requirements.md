@@ -1,0 +1,489 @@
+# Packed Types
+
+## Introduction
+
+`packed` stores small values together. A `bool` needs one bit, a range from 0 to 7 needs three, and an enum
+of three members needs two. Stored as ordinary fields they take 1, 4 and 8 bytes today.
+
+```mist
+public type Level = int >= 0 and < 8;
+public enum Mode { default Idle, Active, Paused }
+
+public packed struct DeviceState
+{
+    public bool Enabled;
+    public Mode State;
+    public Level Priority;
+}
+```
+
+A `DeviceState` needs 6 bits and takes one byte. Its fields are read and assigned like any others.
+
+On an enum, `packed` makes a set of flags. Each plain member is one bit, and a value may have several on:
+
+```mist
+public packed enum Permission
+{
+    default None,
+    Read,
+    Write,
+    Execute,
+    Delete,
+
+    All             = Read | Write | Execute | Delete,
+    AllExceptDelete = All & ~Delete,
+}
+
+Permission mine = Permission.Read | Permission.Write;
+
+if(mine is Permission.Read and not Permission.Delete)
+{
+    Open();
+}
+```
+
+.NET's `[Flags]` enums are used as packed enums. That replaces the bracket form of
+[flags-enums](../flags-enums/requirements.md).
+
+> **Status: draft for the owner to read. Nothing here is implemented.** An earlier version of a different
+> design is on `capacity/packed-structs` and does not match this document.
+
+### What the owner has ruled (2026-12-24)
+
+- Packing is written on the type, `packed struct`, and can also be a group inside a struct.
+- The length is optional. "packed(x) does 2 things": it is a compile-time error to put in more than fits, and
+  it "adds reserve bytes as needed to make it fill empty space". It is counted in bytes.
+- "No widths" on fields. A field's bits come from its type.
+- Only structs can pack, not classes. What goes inside must be stampable. "Not all stampable is packed, but
+  all packed are" stampable. An open type is allowed in one place, `where T : stampable`.
+- Enums and ranges become stampable "when there is a good default", and so does a newtype of a stampable type.
+- "stampable packs recursively when possible in a packed region but stays unpacked outside of it."
+- "A packed type can be passed by ref but not the individual packed components."
+- Two tasks may write neighbouring packed fields, and one write can be lost.
+- Converting to and from a number is included, to match a protocol or to leave room in an enum.
+- No second new word. Skipped bits are written `_ : 1;`.
+- Every packed struct has `==` and `!=`.
+- "packed can be used on an enum is the solution" for flags, tested with `is`. .NET flags "are
+  projected/exposed to mist as though they were packed enums", and the bracket form is removed.
+
+### Details this draft fills in
+
+None of these is a ruling. Each can change.
+
+1. A packed struct converts to and from a number only when its length is written and its fields and skipped
+   bits fill it exactly (Requirement 7). This is what stops a saved number from changing meaning, and it needs
+   no widths.
+2. `x is None` is true when nothing is on (Requirement 9.2).
+3. `~` on a Mist packed enum flips only the bits its members own (Requirement 10.3).
+4. A number with a bit that no member owns is not a value of a Mist packed enum (Requirement 11.2).
+5. A `switch` that has an arm for each flag and one for nothing on needs no `_` (Requirement 9.6).
+
+## Glossary
+
+- **Packed_Struct**: a struct declared with `packed`.
+- **Packed_Group**: `packed { ... }` or `packed(N) { ... }` inside an ordinary struct.
+- **Packed_Region**: the storage of a Packed_Struct or a Packed_Group.
+- **Component**: a field stored in a Packed_Region, or any field reached through one, as `Where` and `Where.X`
+  in `marker.Where.X`.
+- **Length**: the N of `packed(N)`, in bytes.
+- **Needed_Bits**: how many bits a type's values need (Requirement 3).
+- **Skip**: an entry `_ : N;`, which takes N bits and names nothing.
+- **Packed_Enum**: an enum declared with `packed`.
+- **Flag**: one bit of a Packed_Enum or a .NET flags enum. A flag is **on** in a value or it is not.
+- **Flags_Type**: a Packed_Enum or a .NET enum marked `[Flags]`.
+- **Compiler**: the Mist compiler, from source text to emitted code.
+
+## Requirements
+
+### Requirement 1: Declaring Packed Storage
+
+**User Story:** As a Mist developer, I want to say that a struct's fields share storage, so that many small
+values take little memory.
+
+```mist
+public packed(2) struct Header { ... }
+
+public struct Device
+{
+    packed
+    {
+        public bool Enabled;
+        public Mode State;
+    }
+
+    public string Name = "";
+}
+```
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL accept `packed` and `packed(N)` before `struct` in a struct declaration, after its
+   other modifiers. Every instance field of the struct, and the storage behind every automatic property,
+   SHALL be in its Packed_Region.
+2. THE Compiler SHALL accept `packed { ... }` and `packed(N) { ... }` as members of a struct that is not
+   packed. A struct MAY hold several groups and ordinary members beside them. A group holds fields and Skips.
+3. N SHALL be a whole number literal of at least 1. IF it is anything else, THEN THE Compiler SHALL report an
+   error at it that says the length is counted in bytes.
+4. IF `packed` is written on a class or an abstract type, or a Packed_Group is written in one, THEN THE
+   Compiler SHALL report an error at `packed` that says only a struct or an enum can be packed.
+5. `packed` SHALL stay an ordinary name everywhere else. A program that uses it as the name of a type, member,
+   parameter or local SHALL compile as it does today.
+6. A Packed_Struct SHALL be a struct in every other way: methods, computed properties, constructors, static
+   members, operators, inheritance and generics follow their own specs.
+7. WHERE a struct inherits from another, the base's fields SHALL come first. A Packed_Struct SHALL pack the
+   fields it inherits with its own. An ordinary struct that inherits a Packed_Struct SHALL keep that part
+   packed and its own fields ordinary.
+
+### Requirement 2: What Can Be Packed
+
+**User Story:** As a Mist developer, I want to be told which field cannot be packed and why, so that I can
+move it out.
+
+```mist
+public packed struct Tagged<T> where T : stampable
+{
+    public bool Ready;
+    public T Value;
+}
+```
+
+#### Acceptance Criteria
+
+1. Every field in a Packed_Region SHALL have a stampable type. IF one does not, THEN THE Compiler SHALL report
+   an error at the field that names its type and the reason.
+2. A field's type MAY name a type parameter that is declared `where T : stampable`. IF it names any other open
+   parameter, a type or a value, THEN THE Compiler SHALL report an error at the field. A range up to an open
+   `N` is refused by this rule.
+3. Every Packed_Struct and every Packed_Enum SHALL be stampable without the word. A `stampable` constraint
+   SHALL accept them.
+4. [stampability](../stampability/requirements.md) SHALL change in three ways, inside packed storage and
+   outside it:
+   - an enum with a `default` member SHALL be stampable;
+   - a range SHALL be stampable when its default, 0, is one of its values;
+   - a newtype SHALL be stampable when its source is.
+
+   An enum with no `default` member and a range without 0 SHALL stay refused.
+5. WHERE 4 makes a type stampable, `new T[n]` SHALL be accepted for it, and every element SHALL hold its
+   default.
+
+### Requirement 3: How Many Bits a Type Needs
+
+**User Story:** As a Mist developer, I want the compiler to work out each field's size, so that I never write
+one.
+
+#### Acceptance Criteria
+
+1. THE Needed_Bits of a type SHALL be:
+
+   | Type | Needed_Bits |
+   |---|---|
+   | `bool` | 1 |
+   | a whole number type, `char`, `float`, `double`, `decimal` | all of its bits: 8 for `byte`, 32 for `int` |
+   | a range over a whole number type | the fewest that hold its lowest and highest value |
+   | an enum whose members are whole numbers | the fewest that hold its lowest and highest member |
+   | any other enum | the fewest that number its members in order, from 0 |
+   | a Packed_Enum | one for each bit up to its highest flag, or 8 for each byte of its Length |
+   | a Packed_Struct | the sum of its entries, or 8 for each byte of its Length |
+   | a struct declared in Mist, or a tuple | the sum of its fields |
+   | a struct declared in .NET | 8 for each byte it takes |
+   | a newtype or an alias | those of its source |
+
+   A range or an enum with a value below 0 SHALL be counted in two's complement.
+2. A range whose bounds are not both known SHALL count as the type it narrows: `int >= 0` needs 32 bits.
+3. An ordinary struct SHALL be packed when it is a field in a Packed_Region, and its own fields with it, at
+   every depth. Everywhere else it SHALL keep its ordinary layout.
+4. THE Needed_Bits of a type parameter SHALL be those of the type it is closed with. Two closings MAY
+   therefore have different sizes.
+
+### Requirement 4: Layout
+
+**User Story:** As a Mist developer, I want to know where each field is, so that I can match a format somebody
+else defined.
+
+```mist
+public type Version = int >= 0 and < 16;
+public enum Kind { default Data, Ack, Nack, Ping, Pong }
+
+public packed(2) struct Header
+{
+    public Version Version;
+    _ : 1;
+    public Kind Kind;
+    public byte Length;
+}
+```
+
+`Version` is bits 0 to 3, bit 4 is skipped, `Kind` is bits 5 to 7 and `Length` is bits 8 to 15.
+
+#### Acceptance Criteria
+
+1. Entries SHALL take the bits of the region in the order written. The first entry SHALL start at the lowest
+   bit. This order is part of the language and SHALL be the same on every machine and in every backend.
+2. `_ : N;` SHALL take N bits, where N is a whole number literal of at least 1. It MAY be written any number
+   of times. It is an entry of a Packed_Region and nothing else; elsewhere it stays the error it is today.
+3. A field SHALL NOT write a width. IF one does, THEN THE Compiler SHALL report an error at the width that
+   says the type decides the bits, and that `_ : N;` leaves room.
+4. A region with no Length SHALL take the fewest whole bytes that hold its entries.
+5. A region with a Length SHALL take exactly that many bytes. The bits after its last entry SHALL be padding.
+6. IF the entries need more bits than the Length has, THEN THE Compiler SHALL report an error at the first
+   entry that does not fit, giving the bits needed and the bits there are.
+7. WHERE the entries depend on a type parameter, criterion 6 SHALL be judged for each closing, and the error
+   SHALL be reported where the closing is written.
+8. An array of a Packed_Struct SHALL take its size for each element, with nothing between elements.
+
+### Requirement 5: Using a Component
+
+**User Story:** As a Mist developer, I want a packed field to read and write like any field, so that I have
+nothing to learn where it is used.
+
+```mist
+marker.Visible = true;
+marker.Where.X = 3;
+```
+
+#### Acceptance Criteria
+
+1. A Component SHALL be read, assigned, assigned with a compound operator, set in an object initializer or a
+   constructor, and matched in a property pattern wherever an ordinary field could be. This SHALL hold at
+   every depth.
+2. Assigning a Component SHALL leave every other field of the region as it was.
+3. Reading a Component whose type is a struct SHALL give a copy in its ordinary layout.
+4. An assignment SHALL be judged against the field's type exactly as it is for an ordinary field.
+5. WHERE two tasks write different Components of one region at the same time, one write MAY be lost. The book
+   SHALL say so. THE Compiler SHALL report nothing.
+
+### Requirement 6: References
+
+**User Story:** As a Mist developer, I want one rule for `ref`, so that I need not know which fields share a
+byte.
+
+```mist
+Refresh(ref header);
+Refresh(ref header.Length);
+marker.Where.Shift(3);
+```
+
+The first line is accepted. The other two are refused.
+
+#### Acceptance Criteria
+
+1. A whole Packed_Struct SHALL be passed by `ref` and `out`, and held in a `ref` local, wherever an ordinary
+   struct can.
+2. A Component SHALL NOT be: not as a `ref` or `out` argument, a `ref` local or a `ref` result. THE Compiler
+   SHALL report an error at the expression that says the field is packed. This SHALL hold even for a field
+   that has whole bytes to itself.
+3. A call on a Component SHALL be refused exactly where the same call on a `readonly` variable of its type is
+   refused, because the method would change a copy. A method that changes nothing is accepted.
+
+### Requirement 7: Converting a Packed Struct to and from a Number
+
+**User Story:** As a Mist developer, I want to turn a header into the number a protocol sends, so that the
+struct can stand for the format.
+
+```mist
+ushort word = 10851;
+Header? read = (Header)word;
+
+if(read is Header h)
+{
+    h.Length = 200;
+    ushort back = (ushort)h;
+}
+```
+
+`h` starts as version 3, kind `Ping` and length 42. `back` is 51299.
+
+#### Acceptance Criteria
+
+1. A Packed_Struct SHALL convert to and from a number WHEN its Length is written, is at most 8, and its fields
+   and Skips fill it exactly. IF a program writes the cast for a Packed_Struct that does not qualify, THEN THE
+   Compiler SHALL report an error at the cast that says which part is missing. For unfilled bits it SHALL give
+   the count and the entry that fills them, such as `_ : 5;`.
+2. `(T)value` SHALL be accepted for every whole number type `T` with at least as many bits as the Length, and
+   SHALL give the number with those bits. Skipped bits SHALL be 0. WHERE `T` is signed and has exactly that
+   many bits, the highest bit SHALL be its sign.
+3. `(S)number` SHALL have the type `S?`. It SHALL be absent when a field's bits are not a value of that
+   field's type, and when the number has a bit on above the Length. Skipped bits SHALL be ignored.
+4. For every value `x` of such a struct, converting to a number and back SHALL give a value equal to `x`.
+5. Neither conversion SHALL be implicit.
+6. A Packed_Group SHALL NOT convert, and neither SHALL a struct that holds one.
+
+Criterion 1 is the guard on saved numbers. When an enum or a range in `Header` grows or shrinks by a bit, the
+struct no longer fills two bytes, and the compiler stops.
+
+### Requirement 8: Comparing Packed Structs
+
+**User Story:** As a Mist developer, I want to compare two packed values with `==`, so that a field I add later
+is never forgotten.
+
+#### Acceptance Criteria
+
+1. `a == b` and `a != b` SHALL be accepted when both are the same Packed_Struct type. They SHALL be equal when
+   every field is equal. A struct inside SHALL be compared with its own `==` where it declares one, and field by
+   field where it does not.
+2. Skipped bits and padding SHALL NOT count.
+3. WHERE the struct declares an `==` that takes the two operands, that one SHALL be used.
+4. Two equal values SHALL be one key in a `Dictionary` or a `HashSet`.
+5. An ordinary struct SHALL be compared as it is today, a struct that holds a Packed_Group included.
+
+### Requirement 9: Packed Enums and `is`
+
+**User Story:** As a Mist developer, I want to ask for a flag by name, so that a test reads the way I would say
+it.
+
+```mist
+string text = mine switch
+{
+    Permission.All => "everything",
+    Permission.Write => "can write",
+    Permission.Read => "can read",
+    _ => "no access to the content"
+};
+```
+
+#### Acceptance Criteria
+
+1. WHERE `m` names a member with a flag on, `x is m` SHALL be true exactly when every flag that is on in `m`
+   is on in `x`. Other flags of `x` SHALL NOT matter. `x == m` stays the test for exactly these flags.
+2. WHERE `m` names a member with nothing on, `x is m` SHALL be true exactly when nothing is on in `x`.
+3. Such patterns SHALL combine with `and`, `or` and `not`.
+4. A true `x is m` SHALL NOT tell the Compiler that `x` equals `m`.
+5. An arm of a `switch` SHALL match by the same rules, and the first arm that matches SHALL be the one that
+   runs. An arm after another that takes all its values SHALL be the error of
+   [switch-expressions](../switch-expressions/requirements.md), Requirement 7: `Permission.All` after
+   `Permission.Read` can never run.
+6. A `switch` over a Packed_Enum SHALL be complete when arms without a guard cover each single flag and nothing
+   on, or when it has an arm for everything else.
+7. `|` SHALL NOT join members after `is`. IF it does, THEN THE Compiler SHALL report an error that names `and`
+   and `or`. There `|` joins types and means "either", while between values it means "both".
+
+### Requirement 10: Declaring and Changing a Packed Enum
+
+**User Story:** As a Mist developer, I want flags and their named sets in one declaration, so that a set has a
+home beside the flags it is made of.
+
+```mist
+public packed(1) enum Access
+{
+    default None,
+    Read,
+    _,
+    Execute = 1 << 3,
+    Run = Read | Execute,
+}
+
+Access a = Access.Read;
+a |= Access.Execute;
+a &= ~Access.Read;
+```
+
+#### Acceptance Criteria
+
+1. THE Compiler SHALL accept `packed` and `packed(N)` before `enum`. The members' values SHALL be found in the
+   order written:
+   - a `default` member with no value SHALL have nothing on;
+   - any other member with no value SHALL have one flag on, the lowest bit above every bit used so far;
+   - `_` SHALL use up one bit and declare nothing;
+   - a member with a value SHALL have the flags its value has on. The value SHALL be a constant built from
+     whole numbers, members declared above it and the [bitwise operators](../bitwise-operators/requirements.md).
+2. `|`, `&`, `^` and `~` SHALL apply to values of one Flags_Type and give a value of that type. `|=`, `&=` and
+   `^=` SHALL assign the result. No other arithmetic SHALL apply to a Packed_Enum.
+3. For a Packed_Enum declared in Mist, `~x` SHALL turn on exactly the flags some member owns that are off in
+   `x`. So `~None` is every flag.
+4. THE default of a Packed_Enum SHALL be its `default` member, or nothing on when no member is marked.
+5. `foreach` SHALL visit each flag that is on, from the lowest, as a value of the enum. Named sets SHALL NOT be
+   visited.
+6. THE text of a value SHALL be the name of the member with exactly its flags; otherwise the names of its
+   flags, lowest first, joined by a comma and a space; otherwise `0`.
+7. A Packed_Enum SHALL have at most 64 bits. A Length SHALL be judged as Requirement 4.6 judges it, and leaves
+   room for flags added later: a struct that holds an `Access` does not move when it gains a flag.
+8. An enum without `packed` SHALL stay as it is: one of its members at a time.
+
+### Requirement 11: A Packed Enum and Numbers
+
+#### Acceptance Criteria
+
+1. A value of a Packed_Enum SHALL convert to a whole number type as a value of any Mist enum does.
+2. `(E)number` SHALL have the type `E?`. For a Packed_Enum declared in Mist it SHALL be absent when the number
+   has a bit on that no member owns. A bit skipped with `_` SHALL be ignored.
+
+### Requirement 12: .NET Flags Enums
+
+**User Story:** As a Mist developer calling .NET, I want its flags to work like mine, so that I learn one set
+of rules.
+
+```mist
+FileAttributes found = File.GetAttributes(path);
+
+if(found is FileAttributes.ReadOnly)
+{
+    found &= ~FileAttributes.ReadOnly;
+    File.SetAttributes(path, found);
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Method)]
+public class MarkAttribute : Attribute
+{
+}
+```
+
+#### Acceptance Criteria
+
+1. A .NET enum marked `[Flags]` SHALL follow Requirements 9 and 10 wherever a value of it is used, with the
+   differences below. Its members and their numbers SHALL be the ones .NET declares.
+2. A value .NET returns MAY have a flag on that no member names. THE program SHALL keep that flag when it
+   stores, copies, combines or converts the value, or passes it back. `~x` SHALL therefore flip every bit of
+   the number, so that `f &= ~m` changes only the flags of `m`.
+3. `(E)number` SHALL always be present, as it is today, and the text of a value SHALL be .NET's.
+   Its default SHALL be nothing on, whether or not a member names that, so `default` replaces `[]`.
+4. A `switch` over one SHALL be complete only when it has an arm for everything else, because of criterion 2.
+5. In packed storage it SHALL take all the bits of its underlying type.
+6. THE bracket form SHALL be removed: `x[m]`, `x[m] = value`, and an array literal as a value of a flags enum.
+   Each SHALL be an error that shows the new form.
+7. An attribute argument SHALL accept members joined with `|`.
+8. [flags-enums](../flags-enums/requirements.md) SHALL be marked as replaced by this document.
+
+### Requirement 13: What Stays the Same
+
+#### Acceptance Criteria
+
+1. A program that uses no .NET flags enum and compiles today SHALL compile and print the same.
+2. Every refusal in this document SHALL be a Mist diagnostic at the construct named. None SHALL reach the C#
+   compiler.
+3. THE Compiler SHALL change no rule of ownership or borrowing for this feature.
+
+### Requirement 14: Sample and Book
+
+#### Acceptance Criteria
+
+1. A sample named `PackedTypes` SHALL demonstrate Requirements 1 to 11 with labelled output and SHALL be part
+   of `AllFeaturesV2`. It SHALL set each field of one packed struct to its lowest and highest value and print
+   its neighbours.
+2. THE `ClrFlags` sample and the .NET chapter of the book SHALL use the new form.
+3. THE book SHALL have a chapter on packed structs and packed enums.
+
+## Programs That Change
+
+Only programs that use a .NET flags enum.
+
+| Program | Today | With this document |
+|---|---|---|
+| `both is FileAccess.Read`, where `both` is `Read` and `Write` | `False` | `True` |
+| a `switch` with arms `Read`, `Write` and `_`, given `both` | the `_` arm | the `Read` arm |
+| a `switch` whose `ReadWrite` arm comes after its `Read` arm | compiles | an error: the arm can never run |
+| a `switch` over a flags enum with no `_` arm | no finding | the finding every incomplete `switch` gets |
+| `f[FileAccess.Read]`, `f[m] = false`, and `[FileAccess.Read, FileAccess.Write]` or `[]` as a value | works | an error that shows the new form |
+
+The first two change what a running program prints, with no message. The others are reported when the program
+is compiled.
+
+## Not Covered
+
+- **Asking for a set held in a variable.** `is` takes a member's name. For a variable, write
+  `(mine & needed) == needed`.
+- **A type for exactly one flag.** One flag and a set of flags have the same type, as in .NET.
+- **Optionals and unions in packed storage.** Neither is stampable.
+- **Byte order.** A packed struct converts to a number. Writing a number as bytes is a separate step.
+- **`==` on ordinary structs.**
+- **A rule for what two tasks may share.**
+- **Shrinking fields of ordinary structs to whole bytes without `packed`.**

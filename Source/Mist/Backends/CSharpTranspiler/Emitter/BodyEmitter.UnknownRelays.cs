@@ -68,7 +68,8 @@ internal static partial class BodyEmitter
         var colliding = closingBase is null
             ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
             : OverloadNames.Of(methodRef.Method);
-        var qualifiedCallee = QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
+        var qualifiedCallee = closingBase is not null && colliding is not null ? null
+            : QualifiedCall.Name(ImplicitReceiver, methodRef.Method, methodRef.DefaultClosing, ImplicitWriter);
         writer.Append(
             CalleeName(qualifiedCallee ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
             + AbstractDispatch.RouteTypeArguments(ConfinedDefaultRelays.IsOpen(qualifiedCallee) ? qualifiedCallee : colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));

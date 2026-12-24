@@ -447,9 +447,11 @@ if(read is Header h)
 #### Acceptance Criteria
 
 1. `a == b` and `a != b` SHALL be accepted when both operands have the same Group_Only_Struct type. They
-   SHALL compare every Packed_Field and nothing else. WHERE the struct declares `==` for the two operands,
-   its own operator SHALL be used. An `==` it declares for other operands, as `Bits<T>` declaring one over
-   two `Bits<int>`, SHALL leave every other pair comparing as this criterion says.
+   SHALL compare every Packed_Field and nothing else. WHERE the struct declares an `==` that accepts the
+   two operands, that operator SHALL run and SHALL give the comparison its type, however its parameters are
+   written: the struct itself, `object`, an optional or a union. An `==` it declares for other operands, as
+   `Bits<T>` declaring one over two `Bits<int>`, SHALL leave every other pair comparing as this criterion
+   says.
 2. `(T)value`, where `value` is a Group_Only_Struct whose Storage_Type is `T`, SHALL give its Number.
 3. `(S)number`, where `S` is a Group_Only_Struct and `number` could be assigned to a variable of its
    Storage_Type, SHALL have the type `S?`. It SHALL be present exactly when every Packed_Field's bits are a
@@ -500,7 +502,8 @@ me nothing until I use it.
 
 1. A program that compiles today SHALL compile, print the same and give the same findings.
 2. A struct with a Packed_Group SHALL be a struct in every other way: methods, properties, constructors,
-   operators, presets, generics, inheritance and patterns follow their own specs.
+   operators, presets, generics, inheritance and patterns follow their own specs. Every member name it
+   could have without the group, it SHALL be able to have with it.
 3. .NET flags enums and the array form of `specs/flags-enums` SHALL NOT change.
 4. A struct with a Packed_Group SHALL print as every struct prints.
 

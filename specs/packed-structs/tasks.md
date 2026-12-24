@@ -118,6 +118,17 @@ files; an existing file gets the smallest hook that reaches it.
     `ProgramAnalysis/Packed/PackedLayoutTests.cs`, `Backend/PackedEmitterTests.cs`
   - _Requirements: 2.9, 4.7, 6.1, 6.3_
 
+- [x] 8. A fault found in the second review
+  - [x] 8.1 A comparison of two values is written as their two Numbers at the place it stands, from the
+        binder's choice. The struct holds no C# `==` of its own, so an `==` it declares over a wider type runs
+        wherever Mist selected it. This replaces 7.3.
+  - [x] 8.2 The two hidden conversion methods are named as the storage is, so a method the program names
+        `__PackedNumber` or `__PackedFrom` is accepted.
+  - [x] 8.3 Tier 1 tests of which comparisons are written as Numbers; Tier 2 tests of the text written.
+  - Files: `Emitter/PackedEmitter.cs`, `Emitter/BodyEmitter.cs`, `Emitter/TypeEmitter.cs`,
+    `Backend/PackedEmitterTests.cs`, `Backend/PackedComparisonEmissionTests.cs` (new)
+  - _Requirements: 6.1, 8.2_
+
 ## Later, if the owner wants them
 
 Not tasks of this version. Each is described under "Not Covered" in `requirements.md`.

@@ -725,7 +725,8 @@ internal static partial class BodyEmitter
 
         var receiverType = carrierReceiver ?? WitnessReceiver(invocation);
         var slots = CallSlotArguments(invocation, diagnostics);
-        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation));
+        var witnesses = DefaultWitnesses.MethodArguments(method, typeArguments, receiverType, invocation.ContextTypes, DynamicOperands.Dispatches(invocation),
+            DefaultWitnesses.DefaultClosing(method, (invocation.Receiver as MemberAccessExpression)?.Receiver.Type, invocation.DefaultClosing));
         var separator = afterReceiver ? ", " : "";
 
         if(slots.Count > 0)
@@ -2035,7 +2036,8 @@ internal static partial class BodyEmitter
         {
             EmitMemberAccess(hiddenCallee,
                 ExtensionBlockEmitter.CallTypeArguments(invocation.Method, hiddenCallee.TypeArguments),
-                writer, diagnostics, CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
+                writer, diagnostics,
+                QualifiedCall.PlainName(QualifiedCall.Receiver(hiddenCallee.Receiver), invocation.Method) ?? CollidingName(invocation.Method, baseType, hiddenCallee.Receiver), baseType,
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
@@ -2313,7 +2315,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression, writer, diagnostics);
             }
         });
 
@@ -3598,7 +3600,7 @@ internal static partial class BodyEmitter
             CoalesceExpression => CoalescePrecedence,
             FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
-            AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
+            LambdaExpression or AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,
         };

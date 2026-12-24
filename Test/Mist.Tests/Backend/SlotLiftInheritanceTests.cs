@@ -138,6 +138,51 @@ public sealed class SlotLiftInheritanceTests
         Assert.Equal(expected, line.Replace(SlotLift.Name(SlotLift.Synthesized([parameter])[0]), "__associated_0", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("IX", "IY", "IX, IY")]
+    [InlineData("", "IY new", "IY, new()")]
+    [InlineData("class IX", "Dog", "Dog, IX")]
+    [InlineData("Animal", "Dog", "Dog")]
+    [InlineData("IX new", "struct", "struct, IX")]
+    [InlineData("struct IX", "stampable", "unmanaged, IX")]
+    public void SlotsThatShareOneParameter_BoundItByAllTheirConstraints(string first, string second, string expected)
+    {
+        var animal = new ClassType("Animal", "Probe", new Scope(null), null, null);
+        var dog = new ClassType("Dog", "Probe", new Scope(null), null, null) { BaseType = animal };
+        var (x, y) = (Abstract("IX"), Abstract("IY"));
+        var (a, b) = (bounded("IA", first), bounded("IB", second));
+        var both = Abstract("IBoth", null, a, b);
+        var shadowing = bounded("IShadow", second, a);
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(both));
+
+        Assert.Equal([$"where E : {expected}"], ConstraintEmitter.Lines(TypeEmitter.Parameters(both), liftSlots: false, inheriting: both));
+        Assert.Equal(sorted(expected), sorted(Assert.Single(ConstraintEmitter.Lines(TypeEmitter.Parameters(shadowing), liftSlots: false, inheriting: shadowing))["where E : ".Length..]));
+        Assert.EndsWith($" : {expected}", ConstraintEmitter.Lines([parameter], liftSlots: true)[^1], StringComparison.Ordinal);
+
+        AbstractType bounded(string name, string constraints, params MistType[] bases)
+        {
+            var type = Abstract(name, "E", bases);
+            type.TypeSlotsList[0].ConstraintsList.AddRange(constraints.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(constraint => (TypeParameterConstraint)(constraint switch
+            {
+                "class" => new KeywordConstraint(TypeParameterConstraintKind.Class),
+                "struct" => new KeywordConstraint(TypeParameterConstraintKind.Struct),
+                "stampable" => new KeywordConstraint(TypeParameterConstraintKind.Stampable),
+                "new" => new ConstructorConstraint([]),
+                "IX" => new TypeConstraint(x),
+                "IY" => new TypeConstraint(y),
+                "Dog" => new TypeConstraint(dog),
+                _ => new TypeConstraint(animal),
+            })));
+            return type;
+        }
+
+        static IEnumerable<string> sorted(string parts)
+        {
+            return parts.Split(", ").Order(StringComparer.Ordinal);
+        }
+    }
+
     [Fact]
     public void AMethodConstrainedToADerivedAbstract_SynthesizesTheInheritedSlot_AndACallSuppliesTheFiller()
     {

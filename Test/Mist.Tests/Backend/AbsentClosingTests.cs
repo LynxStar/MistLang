@@ -91,16 +91,16 @@ public sealed class AbsentClosingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void ATypeThatAStructBuildsThroughAStoredFactoryIsLeftWhole(bool isStruct)
+    public void ATypeAStructBuildsThroughAStoredFactoryIsLeftWholeOnlyWhereCSharpZeroesTheStruct(bool zeroed)
     {
-        var maker = shapes.Type("Maker", isStruct);
+        var maker = shapes.Type("Maker", isStruct: true);
         var m = Parameter(maker, "M");
         m.ConstraintsList.Add(new ConstructorConstraint([]));
         List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills =
             [(registry, [shapes.String]), (registry, [Optional(shapes.String)]), (maker, [Construct(registry, shapes.String)])];
         var sensitivity = SlotSensitivity.Discover([], [registry], fills, null);
 
-        Assert.Equal(isStruct ? [] : [t], ClosingWitnesses.Sized(sensitivity, fills, [], [], [], _ => [t]));
+        Assert.Equal(zeroed ? [] : [t], ClosingWitnesses.Sized(sensitivity, fills, [], zeroed ? [Construct(maker, Construct(registry, shapes.String))] : [], [], _ => [t]));
     }
 
     [Fact]

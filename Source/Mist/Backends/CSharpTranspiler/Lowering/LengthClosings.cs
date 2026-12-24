@@ -23,8 +23,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// what its caller holds, so neither counts as such a generic. A closing <see cref="ClrConstruction"/> says CLR code may construct,
 /// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object. The
 /// constructor of a type derived from such a closing gives it one, so the base is the same only where CLR code may skip it.
-/// An absence is not held either where a struct stores the delegate that builds or defaults the closing: C# compares
-/// that delegate with the struct, and one site makes equal delegates only while they capture no witness.
+/// An absence is not held either where such a struct builds or defaults the closing, since its zero has no delegate to ask.
 /// </summary>
 internal sealed class LengthClosings
 {
@@ -126,6 +125,7 @@ internal sealed class LengthClosings
 
         var unheld = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var zeroed = zeroing.SelectMany(Fills).Concat(zeroedByName).ToList();
+        var building = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         _ = zeroed.Exists(type => StampRepresentation.Holds(type, held =>
         {
             leave(held);
@@ -140,7 +140,7 @@ internal sealed class LengthClosings
             leave(closing);
         }
 
-        foreach(var product in holdsAbsences ? BuiltByStructs() : [])
+        foreach(var product in holdsAbsences ? BuiltThrough([.. building]) : [])
         {
             leave(product);
         }
@@ -153,6 +153,7 @@ internal sealed class LengthClosings
             for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
             {
                 unheld.UnionWith(owner.TypeParametersList);
+                building.UnionWith(owner.TypeParametersList.Where(StoresDelegate));
             }
         }
     }
@@ -259,11 +260,10 @@ internal sealed class LengthClosings
         return DefaultConstraintWitness.Constrains(parameter) || parameter.ConstraintsList.OfType<ConstructorConstraint>().Any();
     }
 
-    private IEnumerable<ConstructedType> BuiltByStructs()
+    private IEnumerable<ConstructedType> BuiltThrough(IReadOnlyList<TypeParameter> building)
     {
         var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
-        var pending = new Stack<IMistType>(fills.Keys.Where(parameter => StoresDelegate(parameter)
-            && parameter is { DeclaringMethod: null, DeclaringType: MemberType owner } && ClosingWitnesses.HoldsStruct(owner)));
+        var pending = new Stack<IMistType>(building);
 
         while(pending.TryPop(out var next))
         {

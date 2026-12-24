@@ -67,6 +67,19 @@ public sealed class WidenedArmsTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void NoArmIsWidenedBesideOneThatOnlyTheCommonTypeLetsIn()
+    {
+        var narrow = h.Built.Type("Int16");
+        var single = h.Built.Type("Single");
+        var real = Union(narrow, single, h.Built.Type("Decimal"));
+
+        Assert.Equal([true, false], Widened(real, Local(narrow), Local(single)));
+        Assert.Equal([false, false, false], Widened(real, Local(narrow), Local(h.Int), Local(single)));
+        Assert.Equal([false, false, false], Widened(Tuple(real, h.String), Pair(narrow), Pair(h.Int), Pair(single)));
+    }
+
+    [Fact]
     [Trait("Tier", "2")]
     public void AWidenedArmIsWrittenAtTheTypeTheSwitchYields()
     {

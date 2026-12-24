@@ -12,26 +12,21 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The arms of a switch that C# would convert to another arm's type before they enter their union, so that the union
 /// would hold them as another constituent than the one they enter alone: an <c>int</c> beside a <c>long</c> arm is a
-/// <c>long</c> by the time <c>int | long</c> takes it. A value that enters no single constituent alone is left out,
-/// since C# refuses it there and the common type is what lets it compile.
+/// <c>long</c> by the time <c>int | long</c> takes it. Where an arm enters no single constituent alone, all are left
+/// to C#: the common type is what lets that arm compile, and spelling another arm as the union would take it away.
 /// </summary>
 internal static class WidenedArms
 {
     public static IReadOnlySet<SwitchArm> Of(SwitchExpression choice)
     {
-        var results = choice.Arms.Select(arm => (Arm: arm, Values: Results(arm.Result).ToList())).ToList();
+        var results = choice.Arms.Select(arm => (Arm: arm, Values: CommonArmType.Results(arm.Result).ToList())).ToList();
         var types = results.SelectMany(result => result.Values).Select(value => value.Type)
             .Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>().ToList();
 
-        return types.Count < 2
+        return types.Count < 2 || results.Exists(result => result.Values.Exists(value => !TupleRefinementSites.Enters(value, choice.Type, interner: null)))
             ? new HashSet<SwitchArm>()
             : results.Where(result => result.Values.Exists(value => types.Exists(type => Changes(value, type, choice.Type))))
                 .Select(result => result.Arm).ToHashSet();
-    }
-
-    private static IEnumerable<Expression> Results(Expression value)
-    {
-        return value is SwitchExpression nested ? nested.Arms.SelectMany(arm => Results(arm.Result)) : [value];
     }
 
     private static bool Changes(Expression value, IMistType common, IMistType slot)

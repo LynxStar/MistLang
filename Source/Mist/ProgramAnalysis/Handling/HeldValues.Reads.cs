@@ -48,7 +48,7 @@ internal sealed partial class HeldValues
     {
         var mayRunOthers = IsOrdered && (written.Count > 0 || (solution.ReachesExit && HeldBy(solution.AtExit, HandedOver).Contains(new Held(OthersRan))));
 
-        if(isRunningOthers || (graph.Nested.Count == 0 && !mayRunOthers))
+        if(isRunningOthers || isSure || (graph.Nested.Count == 0 && !mayRunOthers))
         {
             return null;
         }
@@ -136,7 +136,7 @@ internal sealed partial class HeldValues
 
     private IReadOnlyList<Holdings> Distinct(IEnumerable<Holdings> amid)
     {
-        var places = amid.Select(state => Known(state.RemoveRange(state.Keys.Where(local => local is not FieldSlot && !IsValue(local) && !IsRelayed(local))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
+        var places = amid.Select(state => Known(state.RemoveRange(state.Keys.Where(local => IsBeside(local) || (local is not FieldSlot && !IsValue(local)))))).Distinct<Holdings>(ReferenceEqualityComparer.Instance).ToList();
 
         return places.Count <= PlacesFollowed ? places : [.. places.Take(PlacesFollowed), places.Skip(PlacesFollowed).Aggregate(Throughout)];
     }
@@ -165,7 +165,7 @@ internal sealed partial class HeldValues
             {
                 var lasting = Lasting(after, around.Function, around.After);
 
-                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Seen(lasting))))
+                if(IsNewStart(run, IsAwaited(lasting) ? lasting : Known(Bare(Seen(lasting)))))
                 {
                     pending.Enqueue((run.Body, run.Of.Function, lasting));
                 }
@@ -187,7 +187,7 @@ internal sealed partial class HeldValues
 
     private Body? Start(object function, Holdings captured, Reads? around)
     {
-        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Seen(captured)));
+        var entry = IsAwaited(captured) ? captured : Known(SeenBy(function, Bare(Seen(captured))));
 
         if(!IsNewStart(function, entry))
         {
@@ -227,7 +227,7 @@ internal sealed partial class HeldValues
             }
             else if(!before.SetEquals(after))
             {
-                both = LetGoOf(both.SetItem(local, [new Held(Held.Anything)]), before.Union(after).Where(held => held.Source is Expression && (!IsRelayed(local) || MayReachInstance(held.Source))));
+                both = LetGoOf(both.SetItem(local, [new Held(Held.Anything)]), before.Union(after).Where(held => held.Source is Expression));
             }
         }
 

@@ -5,7 +5,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
@@ -32,7 +31,6 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, FunctionSlot> functions = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> renamed = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<object> relayed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, HandedFunction> handedOver = new(ReferenceEqualityComparer.Instance);
     private RunAt? here;
     private bool isLive;
@@ -42,56 +40,6 @@ internal sealed partial class HeldValues
     private IEnumerable<(IReadOnlyList<IMistType> Under, Leaving? Before)> RunsOf(object function)
     {
         return ranIn.GetValueOrDefault(function, []).Select(ran => (Under: (IReadOnlyList<IMistType>)[.. ran.Run.Offered()], Before: (Leaving?)LeavingAt(ran.State)));
-    }
-
-    /// <summary>
-    /// Tells apart the locals that functions assign. A function that is only ever called where its name is in scope assigns the
-    /// same local the caller sees, so a run of it is followed. One that is a value or async may run at another time, or assign the
-    /// local of an earlier round of a loop, so nothing is known of a local it assigns.
-    /// </summary>
-    private void FindRelayed(object root)
-    {
-        if(!IsOrdered || !reachOf.Values.Any(reach => reach.Assigned.Count > 0))
-        {
-            return;
-        }
-
-        var nodes = BodyWalker.DescendantsAndSelf(root).ToList();
-        var lifted = nodes.OfType<AsyncExpression>().SelectMany(Captures.Inside).ToHashSet(ReferenceEqualityComparer.Instance);
-        var called = nodes.OfType<InvocationExpression>().Where(call => !lifted.Contains(call)).Select(call => call.Receiver).ToHashSet<object>(ReferenceEqualityComparer.Instance);
-        var values = nodes.OfType<LocalReferenceExpression>().Where(reference => !called.Contains(reference)).Select(reference => reference.Local).ToHashSet(ReferenceEqualityComparer.Instance);
-        var named = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-
-        foreach(var declaration in nodes.OfType<LocalDeclarationStatement>())
-        {
-            if(declaration is { Local: { IsRef: false } local, Initializer: { } initializer } && !values.Contains(local) && Operands.Unwrapped(initializer) is LambdaExpression { IsAsync: false } lambda)
-            {
-                named[local] = lambda;
-            }
-        }
-
-        var pending = new Stack<object>(written.Keys.Where(function => function is Method { Modifiers.IsAsync: true } || (function is Expression && !named.ContainsValue(function)))
-            .Concat(lifted.SelectMany(node => CalledMember.ClosedAt(node, enclosing)).Select(call => call.LocalFunction).OfType<object>())
-            .Concat(nodes.OfType<FunctionReferenceExpression>().Where(group => !called.Contains(group)).Select(group => CalledMember.ClosedAt(group, null).First().LocalFunction).OfType<object>()));
-        var loose = new HashSet<object>(ReferenceEqualityComparer.Instance);
-
-        while(pending.TryPop(out var function))
-        {
-            if(loose.Add(function) && reachOf.TryGetValue(function, out var reach))
-            {
-                renamed.UnionWith(reach.Assigned);
-
-                foreach(var next in reach.Functions.Concat(reach.Names.Where(named.ContainsKey).Select(name => named[name])))
-                {
-                    pending.Push(next);
-                }
-            }
-        }
-
-        var assigned = reachOf.Values.SelectMany(reach => reach.Assigned).ToList();
-        var isFollowed = assigned.Count(IsFunction) <= RelaysFollowed;
-        renamed.UnionWith(assigned.Where(local => !isFollowed || !IsFunction(local)));
-        relayed.UnionWith(assigned.Where(local => !renamed.Contains(local)).Select(Named));
     }
 
     private Holdings Name(Holdings state, LocalVariable local, Expression value, bool mayKeep = false)
@@ -104,14 +52,14 @@ internal sealed partial class HeldValues
         var named = FunctionsOf(state, value).ToList();
         var slot = SlotOf(local);
 
+        if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
+        {
+            grew |= renamed.Add(local);
+        }
+
         if(renamed.Contains(local))
         {
             state = HandOn(state, named);
-        }
-        else if(IsRelayed(slot) && named.Where(held => IsOutliving(held.Source)).ToList() is { Count: > 0 } lasting)
-        {
-            state = HandOn(state, lasting);
-            named = [.. named.Except(lasting), new Held(Held.Anything)];
         }
 
         return !state.ContainsKey(slot) && !named.Any(IsKnown) ? state : state.SetItem(slot, [.. mayKeep ? named.Concat(HeldBy(state, slot)) : named]);
@@ -137,8 +85,6 @@ internal sealed partial class HeldValues
             {
                 after = WithLocals(after, Ran(before, function, InPlace, [], RunAt.In(ambientAt.GetValueOrDefault(evaluated), under, here)).State);
             }
-
-            after = RunKept(after, state, evaluated, called);
         }
 
         isHanded = false;
@@ -223,12 +169,22 @@ internal sealed partial class HeldValues
 
     private Outcome RanElsewhere(Holdings state, object function, RunAt run)
     {
-        if(function is Parameter && IsRecorded(function, run))
+        if(function is Parameter && !isSure && IsRecorded(function, run))
         {
             var known = ranIn.TryGetValue(function, out var runs) ? runs : ranIn[function] = [];
             var seen = state.RemoveRange(state.Keys.Where(slot => slot is not FieldSlot && !ReferenceEquals(slot, HandedOver)));
 
-            if(known.Count < RunsFollowed && !known.Exists(ran => ran.Run.Equals(run) && Same(ran.State, seen)))
+            var alike = known.FindIndex(ran => ran.Run.Equals(run) && Same(Bare(ran.State), Bare(seen)));
+
+            if(alike >= 0)
+            {
+                if(!IsUnsure(known[alike].State) && !Same(known[alike].State, seen))
+                {
+                    known[alike] = (run, MadeUnsure(Bare(seen)));
+                    grew = true;
+                }
+            }
+            else if(known.Count < RunsFollowed)
             {
                 known.Add((run, seen));
                 grew = true;
@@ -236,6 +192,7 @@ internal sealed partial class HeldValues
         }
 
         Meet(state);
+        Record(WholeInstance, state);
         return new Outcome(MayRun(state), null);
     }
 
@@ -287,7 +244,9 @@ internal sealed partial class HeldValues
         }
 
         Meet(state);
-        return MayRun(state);
+        Record(WholeInstance, state);
+        isCut |= MayReplace(called);
+        return MayRun(MayReplace(called) ? MadeUnsure(state) : state);
     }
 
     private Holdings After(Holdings state, ImmutableHashSet<Held> letGo)
@@ -318,7 +277,7 @@ internal sealed partial class HeldValues
 
     private Holdings MayRun(Holdings state)
     {
-        state = LetGoOf(state, [new Held(OthersRan)]);
+        state = LetGoOf(WithoutLeft(state), [new Held(OthersRan)]);
 
         if(isRunningOthers)
         {
@@ -369,7 +328,7 @@ internal sealed partial class HeldValues
         {
             var slot = SlotOf(place);
             var known = HeldBy(state, slot);
-            var kept = known.IsEmpty ? known : known.Intersect(moved.SelectMany(held => Moved(state, handed.Called, place, held)));
+            var kept = known.IsEmpty ? known : place is Unsure ? known.Union(moved) : known.Intersect(moved.SelectMany(held => Moved(state, handed.Called, place, held)));
             narrowed = kept.Count == known.Count && state.ContainsKey(slot) ? narrowed : narrowed.SetItem(slot, kept);
         }
 
@@ -400,7 +359,7 @@ internal sealed partial class HeldValues
             return Awaited;
         }
 
-        return ran.Keys.Where(slot => slot is FieldSlot || IsRelayed(slot) || ReferenceEquals(slot, HandedOver)).Aggregate(WithLocals(state, ran), (kept, slot) => kept.SetItem(slot, slot is FieldSlot
+        return ran.Keys.Where(slot => slot is FieldSlot || ReferenceEquals(slot, HandedOver)).Aggregate(WithLocals(state, ran), (kept, slot) => kept.SetItem(slot, slot is FieldSlot { Name: not Unsure }
             ? HeldBy(kept, slot).Intersect(HeldBy(ran, slot)) : HeldBy(kept, slot).Union(HeldBy(ran, slot))));
     }
 
@@ -410,14 +369,9 @@ internal sealed partial class HeldValues
             : ran.Where(entry => IsValue(entry.Key) && !entry.Value.IsSubsetOf(HeldBy(state, entry.Key))).Aggregate(state, (current, entry) => Set(current, entry.Key, entry.Value, mayKeep: true));
     }
 
-    private bool IsRelayed(LocalVariable local)
-    {
-        return local is FunctionSlot { Named: var named } && relayed.Contains(named);
-    }
-
     private static bool IsValue(LocalVariable local)
     {
-        return local is not (FieldSlot or FunctionSlot) && !ReferenceEquals(local, HandedOver) && !ReferenceEquals(local, Pending);
+        return local is not (FieldSlot or FunctionSlot or SureSlot or LeftSlot) && !ReferenceEquals(local, HandedOver) && !ReferenceEquals(local, Pending);
     }
 
     /// <summary>
@@ -448,14 +402,15 @@ internal sealed partial class HeldValues
             return new Outcome(implied.Count == 0 ? MayRun(state) : implied.Aggregate(state, RunImplied), null);
         }
 
-        var entry = given.Aggregate(Seen(state), (current, argument) => current.SetItem(SlotOf(argument.Parameter), [.. FunctionsOf(state, argument.Value)]));
+        var entry = given.Aggregate(Seen(state), (current, argument) => current.SetItem(SlotOf(argument.Parameter), [.. FunctionsOf(state, argument.Value)])
+            .SetItem(SureOf(argument.Parameter), argument.Value.Type is IFunctionType ? [.. Surely(state, argument.Value)] : HeldBy(Holdings.Empty, SureOf(argument.Parameter))));
 
         return Within(state, function, called, entry, run);
     }
 
     private static Holdings WithoutFields(Holdings state)
     {
-        var bare = state.RemoveRange(state.Keys.OfType<FieldSlot>());
+        var bare = Bare(state.RemoveRange(state.Keys.OfType<FieldSlot>()));
 
         return bare.TryGetValue(HandedOver, out var handed) ? bare.SetItem(HandedOver, handed.Remove(new Held(OthersRan))) : bare;
     }
@@ -482,7 +437,12 @@ internal sealed partial class HeldValues
 
     private static object NameOf(LocalVariable local)
     {
-        return local is FunctionSlot slot ? slot.Named : Named(local);
+        return local switch
+        {
+            FunctionSlot slot => slot.Named,
+            SureSlot sure => sure.Named,
+            _ => Named(local),
+        };
     }
 
     private FunctionSlot SlotOf(LocalVariable local)

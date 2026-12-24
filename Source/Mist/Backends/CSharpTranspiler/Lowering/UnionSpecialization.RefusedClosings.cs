@@ -54,21 +54,25 @@ internal sealed partial class UnionSpecialization
         foreach(var call in Calls(model, [.. methods.Keys]).Where(call => IsCopiable(call.Method)))
         {
             List<TypeParameter> parameters = [.. call.BlockArguments.Count > 0 ? call.Method.DeclaringBlock!.TypeParametersList : [], .. call.Method.TypeParametersList];
-            foreach(var (argument, bound) in closings.SelectMany(closing => Refused(parameters, [.. call.BlockArguments, .. call.Arguments], closing)))
+            foreach(var (argument, bound, isOptional) in closings.SelectMany(closing => Refused(parameters, [.. call.BlockArguments, .. call.Arguments], closing)))
             {
-                _ = requests.Methods.Add(call.Method);
-                Require(argument, requests.Types);
-                RequireBound(bound, requests);
+                if(requests.Ask(call.Method, isOptional))
+                {
+                    Require(argument, requests.Types);
+                    RequireBound(bound, requests);
+                }
             }
         }
 
         foreach(var named in SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root)).Select(NamedByCopy).OfType<IMistType>().Select(BodyEmitter.Unaliased).OfType<ConstructedType>())
         {
-            foreach(var (argument, bound) in closings.SelectMany(closing => Refused(named.Definition is MemberType definition ? definition.TypeParametersList : [], named.TypeArguments, closing)))
+            foreach(var (closing, (argument, bound, isOptional)) in closings.SelectMany(closing => Refused(named.Definition is MemberType definition ? definition.TypeParametersList : [], named.TypeArguments, closing), (closing, refused) => (closing, refused)))
             {
-                Require(named, requests.Types);
-                Require(argument, requests.Types);
-                RequireBound(bound, requests);
+                if(Copiable(closing.Apply(named, interner: null)) is { } copiable ? requests.Ask(copiable, isOptional) : !isOptional)
+                {
+                    Require(argument, requests.Types);
+                    RequireBound(bound, requests);
+                }
             }
         }
 
@@ -100,10 +104,15 @@ internal sealed partial class UnionSpecialization
 
     private static void Require(IMistType closed, HashSet<MemberType> requested)
     {
-        if(TypeParameterOccurrences.BearsUnknown(closed) && closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition })
+        if(Copiable(closed) is { } definition)
         {
             _ = requested.Add(definition);
         }
+    }
+
+    private static ConcreteType? Copiable(IMistType closed)
+    {
+        return TypeParameterOccurrences.BearsUnknown(closed) && closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition } ? definition : null;
     }
 
     private void RequireBound(IMistType bound, Requests requests)
@@ -118,7 +127,7 @@ internal sealed partial class UnionSpecialization
         }
     }
 
-    private static IEnumerable<(IMistType Argument, IMistType Bound)> Refused(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution closing)
+    private static IEnumerable<(IMistType Argument, IMistType Bound, bool IsOptional)> Refused(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution closing)
     {
         if(!parameters.Any(parameter => parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint)))
         {
@@ -131,25 +140,28 @@ internal sealed partial class UnionSpecialization
         return parameters.Zip(closed)
             .SelectMany(pair => pair.First.ConstraintsList.OfType<TypeConstraint>()
                 .Select(constraint => (Argument: pair.Second, Bound: substitution.Apply(constraint.ConstraintType, interner: null), Written: constraint.ConstraintType)))
-            .Where(entry => TypeParameterOccurrences.BearsUnknown(entry.Argument) && DynamicOperands.Spells(entry.Argument)
+            .Select(entry => (entry.Argument, entry.Bound, entry.Written, IsView: TypeParameterOccurrences.BearsUnknown(entry.Argument) && DynamicOperands.Spells(entry.Argument)))
+            .Where(entry => entry.IsView
                 ? entry.Bound is not UnknownType && !(entry.Written is TypeParameter && DynamicOperands.Spells(entry.Bound))
-                : MeetsOnlyNominally(entry.Argument, entry.Written, substitution))
-            .Select(entry => (entry.Argument, entry.Bound));
+                : IsRespelled(entry.Argument, entry.Written, substitution))
+            .Select(entry => (entry.Argument, entry.Bound, Spelled: entry.IsView ? null : MetAsSpelled(entry.Argument, entry.Written, substitution)))
+            .Where(entry => entry.Spelled is null || RespelledAnswers.AnswersApart(entry.Argument, entry.Bound, entry.Spelled))
+            .Select(entry => (entry.Argument, entry.Bound, entry.Spelled is not null));
     }
 
-    private static bool MeetsOnlyNominally(IMistType argument, IMistType bound, TypeSubstitution substitution)
+    private static bool IsRespelled(IMistType argument, IMistType bound, TypeSubstitution substitution)
     {
-        if(SlotLift.Definition(BodyEmitter.Unaliased(argument)) is not MemberType { Assembly.Kind: not MistAssemblyKind.Ambient }
-            || BodyEmitter.Unaliased(bound) is not ConstructedType { Definition: MemberType definition } written
-            || !definition.TypeParametersList.Zip(written.TypeArguments).Any(pair => !ClrSpelling.IsCovariant(definition, pair.First)
-                && TypeParameterReach.Carried(pair.Second).Any(parameter => DynamicOperands.Respells(substitution.Apply(parameter, interner: null)))))
-        {
-            return false;
-        }
+        return SlotLift.Definition(BodyEmitter.Unaliased(argument)) is MemberType { Assembly.Kind: not MistAssemblyKind.Ambient }
+            && BodyEmitter.Unaliased(bound) is ConstructedType { Definition: MemberType definition } written
+            && definition.TypeParametersList.Zip(written.TypeArguments).Any(pair => !ClrSpelling.IsCovariant(definition, pair.First)
+                && TypeParameterReach.Carried(pair.Second).Any(parameter => DynamicOperands.Respells(substitution.Apply(parameter, interner: null))));
+    }
 
-        List<TypeParameter> carried = [.. TypeParameterReach.Carried(written)];
-        var asked = TypeSubstitution.ForParameters(carried, [.. carried.Select(parameter => AsSpelled(substitution.Apply(parameter, interner: null)))]).Apply(written, interner: null);
-        return !Ascending(argument).Any(reached => ConversionRelation.IsIdentity(reached, asked));
+    private static IMistType? MetAsSpelled(IMistType argument, IMistType bound, TypeSubstitution substitution)
+    {
+        List<TypeParameter> carried = [.. TypeParameterReach.Carried(bound)];
+        var asked = TypeSubstitution.ForParameters(carried, [.. carried.Select(parameter => AsSpelled(substitution.Apply(parameter, interner: null)))]).Apply(BodyEmitter.Unaliased(bound), interner: null);
+        return Ascending(argument).FirstOrDefault(reached => ConversionRelation.IsIdentity(reached, asked));
     }
 
     /// <summary>The type with each part C# spells <c>dynamic</c> made <c>unknown</c>, as C# reads it in a type argument.</summary>
@@ -159,6 +171,7 @@ internal sealed partial class UnionSpecialization
         {
             ITupleType tuple => new TupleType([.. tuple.ElementTypes.Select(AsSpelled)]),
             ConstructedType array when Indexability.ArrayElement(array) is { } element => new ConstructedType(array.Definition, [AsSpelled(element), .. array.TypeArguments.Skip(1)]),
+            FunctionType function => new FunctionType([.. function.ParameterTypes.Select(AsSpelled)], AsSpelled(function.ReturnType), function.IsPure, function.ClrDelegateType),
             _ => type,
         };
     }
@@ -171,22 +184,46 @@ internal sealed partial class UnionSpecialization
             .Select(each => each.Type));
     }
 
-    /// <summary>What a plan is made with beyond the closings the program names: a bound is taken back where its copies have no end.</summary>
-    private sealed class Requests
+    /// <summary>
+    /// What a plan is made with beyond the closings the program names. Two kinds are taken back where the copies have no end:
+    /// a bound, and an optional declaration, one C# compiles without a copy but answers from the closing it spells the same.
+    /// </summary>
+    private sealed class Requests(IEnumerable<MemberType> types, IEnumerable<Method> methods)
     {
         private readonly HashSet<MemberType> pending = [];
 
         private readonly HashSet<MemberType> settled = [];
 
-        public HashSet<MemberType> Types { get; private init; } = [];
+        private readonly HashSet<IHasTypeParameters> optional = [];
 
-        public HashSet<Method> Methods { get; private init; } = [];
+        private readonly HashSet<IHasTypeParameters> withdrawn = [];
+
+        private readonly List<MemberType> initialTypes = [.. types];
+
+        private readonly List<Method> initialMethods = [.. methods];
+
+        public HashSet<MemberType> Types { get; } = [.. types];
+
+        public HashSet<Method> Methods { get; } = [.. methods];
 
         public Requests With(IEnumerable<MemberType> types)
         {
-            var widened = new Requests { Types = [.. Types, .. types], Methods = [.. Methods] };
+            var widened = new Requests([.. Types, .. types], Methods);
             widened.settled.UnionWith(settled);
+            widened.withdrawn.UnionWith(withdrawn);
             return widened;
+        }
+
+        public bool Ask(IHasTypeParameters declaration, bool isOptional)
+        {
+            if(isOptional && withdrawn.Contains(declaration))
+            {
+                return false;
+            }
+
+            var isAdded = declaration is Method method ? Methods.Add(method) : Types.Add((MemberType)declaration);
+            _ = !isOptional ? optional.Remove(declaration) : isAdded && optional.Add(declaration);
+            return true;
         }
 
         public void AddBound(MemberType bound)
@@ -197,13 +234,29 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        public bool Withdraw()
+        public bool Withdraw(IHasTypeParameters growing)
         {
+            if(optional.Contains(growing) || (pending.Count == 0 && optional.Count > 0))
+            {
+                withdrawn.UnionWith(optional.Contains(growing) ? [growing] : optional);
+                Restart();
+                return true;
+            }
+
             Types.ExceptWith(pending);
             settled.UnionWith(pending);
             var isAny = pending.Count > 0;
             pending.Clear();
             return isAny;
+        }
+
+        // What only a withdrawn declaration asked for goes with it, and the next plans ask again for what the others need.
+        private void Restart()
+        {
+            Types.IntersectWith(initialTypes);
+            Methods.IntersectWith(initialMethods);
+            pending.Clear();
+            optional.Clear();
         }
     }
 }

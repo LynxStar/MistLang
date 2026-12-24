@@ -19,7 +19,7 @@ internal sealed partial class UnionSpecialization
     /// </summary>
     private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing, SharedBases shared)
     {
-        var requests = new Requests();
+        var requests = new Requests([], []);
         var (plan, reported) = Settled(model, diagnostics, requests, enclosing, shared);
         var refused = new HashSet<MemberType>();
         var together = true;
@@ -63,7 +63,7 @@ internal sealed partial class UnionSpecialization
                 plan.dependencies = plan.Place(model);
             }
         }
-        while(plan.unbounded ? requests.Withdraw() : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
+        while(plan.growing is { } growing ? requests.Withdraw(growing) : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
 
         return (plan, reported);
     }

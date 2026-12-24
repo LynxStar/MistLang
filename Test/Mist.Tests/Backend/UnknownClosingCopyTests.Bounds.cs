@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -66,33 +67,53 @@ public sealed partial class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData("view", "known", true)]
-    [InlineData("view", "unknown", false)]
-    [InlineData("tuple", "known", true)]
-    [InlineData("tuple", "unknown", false)]
-    [InlineData("array", "known", true)]
-    [InlineData("array", "unknown", false)]
-    public void AClassThatAlsoImplementsTheBoundAsCSharpSpellsItAsksForNoCopy(string shape, string also, bool copied)
+    [InlineData("view", "known")]
+    [InlineData("view", "unknown")]
+    [InlineData("view", "answered alike")]
+    [InlineData("tuple", "known")]
+    [InlineData("tuple", "unknown")]
+    [InlineData("tuple", "answered alike")]
+    [InlineData("array", "known")]
+    [InlineData("array", "unknown")]
+    [InlineData("array", "answered alike")]
+    [InlineData("argument", "known")]
+    [InlineData("argument", "unknown")]
+    [InlineData("argument", "answered alike")]
+    [InlineData("result", "known")]
+    [InlineData("result", "unknown")]
+    [InlineData("result", "answered alike")]
+    public void AClassThatAlsoImplementsTheBoundAsCSharpSpellsItAsksForACopyWhereItAnswersApartAndItsCopiesEnd(string shape, string also)
     {
         Sighted("parameter", hasBody: false);
-        var conformer = HandBuiltModel.Class("H");
-        conformer.BaseAbstractTypes.AddRange([slots.Closed(sight, shaped(Named("view"))), slots.Closed(sight, shaped(also == "unknown" ? UnknownType.Instance : slots.Int))]);
-        _ = slots.Refinements.Built.Model.RegisterType(conformer);
-        var via = Bounded(conformer, shaped(Named("view")));
+        var conformer = Conformer(also != "answered alike", Shaped(shape, Named("view")), Shaped(shape, also == "known" ? slots.Int : UnknownType.Instance));
+        var via = Bounded(conformer, Shaped(shape, Named("view")));
+        var growing = Bounded(conformer, Shaped(shape, Named("view")), host: "Growing", grows: true);
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics);
+
+        Assert.Equal(also != "answered alike", UnionSpecialization.Specializes(via));
+        Assert.Equal(also == "known", UnionSpecialization.Specializes(growing));
+        Assert.Equal(also == "known" ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(reported => reported.Number));
+    }
+
+    [Theory]
+    [InlineData("view", true)]
+    [InlineData("known", false)]
+    public void ATypeACopiedMethodCreatesIsCopiedWhereItsParameterIsBoundedByAViewClosing(string element, bool copied)
+    {
+        Sighted("parameter", hasBody: false);
+        var holder = Generic("Holder<>");
+        var held = new TypeParameter("S", 1, holder.Scope, holder);
+        held.ConstraintsList.Add(new TypeConstraint(slots.Closed(sight, holder.TypeParametersList[0])));
+        holder.TypeParametersList.Add(held);
+        var via = Bounded(Conformer(answers: false, Named(element)), Named(element));
+        var created = slots.Closed(holder, via.TypeParametersList[1], via.TypeParametersList[0]);
+        via.Body!.Statements = [HandBuiltRefinements.Evaluate(new NewExpression(HandBuiltModel.Node(), created, [], null, [], null))];
 
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
 
-        Assert.Equal(copied, UnionSpecialization.Specializes(via));
-
-        IMistType shaped(IMistType element)
-        {
-            return shape switch
-            {
-                "tuple" => new TupleType([element, slots.Int]),
-                "array" => slots.Closed(slots.Array, element, slots.Literal(1)),
-                _ => element,
-            };
-        }
+        Assert.Equal(copied, UnionSpecialization.Specializes(holder));
     }
 
     [Theory]
@@ -177,16 +198,48 @@ public sealed partial class UnknownClosingCopyTests
         sight.MethodsList[0] = new Method(promised.Name, promised.ReturnType, promised.ParametersList, promised.Modifiers) { DeclaringType = sight, Body = hasBody ? HandBuiltModel.Block() : null };
     }
 
-    private Method Bounded(IMistType item, IMistType element, bool bounded = true, bool constructed = false)
+    private ClassType Conformer(bool answers, params ReadOnlySpan<IMistType> closings)
     {
-        var host = HandBuiltModel.Class("Host");
-        var via = new Method("Via", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = host, DeclarationNode = HandBuiltModel.Node() };
-        var (held, closing) = (new TypeParameter("S", 0, host.Scope, null) { DeclaringMethod = via }, new TypeParameter("T", 1, host.Scope, null) { DeclaringMethod = via });
+        var conformer = HandBuiltModel.Class("H");
+        foreach(var closing in closings)
+        {
+            conformer.BaseAbstractTypes.Add(slots.Closed(sight, closing));
+            conformer.MethodsList.AddRange(answers ? [new Method("Take", slots.Int, [new Parameter("x", closing)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = conformer }] : []);
+        }
+
+        _ = slots.Refinements.Built.Model.RegisterType(conformer);
+        return conformer;
+    }
+
+    private IMistType Shaped(string shape, IMistType element)
+    {
+        return shape switch
+        {
+            "tuple" => new TupleType([element, slots.Int]),
+            "array" => slots.Closed(slots.Array, element, slots.Literal(1)),
+            "argument" => new FunctionType([element], slots.Int),
+            "result" => new FunctionType([slots.Int], element),
+            _ => element,
+        };
+    }
+
+    private Method Bounded(IMistType item, IMistType element, bool bounded = true, bool constructed = false, string host = "Host", bool grows = false)
+    {
+        var declaring = HandBuiltModel.Class(host);
+        var via = new Method("Via", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring, DeclarationNode = HandBuiltModel.Node(), Body = HandBuiltModel.Block() };
+        var (held, closing) = (new TypeParameter("S", 0, declaring.Scope, null) { DeclaringMethod = via }, new TypeParameter("T", 1, declaring.Scope, null) { DeclaringMethod = via });
         held.ConstraintsList.AddRange(bounded ? [new TypeConstraint(slots.Closed(sight, constructed ? slots.Closed(box, closing) : closing))] : []);
         via.TypeParametersList.AddRange([held, closing]);
-        host.MethodsList.Add(via);
-        _ = slots.Refinements.Built.Model.RegisterType(host);
-        slots.Refinements.Built.Model.GenericCalls.Record(via, [item, element]);
+        declaring.MethodsList.Add(via);
+        _ = slots.Refinements.Built.Model.RegisterType(declaring);
+        if(grows)
+        {
+            var step = new TypeParameter("U", 2, declaring.Scope, null) { DeclaringMethod = via };
+            via.TypeParametersList.Add(step);
+            slots.Refinements.Built.Model.GenericCalls.Record(via, [held, closing, slots.Closed(box, step)]);
+        }
+
+        slots.Refinements.Built.Model.GenericCalls.Record(via, [item, element, .. grows ? [slots.Int] : Array.Empty<IMistType>()]);
         return via;
     }
 }

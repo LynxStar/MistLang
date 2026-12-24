@@ -12,7 +12,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// A base or abstract closed over <c>Bag&lt;unknown&gt;</c>, which C# spells <c>dynamic</c> as a value and <c>Bag&lt;object&gt;</c> in an interface.
+/// A base or abstract closed over a view, a <c>Bag</c> of <c>unknown</c>, which C# spells <c>dynamic</c> as a value and as a <c>Bag</c> of <c>object</c> in an interface.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ViewClosedBaseEmissionTests
@@ -135,24 +135,36 @@ public sealed class ViewClosedBaseEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "Probe.Root<dynamic>", "Probe.Root<Probe.Bag<object>>")]
-    [InlineData(false, "Probe.Root<int>")]
-    public void AStructConvertsToEachNameItsBaseIsSpelledWithAndNeverToDynamic(bool unknown, params string[] targets)
+    [InlineData("view", "Probe.Root<dynamic>", "value.Kept", "Probe.Root<Probe.Bag<object>>", "value.Kept")]
+    [InlineData("array", "Probe.Root<dynamic[]>", "value.Kept", "Probe.Root<Probe.Bag<object>[]>", "(Probe.Bag<object>[])(object)value.Kept!")]
+    [InlineData("tuple", "Probe.Root<(dynamic, int)>", "value.Kept", "Probe.Root<(Probe.Bag<object>, int)>", "(value.Kept.Item1, value.Kept.Item2)")]
+    [InlineData("known", "Probe.Root<int>", "value.Kept")]
+    public void AStructConvertsToEachNameItsBaseIsSpelledWithAndNeverToDynamic(string closing, params string[] conversions)
     {
         var root = HandBuiltModel.Struct("Root<>");
         root.TypeParametersList.Add(new TypeParameter("T", 0, root.Scope, root));
         root.FieldsList.Add(new Field("Kept", root.TypeParametersList[0], default, Public) { DeclaringType = root });
         var low = HandBuiltModel.Struct("Low");
-        var closed = new ConstructedType(root, [unknown ? View() : built.Type("Int32")]);
-        low.BaseType = closed;
+        low.BaseType = new ConstructedType(root, [closing == "known" ? built.Type("Int32") : Holding(closing, View())]);
         var writer = new CSharpWriter();
 
         StructConversionEmitter.Emit(low, Assert.Single(StructFlattener.CollectAncestors(low)), writer, new DiagnosticBag());
 
         var lines = writer.ToString().Split('\n').Select(line => line.Trim()).ToList();
-        Assert.Equal(targets.Select(target => $"public static implicit operator {target}(Low value)"), lines.Where(line => line.StartsWith("public", StringComparison.Ordinal)));
-        Assert.All(lines.Where(line => line.StartsWith("return", StringComparison.Ordinal)),
-            line => Assert.EndsWith(unknown ? $"(value.Kept, default({StructAncestorFactory.MarkerType}));" : "(value.Kept, default);", line, StringComparison.Ordinal));
+        var marker = closing == "view" ? $"default({StructAncestorFactory.MarkerType})" : "default";
+        Assert.Equal(conversions.Chunk(2).Select(each => $"public static implicit operator {each[0]}(Low value)"), lines.Where(line => line.StartsWith("public", StringComparison.Ordinal)));
+        Assert.Equal(conversions.Chunk(2).Select(each => $"({each[1]}, {marker});"),
+            lines.Where(line => line.StartsWith("return", StringComparison.Ordinal)).Select(line => line[(line.IndexOf("__FromParts", StringComparison.Ordinal) + "__FromParts".Length)..]));
+    }
+
+    private IMistType Holding(string position, IMistType element)
+    {
+        return position switch
+        {
+            "array" => new ConstructedType(built.Type("Array<,>"), [element, new UnknownValueType(built.Type("Int32"))]),
+            "tuple" => new TupleType([element, built.Type("Int32")]),
+            _ => element,
+        };
     }
 
     private Method Take(MemberType owner, bool hasBody)

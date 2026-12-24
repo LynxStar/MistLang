@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -124,7 +123,7 @@ public sealed class RefStructReceiverTests
 
     private static ExtensionBlock Block(IMistType extended)
     {
-        return new ExtensionBlock("self", "Probe", new Scope(null), DeclarationFragments.At<Mist.Generated.ExtensionBlockDeclarationNode>())
+        return new ExtensionBlock("self", "Probe", new Scope(null), DeclarationFragments.At<Generated.ExtensionBlockDeclarationNode>())
         {
             ResolvedReceiverType = extended,
         };

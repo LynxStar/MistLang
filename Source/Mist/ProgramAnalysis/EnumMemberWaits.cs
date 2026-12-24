@@ -28,7 +28,6 @@ internal sealed class EnumMemberWaits
 {
     private static readonly ConditionalWeakTable<EnumType, HashSet<EnumMember>> LeftUnset = [];
 
-    private readonly EnumMemberDemand demand;
     private readonly Dictionary<EnumMember, List<EnumBlocker>> blockers = [];
     private readonly Dictionary<EnumMember, List<EnumType>> lookups = [];
     private readonly ILookup<object, EnumMember> readers;
@@ -36,7 +35,6 @@ internal sealed class EnumMemberWaits
 
     private EnumMemberWaits(EnumMemberDemand demand, Dictionary<EnumMember, List<Awaited>> reads, HashSet<EnumMember> made, HashSet<EnumMember> stopped)
     {
-        this.demand = demand;
         readers = reads.SelectMany(entry => entry.Value.Select(read => (read.On, Reader: entry.Key))).ToLookup(pair => pair.On, pair => pair.Reader);
         unset = Spread<object>(made, on => on is EnumMember member ? readers[on].Append<object>(demand.DeclaringOf(member)) : readers[on]);
 
@@ -87,12 +85,6 @@ internal sealed class EnumMemberWaits
         return LeftUnset.GetValue(type, declared => EnumMemberDemand.Of(declared, EnumMemberInlining.Of(declared))?.Waits is { } waits
             ? [.. declared.MembersList.Where(waits.blockers.ContainsKey).Where(waits.CanWait)]
             : []).Contains(member);
-    }
-
-    public IReadOnlyList<EnumType> Needed(EnumMember member)
-    {
-        var needed = Spread([member], from => blockers[from].Where(blocker => blocker.Kind != EnumReadKind.Possible).Select(blocker => blocker.Member));
-        return [.. needed.Select(demand.DeclaringOf).Distinct().Where(other => !ReferenceEquals(other, demand.DeclaringOf(member)))];
     }
 
     public IReadOnlyList<EnumMember> Waiting(EnumMember member)

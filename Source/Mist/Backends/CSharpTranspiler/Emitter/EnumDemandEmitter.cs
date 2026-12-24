@@ -60,12 +60,25 @@ internal static class EnumDemandEmitter
 
             foreach(var member in members.Where(member => demand.Waits?.CanWait(member) == true))
             {
-                writer.WriteLine($"internal static volatile bool {IdentifierSpelling.Generated(member.Name, "Left")};");
+                writer.WriteLine($"internal static volatile {TypeNames.Of("System.Action")}? {IdentifierSpelling.Generated(member.Name, "Left")};");
+                writer.WriteLine($"internal static volatile bool {IdentifierSpelling.Generated(member.Name, "Released")};");
             }
 
             if(demand.Waits is not { } waits)
             {
                 return;
+            }
+
+            if(ReferenceEquals(type, Shared(demand)))
+            {
+                writer.WriteLine($"[{TypeNames.Attribute("System.ThreadStatic")}] internal static {TypeNames.Of("System.Action")}? {First};");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal static void {Start}()");
+            using(writer.Block())
+            {
+                EmitStarted(type, writer);
             }
 
             foreach(var member in members.Where(member => waits.Waiting(member).Count > 0 || waits.IsLookedUp(member, type)))
@@ -132,8 +145,8 @@ internal static class EnumDemandEmitter
             writer.WriteLine($"internal static {name} {AwaitingRead(member)}()");
             using(writer.Block())
             {
-                writer.WriteLine($"if(!{left} || {Flag(type, member, "Waits")}) return {field}!;");
-                emitStarted(waits!.Needed(member));
+                writer.WriteLine($"if({left} is null || {Flag(type, member, "Waits")}) return {field}!;");
+                emitAwaited();
                 writer.WriteLine($"return {Call(type, member)};");
             }
 
@@ -147,16 +160,42 @@ internal static class EnumDemandEmitter
 
             if(left is not null && !demand.IsMadeWhereRead(member))
             {
-                writer.WriteLine($"if({Reads} && {left} && !{Flag(type, member, "Waits")})");
+                writer.WriteLine($"if({Reads} && {left} is not null && !{Flag(type, member, "Waits")})");
                 using(writer.Block())
                 {
-                    emitStarted(waits!.Needed(member));
+                    emitAwaited();
                 }
             }
 
+            if(waits is null)
+            {
+                emitValue();
+                return;
+            }
+
+            writer.WriteLine($"var {Outer} = {Group(demand, First)};");
+            writer.WriteLine($"{Group(demand, First)} ??= {State(type)}.{Start};");
+            writer.WriteLine("try");
+            using(writer.Block())
+            {
+                emitValue();
+            }
+
+            writer.WriteLine("finally");
+            using(writer.Block())
+            {
+                writer.WriteLine($"{Group(demand, First)} = {Outer};");
+            }
+        }
+
+        void emitValue()
+        {
             emitWait();
 
-            emitStarted(ahead);
+            foreach(var other in ahead)
+            {
+                EmitStarted(other, writer);
+            }
 
             if(ahead.Count > 0)
             {
@@ -196,17 +235,23 @@ internal static class EnumDemandEmitter
             emitReleased();
         }
 
-        void emitStarted(IEnumerable<EnumType> enums)
+        void emitAwaited()
         {
-            foreach(var other in enums)
+            writer.WriteLine("try");
+            using(writer.Block())
             {
-                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.EmitNamed(other)}).TypeHandle);");
+                writer.WriteLine($"{left}();");
+            }
+
+            writer.WriteLine($"catch({TypeNames.Of("System.TypeInitializationException")}) when(!{Flag(type, member, "Released")} || {field} is not null)");
+            using(writer.Block())
+            {
             }
         }
 
         void emitUnset()
         {
-            var isLeft = waits is not null && !demand.IsMadeWhereRead(member) ? $"({Reads} && !{Group(demand, Waited)}{(left is null ? "" : $" && !{left}")})" : null;
+            var isLeft = waits is not null && !demand.IsMadeWhereRead(member) ? $"({Reads} && !{Group(demand, Waited)}{(left is null ? "" : $" && {left} is null")})" : null;
 
             if(waits is null || (isRepeatable && isLeft is null))
             {
@@ -244,7 +289,8 @@ internal static class EnumDemandEmitter
                 using(writer.Block())
                 {
                     writer.WriteLine($"{Group(demand, Waited)} = true;");
-                    writer.WriteLine($"{left} = true;");
+                    writer.WriteLine($"{Flag(type, member, "Released")} = false;");
+                    writer.WriteLine($"{left} = {Group(demand, First)};");
                     writer.WriteLine($"return {field}!;");
                 }
 
@@ -296,9 +342,15 @@ internal static class EnumDemandEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
+                writer.WriteLine($"{Flag(demand.DeclaringOf(waits), waits, "Released")} = true;");
                 writer.WriteLine($"_ = {Call(demand.DeclaringOf(waits), waits)};");
             }
         }
+    }
+
+    private static void EmitStarted(EnumType type, CSharpWriter writer)
+    {
+        writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.EmitNamed(type)}).TypeHandle);");
     }
 
     private static IEnumerable<string> Flags(EnumMember member, EnumMemberDemand demand)
@@ -386,6 +438,12 @@ internal static class EnumDemandEmitter
     private static readonly string Waited = IdentifierSpelling.Generated("Waited", "");
 
     private static readonly string Passed = IdentifierSpelling.Generated("Passed", "");
+
+    private static readonly string First = IdentifierSpelling.Generated("First", "");
+
+    private static readonly string Outer = IdentifierSpelling.Generated("outer", "");
+
+    private static readonly string Start = IdentifierSpelling.Generated("", "Start");
 
     private static readonly string Release = IdentifierSpelling.Generated("", "Release");
 

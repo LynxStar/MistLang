@@ -48,6 +48,51 @@ public sealed class CopyReachTests
         Assert.Equal(written, MemberAccessibility.Of(Accessibility.Private, outer, made));
     }
 
+    [Theory]
+    [InlineData("a class outside", Accessibility.Internal)]
+    [InlineData("a struct outside", Accessibility.Internal)]
+    [InlineData("a class inside", Accessibility.Private)]
+    [InlineData("a class outside with its own answer", Accessibility.Private)]
+    public void APrivateStaticThatADefaultNames_IsInternalWhereATypeOutsideRestatesTheDefault(string taking, Accessibility written)
+    {
+        var host = Declared(new ClassType("Host", "Probe", new Scope(null), null, null));
+        var secret = new Method("Secret", integer, [], Static(Accessibility.Private)) { DeclaringType = host };
+        host.MethodsList.Add(secret);
+        var contract = new AbstractType("INest", "Probe", new Scope(host.Scope), host, null) { Assembly = host.Assembly };
+        host.NestedTypes.Add(contract);
+        contract.MethodsList.Add(new Method("Run", integer, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = contract,
+            Body = DeclarationFragments.Returning(new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), secret), [], integer, secret, [])),
+        });
+        var owner = taking == "a class inside" ? host : null;
+        ConcreteType type = taking == "a struct outside" ? new StructType("Taking", "Probe", new Scope(null), null, null)
+            : new ClassType("Taking", "Probe", new Scope(owner?.Scope), owner, null);
+        type.Assembly = host.Assembly;
+        type.BaseAbstractTypes.Add(contract);
+        if(owner is null)
+        {
+            unit.Types.Add(type);
+        }
+        else
+        {
+            owner.NestedTypes.Add(type);
+        }
+
+        if(taking.EndsWith("own answer", StringComparison.Ordinal))
+        {
+            type.MethodsList.Add(new Method("Run", integer, [], new MemberModifiers { Accessibility = Accessibility.Public })
+            {
+                DeclaringType = type,
+                Body = DeclarationFragments.Returning(HandBuiltModel.Literal(integer, 1L)),
+            });
+        }
+
+        using var copies = CopyReach.Enter(built.Model, []);
+
+        Assert.Equal(written, MemberAccessibility.Of(Accessibility.Private, host, secret));
+    }
+
     [Fact]
     public void APrivateMethodAnotherCopyReaches_HasANameNoWrittenCallMeans()
     {

@@ -106,6 +106,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression is { Kind: AsConversionKind.Narrowing, Refinement: null } && OpenedTuple(asExpression.TargetType, asExpression.Operand.Type) is not null)
+        {
+            using var operand = Subject(asExpression.Operand.Type);
+            writer.Append(RenderRebuilt(asExpression, asExpression.TargetType, diagnostics));
+            return;
+        }
+
         var accessor = Accessor(asExpression);
 
         if(checkedAtRuntime)
@@ -129,8 +136,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        using var subjectType = Subject(asExpression.Operand.Type);
-        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+        var held = AsksObject(asExpression) ? UnknownType.Instance : asExpression.Operand.Type;
+        using var subjectType = Subject(held);
+        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(held) is UnionType union
             ? EntrySubject(TypeNameEmitter.Closed(constituent), union) : null;
         string tested;
         using(reencodes ? TypeNameEmitter.Erasing() : null)
@@ -147,8 +155,8 @@ internal static partial class BodyEmitter
         }
 
         using var prelude = subject is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
-        var compared = SlotSensitivity.AdmitsOnly(asExpression.Operand.Type, asExpression.TargetType)
-            && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
+        var compared = SlotSensitivity.AdmitsOnly(held, asExpression.TargetType)
+            && !SharesUnionEntry(held, asExpression.TargetType)
             ? new List<string>()
             : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
         if(asExpression.Refinement is { } refinement)
@@ -171,7 +179,7 @@ internal static partial class BodyEmitter
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
         if(UnknownClosings.Of(asExpression.TargetType) is not null)
         {
-            var shared = ViewedStructs.Is(asExpression.TargetType) && Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: false) is null;
+            var shared = ViewedStructs.Is(asExpression.TargetType) && Viewing(asExpression.TargetType, held) is null;
             answer = shared ? ViewedStructs.Copy(bound) : $"({TypeNameEmitter.Dynamic}){bound}";
         }
 
@@ -180,15 +188,15 @@ internal static partial class BodyEmitter
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
         }
 
-        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, held, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
     }
 
-    private static string RenderRebuilt(AsExpression asExpression, UnionType union, DiagnosticBag diagnostics)
+    private static string RenderRebuilt(AsExpression asExpression, IMistType rebuilt, DiagnosticBag diagnostics)
     {
-        var bound = new LocalVariable($"__as{asExpression.Node.Span.Start}", union);
+        var bound = new LocalVariable($"__as{asExpression.Node.Span.Start}", rebuilt);
         var operand = Render(asExpression.Operand, diagnostics);
         var held = UnknownUnions.Entering(asExpression.Operand, UnknownType.Instance, operand) ?? operand;
-        var test = RenderPatternCondition(new TypeTestPattern(asExpression.Node, union, bound), held, diagnostics);
+        var test = RenderPatternCondition(new TypeTestPattern(asExpression.Node, rebuilt, bound), held, diagnostics);
 
         return $"({test} ? ({TypeNameEmitter.Emit(asExpression.Type)}){bound.Name} : {DefaultSynthesis.Expression(asExpression.Type)})";
     }
@@ -201,9 +209,15 @@ internal static partial class BodyEmitter
     private static string? Accessor(AsExpression asExpression)
     {
         return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{TestedEntry(constituent, carrier)}"
+            ? $".{TestedEntry(AsksObject(asExpression) ? asExpression.TargetType : constituent, carrier)}"
             : null
             ;
+    }
+
+    private static bool AsksObject(AsExpression asExpression)
+    {
+        return asExpression.Constituent is not null && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+            && UnionStorage.AsksObject(union, asExpression.TargetType);
     }
 
     private static bool HasErasedUnionEntry(Expression value, IMistType target)
@@ -228,7 +242,7 @@ internal static partial class BodyEmitter
         return writer.ToString();
     }
 
-    private static void EmitArmResult(SwitchArm arm, SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitArmResult(SwitchArm arm, SwitchExpression choice, bool isWidened, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var type = choice.Type;
         if(arm.Result is LambdaExpression && IsTypeless(choice))
@@ -241,7 +255,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
+        if(!isWidened && !SlotPredicates.IsCast(arm.Result) && ClosedOperands.CastAt(arm.Result.Type, type) is null && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;
@@ -257,7 +271,7 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        return Accessor(asExpression) is null || asExpression.Refinement is not null
+        return Accessor(asExpression) is null || asExpression.Refinement is not null || AsksObject(asExpression)
             || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
                 && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
             || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)

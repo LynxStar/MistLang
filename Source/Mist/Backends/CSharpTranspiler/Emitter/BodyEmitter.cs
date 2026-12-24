@@ -93,6 +93,12 @@ internal static partial class BodyEmitter
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
         ConstructorExit? constructorExit = null, string? construction = null)
     {
+        if(owner is not null && RefStructMembers.Boxed(owner, method) is not null)
+        {
+            writer.WriteLine($"{UnreachedBody()};");
+            return;
+        }
+
         var previous = EnclosingType;
         var previousWriter = BodyWriter;
         var previousExit = activeConstructorExit;
@@ -164,6 +170,11 @@ internal static partial class BodyEmitter
             BodyWriter = previousWriter;
             activeConstructorExit = previousExit;
         }
+    }
+
+    public static string UnreachedBody()
+    {
+        return $"throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}()";
     }
 
     public static void EmitSynchronousMethodBody(
@@ -2061,7 +2072,7 @@ internal static partial class BodyEmitter
             && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method, throughClosing.Receiver, invocation.ReceiverPath) is { } closing)
         {
             EmitMemberAccess(throughClosing, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, throughClosing.TypeArguments),
-                writer, diagnostics, OverloadNames.Of(invocation.Method) ?? invocation.Method!.Name, closing);
+                writer, diagnostics, OverloadNames.Of(invocation.Method) ?? ViewSlots.CallName(invocation.Method, closing) ?? invocation.Method!.Name, closing);
         }
         else if(invocation.Receiver is MemberAccessExpression qualified
             && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing, target: qualified.Receiver, path: invocation.ReceiverPath) is { } hidden)
@@ -3252,7 +3263,7 @@ internal static partial class BodyEmitter
             ? UnionSpecialization.Current()
             : closed;
 
-        return (method is not null && receiver is not null ? UnionSpecialization.CollidingName(method, receiver) : null) ?? AbstractDispatch.DistinctName(method);
+        return (method is not null && receiver is not null ? UnionSpecialization.CollidingName(method, receiver) : null) ?? AbstractDispatch.DistinctName(method) ?? ViewSlots.CallName(method, closed);
     }
 
     private static void EmitMemberAccess(

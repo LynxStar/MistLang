@@ -19,6 +19,9 @@ internal static partial class TypeNameEmitter
     private static bool keying;
 
     [ThreadStatic]
+    private static bool filing;
+
+    [ThreadStatic]
     private static bool oblivious;
 
     [ThreadStatic]
@@ -261,6 +264,22 @@ internal static partial class TypeNameEmitter
     /// is identical to its required form.
     /// </summary>
     public static string EmitContextKey(IMistType type)
+    {
+        var outer = filing;
+        filing = true;
+
+        try
+        {
+            using var nominal = new NominalArgumentsScope(required: true);
+            return EmitKeyed(type);
+        }
+        finally
+        {
+            filing = outer;
+        }
+    }
+
+    internal static string EmitKeyed(IMistType type)
     {
         var outer = keying;
         keying = true;

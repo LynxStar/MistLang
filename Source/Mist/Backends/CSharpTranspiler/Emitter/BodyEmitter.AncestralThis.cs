@@ -20,15 +20,16 @@ internal static partial class BodyEmitter
             CastExpression { Operator: null } cast => ThroughAncestor(cast.Operand, cast.Type),
             ImplicitConversionExpression { Operator: null } conversion => ThroughAncestor(conversion.Operand, conversion.TargetType),
             AsExpression { TargetType: { } target } converted => ThroughAncestor(converted.Operand, target),
-            IsPatternExpression tested => ThroughTested(tested.Scrutinee, [tested.Pattern]),
-            SwitchExpression choice => ThroughTested(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern)),
+            IsPatternExpression tested => ThroughTested(tested.Scrutinee, [tested.Pattern], isBare: tested.Pattern is TypeTestPattern { Binding: null, Refinement: null }),
+            SwitchExpression choice => ThroughTested(choice.Scrutinee, choice.Arms.Select(arm => arm.Pattern), isBare: false),
             _ => null,
         };
     }
 
-    private static AncestralScope? ThroughTested(Expression scrutinee, IEnumerable<Pattern> patterns)
+    private static AncestralScope? ThroughTested(Expression scrutinee, IEnumerable<Pattern> patterns, bool isBare)
     {
         return Operands.Unwrapped(scrutinee) is not ThisExpression ? null
+            : !isBare && Absorbed(scrutinee) is var (self, _) && TestsBase([.. patterns.SelectMany(Tests)]) ? new AncestralScope(self)
             : patterns.SelectMany(BodyWalker.DescendantsAndSelf).OfType<TypeTestPattern>()
                 .Where(test => UnionSpecialization.GrantsAssemblyAccess(test.NarrowedType))
                 .Select(test => ThroughAncestor(scrutinee, test.NarrowedType)).FirstOrDefault(scope => scope is not null);
@@ -37,7 +38,7 @@ internal static partial class BodyEmitter
     /// <summary>
     /// A struct absorbs its base's bodies, where <c>this</c> is still the base. It enters an abstract the absorbing
     /// struct withholds as the base value, which lists it; one the struct lists is entered as the struct itself. A pattern
-    /// is asked of the base value only for an abstract C# could not name from the absorbing struct.
+    /// is asked of the base value only for an abstract C# could not name from the absorbing struct, or for the base itself.
     /// C# converts the absorbing struct to its base only where that is the whole conversion, so the base value is also
     /// what enters a union, and what a tuple holds in a ref struct.
     /// </summary>
@@ -62,6 +63,24 @@ internal static partial class BodyEmitter
     private static bool EntersUnionAsBase(IMistType from, IMistType slot)
     {
         return UnionEntry.Arm(from, slot) is var (constituent, _) && PurityJudge.DefinitionOf(TypeNameEmitter.Closed(constituent)) is StructType;
+    }
+
+    private static bool TestsBase(List<TypeTestPattern> tests)
+    {
+        return tests.Count > 0 && tests.TrueForAll(test => PurityJudge.DefinitionOf(TypeNameEmitter.Closed(test.NarrowedType)) is StructType);
+    }
+
+    private static IEnumerable<TypeTestPattern> Tests(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern test => [test],
+            PropertyPattern { TypeTest: { } test } => [test],
+            NegatedPattern negated => Tests(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(Tests),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(Tests),
+            _ => [],
+        };
     }
 
     private sealed class AncestralScope : IDisposable

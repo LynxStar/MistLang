@@ -326,12 +326,6 @@ internal static partial class BodyEmitter
                 EmitCoerced(argument, target, writer, diagnostics);
                 break;
 
-            case LambdaExpression:
-                writer.Append("(");
-                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-                writer.Append(")");
-                break;
-
             case var _ when OverloadPinning.IntegralSwitch(argument) is not null:
                 writer.Append("(");
                 EmitCoerced(argument, target, writer, diagnostics);

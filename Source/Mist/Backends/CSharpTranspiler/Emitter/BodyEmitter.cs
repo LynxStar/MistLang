@@ -3594,7 +3594,7 @@ internal static partial class BodyEmitter
             CoalesceExpression => CoalescePrecedence,
             FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
-            AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
+            LambdaExpression or AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,
         };

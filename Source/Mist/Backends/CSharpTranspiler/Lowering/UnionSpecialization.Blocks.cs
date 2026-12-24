@@ -7,6 +7,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -47,15 +48,27 @@ internal sealed partial class UnionSpecialization
 
         private readonly CarriedParameters carried;
 
-        public BlockMethods(ProgramModelClass model, CarriedParameters carried)
+        private readonly ConvertedViews views;
+
+        public BlockMethods(ProgramModelClass model, CarriedParameters carried, ConvertedViews views)
         {
             this.carried = carried;
+            this.views = views;
             foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block is { TypeParametersList.Count: > 0, DeclarationNode: not null }))
             {
                 candidates.AddRange(block.MethodsList.Select(method => new Candidate(method, method.Body, block)));
                 candidates.AddRange(block.PropertiesList.Where(property => property.Getter is not null).Select(property => new Candidate(
                     ExtensionPropertyCalls.Getter(property, block, property.Type, closing: null), (object?)property.Getter!.Body ?? property.Getter.ExpressionBody, block)));
             }
+        }
+
+        /// <summary>
+        /// The extensions that test a value against a parameter of their block. Such a parameter closed with a view is
+        /// <c>object</c> as a C# type argument, which every value is, so only a copy tests for the class it is closed with.
+        /// </summary>
+        public static List<Method> TestingParameters(ProgramModelClass model)
+        {
+            return new BlockMethods(model, new CarriedParameters(), new ConvertedViews(model)).candidates.FindAll(candidate => candidate.TestsParameter).ConvertAll(candidate => candidate.Method);
         }
 
         public int Count => copied.Count;
@@ -112,7 +125,7 @@ internal sealed partial class UnionSpecialization
         {
             foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
             {
-                if(candidate.ProducesAbsence || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
+                if(candidate.ProducesAbsence || views.Asks(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))
                 {
                     copied.Add(candidate.Method, [.. candidate.Block.TypeParametersList, .. candidate.Method.TypeParametersList]);
                     _ = requiredMethods.Add(candidate.Method);
@@ -144,6 +157,7 @@ internal sealed partial class UnionSpecialization
                 Block = block;
                 var nodes = body is not null ? BodyWalker.DescendantsAndSelf(body).ToList() : [];
                 ProducesAbsence = ProducesAbsenceOf(nodes, block.TypeParametersList.Contains);
+                TestsParameter = nodes.OfType<TypeTestPattern>().Any(test => TypeParameterReach.Carried(test.NarrowedType).Any(parameter => block.TypeParametersList.Contains(TypeParameterReach.Source(parameter))));
                 Calls = [.. nodes.Select(Use).OfType<MethodUse>()];
                 Written = [.. MethodEmitter.SignatureTypes(method).Concat(method.Modifiers.IsStatic || block.ResolvedReceiverType is null ? [] : [block.ResolvedReceiverType])
                     .Concat(nodes.SelectMany(NestedUnionDependencies.NamedTypes)).Distinct(ReferenceEqualityComparer.Instance).Cast<IMistType>()
@@ -156,6 +170,8 @@ internal sealed partial class UnionSpecialization
             public ExtensionBlock Block { get; }
 
             public bool ProducesAbsence { get; }
+
+            public bool TestsParameter { get; }
 
             public List<MethodUse> Calls { get; }
 

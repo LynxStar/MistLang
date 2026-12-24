@@ -1,3 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -340,6 +343,48 @@ public sealed partial class ConvertedViewCopyTests
     private Method Packing()
     {
         return new Method("Many", slots.Int, [new Parameter("xs", UnknownType.Instance) { IsFlattened = true }], default) { DeclaringType = HandBuiltModel.Class("Tool") };
+    }
+
+    [Theory]
+    [InlineData("tests its parameter", "a view", true)]
+    [InlineData("tests its parameter", "a number", false)]
+    [InlineData("tests its parameter", "a view and an open type", false)]
+    [InlineData("tests another type", "a view", false)]
+    public void AnExtensionTestingItsParameterIsCopiedWhereItIsCalledOnAView(string body, string receiver, bool copied)
+    {
+        var held = receiver == "a number" ? slots.Int : view;
+        var block = Block();
+        var element = block.TypeParametersList[0];
+        var test = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"),
+            new TypeTestPattern(HandBuiltModel.Node(), body == "tests its parameter" ? element : slots.Int, null), slots.Refinements.Bool);
+        var extension = new Method("Same", slots.Int, [], default)
+        {
+            DeclaringBlock = block,
+            BlockClosing = TypeSubstitution.Empty.With(element, held),
+            Body = HandBuiltModel.Block(LifetimeFragments.Return(test)),
+        };
+        block.MethodsList.Add(extension);
+        unit.Extensions.Add(block);
+        slots.Refinements.Built.Model.GenericCalls.Record(extension, []);
+        Runs(Registered("Program"), Call(HandBuiltRefinements.Local(held, "k"), extension));
+
+        if(receiver == "a view and an open type")
+        {
+            var item = parent.TypeParametersList[0];
+            var open = new Method("Same", slots.Int, [], default)
+            {
+                DeclaringBlock = block,
+                SourceDeclaration = extension,
+                BlockClosing = TypeSubstitution.Empty.With(element, item),
+            };
+            slots.Refinements.Built.Model.GenericCalls.Record(open, []);
+            Runs(parent, Call(HandBuiltRefinements.Local(item, "k"), open));
+            Runs(Registered("Other"), Creation(slots.Closed(parent, slots.Int)));
+        }
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(extension));
     }
 
     private static ClassType Native()

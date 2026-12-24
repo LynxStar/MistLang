@@ -221,6 +221,21 @@ internal static class LocalNames
         }
     }
 
+    public static bool OwnsBoundCell(LocalVariable variable)
+    {
+        return locations?.OwnsBoundCell(variable) == true;
+    }
+
+    public static void EmitBoundCell(LocalVariable variable, CSharpWriter writer)
+    {
+        if(OwnsBoundCell(variable))
+        {
+            var cell = BodyEmitter.TemporaryName();
+            writer.WriteLine($"var {cell} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(variable.Type))}({Identifier(variable)});");
+            active![variable] = cell;
+        }
+    }
+
     public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
     {
         BindLocationAlias(lease, Of(lender));

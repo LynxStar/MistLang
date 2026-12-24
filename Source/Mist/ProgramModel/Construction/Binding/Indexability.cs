@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -163,16 +164,18 @@ internal static class Indexability
     /// </summary>
     public static IReadOnlyList<Indexer> Indexers(IMistType receiverType, bool includeProjectedRange = false)
     {
-        return Reachable(receiverType, includeProjectedRange).ConvertAll(reached => reached.Indexer);
+        return [.. Reachable(receiverType, includeProjectedRange).Select(reached => reached.Indexer).Distinct()];
     }
 
     private static List<(Indexer Indexer, IReadOnlyList<ConstructedType> Path)> Reachable(
         IMistType receiverType, bool includeProjectedRange)
     {
-        var found = new List<(Indexer, IReadOnlyList<ConstructedType>)>();
-        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var found = new List<(Indexer Indexer, IReadOnlyList<ConstructedType> Path)>();
+        var receiver = Unwrapped(receiverType);
+        var seen = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var visited = new Dictionary<MemberType, List<IReadOnlyList<ConstructedType>>>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<(IMistType Type, IReadOnlyList<ConstructedType> Path, bool IncludeProjection)>();
-        pending.Enqueue((Unwrapped(receiverType), [], includeProjectedRange));
+        pending.Enqueue((receiver, [], includeProjectedRange));
 
         while(pending.Count > 0)
         {
@@ -189,19 +192,30 @@ internal static class Indexability
                 continue;
             }
 
-            if(((type as ConstructedType)?.Definition ?? type) is not MemberType member || !seen.Add(member))
+            if(((type as ConstructedType)?.Definition ?? type) is not MemberType member)
             {
                 continue;
             }
 
-            foreach(var indexer in member.IndexersList)
+            if(!visited.TryGetValue(member, out var earlier))
             {
-                found.Add((indexer, path));
-            }
+                visited[member] = [path];
+                found.AddRange(member.IndexersList.Select(indexer => (indexer, path)));
 
-            if(includeProjection && member.ProjectedRangeIndexer is { } range)
+                if(includeProjection && member.ProjectedRangeIndexer is { } range)
+                {
+                    found.Add((range, path));
+                }
+            }
+            else if(IsFurtherClosing(member, path, earlier, receiver))
             {
-                found.Add((range, path));
+                earlier.Add(path);
+                found.AddRange(member.IndexersList.Where(indexer => !found.Exists(other => ReferenceEquals(other.Indexer, indexer)
+                    && Signature(indexer, other.Path, receiver) == Signature(indexer, path, receiver))).Select(indexer => (indexer, path)).ToList());
+            }
+            else
+            {
+                continue;
             }
 
             foreach(var inherited in Bases(member))
@@ -211,6 +225,24 @@ internal static class Indexability
         }
 
         return found;
+    }
+
+    private static bool IsFurtherClosing(
+        MemberType member, IReadOnlyList<ConstructedType> path, List<IReadOnlyList<ConstructedType>> earlier, IMistType receiver)
+    {
+        return member is AbstractType { TypeParametersList.Count: > 0 }
+            && path.Count(step => ReferenceEquals(step.Definition, member)) == 1
+            && earlier.TrueForAll(other => other.Count > 0 && !ContextKeys.Same(closing(other), closing(path)));
+
+        IMistType closing(IReadOnlyList<ConstructedType> reached)
+        {
+            return TypeSubstitution.ForPath(receiver as ConstructedType, [.. reached.SkipLast(1)], interner: null).Apply(reached[^1], interner: null);
+        }
+    }
+
+    private static string? Signature(Indexer indexer, IReadOnlyList<ConstructedType> path, IMistType receiver)
+    {
+        return OverloadSignature.Of(indexer, TypeSubstitution.ForPath(receiver as ConstructedType, path, interner: null), interner: null);
     }
 
     private static IEnumerable<IMistType> Bases(MemberType member)
@@ -239,6 +271,54 @@ internal static class Indexability
     public static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
         IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays = false)
+    {
+        var closings = SeveralClosings(indexers, receiverType, context.ProgramModel.TypeInterner);
+        if(closings.Count == 0)
+        {
+            return SelectAmong(indexers, receiverType, index, context, binding, paths, retypesArrays);
+        }
+
+        var reached = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(paths ?? new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(), ReferenceEqualityComparer.Instance);
+        closings.ForEach(each => reached[each.Closed] = each.Path);
+
+        var single = indexers.Where(indexer => !closings.Exists(each => ReferenceEquals(each.Declared, indexer)));
+        var choice = SelectAmong([.. single, .. closings.Select(each => each.Closed)], receiverType, index, context, binding, reached, retypesArrays);
+        return choice.Selected is not { } selected ? choice : new OverloadChoice<Indexer>
+        {
+            Selected = closings.Find(each => ReferenceEquals(each.Closed, selected)).Declared ?? selected,
+            Substitution = choice.Substitution,
+            Path = reached.GetValueOrDefault(selected) ?? [],
+        };
+    }
+
+    /// <summary>
+    /// An indexer the receiver reaches at several closings is a candidate at each, as a copy with that closing's parameter
+    /// types, so that a tie names them apart.
+    /// </summary>
+    private static List<(Indexer Declared, Indexer Closed, IReadOnlyList<ConstructedType> Path)> SeveralClosings(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, TypeInterner interner)
+    {
+        var receiver = Unwrapped(receiverType) as ConstructedType;
+        return [.. Reachable(receiverType, includeProjectedRange: false).GroupBy(reached => reached.Indexer)
+            .Where(group => group.Skip(1).Any() && indexers.Contains(group.Key)).SelectMany(group => group)
+            .Select(reached => (reached.Indexer, Closed(reached.Indexer, TypeSubstitution.ForPath(receiver, reached.Path, interner), interner), reached.Path))];
+    }
+
+    private static Indexer Closed(Indexer indexer, TypeSubstitution closing, TypeInterner interner)
+    {
+        return new Indexer(indexer.Type, [.. ValuePack.Expand(indexer.ParametersList, closing, interner)], indexer.Modifiers)
+        {
+            Scope = indexer.Scope,
+            DeclaringType = indexer.DeclaringType,
+            DeclarationNode = indexer.DeclarationNode,
+            Getter = indexer.Getter,
+            Setter = indexer.Setter,
+        };
+    }
+
+    private static OverloadChoice<Indexer> SelectAmong(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths, bool retypesArrays)
     {
         var isRange = IsRange(index.Type);
         var constructed = Unwrapped(receiverType) as ConstructedType;
@@ -272,7 +352,7 @@ internal static class Indexability
 
         foreach(var (indexer, path) in Reachable(receiverType, includeProjectedRange).Where(reached => reached.Path.Count > 0))
         {
-            paths[indexer] = path;
+            _ = paths.TryAdd(indexer, path);
         }
 
         return paths.Count == 0 ? null : paths;

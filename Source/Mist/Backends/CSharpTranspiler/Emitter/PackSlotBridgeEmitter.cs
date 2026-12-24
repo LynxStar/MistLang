@@ -33,7 +33,8 @@ internal static class PackSlotBridgeEmitter
             {
                 if(slot.Modifiers.IsStatic
                     || ConformanceAnswers.Forwarded(slot, substitution, fillers)?.Method is not { } source
-                    || Arguments(slot, substitution, source) is not { } arguments)
+                    || Arguments(slot, substitution, source) is not { } arguments
+                    || AbsorbedAbstracts.AnswersExplicitly(type, reached, slot, substitution, source))
                 {
                     continue;
                 }

@@ -148,6 +148,34 @@ public sealed class IndexabilityBindingTests
         Assert.Same(f.String, read.Type);
     }
 
+    [Theory]
+    [InlineData("position", "Int32")]
+    [InlineData("narrow", "Byte")]
+    public void AnIndexSelectsAmongEveryClosingOfOneParentAbstract(string argument, string expected)
+    {
+        var f = new Fixture();
+        var parent = new DeclarationFragments().Abstract("IQ");
+        var key = new TypeParameter("K", 0, parent.Scope, parent);
+        parent.TypeParametersList.Add(key);
+        var indexer = new Indexer(key, [new Parameter("at", key)], DeclarationFragments.Public)
+        {
+            DeclaringType = parent,
+            Getter = new PropertyAccessor { IsAuto = true },
+        };
+        parent.IndexersList.Add(indexer);
+        var both = new DeclarationFragments().Abstract("IR");
+        var closings = new[] { f.Int32, f.Built.Type("Byte") }.Select(each => f.Built.Interner.GetOrCreateConstructedType(parent, [each])).ToList();
+        both.BaseAbstractTypes.AddRange(closings);
+        _ = f.Fragments.Local("narrow", f.Built.Type("Byte"));
+
+        var read = Assert.IsType<IndexExpression>(f.Access(both, argument));
+
+        Assert.Empty(f.Errors());
+        Assert.Same(indexer, read.Indexer);
+        Assert.Same(f.Built.Type(expected), read.Type);
+        Assert.Same(closings.Single(closing => ReferenceEquals(closing.TypeArguments[0], read.Type)), Assert.Single(read.ReceiverPath));
+    }
+
     private static Property DeclareCount(MemberType owner, IMistType type)
     {
         var property = new Property("Count", type, DeclarationFragments.Public)

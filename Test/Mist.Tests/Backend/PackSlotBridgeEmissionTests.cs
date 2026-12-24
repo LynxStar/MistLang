@@ -71,6 +71,41 @@ public sealed class PackSlotBridgeEmissionTests
             line => line == "ref int Probe.IPlace_2<int, int>.Place((int, int) args) => ref this.Place(args.Item1, args.Item2);");
     }
 
+    [Theory]
+    [InlineData(false, "string Probe.IRun_2<int, bool>.Run((int, bool) args) => this.__Run_Runner0(args.Item1, args.Item2);")]
+    [InlineData(true, "string Probe.IRun_2<int, bool>.Run((int, bool) args) => this.Other(args.Item1, args.Item2);")]
+    public void AQualifiedOrMappedAnswerIsTheOnlyImplementationOfThePackSlot(bool mapped, string bridge)
+    {
+        var text = built.Type("String");
+        var boolean = built.Type("Boolean");
+        Parameter[] written = [new("a", integer), new("b", boolean)];
+        var runner = HandBuiltModel.Class("Runner");
+        runner.Modifiers = Public;
+        AddSlot(runner, "IRun<>", "Run", text, [integer, boolean], [], written);
+        var closing = Assert.IsType<ConstructedType>(Assert.Single(runner.BaseAbstractTypes));
+        var answer = new Method(mapped ? "Other" : "Run", text, [.. written], Public)
+        {
+            DeclaringType = runner,
+            Body = HandBuiltModel.Block(),
+            ImplementedClosing = mapped ? null : closing,
+        };
+        runner.MethodsList.Add(answer);
+        if(mapped)
+        {
+            var slot = Assert.IsType<AbstractType>(closing.Definition).MethodsList[0];
+            var target = new Method("Run", text, [.. written], Public) { DeclaringType = slot.DeclaringType };
+            runner.BaseAbstractTypes.Clear();
+            runner.ConformancesList.Add(new ConformanceDeclaration(
+                runner, closing, "Probe", [new MethodMapping(answer, target, closing) { DeclaredSlot = slot }], [], HandBuiltModel.Node()));
+        }
+
+        var lines = Lines(Emit(runner));
+
+        Assert.Equal([bridge], lines.Where(line => line.Contains("Probe.IRun_2<int, bool>.Run(", StringComparison.Ordinal)));
+        Assert.Equal(mapped, lines.Exists(line => line.EndsWith("((int, bool) args) => this.Other(args.Item1, args.Item2);", StringComparison.Ordinal)
+            && line.StartsWith("protected ", StringComparison.Ordinal)));
+    }
+
     private string Emit(string typeName)
     {
         var declared = Conformer(typeName);

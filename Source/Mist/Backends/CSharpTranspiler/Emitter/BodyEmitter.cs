@@ -1570,7 +1570,7 @@ internal static partial class BodyEmitter
                 writer.Append(selected);
                 break;
 
-            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics):
+            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics) || EmitConfinedStore(assignment, writer, diagnostics):
                 break;
 
             case AssignmentExpression assignment:
@@ -2338,9 +2338,13 @@ internal static partial class BodyEmitter
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         var widened = WidenedArms.Of(switchExpression);
         writer.Append(" switch { ");
-        EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
+        var arms = PackTuplePatterns.Reached(switchExpression).ToList();
+        var unsettled = !live && LeavesRefStructUnmatched(switchExpression);
+        EmitList.Separated(arms, ", ", writer, arm =>
         {
-            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
+            var settles = unsettled && arm.Guard is null && ReferenceEquals(arm, arms[^1]);
+            EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live,
+                emitGuard: settles ? lead => writer.Append($"{lead}true is var _") : null, forceGuard: settles);
             writer.Append(" => ");
             if(construction)
             {
@@ -2352,7 +2356,7 @@ internal static partial class BodyEmitter
             }
         });
 
-        if(live)
+        if(live || unsettled)
         {
             writer.Append($", _ => throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}()");
         }
@@ -3230,7 +3234,7 @@ internal static partial class BodyEmitter
     {
         var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
-        if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
+        if((ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) ?? BoxedSlotName(method, receiverType, receiverExpression)) is { } relay)
         {
             return relay;
         }
@@ -3491,15 +3495,17 @@ internal static partial class BodyEmitter
     internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
+        IReadOnlyList<IMistType> opened = [];
         if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out var specializedCount) is not null)
         {
+            opened = UnionSpecialization.OpenedIn(UnionSpecialization.MethodDeclaring(parameters)!, [.. typeArguments.TakeLast(specializedCount).Select(TypeNameEmitter.Closed)]);
             typeArguments = [.. typeArguments.SkipLast(specializedCount)];
             parameters = [.. parameters!.SkipLast(specializedCount)];
         }
 
         if(typeArguments.Count == 0)
         {
-            return "";
+            return ConfinedParts.Arguments(opened);
         }
 
         // A pack argument is not written: the specialization already fixed the width, and its
@@ -3530,7 +3536,7 @@ internal static partial class BodyEmitter
         var fillers = parameters is null
             ? []
             : SlotLift.Fillers(typeArguments, parameters).Select(TypeNameEmitter.Emit);
-        var written = spelled.Concat(fillers).ToList();
+        var written = spelled.Concat(fillers).Concat(opened.Select(TypeNameEmitter.Emit)).ToList();
 
         return written.Count == 0 ? "" : $"<{string.Join(", ", written)}>";
     }

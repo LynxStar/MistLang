@@ -54,6 +54,29 @@ public sealed class AncestorPatternEmissionTests
     }
 
     [Fact]
+    public void ASwitchOfARefStructThrowsForItselfSinceCSharpWouldBoxTheUnmatchedValue()
+    {
+        leaf.Modifiers = new MemberModifiers { IsRef = true };
+        var arms = new[]
+        {
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), root, new LocalVariable("b", root)), HandBuiltModel.Literal(slots.Refinements.Bool, true), HandBuiltModel.Literal(slots.Int, 1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), leaf, null), null, HandBuiltModel.Literal(slots.Int, 2)),
+        };
+
+        Assert.Equal("k switch { { } __e1 when (((Root)__e1) is Root b) && true => 1, var _ when true is var _ => 2, _ => throw new System.Runtime.CompilerServices.SwitchExpressionException() }",
+            PropertyPatternEmissionTests.Emit(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(leaf, "k"), arms, slots.Int)));
+    }
+
+    [Fact]
+    public void ATupleHoldsARefStructAsTheBaseItsSlotNames()
+    {
+        leaf.Modifiers = new MemberModifiers { IsRef = true };
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltRefinements.Local(leaf, "k"), HandBuiltModel.Literal(slots.Int, 1)], [null, null], new TupleType([root, slots.Int]));
+
+        Assert.Equal("(((Root)k), 1)", PropertyPatternEmissionTests.Emit(tuple));
+    }
+
+    [Fact]
     public void ASwitchArmThatBindsNothingStillTestsTheCopySoTheArmsAfterItStayReachable()
     {
         var arms = new[]

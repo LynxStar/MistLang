@@ -473,6 +473,26 @@ internal sealed partial class ScopeResolver
         return null;
     }
 
+    /// <summary>
+    /// The abstract a with block or a qualified member names, and the arguments it closes it with, which are null where
+    /// the abstract takes none.
+    /// </summary>
+    public (IMistType Definition, IReadOnlyList<IMistType>? Arguments) ResolveAbstract(
+        string name, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        var arity = GetTypeArgumentArity(typeArguments);
+        var lookupName = arity > 0 ? BuildArityName(name, arity) : name;
+        var absorbing = FindByArity(lookupName, name, arity, scope);
+        if(absorbing is not null)
+        {
+            context.ProgramModel.TypeNamings.Record(absorbing, scope, node);
+        }
+
+        var definition = absorbing ?? ResolveNamedType(lookupName, scope, node);
+        var written = typeArguments is null ? [] : ResolveTypeArguments(typeArguments, scope, definition);
+        return (definition, typeArguments is null && absorbing is null ? null : Absorbs(definition) ? BindPack(definition, written, node) : written);
+    }
+
     public static bool Absorbs(IMistType type)
     {
         return type is IHasTypeParameters generic

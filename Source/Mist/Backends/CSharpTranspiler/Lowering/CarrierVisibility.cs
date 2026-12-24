@@ -50,7 +50,7 @@ internal static class CarrierVisibility
             }
         }
 
-        return declared == Accessibility.Public && instance is not null && !IsPublic(instance) ? Accessibility.Internal : declared;
+        return declared == Accessibility.Public && instance is not null && !IsPublic(instance) && (UnionSpecialization.OpenedIn(instance).Count == 0 || !ConfinedParts.IsPublicBeside(instance)) ? Accessibility.Internal : declared;
     }
 
     public static bool IsPublic(IMistType type)

@@ -41,6 +41,12 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.HolderOf(method, Name(method, arguments));
     }
 
+    internal static IReadOnlyList<IMistType> OpenedIn(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        return active?.dependencies?.IsOpened(method, Name(method, arguments)) == true
+            ? [.. arguments.SelectMany(ConfinedParts.Of).DistinctBy(part => part.FullyQualifiedName, StringComparer.Ordinal)] : [];
+    }
+
     internal static IReadOnlySet<ExtensionBlock> BlocksHeldBy(MemberType owner)
     {
         return active?.dependencies?.BlocksHeld(holder => ReferenceEquals(holder, owner)) ?? new HashSet<ExtensionBlock>();

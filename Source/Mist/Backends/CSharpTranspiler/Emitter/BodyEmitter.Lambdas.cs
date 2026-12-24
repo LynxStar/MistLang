@@ -219,7 +219,7 @@ internal static partial class BodyEmitter
             var keeps = KeepsWithin(result);
             var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
 
-            if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
+            if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null || LocalNames.OwnsBoundCell(parameter))
                 && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && !LifetimeLowering.Lends(result) && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
                 writer.Append(" ");
@@ -287,6 +287,7 @@ internal static partial class BodyEmitter
         foreach(var parameter in lambda.Parameters)
         {
             CapturedReceivers.EmitBinding(parameter, LocalNames.Identifier(parameter), writer);
+            LocalNames.EmitBoundCell(parameter, writer);
         }
     }
 }

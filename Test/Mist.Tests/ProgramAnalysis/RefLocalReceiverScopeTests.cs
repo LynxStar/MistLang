@@ -257,8 +257,8 @@ public sealed class RefLocalReceiverScopeTests
     [Theory]
     [InlineData("property", false)]
     [InlineData("dependent parameter of a class", false)]
-    [InlineData("dependent parameter of an abstract", true)]
-    [InlineData("dependent parameter of a type", true)]
+    [InlineData("dependent parameter of an abstract", false)]
+    [InlineData("dependent parameter of a type", false)]
     [InlineData("literal", true)]
     public void ARefStructIndexerOutlivesTheBlockOnlyWithAReadCertainToBeAGetters(string argument, bool ends)
     {

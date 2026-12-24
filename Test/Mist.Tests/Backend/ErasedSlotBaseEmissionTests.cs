@@ -40,19 +40,21 @@ public sealed class ErasedSlotBaseEmissionTests
     }
 
     [Fact]
-    public void AFunctionAnArrayOrAUnionOverTheTypeParameterIsAnsweredAsTheObjectItself()
+    public void AResultHoldingAFunctionAnArrayOrAUnionOverTheTypeParameterIsAnsweredWholeAsTheObjectItself()
     {
         var made = Method("Fn", new FunctionType([], item));
         var listed = Method("Arr", slots.Closed(slots.Array, item, slots.Literal(2)));
         var either = Method("Either", new UnionType([item, slots.Refinements.String]));
         var paired = Method("Both", new TupleType([item, slots.Int]));
+        var mixed = Method("Mixed", new TupleType([slots.Int, new TupleType([item, new FunctionType([], item)])]));
 
-        var lines = Emit(made, listed, either, paired);
+        var lines = Emit(made, listed, either, paired, mixed);
 
         Assert.Contains("dynamic Boxǀ1ǀAny.ǀCall_Fn() => this.Fn();", lines);
         Assert.Contains("dynamic Boxǀ1ǀAny.ǀCall_Arr() => this.Arr();", lines);
         Assert.Contains("dynamic Boxǀ1ǀAny.ǀCall_Either() => this.Either();", lines);
         Assert.Contains("(object, int) Boxǀ1ǀAny.ǀCall_Both() => this.Both();", lines);
+        Assert.Contains("dynamic Boxǀ1ǀAny.ǀCall_Mixed() => this.Mixed();", lines);
     }
 
     [Fact]

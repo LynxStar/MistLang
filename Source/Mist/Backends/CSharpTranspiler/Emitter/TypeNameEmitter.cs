@@ -76,14 +76,16 @@ internal static partial class TypeNameEmitter
     }
 
     /// <summary>
-    /// A function, an array or a union that holds <c>unknown</c>: C# converts none of them from the one over a type parameter,
-    /// so a member reached through an erased base answers it as <c>dynamic</c>, the object itself, as a view no base answers does.
+    /// A function, an array or a union that holds <c>unknown</c>, or a tuple with one inside: C# converts none of them from the
+    /// one over a type parameter, so a member reached through an erased base answers it whole as <c>dynamic</c>, the object
+    /// itself, as a view no base answers does.
     /// </summary>
     internal static bool IsReshaped(IMistType type)
     {
         return Closed(type) switch
         {
             FunctionType or UnionType => ContainsUnknown(Closed(type)),
+            ITupleType tuple => tuple.ElementTypes.Any(IsReshaped),
             var closed => Indexability.ArrayElement(closed) is { } element && ContainsUnknown(element),
         };
     }

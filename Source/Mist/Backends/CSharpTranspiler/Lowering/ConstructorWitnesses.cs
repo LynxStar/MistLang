@@ -5,7 +5,6 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -59,13 +58,10 @@ internal static partial class ConstructorWitnesses
 
             foreach(var parameter in elements)
             {
-                var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
-
-                for(var index = 0; index < signatures.Count; index++)
-                {
-                    factories.Add(new ConstructorFactoryWitness(parameter, signatures[index], index));
-                }
+                factories.AddRange(Own(parameter));
             }
+
+            factories.AddRange(ClosingWitnesses.SlotFactories(declared));
         }
 
         return factories;
@@ -105,8 +101,9 @@ internal static partial class ConstructorWitnesses
 
     public static string ArgumentType(ConstructorFactoryWitness witness, IMistType receiver)
     {
-        var (product, signature, _) = Bind(witness, TypeSubstitution.ForReceiver(ClosedProduct(receiver) as ConstructedType));
-        return DelegateType(product, signature);
+        var substitution = TypeSubstitution.ForReceiver(ClosedProduct(receiver) as ConstructedType);
+        var (product, signature, _) = Bind(witness, substitution);
+        return DelegateType(product, Spelled(witness, signature, type => substitution.Apply(type, interner: null)));
     }
 
     private static string DelegateType(IMistType product, IReadOnlyList<IMistType> signature)
@@ -211,10 +208,16 @@ internal static partial class ConstructorWitnesses
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
         ConstructorFactoryWitness witness, TypeSubstitution substitution)
     {
-        var product = Built(ClosedProduct(substitution.Apply(witness.Parameter, interner: null)));
-        var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
+        return Bind(witness, type => substitution.Apply(type, interner: null));
+    }
+
+    private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
+        ConstructorFactoryWitness witness, Func<IMistType, IMistType> close)
+    {
+        var product = Built(ClosedProduct(close(witness.Parameter)));
+        var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(close(type))).ToList();
         var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter)
-            ? Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature))
+            ? Own(parameter).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
         return (product, signature, forwarded);
     }
@@ -291,7 +294,7 @@ internal static partial class ConstructorWitnesses
         var arity = creation.Arguments.Count;
 
         return creation.ParameterTypes is { } signature && signature.Count == arity && arity <= DelegateCeiling.Inputs
-            && product is TypeParameter parameter && Of([parameter]).Count(witness => witness.Signature.Count == arity) > 1
+            && product is TypeParameter parameter && Own(parameter).Count(witness => witness.Signature.Count == arity) > 1
             ? $"(({DelegateType(product, signature)}){member})" : member;
     }
 
@@ -346,7 +349,7 @@ internal static partial class ConstructorWitnesses
 
     public static ConstructorFactoryWitness? For(TypeParameter parameter, int arity)
     {
-        var matching = UsesNativeConstraint(parameter) ? [] : Of([parameter]).Where(witness => witness.Signature.Count == arity).ToList();
+        var matching = UsesNativeConstraint(parameter) ? [] : Own(parameter).Where(witness => witness.Signature.Count == arity).ToList();
         return matching.Count == 1 ? matching[0] : null;
     }
 
@@ -357,7 +360,7 @@ internal static partial class ConstructorWitnesses
 
     private static ConstructorFactoryWitness? Select(TypeParameter parameter, IReadOnlyList<IMistType> argumentTypes)
     {
-        var witnesses = Of([parameter]);
+        var witnesses = Own(parameter);
         var signatures = witnesses.Select(witness => witness.Signature).ToList();
         var selected = ConstructorConstraintSelection.SelectSignature(signatures, argumentTypes, TypeNameEmitter.Closed);
         return selected < 0 ? null : witnesses[selected];
@@ -370,7 +373,7 @@ internal static partial class ConstructorWitnesses
 
     private static bool IsNativeAbstractParameter(TypeParameter parameter)
     {
-        return parameter is AssociatedType || (parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
+        return (parameter is AssociatedType && !ClosingWitnesses.IsFactored(parameter)) || (parameter is not AssociatedType && parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
             && suppliedAbstractFactories?.Any(factory => ReferenceEquals(factory.Parameter, TypeParameterReach.Written(parameter))) != true);
     }
 
@@ -383,17 +386,18 @@ internal static partial class ConstructorWitnesses
         foreach(var witness in witnesses)
         {
             var (product, signature, forwarded) = Bind(witness, substitution);
-            var factory = forwarded is null ? RestatedSource(product, signature) ?? HeldFactory(product, signature, visiting, depth, witnessReceiver)
+            var spelled = Spelled(witness, signature, type => substitution.Apply(type, interner: null));
+            var factory = forwarded is null ? Taking(spelled, product, signature, RestatedSource(product, signature) ?? HeldFactory(product, signature, visiting, depth, witnessReceiver), depth)
                 : witnessReceiver is null ? BodyEmitter.ReadFactory(forwarded) : $"{witnessReceiver}.{Name(forwarded)}";
             if(captured is not null && ClosingWitnesses.IsFactored(witness.Parameter))
             {
                 var name = $"__factory{depth}_{arguments.Count}";
-                captured.Add(($"({DelegateType(product, signature)})({factory})", name));
+                captured.Add(($"({DelegateType(product, spelled)})({factory})", name));
                 factory = name;
             }
             else if(typed && forwarded is null)
             {
-                factory = $"({DelegateType(product, signature)})({factory})";
+                factory = $"({DelegateType(product, spelled)})({factory})";
             }
 
             arguments.Add(factory);

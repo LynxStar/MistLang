@@ -77,6 +77,8 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     private readonly Lazy<ILookup<string, UnionType>> filling;
 
+    private readonly Dictionary<TypeParameter, IReadOnlyList<ConstructorFactoryWitness>> slotFactories = new(ReferenceEqualityComparer.Instance);
+
     private ClosingWitnesses(
         HashSet<TypeParameter> witnessed, HashSet<TypeParameter> factored, HashSet<TypeParameter> sized, HashSet<TypeParameter> plain,
         HashSet<TypeParameter> plainlyFactored, HashSet<TypeParameter> forwarded, HashSet<IMistType> passedToCopies, Func<IEnumerable<IMistType>> arguments)
@@ -108,7 +110,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var valued = Decide(sensitivity, closings, answers);
         var forwarded = ForwardedConstructors.Of(closings, model.ConstructorConstraintClosures.OpenClosings);
-        var confined = Declared(model).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
+        var confined = Declared(model).Concat(SourceTypes.Of(model).OfType<AbstractType>().SelectMany(type => type.TypeSlotsList)).Where(ConstructorConstraintInterfaces.IsConfined).Concat(forwarded).ToList();
         var built = Factored(closings, answers, valued, confined);
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
@@ -290,7 +292,7 @@ internal sealed partial class ClosingWitnesses : IDisposable
                     var parameter = definition.TypeParametersList[i];
 
                     if(!found.Contains(parameter) && parameter.ConstraintsList.OfType<ConstructorConstraint>().Any()
-                        && (BodyEmitter.Unaliased(arguments[i]) is TypeParameter forwarded ? found.Contains(forwarded)
+                        && (BodyEmitter.Unaliased(arguments[i]) is TypeParameter forwarded ? found.Contains(Constrained(forwarded))
                             : Defaultability.DeclarationOf(BodyEmitter.Unaliased(arguments[i])) is { } declaration
                                 && (SlotRoutes.ValueRouted(declaration).Count > 0 || StoresWitness(declaration, witnessedParameters)
                                     || ConstructorWitnesses.Stored(declaration).Any(witness => found.Contains(witness.Parameter)))))
@@ -330,12 +332,35 @@ internal sealed partial class ClosingWitnesses : IDisposable
 
     public static bool IsFactored(TypeParameter parameter)
     {
-        return current?.factored.Contains(TypeParameterReach.Declared(parameter)) == true;
+        return current?.factored.Contains(Constrained(parameter)) == true;
+    }
+
+    private static TypeParameter Constrained(TypeParameter parameter)
+    {
+        return TypeParameterReach.Declared(parameter) is AssociatedType { Slot: var slot } ? slot : TypeParameterReach.Declared(parameter);
+    }
+
+    public static IReadOnlyList<ConstructorFactoryWitness> SlotFactories(TypeParameter receiver)
+    {
+        if(current?.factored.Any(parameter => parameter is TypeSlot) != true)
+        {
+            return [];
+        }
+
+        receiver = TypeParameterReach.Written(receiver);
+
+        if(!current.slotFactories.TryGetValue(receiver, out var factories))
+        {
+            factories = ConstructorWitnesses.OfSlots(receiver);
+            current.slotFactories[receiver] = factories;
+        }
+
+        return factories;
     }
 
     public static bool IsAnsweredByConformers(TypeParameter parameter)
     {
-        return ConstructorConstraintInterfaces.IsConfined(parameter) || current?.forwarded.Contains(parameter) == true;
+        return Constrained(parameter) is TypeSlot ? IsFactored(parameter) : ConstructorConstraintInterfaces.IsConfined(parameter) || current?.forwarded.Contains(parameter) == true;
     }
 
     public static bool ClrBuilds(TypeParameter parameter)

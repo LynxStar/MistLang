@@ -92,6 +92,23 @@ public sealed class ClosingWitnessEmissionTests
         Assert.Equal("new Probe.Tester<int>(MistClosing<int>.Plain)", Emit(New(slots.Closed(tester, slots.Int))));
     }
 
+    [Theory]
+    [InlineData(false, "__Capacity")]
+    [InlineData(true, "__N")]
+    public void AWitnessOfARefinementHoldsWhatItAdmitsAndTestsItsPredicate(bool isStruct, string slot)
+    {
+        MemberType type = isStruct ? Cell(slots, out var size) : Ring(slots, out size);
+        var range = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 11L, 29L, "Range"), null);
+        using var routes = SlotRoutes.Enter([size]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept();
+
+        var built = Emit(New(slots.Closed(tester, slots.Closed(type, range))));
+
+        Assert.Contains("([\"11..29\"], static (__v, __s) => (__v is Probe.", built, StringComparison.Ordinal);
+        Assert.EndsWith($" __w1 && __w1.{slot} >= 11 && __w1.{slot} <= 29), null))", built, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ACaptureThatRunsCodeIsEvaluatedOnceWhenTheWitnessIsBuilt()
     {

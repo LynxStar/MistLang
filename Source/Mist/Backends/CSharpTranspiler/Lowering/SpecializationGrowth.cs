@@ -13,9 +13,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
     // A spread can route the same element to different positions at different widths.
     private readonly SpecializationCycles<(TypeParameter Parameter, string Widths), SpecializationUse> cycles = new();
 
-    public IHasTypeParameters? Growing { get; private set; }
-
-    public bool Unbounded => Growing is not null;
+    public bool Unbounded { get; private set; }
 
     public bool Reaches(
         IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
@@ -40,7 +38,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
                     if(cycles.Add((source, widths), (target, targetWidths), strict, use) is { } cycle)
                     {
                         cycle.Report(model, diagnostics, BackendDiagnostics.UnboundedSpecialization);
-                        Growing = cycle.Declaration;
+                        Unbounded = true;
                         return true;
                     }
                 }

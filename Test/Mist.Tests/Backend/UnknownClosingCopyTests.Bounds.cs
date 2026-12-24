@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -67,34 +68,81 @@ public sealed partial class UnknownClosingCopyTests
     }
 
     [Theory]
-    [InlineData("view", "known")]
-    [InlineData("view", "unknown")]
-    [InlineData("view", "answered alike")]
-    [InlineData("tuple", "known")]
-    [InlineData("tuple", "unknown")]
-    [InlineData("tuple", "answered alike")]
-    [InlineData("array", "known")]
-    [InlineData("array", "unknown")]
-    [InlineData("array", "answered alike")]
-    [InlineData("argument", "known")]
-    [InlineData("argument", "unknown")]
-    [InlineData("argument", "answered alike")]
-    [InlineData("result", "known")]
-    [InlineData("result", "unknown")]
-    [InlineData("result", "answered alike")]
-    public void AClassThatAlsoImplementsTheBoundAsCSharpSpellsItAsksForACopyWhereItAnswersApartAndItsCopiesEnd(string shape, string also)
+    [InlineData("view", "known", true)]
+    [InlineData("view", "unknown", true)]
+    [InlineData("view", "answered alike", false)]
+    [InlineData("tuple", "known", true)]
+    [InlineData("tuple", "unknown", true)]
+    [InlineData("tuple", "answered alike", false)]
+    [InlineData("array", "known", true)]
+    [InlineData("array", "unknown", false)]
+    [InlineData("array", "answered alike", false)]
+    [InlineData("argument", "known", true)]
+    [InlineData("argument", "unknown", true)]
+    [InlineData("argument", "answered alike", false)]
+    [InlineData("result", "known", true)]
+    [InlineData("result", "unknown", true)]
+    [InlineData("result", "answered alike", false)]
+    public void AClassThatAlsoImplementsTheBoundAsCSharpSpellsItAsksForACopyWhereItAnswersApart(string shape, string also, bool copied)
     {
         Sighted("parameter", hasBody: false);
         var conformer = Conformer(also != "answered alike", Shaped(shape, Named("view")), Shaped(shape, also == "known" ? slots.Int : UnknownType.Instance));
         var via = Bounded(conformer, Shaped(shape, Named("view")));
-        var growing = Bounded(conformer, Shaped(shape, Named("view")), host: "Growing", grows: true);
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
+    }
+
+    [Theory]
+    [InlineData("known", true)]
+    [InlineData("unknown", false)]
+    public void ACopyCSharpDoesNotNeedIsNotMadeBesideOneWithoutAnEnd(string also, bool copied)
+    {
+        Sighted("parameter", hasBody: false);
+        var conformer = Conformer(answers: true, Named("view"), also == "known" ? slots.Int : UnknownType.Instance);
+        var via = Bounded(conformer, Named("view"));
+        var growing = Bounded(conformer, Named("view"), host: "Growing", grows: true);
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
 
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, diagnostics);
 
-        Assert.Equal(also != "answered alike", UnionSpecialization.Specializes(via));
-        Assert.Equal(also == "known", UnionSpecialization.Specializes(growing));
-        Assert.Equal(also == "known" ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(reported => reported.Number));
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
+        Assert.Equal(copied, UnionSpecialization.Specializes(growing));
+        Assert.Equal(copied ? [BackendDiagnostics.UnboundedSpecialization.Number] : [], diagnostics.Admitted.Select(reported => reported.Number));
+    }
+
+    [Theory]
+    [InlineData("known", true)]
+    [InlineData("relevant", false)]
+    [InlineData("absent", false)]
+    [InlineData("generic class", false)]
+    public void ACopyCSharpDoesNotNeedIsMadeOnlyWhereEveryOtherClosingKeepsItsMeaning(string other, bool copied)
+    {
+        Sighted("parameter", hasBody: false);
+        var via = Bounded(Conformer(answers: true, Named("view"), UnknownType.Instance), Named("view"));
+        var (held, closing) = (HandBuiltRefinements.Local(via.TypeParametersList[0], "s"), HandBuiltRefinements.Local(via.TypeParametersList[1], "t"));
+        var slot = sight.MethodsList[0];
+        via.Body!.Statements = [HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), held, slot.Name, slots.Int, member: new MethodGroupResult([slot])), [closing], slots.Int, slot, [via.TypeParametersList[1]]))];
+        var relevant = HandBuiltModel.Class("Resource");
+        relevant.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var element = other switch
+        {
+            "relevant" => relevant,
+            "absent" => slots.Refinements.Built.Interner.GetOrCreateUnionType([slots.Int, slots.Refinements.Built.Type("Void")]),
+            _ => slots.Int,
+        };
+        var plain = HandBuiltModel.Class("Plain");
+        plain.BaseAbstractTypes.Add(slots.Closed(sight, element));
+        plain.MethodsList.Add(new Method("Take", slots.Int, [new Parameter("x", element)], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = plain });
+        _ = slots.Refinements.Built.Model.RegisterType(plain);
+        slots.Refinements.Built.Model.GenericCalls.Record(via, [other == "generic class" ? slots.Closed(parent, element) : plain, element]);
+        slots.Refinements.Built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(new CompilationUnit { SourcePath = "hand-built.mist", Types = { via.DeclaringType! } });
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal(copied, UnionSpecialization.Specializes(via));
     }
 
     [Theory]

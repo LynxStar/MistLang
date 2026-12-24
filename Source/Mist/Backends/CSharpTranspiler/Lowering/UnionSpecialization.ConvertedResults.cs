@@ -19,7 +19,7 @@ internal sealed partial class UnionSpecialization
     /// </summary>
     private static (UnionSpecialization Plan, Withheld Reported) Converted(ProgramModelClass model, DiagnosticBag diagnostics, UnionSpecialization? enclosing, SharedBases shared)
     {
-        var requests = new Requests([], []);
+        var requests = new Requests();
         var (plan, reported) = Settled(model, diagnostics, requests, enclosing, shared);
         var refused = new HashSet<MemberType>();
         var together = true;
@@ -39,6 +39,18 @@ internal sealed partial class UnionSpecialization
             active = plan;
             refused.UnionWith(asked.Count == 1 ? asked : []);
             together = false;
+        }
+
+        if(!plan.unbounded && requests.HasOptional)
+        {
+            var superseded = plan.Superseded(model);
+            var (widened, widenedReported) = Settled(model, diagnostics, requests.WithOptional(), enclosing, shared);
+            if(widened.AnswersFor(plan, model, superseded, callsBounds: true) && widenedReported.Occurrences.Length <= reported.Occurrences.Length)
+            {
+                return (widened, widenedReported);
+            }
+
+            active = plan;
         }
 
         return (plan, reported);
@@ -63,7 +75,7 @@ internal sealed partial class UnionSpecialization
                 plan.dependencies = plan.Place(model);
             }
         }
-        while(plan.growing is { } growing ? requests.Withdraw(growing) : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
+        while(plan.unbounded ? requests.Withdraw() : plan.AddRefused(model, requests) | plan.AddRespelled(model, requests.Types));
 
         return (plan, reported);
     }
@@ -83,10 +95,10 @@ internal sealed partial class UnionSpecialization
             .SelectMany(type => type.MethodsList).Where(slot => slot.Body is not null && !kept.Contains(slot))];
     }
 
-    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model, IReadOnlySet<Method> superseded)
+    private bool AnswersFor(UnionSpecialization generic, ProgramModelClass model, IReadOnlySet<Method> superseded, bool callsBounds = false)
     {
         return !unbounded
             && !types.Where(entry => !generic.types.ContainsKey(entry.Key)).Any(entry => IsExtended(entry.Key, model) || entry.Value.Exists(closing => CoincidesInCopy(entry.Key, closing, model)))
-            && new CopiedBodies(model, this, generic, superseded: superseded).KeepMeaning();
+            && new CopiedBodies(model, this, generic, superseded: superseded, callsBounds: callsBounds).KeepMeaning();
     }
 }

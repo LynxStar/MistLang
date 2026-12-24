@@ -56,8 +56,9 @@ internal sealed partial class UnionSpecialization
             List<TypeParameter> parameters = [.. call.BlockArguments.Count > 0 ? call.Method.DeclaringBlock!.TypeParametersList : [], .. call.Method.TypeParametersList];
             foreach(var (argument, bound, isOptional) in closings.SelectMany(closing => Refused(parameters, [.. call.BlockArguments, .. call.Arguments], closing)))
             {
-                if(requests.Ask(call.Method, isOptional))
+                if(requests.Admits(isOptional))
                 {
+                    _ = requests.Methods.Add(call.Method);
                     Require(argument, requests.Types);
                     RequireBound(bound, requests);
                 }
@@ -68,8 +69,9 @@ internal sealed partial class UnionSpecialization
         {
             foreach(var (closing, (argument, bound, isOptional)) in closings.SelectMany(closing => Refused(named.Definition is MemberType definition ? definition.TypeParametersList : [], named.TypeArguments, closing), (closing, refused) => (closing, refused)))
             {
-                if(Copiable(closing.Apply(named, interner: null)) is { } copiable ? requests.Ask(copiable, isOptional) : !isOptional)
+                if(requests.Admits(isOptional))
                 {
+                    Require(closing.Apply(named, interner: null), requests.Types);
                     Require(argument, requests.Types);
                     RequireBound(bound, requests);
                 }
@@ -104,15 +106,10 @@ internal sealed partial class UnionSpecialization
 
     private static void Require(IMistType closed, HashSet<MemberType> requested)
     {
-        if(Copiable(closed) is { } definition)
+        if(TypeParameterOccurrences.BearsUnknown(closed) && closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition })
         {
             _ = requested.Add(definition);
         }
-    }
-
-    private static ConcreteType? Copiable(IMistType closed)
-    {
-        return TypeParameterOccurrences.BearsUnknown(closed) && closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition } ? definition : null;
     }
 
     private void RequireBound(IMistType bound, Requests requests)
@@ -185,78 +182,56 @@ internal sealed partial class UnionSpecialization
     }
 
     /// <summary>
-    /// What a plan is made with beyond the closings the program names. Two kinds are taken back where the copies have no end:
-    /// a bound, and an optional declaration, one C# compiles without a copy but answers from the closing it spells the same.
+    /// What a plan is made with beyond the closings the program names. A bound is taken back where its copies have no end. A
+    /// declaration C# compiles without a copy, but answers from the closing it spells the same, is asked for only in a trial.
     /// </summary>
-    private sealed class Requests(IEnumerable<MemberType> types, IEnumerable<Method> methods)
+    private sealed class Requests
     {
         private readonly HashSet<MemberType> pending = [];
 
         private readonly HashSet<MemberType> settled = [];
 
-        private readonly HashSet<IHasTypeParameters> optional = [];
+        private bool isTrial;
 
-        private readonly HashSet<IHasTypeParameters> withdrawn = [];
+        public HashSet<MemberType> Types { get; private init; } = [];
 
-        private readonly List<MemberType> initialTypes = [.. types];
+        public HashSet<Method> Methods { get; private init; } = [];
 
-        private readonly List<Method> initialMethods = [.. methods];
-
-        public HashSet<MemberType> Types { get; } = [.. types];
-
-        public HashSet<Method> Methods { get; } = [.. methods];
+        public bool HasOptional { get; private set; }
 
         public Requests With(IEnumerable<MemberType> types)
         {
-            var widened = new Requests([.. Types, .. types], Methods);
+            var widened = new Requests { Types = [.. Types, .. types], Methods = [.. Methods] };
             widened.settled.UnionWith(settled);
-            widened.withdrawn.UnionWith(withdrawn);
             return widened;
         }
 
-        public bool Ask(IHasTypeParameters declaration, bool isOptional)
+        public Requests WithOptional()
         {
-            if(isOptional && withdrawn.Contains(declaration))
-            {
-                return false;
-            }
+            return new Requests { Types = [.. Types], Methods = [.. Methods], isTrial = true };
+        }
 
-            var isAdded = declaration is Method method ? Methods.Add(method) : Types.Add((MemberType)declaration);
-            _ = !isOptional ? optional.Remove(declaration) : isAdded && optional.Add(declaration);
-            return true;
+        public bool Admits(bool isOptional)
+        {
+            HasOptional |= isOptional;
+            return isTrial || !isOptional;
         }
 
         public void AddBound(MemberType bound)
         {
-            if(!settled.Contains(bound) && Types.Add(bound))
+            if(!settled.Contains(bound) && Types.Add(bound) && !isTrial)
             {
                 _ = pending.Add(bound);
             }
         }
 
-        public bool Withdraw(IHasTypeParameters growing)
+        public bool Withdraw()
         {
-            if(optional.Contains(growing) || (pending.Count == 0 && optional.Count > 0))
-            {
-                withdrawn.UnionWith(optional.Contains(growing) ? [growing] : optional);
-                Restart();
-                return true;
-            }
-
             Types.ExceptWith(pending);
             settled.UnionWith(pending);
             var isAny = pending.Count > 0;
             pending.Clear();
             return isAny;
-        }
-
-        // What only a withdrawn declaration asked for goes with it, and the next plans ask again for what the others need.
-        private void Restart()
-        {
-            Types.IntersectWith(initialTypes);
-            Methods.IntersectWith(initialMethods);
-            pending.Clear();
-            optional.Clear();
         }
     }
 }

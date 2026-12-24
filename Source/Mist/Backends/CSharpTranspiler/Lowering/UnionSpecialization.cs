@@ -83,8 +83,7 @@ internal sealed partial class UnionSpecialization
     private readonly DispatchedMethods dispatched;
 
     private readonly TypeInterner interner;
-    private readonly IHasTypeParameters? growing;
-    private bool unbounded => growing is not null;
+    private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
     private SharedBases? shared;
     private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
@@ -96,14 +95,14 @@ internal sealed partial class UnionSpecialization
         DispatchedMethods dispatched,
         TypeInterner interner,
         IReadOnlyDictionary<(IMistType Definition, string Name), ConstructedType> unnamedCopies,
-        IHasTypeParameters? growing)
+        bool unbounded)
     {
         this.unnamedCopies = unnamedCopies;
         this.dispatched = dispatched;
         this.types = types;
         this.methods = methods;
         this.interner = interner;
-        this.growing = growing;
+        this.unbounded = unbounded;
         this.blocks = blocks;
         methodsByLastParameter = methods.Keys.Where(method => blocks.CopiedParameters(method) is null).ToDictionary(method => method.TypeParametersList[^1]);
         methodsByBlockParameters = blocks.Copied.ToDictionary(
@@ -974,7 +973,7 @@ internal sealed partial class UnionSpecialization
             _ = closings.RemoveAll(closing => sharing.Copies.ContainsKey((definition, SpelledName(closing))));
         }
 
-        return new UnionSpecialization(types, methods, blocks, dispatched, interner, sharing.Copies, growth.Growing);
+        return new UnionSpecialization(types, methods, blocks, dispatched, interner, sharing.Copies, growth.Unbounded);
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

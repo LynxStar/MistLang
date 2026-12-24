@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <c>dynamic</c>, whether the copy is its own or that of a base it inherits the member from. One C# interface for every
 /// closing spells that slot with the nominal closing, which the member then does not answer, while a copy of the abstract
 /// spells it as the member does. A slot the emitter forwards explicitly asks for none: the forwarder is written in the
-/// nominal closing, which a copy does not declare, and a copied abstract refuses a method that recurses over a growing closing.
+/// nominal closing, and a copied abstract refuses a method that recurses over a growing closing.
 /// A slot with a default body asks for none unless a qualified member fills it or the abstract bounds a copied call, since C# keeps the default where nothing matches.
 /// What the emitter forwards depends on the accessibility each copy is written with, so a finished plan is asked, and one
 /// that lacks an abstract is made again with it.
@@ -42,6 +42,24 @@ internal static class RespelledAnswers
             .Select(each => each.Definition)];
     }
 
+    public static bool HoldsView(AbstractType contract, TypeSubstitution closing)
+    {
+        return contract.Assembly.Kind is MistAssemblyKind.Self or MistAssemblyKind.Reference
+            && (contract.MethodsList.Exists(slot => !slot.Modifiers.IsStatic && HoldsView(slot, closing))
+                || contract.PropertiesList.Exists(slot => IsRespelled(slot.Type, closing))
+                || contract.IndexersList.Exists(slot => IsRespelled(slot.Type, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing))));
+    }
+
+    public static bool IsWrittenForCopy(Method slot, TypeSubstitution closing)
+    {
+        return slot.DeclaringType is { } contract && UnionSpecialization.Specializes(contract) && HoldsView(slot, closing);
+    }
+
+    private static bool HoldsView(Method slot, TypeSubstitution closing)
+    {
+        return IsRespelled(slot.ReturnType, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing));
+    }
+
     private static bool IsRespelled(IMistType written, TypeSubstitution closing)
     {
         return !TypeParameterOccurrences.BearsUnknown(written) && DynamicOperands.Respells(closing.Apply(written, interner: null));
@@ -53,7 +71,7 @@ internal static class RespelledAnswers
         public bool Mismatches(Method slot, IMistType reached, TypeSubstitution closing)
         {
             return !slot.Modifiers.IsStatic
-                && (IsRespelled(slot.ReturnType, closing) || slot.ParametersList.Exists(parameter => IsRespelled(parameter.Type, closing)))
+                && HoldsView(slot, closing)
                 && Unforwarded(slot, reached, closing)?.DeclaringType is { } declaring && UnionSpecialization.Specializes(declaring);
         }
 

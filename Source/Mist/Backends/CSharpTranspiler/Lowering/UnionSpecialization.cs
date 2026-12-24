@@ -113,6 +113,7 @@ internal sealed partial class UnionSpecialization
         {
             var respelled = new HashSet<MemberType>();
             var refused = new HashSet<Method>();
+            var asked = new AskedBounds();
             Withheld reported;
             UnionSpecialization plan;
             do
@@ -123,8 +124,9 @@ internal sealed partial class UnionSpecialization
                 plan.FindApart(model);
                 plan.dependencies = plan.Place(model);
             }
-            while(!plan.unbounded && (plan.AddRefused(model, refused, respelled) | plan.AddRespelled(model, respelled)));
+            while(plan.unbounded ? asked.Withdraw(respelled) : plan.AddRefused(model, refused, respelled, asked) | plan.AddRespelled(model, respelled));
 
+            plan.takingViews.UnionWith(plan.TakingViews());
             reported.Commit();
             plan.dependencies.ReportConfinedStructs(diagnostics);
         }

@@ -32,6 +32,7 @@ internal static class ConstraintSlotBridgeEmitter
         foreach(var (reached, definition, substitution) in listed.Concat(relisted))
         {
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
+            var forwarded = new Dictionary<Method, Method>();
 
             foreach(var slot in definition.MethodsList)
             {
@@ -93,8 +94,11 @@ internal static class ConstraintSlotBridgeEmitter
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
                     SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses,
                         spell: parameter => PassedView(slot, source, parameter, filler.Substitution));
+                    forwarded[slot] = source;
                 }
             }
+
+            ViewSlots.EmitAnswers(type, definition, interfaceName, substitution, forwarded.GetValueOrDefault, writer, ref anyEmitted);
         }
     }
 

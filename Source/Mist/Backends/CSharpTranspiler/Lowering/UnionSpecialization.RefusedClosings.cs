@@ -18,14 +18,29 @@ internal sealed partial class UnionSpecialization
         return contract is not null && active?.bounds.Contains(contract) == true;
     }
 
+    private readonly HashSet<MemberType> takingViews = [];
+
+    public static bool TakesViews(AbstractType contract)
+    {
+        return active?.takingViews.Contains(contract) == true;
+    }
+
+    private List<AbstractType> TakingViews()
+    {
+        return [.. types.Values.SelectMany(instances => instances).Where(TypeParameterOccurrences.BearsUnknown)
+            .SelectMany(instance => AbstractInheritance.Reached(SlotLift.Reached((MemberType)instance.Definition).Select(each => TypeSubstitution.ForReceiver(instance).Apply(each, interner: null)), interner: null))
+            .Where(each => !types.ContainsKey(each.Definition) && RespelledAnswers.HoldsView(each.Definition, each.Substitution)).Select(each => each.Definition)];
+    }
+
     /// <summary>
     /// The generic methods and types the program closes with a type C# spells <c>dynamic</c> at a parameter constrained to a
     /// type. C# admits <c>dynamic</c> only where <c>object</c> meets the constraint, while a copy states no constraint. What
     /// reaches the copy is cast to its bound, which only an object made by a copy of its own class meets, so that class is
-    /// asked for too. A copy can close another generic so, and a finished plan is what knows its copies, so one that lacks a
-    /// declaration is made again with it.
+    /// asked for too, and so is a bound whose slots hold the view, since the one C# interface takes only an object of the
+    /// nominal closing there. A copy can close another generic so, and a finished plan is what knows its copies, so one that
+    /// lacks a declaration is made again with it, and one the copies of a bound leave without an end again without them.
     /// </summary>
-    private bool AddRefused(ProgramModelClass model, HashSet<Method> refusedMethods, HashSet<MemberType> refusedTypes)
+    private bool AddRefused(ProgramModelClass model, HashSet<Method> refusedMethods, HashSet<MemberType> refusedTypes, AskedBounds asked)
     {
         if(!model.TypeInterner.ConstructedTypes.Any(TypeParameterOccurrences.BearsUnknown))
         {
@@ -42,7 +57,7 @@ internal sealed partial class UnionSpecialization
             {
                 _ = refusedMethods.Add(call.Method);
                 Require(argument, refusedTypes);
-                bounds.UnionWith(AbstractInheritance.Reached([bound], interner: null).Select(each => each.Definition));
+                RequireBound(bound, refusedTypes, asked);
             }
         }
 
@@ -52,7 +67,7 @@ internal sealed partial class UnionSpecialization
             {
                 Require(named, refusedTypes);
                 Require(argument, refusedTypes);
-                bounds.UnionWith(AbstractInheritance.Reached([bound], interner: null).Select(each => each.Definition));
+                RequireBound(bound, refusedTypes, asked);
             }
         }
 
@@ -84,9 +99,21 @@ internal sealed partial class UnionSpecialization
 
     private static void Require(IMistType closed, HashSet<MemberType> requested)
     {
-        if(closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition })
+        if(TypeParameterOccurrences.BearsUnknown(closed) && closed is ConstructedType { Definition: ConcreteType { Assembly.Kind: not MistAssemblyKind.Ambient } definition })
         {
             _ = requested.Add(definition);
+        }
+    }
+
+    private void RequireBound(IMistType bound, HashSet<MemberType> requested, AskedBounds asked)
+    {
+        foreach(var (_, definition, substitution) in AbstractInheritance.Reached([bound], interner: null))
+        {
+            _ = bounds.Add(definition);
+            if(!types.ContainsKey(definition) && RespelledAnswers.HoldsView(definition, substitution) && asked.Add(definition))
+            {
+                _ = requested.Add(definition);
+            }
         }
     }
 
@@ -100,10 +127,41 @@ internal sealed partial class UnionSpecialization
         var closed = arguments.Select(argument => closing.Apply(argument, interner: null)).ToList();
         var substitution = TypeSubstitution.ForParameters(parameters, closed);
 
-        return parameters.Zip(closed).Where(pair => TypeParameterOccurrences.BearsUnknown(pair.Second) && DynamicOperands.Spells(pair.Second))
+        return parameters.Zip(closed)
             .SelectMany(pair => pair.First.ConstraintsList.OfType<TypeConstraint>()
-                .Select(constraint => (Argument: pair.Second, Bound: substitution.Apply(constraint.ConstraintType, interner: null), IsParameter: constraint.ConstraintType is TypeParameter)))
-            .Where(entry => entry.Bound is not UnknownType && !(entry.IsParameter && DynamicOperands.Spells(entry.Bound)))
+                .Select(constraint => (Argument: pair.Second, Bound: substitution.Apply(constraint.ConstraintType, interner: null), Written: constraint.ConstraintType)))
+            .Where(entry => TypeParameterOccurrences.BearsUnknown(entry.Argument) && DynamicOperands.Spells(entry.Argument)
+                ? entry.Bound is not UnknownType && !(entry.Written is TypeParameter && DynamicOperands.Spells(entry.Bound))
+                : MeetsOnlyNominally(entry.Argument, entry.Written, substitution))
             .Select(entry => (entry.Argument, entry.Bound));
+    }
+
+    private static bool MeetsOnlyNominally(IMistType argument, IMistType bound, TypeSubstitution substitution)
+    {
+        return SlotLift.Definition(BodyEmitter.Unaliased(argument)) is MemberType { Assembly.Kind: not MistAssemblyKind.Ambient }
+            && BodyEmitter.Unaliased(bound) is ConstructedType { Definition: MemberType definition } written
+            && definition.TypeParametersList.Zip(written.TypeArguments).Any(pair => !ClrSpelling.IsCovariant(definition, pair.First)
+                && !TypeParameterOccurrences.BearsUnknown(pair.Second) && DynamicOperands.Respells(substitution.Apply(pair.Second, interner: null)));
+    }
+
+    private sealed class AskedBounds
+    {
+        private readonly HashSet<MemberType> pending = [];
+
+        private readonly HashSet<MemberType> settled = [];
+
+        public bool Add(MemberType bound)
+        {
+            return !settled.Contains(bound) && pending.Add(bound);
+        }
+
+        public bool Withdraw(HashSet<MemberType> requested)
+        {
+            requested.ExceptWith(pending);
+            settled.UnionWith(pending);
+            var isAny = pending.Count > 0;
+            pending.Clear();
+            return isAny;
+        }
     }
 }

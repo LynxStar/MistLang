@@ -36,6 +36,7 @@ internal sealed partial class UnionSpecialization
             together = false;
         }
 
+        views.CopiedOtherwise = [.. plan.methods.Keys];
         foreach(var tested in plan.unbounded ? [] : views.TestedExtensions().Where(method => !plan.methods.ContainsKey(method)))
         {
             var (widened, widenedReported) = Attempt(model, diagnostics, respelled, views.Asking(tested));
@@ -137,7 +138,12 @@ internal sealed partial class UnionSpecialization
             return this;
         }
 
-        public bool AsksExtensions => askedMethods.Count > 0;
+        public HashSet<Method> CopiedOtherwise { get; set; } = [];
+
+        public bool AsksFrom(Method caller)
+        {
+            return askedMethods.Count > 0 && !CopiedOtherwise.Contains(caller);
+        }
 
         public ConvertedViews Asking(Method extension)
         {

@@ -431,6 +431,62 @@ public sealed partial class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("an extension")]
+    [InlineData("a generic method")]
+    public void ABodyCopiedForAnotherReasonAsksForNoCopyOfTheExtensionsItCalls(string caller)
+    {
+        var block = Block();
+        var element = block.TypeParametersList[0];
+        var same = Extension(block, "Same", new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"),
+            new TypeTestPattern(HandBuiltModel.Node(), element, null), slots.Refinements.Bool));
+        var show = Extension(block, "Show", HandBuiltModel.Literal(slots.Int, 1L));
+        show.ParametersList.Add(new Parameter("a", slots.Int));
+        Extension(block, "Show", HandBuiltModel.Literal(slots.Int, 2L)).ParametersList.Add(new Parameter("a", UnknownType.Instance));
+        unit.Extensions.Add(block);
+        var help = Registered("Help");
+        var item = caller == "an extension" ? element : new TypeParameter("T", 0, new Scope(null), null!);
+        var absent = new DefaultExpression(HandBuiltModel.Node(), slots.Refinements.Built.Interner.GetOrCreateUnionType([item, slots.Refinements.Built.Type("Void")]));
+        var first = caller == "an extension" ? Extension(block, "First", absent)
+            : new Method("First", slots.Int, [], default) { DeclaringType = help, TypeParametersList = { item }, Body = HandBuiltModel.Block(LifetimeFragments.Return(absent)) };
+        first.Body!.Statements = [HandBuiltRefinements.Evaluate(Call(HandBuiltRefinements.Local(item, "x"), On(show, item), HandBuiltModel.Literal(slots.Int, 3L))), .. first.Body!.Statements];
+
+        if(caller == "a generic method")
+        {
+            help.MethodsList.Add(first);
+            _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([item, slots.Int]);
+        }
+
+        Runs(Registered("Program"), Call(HandBuiltRefinements.Local(view, "k"), On(same, view)));
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.Equal((true, true, false), (UnionSpecialization.Specializes(first), UnionSpecialization.Specializes(same), UnionSpecialization.Specializes(show)));
+    }
+
+    [Fact]
+    public void AnExtensionStaysCopiedWithItsCallerOnceAnotherIsAskedFor()
+    {
+        var block = Block();
+        var element = block.TypeParametersList[0];
+        var self = HandBuiltRefinements.Local(element, "self");
+        var tested = new[] { "Same", "Other" }.Select(name => Extension(block, name, new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "o"),
+            new TypeTestPattern(HandBuiltModel.Node(), element, null), slots.Refinements.Bool))).ToList();
+        var plain = Extension(block, "Plain", HandBuiltModel.Literal(slots.Int, 1L));
+        var differs = Extension(block, "Differs", Call(self, On(tested[0], element)));
+        differs.Body!.Statements = [HandBuiltRefinements.Evaluate(Call(self, On(plain, element))), .. differs.Body!.Statements];
+        unit.Extensions.Add(block);
+        var program = Registered("Program");
+        foreach(var called in tested.Append(differs))
+        {
+            Runs(program, Call(HandBuiltRefinements.Local(view, "k"), On(called, view)));
+        }
+
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+
+        Assert.All([.. tested, plain, differs], method => Assert.True(UnionSpecialization.Specializes(method)));
+    }
+
+    [Theory]
     [InlineData(true, "Same__Probe_Box_unknown_((object)(k), (object)(k))")]
     [InlineData(false, "Same__Standard_Int32(k, k)")]
     public void ACallOfACopiedExtensionHandsItAViewAtACompileTimeType(bool isView, string expected)

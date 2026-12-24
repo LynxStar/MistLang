@@ -125,19 +125,17 @@ internal sealed partial class UnionSpecialization
 
         /// <summary>
         /// Asks for a copy of each extension a copied body calls on a value of its own parameter. A copy holds that value as
-        /// <c>dynamic</c>, so only a call that names another copy is bound as it is in the generic.
+        /// <c>dynamic</c>, so only a call that names another copy is bound as it is in the generic. A body copied whether or not
+        /// the plan asks for an extension has no generic to agree with, so it asks for none.
         /// </summary>
         public void Reach(IEnumerable<MethodUse> calls, Func<TypeParameter, bool> isCopied)
         {
-            if(views.AsksExtensions)
-            {
-                reached.UnionWith(calls.Where(call => call.BlockArguments.Any(argument => carried.Of(argument).Any(parameter => isCopied(TypeParameterReach.Source(parameter))))).Select(call => call.Method));
-            }
+            reached.UnionWith(calls.Where(call => call.BlockArguments.Any(argument => carried.Of(argument).Any(parameter => isCopied(TypeParameterReach.Source(parameter))))).Select(call => call.Method));
         }
 
         public void Require(HashSet<MemberType> requiredTypes, HashSet<Method> requiredMethods)
         {
-            Reach(candidates.Where(candidate => copied.ContainsKey(candidate.Method)).SelectMany(candidate => candidate.Calls), _ => true);
+            Reach(candidates.Where(candidate => copied.ContainsKey(candidate.Method) && views.AsksFrom(candidate.Method)).SelectMany(candidate => candidate.Calls), _ => true);
             foreach(var candidate in candidates.Where(candidate => !copied.ContainsKey(candidate.Method)))
             {
                 if(candidate.ProducesAbsence || views.Asks(candidate.Method) || reached.Contains(candidate.Method) || candidate.Written.Exists(isUnspelled) || candidate.Calls.Exists(isCopiedCall))

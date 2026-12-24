@@ -128,8 +128,23 @@ public sealed class NestedStructClosingTestTests
         Assert.Matches(asks + @"\{ \} t", Emit(new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open)), UnknownType.Instance));
         Assert.Matches(asks + @"\{ \} __as\d+", PropertyPatternEmissionTests.Emit(new AsExpression(
             HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), open, AsConversionKind.Narrowing, null, open)));
-        Assert.DoesNotContain("UnknownClosing", Emit(Elements(new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int])), UnknownType.Instance), StringComparison.Ordinal);
         Assert.DoesNotContain("UnknownClosing", Emit(Elements(open), open), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATupleHoldingAStructClosedWithALiteralAsksTheObjectForItsOwnTypeAndComparesTheSlot(bool isNested)
+    {
+        var ring = Ring(new Scope(null), isNested ? HandBuiltModel.Class("Outer") : null);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var pair = new TupleType([slots.Closed(ring, slots.Literal(3)), slots.Int]);
+        var asks = @"MistǀUnknownClosing\.Is\((__e\d+), typeof\(System\.ValueTuple<Probe\.(Outer\.)?Ring<MistǀUnknownClosing\.AnyIntegral>, .* : null\) is ";
+
+        Assert.Matches(asks + @"\(.*\{ __N: 3 \}", Emit(Elements(pair), UnknownType.Instance));
+        Assert.Matches((isNested ? asks + @"\{ \} t && t is " : @"^\(x is System\.ValueTuple<Probe\.Ring<Anchor_Integral_Min_Max>, int> ") + @"\{ Item1: \{ __N: 3 \} \}", Emit(new TypeTestPattern(HandBuiltModel.Node(), pair, new LocalVariable("t", pair)), UnknownType.Instance));
+        Assert.DoesNotContain("UnknownClosing", Emit(Elements(pair), pair), StringComparison.Ordinal);
     }
 
     [Theory]

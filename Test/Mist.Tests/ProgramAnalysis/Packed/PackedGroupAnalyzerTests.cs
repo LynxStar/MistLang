@@ -154,6 +154,47 @@ public sealed class PackedGroupAnalyzerTests
             findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column, finding.Message)));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AStructInheritsTheGroupsOfEveryStructAboveItNearestFirst()
+    {
+        var root = PackedFragments.Holder("Root");
+        var middle = PackedFragments.Holder("Middle");
+        var leaf = PackedFragments.Holder("Leaf");
+        middle.BaseType = root;
+        leaf.BaseType = middle;
+        var far = f.Group(root, "Byte");
+        var near = f.Group(middle, "Byte");
+        _ = f.Group(leaf, "Byte");
+
+        Assert.Equal([near, far], PackedGroups.Inherited(leaf));
+        Assert.Equal([far], PackedGroups.Inherited(middle));
+        Assert.Empty(PackedGroups.Inherited(root));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void AReadonlyStructThatInheritsAGroupIsRefusedAtTheStruct(bool isReadonly, bool inherits, bool refused)
+    {
+        var root = fragment.Struct("Root");
+        var leaf = fragment.Struct("Leaf");
+        leaf.Modifiers = leaf.Modifiers with { IsReadonly = isReadonly };
+        leaf.BaseType = root;
+        if(inherits)
+        {
+            _ = PackedFragments.Add(f.Group(root, "Byte"), "A", f.Bool);
+        }
+
+        var findings = fragment.Run(new PackedGroupAnalyzer());
+
+        Assert.Equal(refused ? ["A packed group cannot be in readonly struct 'Leaf'. A packed field is written by storing its whole group, and a readonly struct stores nothing after it is made."] : [],
+            findings.Select(finding => finding.Message));
+        Assert.All(findings, finding => Assert.Equal(("MIST0733", DiagnosticHelper.ResolveLocation(leaf.DeclarationNode!).Location), (finding.Number.Value, finding.Location)));
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData(false)]

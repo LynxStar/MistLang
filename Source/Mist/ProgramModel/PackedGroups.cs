@@ -17,4 +17,24 @@ internal static class PackedGroups
     {
         return $"packed field '{field.Name}', which shares its storage with the other fields of its group";
     }
+
+    /// <summary>
+    /// The groups a struct takes from the structs it inherits, nearest first.
+    /// </summary>
+    public static IEnumerable<PackedGroup> Inherited(ConcreteType type)
+    {
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance) { type };
+        for(var ancestor = Declaration(type.BaseType); ancestor is not null && seen.Add(ancestor); ancestor = Declaration(ancestor.BaseType))
+        {
+            foreach(var group in ancestor.PackedGroups)
+            {
+                yield return group;
+            }
+        }
+    }
+
+    private static ConcreteType? Declaration(MistType? type)
+    {
+        return type as ConcreteType ?? (type as ConstructedType)?.Definition as ConcreteType;
+    }
 }

@@ -188,7 +188,7 @@ internal static class CloneCopyEmitter
     private static IEnumerable<Slot> AutoProperties(ConcreteType definition, IMistType owner, IEnumerable<Property> properties)
     {
         return properties
-            .Where(property => !property.Modifiers.IsStatic
+            .Where(property => !property.Modifiers.IsStatic && property.Packed is null
                 && AccessorEmitter.IsBodiless(property.Getter)
                 && AccessorEmitter.IsBodiless(property.Setter))
             .Select(property => new Slot(definition, owner, BackingStorage.MetadataName(property), property.Type));

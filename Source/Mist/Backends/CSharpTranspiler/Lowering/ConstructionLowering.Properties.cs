@@ -56,6 +56,7 @@ internal static partial class ConstructionLowering
             DeclaringType: ConcreteType { IsIntrinsic: false, Assembly.HasMistSource: true },
             Modifiers: { IsIntrinsic: false, IsRef: false },
             ProjectedParameter: null,
+            Packed: null,
         }
             && (property.Modifiers.IsStatic || property.DeclaringType is ClassType
                 || (property.DeclaringType is StructType { IsRef: false } structure && Tracks(structure)))

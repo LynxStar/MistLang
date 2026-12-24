@@ -20,7 +20,7 @@ public sealed class PackedGroupConstructionTests
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var group = Assert.Single(holder.PackedGroups);
-        Assert.Equal(["__packed0", "Count"], holder.FieldsList.Select(field => field.Name));
+        Assert.Equal(["__packed0_Holder", "Count"], holder.FieldsList.Select(field => field.Name));
         Assert.Same(group.Storage, holder.FieldsList[0]);
         Assert.Equal("UInt32", group.Storage.Type.Name);
         Assert.Equal(Accessibility.Private, group.Storage.Modifiers.Accessibility);
@@ -50,7 +50,7 @@ public sealed class PackedGroupConstructionTests
         var holder = Build("packed(Byte) { Boolean A; } packed(Int64) { Boolean B; }");
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
-        Assert.Equal(["__packed0", "__packed1"], holder.FieldsList.Select(field => field.Name));
+        Assert.Equal(["__packed0_Holder", "__packed1_Holder"], holder.FieldsList.Select(field => field.Name));
         Assert.Equal(["Byte", "Int64"], holder.PackedGroups.Select(group => group.Storage.Type.Name));
     }
 
@@ -59,7 +59,7 @@ public sealed class PackedGroupConstructionTests
     {
         var holder = Build("packed(Byte) { Boolean A; }");
 
-        _ = Assert.IsType<NotFoundResult>(TypeMemberLookup.Find(holder, LookupRequest.Member("__packed0", MemberVisibility.InstanceOnly, null)));
+        _ = Assert.IsType<NotFoundResult>(TypeMemberLookup.Find(holder, LookupRequest.Member("__packed0_Holder", MemberVisibility.InstanceOnly, null)));
         _ = Assert.IsType<PropertyResult>(TypeMemberLookup.Find(holder, LookupRequest.Member("A", MemberVisibility.InstanceOnly, null)));
     }
 

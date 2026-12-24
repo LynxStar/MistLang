@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Packed;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -18,6 +19,11 @@ internal sealed class PackedGroupAnalyzer : IProgramAnalyzer
     {
         foreach(var type in context.Types.OfType<ConcreteType>())
         {
+            if(type is StructType { IsReadonly: true, DeclarationNode: { } declaration } && PackedGroups.Inherited(type).Any())
+            {
+                context.Report(ProgramAnalysisDiagnostics.PackedGroupInReadonlyStruct, declaration, [], DiagnosticSnapshot.Type(type));
+            }
+
             foreach(var group in type.PackedGroups)
             {
                 foreach(var refusal in Refusals(type, group))

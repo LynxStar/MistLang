@@ -59,13 +59,18 @@ files; an existing file gets the smallest hook that reaches it.
     `book/src/reference/diagnostics.md` and the tests' `TextFreezeTable.cs` (both generated).
   - _Requirements: 1.5, 1.6, 1.8, 1.9, 2, 3, 4.5, 5.2, 5.3, 7_
 
-- [ ] 4. Emission of a group and its fields
-  - [ ] 4.1 `PackedEmitter`: the accessors of each kind of field, with clear storage as the default.
-  - [ ] 4.2 The hooks that keep a packed field from being emitted as an automatic property.
-  - [ ] 4.3 Tier 1: the emitted text of an accessor for each kind, with and without a default that is not 0.
-  - [ ] 4.4 Programs 2 and 5 of the guide, run by hand; `AllFeaturesV2` against its baseline.
-  - Files: `Emitter/PackedEmitter.cs` (new), `Emitter/PropertyEmitter.cs`, and whichever lowering asks whether
-    a property is automatic.
+- [x] 4. Emission of a group and its fields
+  - [x] 4.1 `PackedEmitter`: the accessors of each kind of field, with clear storage as the default.
+  - [x] 4.2 The hooks that keep a packed field from being emitted, cloned, tracked or reached as an automatic
+        property with storage of its own.
+  - [x] 4.3 A readonly struct that inherits a group is refused, as one that declares a group is.
+  - [x] 4.4 Tier 1: the emitted text of an accessor for each kind, with and without a default that is not 0,
+        over unsigned and signed storage.
+  - [x] 4.5 Programs 2 and 5 of the guide, run by hand; `AllFeaturesV2` against its baseline.
+  - Files: `Emitter/PackedEmitter.cs` (new), `Emitter/PropertyEmitter.cs`, `Emitter/UnsafeReach.cs`,
+    `Emitter/CloneCopyEmitter.cs`, `Lowering/StructAncestorFactory.cs`,
+    `Lowering/ConstructionLowering.Properties.cs`, `ProgramAnalysis/Rules/PackedGroupAnalyzer.cs`,
+    `ProgramModel/PackedGroups.cs`.
   - _Requirements: 4, 5.1, 5.4, 5.5, 8_
 
 - [ ] 5. `==` and the two conversions

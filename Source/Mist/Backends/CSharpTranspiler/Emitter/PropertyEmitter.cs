@@ -19,6 +19,12 @@ internal static class PropertyEmitter
             return;
         }
 
+        if(property.Packed is not null)
+        {
+            PackedEmitter.EmitProperty(property, self, hides, writer);
+            return;
+        }
+
         var fillsNativeSlot = NativeSlotFills.Fills(property);
         var asyncGetter = AsyncPromotion.IsPromoted(property.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(property.Setter);

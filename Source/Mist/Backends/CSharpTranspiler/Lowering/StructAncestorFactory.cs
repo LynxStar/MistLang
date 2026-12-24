@@ -130,7 +130,7 @@ internal static class StructAncestorFactory
     /// </summary>
     public static bool HoldsState(Property property)
     {
-        return !property.Modifiers.IsStatic && (property.UsesBackingField || property.Getter is { IsAuto: true }
+        return !property.Modifiers.IsStatic && property.Packed is null && (property.UsesBackingField || property.Getter is { IsAuto: true }
             || (AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)));
     }
 

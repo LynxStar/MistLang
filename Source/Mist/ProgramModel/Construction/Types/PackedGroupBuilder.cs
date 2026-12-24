@@ -32,7 +32,7 @@ internal static class PackedGroupBuilder
 
         var scope = new MemberScope(typeDef.Scope);
         var resolution = scopeResolver.ResolveWithFailure(node.Storage, scope);
-        var storage = new Field(StorageName(typeDef.PackedGroups.Count), resolution.Type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private })
+        var storage = new Field(StorageName(typeDef, typeDef.PackedGroups.Count), resolution.Type, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private })
         {
             TypeIsFailed = resolution.IsFailed,
             DeclaringType = typeDef,
@@ -62,9 +62,9 @@ internal static class PackedGroupBuilder
         }
     }
 
-    public static string StorageName(int index)
+    public static string StorageName(ConcreteType owner, int index)
     {
-        return "__packed" + index.ToString(CultureInfo.InvariantCulture);
+        return $"__packed{index.ToString(CultureInfo.InvariantCulture)}_{string.Concat(owner.Name.TakeWhile(character => character == '_' || char.IsAsciiLetterOrDigit(character)))}";
     }
 
     private static void ResolveField(PackedFieldPackedEntryNode node, PackedGroup group, ConcreteType typeDef, BuilderContext context, ScopeResolver scopeResolver)

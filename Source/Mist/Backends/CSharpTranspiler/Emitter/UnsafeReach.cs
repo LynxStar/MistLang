@@ -703,7 +703,7 @@ internal sealed partial class UnsafeReach : IDisposable
     private static bool IsAuto(Property property)
     {
         return AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)
-            && BackingStorage.DeclaredField(property) is null;
+            && BackingStorage.DeclaredField(property) is null && property.Packed is null;
     }
 
     private static string Leading(MemberType? declaring, bool isStatic, Func<string>? renderReceiver)
